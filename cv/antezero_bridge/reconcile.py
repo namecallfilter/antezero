@@ -10,6 +10,7 @@ that is.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import math
@@ -93,18 +94,16 @@ def repair(game: antezero_sim.Game, read: str, screen: dict[str, Any]) -> str | 
 # The HUD's numbers that the video walk reads on every screen, by their names in the simulator's state.
 HUD_NUMBERS = ("dollars", "chips", "hands_left", "discards_left", "ante", "round")
 # How many of them a screen must show for it to be checked against the simulator at all: the OCR
-# leaves a number unread when it is not sure of it (on some screens the ante and the round score).
-MIN_AGREEMENT = 4
-# The cards the detectors read when the HUD leaves a choice.
-CARDS = ("jokers", "consumables", "hand")
+# leaves a number unread when it is not sure of it. Under a boss blind, which colours the HUD, that
+# is often the money, the ante and the round score.
+MIN_AGREEMENT = 3
 # From here the game prints a number as a few digits and an exponent (`number_format`).
 E_SWITCH_POINT = 1e11
-# Clicks the detector can miss without the game stopping: each has one outcome.
-BRIDGES = ("cash_out", "end_shop", "skip_pack", "select")
-
-
-class Unresolved(Exception):
-    """The screen does not say what a click did: nothing is recorded for it, and the walk stops."""
+# Clicks the detector can miss without the game stopping: the next click's button is then legal
+# only after one of them. Leaving a pack is one too, by its Skip button or by picking a card.
+BRIDGES = ("cash_out", "end_shop", "select", "skip_pack", "pick")
+# How many clicks on the cards held (`missed_clicks`) the detector may have missed between two it saw.
+MAX_MISSED = 3
 
 
 class Screen(Protocol):
@@ -113,24 +112,26 @@ class Screen(Protocol):
     # The HUD numbers that were read, by their names in `HUD_NUMBERS`.
     hud: dict[str, Any]
 
-    def cards(self, states: list[dict[str, Any]]) -> dict[str, Any]:
-        """The jokers, consumables and hand on the screen, which shows one of `states`."""
+    def held(self) -> dict[str, list[str]]:
+        """The jokers and the consumables on the screen, each from the left."""
 
-    def sales(self, game: antezero_sim.Game) -> list[str]:
-        """The sales that turn `game` into what the screen shows, if their clicks were missed."""
+    def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
+        """The hand cards on the screen, from the left, as `hand_faces` has the game's; "?" for the card of one face down."""
 
 
 @dataclass(frozen=True)
-class Settled:
-    # The action to record; None for a click that did nothing.
-    code: str | None
-    # "forced", "read", "repaired" or "rejected", as `video.Walk.outcomes` counts them.
-    outcome: str
-    # The other results that the screen fits as well (another action's, or nothing happening).
-    # Only the classifiers' read is recorded with any: it then rests on them alone.
-    rivals: int = 0
-    # Sales the screen shows after it, whose clicks the detector missed.
-    sales: tuple[str, ...] = ()
+class Fit:
+    """One way a click led to the screen before the next click."""
+
+    # The game on that screen.
+    game: antezero_sim.Game
+    # What was played to get there, each code with how it is known: "moved" (a card dragged),
+    # "forced" (the button's one legal action), "read" (the classifiers' read), "repaired" (another
+    # action of the button), "inferred" (a click the detector missed, seen on the cards held),
+    # "bridged" (a click the detector missed, without which the next click's button is not legal).
+    steps: tuple[tuple[str, str], ...]
+    # Whether the click itself did nothing.
+    rejected: bool
 
 
 def predicted(game: antezero_sim.Game) -> dict[str, Any]:
@@ -163,97 +164,209 @@ def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
     return sum(value in _displays(expected[name]) for name, value in hud.items())
 
 
-def _overlap(expected: dict[str, Any], seen: dict[str, Any]) -> float:
-    """How well the cards read fit: the areas that are as expected, the hand by the share of its cards."""
-    score = 0.0
-    for area, cards in seen.items():
-        both = Counter(cards) & Counter(expected[area])
-        size = max(len(cards), len(expected[area]))
-        score += (sum(both.values()) / size if size else 1.0) if area == "hand" else cards == expected[area]
-    return score
-
-
 def shows(game: antezero_sim.Game, hud: dict[str, Any]) -> bool:
     """Whether a screen with the HUD numbers `hud` is `game`: `MIN_AGREEMENT` numbers were read, and each is the game's."""
     return len(hud) >= MIN_AGREEMENT and agreement(predicted(game), hud) == len(hud)
 
 
-def playable(game: antezero_sim.Game, buttons: tuple[str, ...]) -> tuple[antezero_sim.Game, str | None, list[str]]:
-    """The legal actions of a clicked button, the game they are legal in, and the click missed before it.
+def reaching(game: antezero_sim.Game, buttons: tuple[str, ...]) -> list[tuple[antezero_sim.Game, list[str]]]:
+    """The games in which a click of one of `buttons` is legal, each with the missed click that leads to it.
 
-    The game is `game`, or `game` after the one forced click of `BRIDGES` that makes the button
-    legal, which the detector then missed. No legal actions if neither has any.
+    That is `game`; or, if none is legal in it, `game` after each one click of `BRIDGES` after which one is.
     """
-    legal = [code for button in buttons for code in candidates(game, button)]
-    if legal:
-        return game, None, legal
-    for bridge in BRIDGES:
-        if candidates(game, bridge) == [bridge]:
+    if any(candidates(game, button) for button in buttons):
+        return [(game, [])]
+    out = []
+    for bridge in game.legal_codes():
+        if verb(bridge) in BRIDGES:
             ahead = game.clone()
             ahead.step(bridge)
-            legal = [code for button in buttons for code in candidates(ahead, button)]
-            if legal:
-                return ahead, bridge, legal
-    return game, None, []
+            if any(candidates(ahead, button) for button in buttons):
+                out.append((ahead, [bridge]))
+    return out
 
 
-def _best(scores: dict[str | None, float]) -> list[str | None]:
-    return [option for option, score in scores.items() if score == max(scores.values())]
+def holds(state: dict[str, Any], held: dict[str, list[str]]) -> bool:
+    """Whether the jokers and consumables of a game's state are the ones `held`, in any order."""
+    return all(Counter(c["key"] for c in state[area]) == Counter(keys) for area, keys in held.items())
 
 
-def settle(game: antezero_sim.Game, legal: list[str], guess: str | None, screen: Screen,
-           following: tuple[str, ...]) -> Settled:
-    """What the click of a button did, by the screen before the next click.
+def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
+    """The hand of a game's state, from the left: each card ("S_A"; None for a Stone Card), then its enhancement, edition and seal."""
+    return [(None if c["key"] == "m_stone" else c["card"], c["key"], c["edition"], c["seal"]) for c in state["hand"]]
 
-    `legal` are the button's legal actions, `guess` the classifiers' read of the click (None if
-    they read nothing), and `following` the buttons the next click may be of.
 
-    A result (of an action, or of nothing happening, with the sales `screen` shows after it)
-    fits if no other has more of the HUD's numbers and the next click's button is legal after it
-    (rather after it than after a click missed in between). Where the fits differ in the cards
-    on screen, the cards are read: the read is recorded if it is among the fits the cards suit
-    best, and with no such read only a fit whose cards are exactly the ones read. A read that
-    the cards do not suit best, and that no exact fit replaces, stays the read of the fits
-    before the cards.
+def missed_clicks(game: antezero_sim.Game, money: Any, held: dict[str, list[str]], screen: Screen) -> list[str]:
+    """The clicks the detector missed, if they turn `game` into a game with `money` and the cards `held`.
 
-    Raises `Unresolved` if the next click's button is legal after no result, if the fits differ
-    in a HUD number that was not read, or if the read is not a fit and the fits differ in their
-    results. The caller holds the result to the screen (`shows`).
+    They are sales and uses of cards that are gone, purchases of cards that are new and the
+    Cash Out, `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it leaves
+    the hand that `screen` shows. Nothing is inferred without the money read, or if such clicks
+    lead to more than one game (but for two that differ in which of two equal cards was used on:
+    then the one with the hand in the screen's order).
     """
-    views, sold, reach = {}, {}, {}
-    for option in [None, *legal]:
-        after = game.clone()
-        if option is not None:
-            after.step(option)
-        sold[option] = tuple(screen.sales(after))
-        for code in sold[option]:
-            after.step(code)
-        views[option] = predicted(after)
-        _, missed, clicks = playable(after, following)
-        reach[option] = 0 if not clicks else 1 if missed else 2
+    if money is None:
+        return []
+    found: dict[str, tuple[list[str], dict[str, Any]]] = {}
+    paths = [(game, [])]
+    for _ in range(MAX_MISSED + 1):
+        ahead = []
+        for at, codes in paths:
+            state = json.loads(at.state_json())
+            owned = {area: Counter(c["key"] for c in state[area]) for area in held}
+            # No other of these clicks changes the hand, so a use on hand cards is followed only if it leaves the screen's.
+            if aimed(codes[-1:]) and Counter(hand_faces(state)) != Counter(screen.faces(state["pack_cards"] is not None)):
+                continue
+            if state["dollars"] == money and all(owned[area] == Counter(held[area]) for area in held):
+                found.setdefault(json.dumps(state, sort_keys=True), (codes, state))
+                continue
+            gone = {area: owned[area] - Counter(held[area]) for area in held}
+            new = Counter(held["jokers"]) - owned["jokers"] + Counter(held["consumables"]) - owned["consumables"]
+            clicks = [f"sell_joker {i}" for i, c in enumerate(state["jokers"]) if gone["jokers"][c["key"]]]
+            legal = at.legal_codes()
+            for i, c in enumerate(state["consumables"]):
+                # Of consumables that are the same card, the first stands for all.
+                if gone["consumables"][c["key"]] and (c["key"], c["edition"]) not in [(o["key"], o["edition"]) for o in state["consumables"][:i]]:
+                    clicks += [f"sell_consumable {i}", *(code for code in legal if code.startswith(f"use {i} "))]
+            clicks += [f"buy {i}" for i, c in enumerate(state["shop_jokers"] or []) if new[c["key"]]]
+            # A Cash Out counts its money up for seconds: the screen before a click made meanwhile does not show it
+            # yet, and the click then counts as one that did nothing.
+            clicks.append("cash_out")
+            for code in clicks:
+                if code in legal:
+                    after = at.clone()
+                    after.step(code)
+                    ahead.append((after, [*codes, code]))
+        if found or not ahead:
+            break
+        paths = ahead
+    fits = list(found.values())
+    if len(fits) > 1 and all(aimed(codes) for codes, _ in fits):
+        fits = [(codes, state) for codes, state in fits if hand_faces(state) == screen.faces(state["pack_cards"] is not None)]
+    return fits[0][0] if len(fits) == 1 else []
 
-    best = _best({option: agreement(views[option], screen.hud) for option in views})
-    if not any(reach[option] for option in best):
-        raise Unresolved("the next click's button is legal after no result that fits the screen")
-    best = _best({option: reach[option] for option in best})
-    if len({json.dumps([views[option][area] for area in CARDS]) for option in best}) > 1:
-        seen = screen.cards([views[option]["state"] for option in best])
-        suited = _best({option: _overlap(views[option], seen) for option in best})
-        exact = [option for option in suited if all(views[option][area] == cards for area, cards in seen.items())]
-        if guess in suited or exact:
-            best = suited if guess in suited else exact
-    for name in HUD_NUMBERS:
-        if name not in screen.hud and len({views[option][name] for option in best}) > 1:
-            raise Unresolved(f"the HUD's {name} was not read, and the results that fit the screen differ in it")
 
-    results = {option: json.dumps(views[option]["state"], sort_keys=True) for option in best}
-    if guess is not None and guess in best:
-        rivals = set(results.values()) - {results[guess]}
-        return Settled(guess, "forced" if len(legal) == 1 else "read", len(rivals), sold[guess])
-    if len(set(results.values())) > 1:
-        raise Unresolved(f"the read {guess} does not fit the screen, and {len(best)} results that differ fit it equally")
-    actions = [option for option in best if option is not None]
-    if not actions or (None in best and not sold[None]):
-        return Settled(None, "rejected", sales=sold[None])
-    code = min(actions, key=lambda other: distance(guess, other) if guess else 0)
-    return Settled(code, "repaired", sales=sold[code])
+def _moves(verb: str, have: list[Any], want: list[Any]) -> list[str]:
+    """The moves that put the cards `have` in the order `want`, which lists the same cards."""
+    have, codes = list(have), []
+    for to, card in enumerate(want):
+        at = have.index(card, to)
+        if at != to:
+            have.insert(to, have.pop(at))
+            codes.append(f"{verb} {at} {to}")
+    return codes
+
+
+def joker_moves(state: dict[str, Any], bar: list[str]) -> list[str]:
+    """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order."""
+    return _moves("move_joker", [c["key"] for c in state["jokers"]], bar)
+
+
+def aimed(legal: list[str]) -> bool:
+    """Whether any of the actions applies to cards of the hand."""
+    return any(code.split()[-1] != "0" for code in legal if verb(code) in ("play", "discard", "use", "pick", "buy_use"))
+
+
+def hand_moves(game: antezero_sim.Game, faces: list[tuple[Any, ...]]) -> list[str]:
+    """The moves that put the game's hand in the order of `faces`, the hand cards on screen from the left.
+
+    A face is the card ("S_A"; None for a Stone Card), then its enhancement, edition and seal as
+    the game's state has them. Cards of one rank and suit are told apart by those three, as far
+    as they were read right. No moves if the faces are not the game's hand by rank and suit, or
+    if it has a card face down.
+    """
+    state = json.loads(game.state_json())
+    hand, mine = state["hand"], hand_faces(state)
+    if len(faces) != len(hand) or any(c["facing"] != "front" for c in hand):
+        return []
+    if Counter(face[0] for face in faces) != Counter(face[0] for face in mine):
+        return []
+    pairs = sorted((-sum(a == b for a, b in zip(face, card)), at, own)
+                   for at, face in enumerate(faces) for own, card in enumerate(mine) if face[0] == card[0])
+    order: dict[int, int] = {}
+    for _, at, own in pairs:
+        if at not in order and own not in order.values():
+            order[at] = own
+    return _moves("move_hand", list(range(len(hand))), [order[at] for at in range(len(hand))])
+
+
+# A pack that deals no hand shows fewer cards than this where the hand would be: the detector finds
+# one or two in the pack's own cards and their descriptions.
+DEALT = 3
+
+
+def hand_shown(state: dict[str, Any], screen: Screen) -> bool:
+    """Whether the hand cards read on the screen are of the hand of a game's state.
+
+    Every card read must be in the hand. The screen can show fewer (a hand is dealt card by
+    card, and a card face down is not read) but not none, and a pack that deals no hand shows
+    no hand (`DEALT`).
+    """
+    in_pack = state["pack_cards"] is not None
+    if not state["hand"] and not in_pack:
+        return True
+    seen = screen.faces(in_pack)
+    read = Counter(face[0] for face in seen if face[0] != "?")
+    if not state["hand"]:
+        return sum(read.values()) < DEALT
+    return bool(seen) and not read - Counter(face[0] for face in hand_faces(state))
+
+
+def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[antezero_sim.Game, list[str]], str | None],
+            before: Screen, screen: Screen, following: tuple[str, ...]) -> list[Fit]:
+    """Every way a click of one of `buttons` in `game` leads to `screen`, the likeliest first.
+
+    `before` is the screen before the click, `read(game, legal)` the classifiers' read of the
+    click among the buttons' legal actions (None if they read nothing), `screen` the screen
+    before the next click and `following` the buttons that click may be of.
+
+    A way is: the hand dragged into the order on `before`, one of the legal actions or nothing
+    (the click did nothing), the clicks missed after it (`missed_clicks`, if no way fits without
+    any), the missed click without which the next click's button is not legal (`reaching`), the
+    jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
+    number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`).
+
+    The read comes first, then the actions by how near the read they are, then nothing; and
+    the ways whose next click needs no missed click come before the others.
+    """
+    hud, held = screen.hud, screen.held()
+    legal = [code for button in buttons for code in candidates(game, button)]
+    if len(hud) < MIN_AGREEMENT or not legal:
+        return []
+    dragged = hand_moves(game, before.faces(json.loads(game.state_json())["pack_cards"] is not None)) if aimed(legal) else []
+    if dragged:
+        game = game.clone()
+        for code in dragged:
+            game.step(code)
+    guess = legal[0] if len(legal) == 1 else read(game, legal)
+
+    def fitting(search: bool) -> list[tuple[bool, Fit]]:
+        fits = []
+        for option in [*sorted(legal, key=lambda code: distance(guess, code) if guess else 0), None]:
+            after = game.clone()
+            if option is not None:
+                after.step(option)
+            # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
+            if "chips" in hud and after.phase != "round_eval" and hud["chips"] not in _displays(after.chips):
+                continue
+            missed = missed_clicks(after, hud.get("dollars"), held, screen) if search else []
+            for code in missed:
+                after.step(code)
+            for end, bridge in reaching(after, following):
+                state = json.loads(end.state_json())
+                if agreement(state, hud) < len(hud) or not holds(state, held) or not hand_shown(state, screen):
+                    continue
+                moves = joker_moves(state, held["jokers"])
+                if moves:
+                    end = end.clone()
+                    for code in moves:
+                        end.step(code)
+                outcome = "forced" if len(legal) == 1 else "read" if option == guess else "repaired"
+                steps = [*((code, "moved") for code in dragged), *((code, outcome) for code in (option,) if code is not None),
+                         *((code, "inferred") for code in missed), *((code, "bridged") for code in bridge),
+                         *((code, "moved") for code in moves)]
+                fits.append((bool(bridge), Fit(end, tuple(steps), option is None)))
+        return fits
+
+    # Missed clicks are looked for only where no result is on the screen without them.
+    return [fit for _, fit in sorted(fitting(False) or fitting(True), key=lambda fit: fit[0])]

@@ -186,7 +186,8 @@ discards. That is one video; see the open points.
 ## 3. The combined pipeline
 
 Stage 1 stays as it is. Stage 2 becomes a walk over the clicks with the simulator holding
-the game:
+the game. Steps 3 to 5 below are the walk of 2026-11-27, which was measured on ten minutes;
+a whole video needed more, and "Whole videos" further down says what replaced them.
 
 1. **Start** `Game(seed, deck, stake)` with the Steamodded rules on (`--rules steamodded`).
    The description gives all three before any frame is decoded.
@@ -365,6 +366,61 @@ What limits it now: with the GPU, the float64 FFTs (4 ms a frame) and OpenCV's d
 a frame, one thread converting to BGR). Half the frames (`--skip-frames 3`) would halve
 both, at the risk the experiment above shows.
 
+### Whole videos (2026-11-28)
+
+The same video in full: 58 minutes, 211,034 frames, one run from the first blind to the win
+of the ante 8 boss. Stage 1 with the GPU took 641 s and found 10,682 pressed-button frames.
+
+The walk of 2026-11-27 stopped after 126 actions, at a Sell click it could not place. With
+its checks (HUD numbers on every screen; cards only where the HUD left a choice) it would
+also have gone wrong without noticing: a planet was used by a click stage 1 missed, and the
+simulator kept the card for five screens while every HUD number agreed. What a whole video
+has that the clip did not:
+
+| what happens | how often in this video | what the walk does now |
+|---|---|---|
+| stage 1 misses a click: the pressed Buy button is half under a price tag, a Use or Sell is clicked 8 frames before another button, a pack's Select | 27 found on the cards and the money, 6 without which the next button was not legal | finds the clicks that turn the game into the one on screen (`reconcile.missed_clicks`); for a click without which the next button is not legal, follows each possibility (`reconcile.reaching`) |
+| the player drags jokers or hand cards; the order decides scores and what a tarot copies | 54 moves | reads the order off the screen and records `move_joker` / `move_hand` lines |
+| two clicks a few frames apart: the screen before the second does not show the first yet | 18 clicks "did nothing", most of them this | the click counts as doing nothing, and its effect as a missed click one screen later |
+| stage 1 reports a greyed-out button as pressed | seen once | a click whose button is legal after no result is dropped |
+| the score OCR loses a digit ("15,875" read as "15,87", the same on every frame) | under one boss blind | a number not written as the game writes numbers is not read (`video.hud_numbers`) |
+| a boss blind colours the HUD and the OCR reads three numbers of six | the last boss | three numbers are enough (`MIN_AGREEMENT`), now that the cards are checked too |
+
+The rules now (`reconcile.results`, `video.follow`):
+
+- **Every screen is checked in full.** After a click, the simulator's game must be the one
+  on the screen before the next click in every HUD number read, in the jokers and the
+  consumables (the item detector), and in every hand card read (the card classifier). On
+  this video the detectors did not once disagree with the simulator where the simulator was
+  right: 128 screens of jokers and consumables and 121 hands were compared before the
+  checks were made binding.
+- **Several games are followed at once** (`video.BEAM`, 16). Where a screen fits more than one
+  result (a play whose score was not read, a pack left by a missed click: skipped, or which
+  card picked), each is followed until a later screen leaves one: the hand dealt next round
+  tells which card joined the deck. The classifiers' read comes first, so it is what is
+  recorded where nothing ever tells. The recording then says from which line on other
+  recordings fit every screen as well (`# unconfirmed from here`); in this video that is
+  the 568th of 571 actions, the last hands, which no later screen follows.
+- **Missed clicks are searched for only where no result fits without them**, and a use on
+  hand cards counts only if it leaves the hand on screen.
+
+Result: 571 lines to the winning hand, no stop. The recording replays to the same state
+under vanilla rules, so a loader that does not know the `rules steamodded` header plays it
+too. It is `cv/testing/antezero_fixtures/wInI1W_EaEw.bal`; the clip's fixture is its first
+99 lines (the same actions as before, with the drags and with the Sell slots as they are on
+screen: the slot reads that looked off by one were right, the simulator's joker order was
+not the player's).
+
+The walk takes 10 minutes on this video (the clip takes 83 s now, 31 s before): 5 of them
+in a few clicks where a missed click is searched for under each of 218 plays in each of 16
+games. Nothing has been done about that yet.
+
+Not known: how many other videos walk to the end. This one needed nine rounds of "see where
+it stops, find out why", and each cause was a new one. Not handled, because this video did
+not need them: a missed Play or Discard, a missed Reroll, a missed Skip Blind, hand cards
+face down under a boss blind that are then played, what is in the shop (the item detector
+could read it; a wrong pick from a Celestial Pack shows only when that hand is played).
+
 ## 4. What was built
 
 All under `cv/` in the worktree `C:\Users\Admin\Code\antezero-wt-cv`, branch `cv`.
@@ -383,7 +439,8 @@ All under `cv/` in the worktree `C:\Users\Admin\Code\antezero-wt-cv`, branch `cv
 | `cv/testing/test_matcher_gpu.py` | the GPU's matches against OpenCV's |
 | `cv/testing/test_antezero_parity.py` | the parity test of section 2 |
 | `cv/testing/test_antezero_bridge.py` | `.bal` round trip, repair, and the clip's recording against the video's deck view |
-| `cv/testing/antezero_fixtures/wInI1W_EaEw_0-600.bal` | the 87 recorded actions of the clip |
+| `cv/testing/antezero_fixtures/wInI1W_EaEw_0-600.bal` | the clip's recording: 87 actions and 12 drags |
+| `cv/testing/antezero_fixtures/wInI1W_EaEw.bal` | the whole video's recording, 571 lines |
 | `cv/notes/antezero_phase1.md` | this report |
 
 On disk but ignored: the clip `cv/assets/local/wInI1W_EaEw_0-600.mp4` (233 MB, the only
@@ -425,7 +482,7 @@ Decisions:
 To measure, on the GPU or over a night of CPU:
 
 4. Full videos: how many runs the walk follows to the end, and where the others stop. One
-   10-minute clip is not a rate.
+   video followed to its end is not a rate.
 5. Stage 1 on every fourth frame on full videos.
 6. The GPU matcher on full videos: its share of matches left to OpenCV, and its memory, on
    more than one clip.

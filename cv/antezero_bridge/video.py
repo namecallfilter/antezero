@@ -6,21 +6,22 @@ as a `.bal` recording.
 
 The simulator holds the game. A click whose button has one legal action needs no classifier.
 For the others the hand detector says which cards are raised and the item detector which
-slot the button sits at, and the screen before the next click accepts or repairs the action
-(`reconcile.settle`). A click is recorded only if that screen then shows the simulator's game
-in every HUD number read: the walk stops at the first click for which it does not, or whose
-button is not legal, and the recording is what came before it. The last click has no screen
-after it and is not recorded.
+slot the button sits at. The screen before the next click then says what the click did
+(`reconcile.results`): the simulator's game after it must be the one on that screen in every
+HUD number, joker, consumable and hand card read. Where several results are, the walk follows
+each until a later screen leaves one. It stops at the first click no result of which is on the
+next screen, and the recording is what came before it. The last click has no screen after it
+and is not recorded.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -53,21 +54,18 @@ OCR_FIELDS = {"dollars": "hud_money", "chips": "hud_round_score", "hands_left": 
 @dataclass
 class Walk:
     codes: list[str] = field(default_factory=list)
-    # How each click was settled: "forced" (its button has one legal action and the next screen
-    # does not contradict it), "read" (the classifiers' read is the action that fits the next
-    # screen best), "repaired" (another action fits it better), "bridged" (a missed click was
-    # filled in), "inferred" (a sale the detector missed, seen on the joker bar), "rejected" (the
-    # next screen shows that nothing happened).
+    # How each recorded action is known (`reconcile.Fit.steps`), and "rejected" for the clicks that did nothing.
     outcomes: Counter = field(default_factory=Counter)
     notes: list[str] = field(default_factory=list)
-    # Recorded clicks that the next screen fits no better than some other result (their place in
-    # `codes`, and how many such results): they rest on the classifiers alone.
-    unconfirmed: dict[int, int] = field(default_factory=dict)
+    # The other recordings that every screen fits as well, and the first line this one differs
+    # from any of them in: from there it rests on the classifiers' reads.
+    rivals: int = 0
+    doubt: int | None = None
+    # The most games followed at once.
+    widest: int = 1
     # Why the walk stopped before the video's last click, if it did.
     stopped: str | None = None
     seconds: Counter = field(default_factory=Counter)
-    # Clicks whose result needed the cards on the next screen read, beside its HUD.
-    card_reads: int = 0
     # HUD numbers read on the screens of the recorded clicks; each is the simulator's.
     hud_reads: int = 0
 
@@ -75,10 +73,23 @@ class Walk:
 RANKS = {"10": "T", "Jack": "J", "Queen": "Q", "King": "K", "Ace": "A"}
 
 
+def _named(read: str, prefix: str = "") -> str | None:
+    """A classifier's name of an enhancement, edition or seal as the simulator's state has it."""
+    return None if read == "None" else prefix + read.lower() if prefix or read in ("Foil", "Holo", "Polychrome") else read
+
+
 def hud_numbers(hud: Any) -> dict[str, Any]:
-    """The HUD numbers the OCR read on a frame, by their names in the simulator's state."""
-    values = {name: hud.values.get(OCR_FIELDS[name]) for name in reconcile.HUD_NUMBERS}
-    return {name: value for name, value in values.items() if value is not None}
+    """The HUD numbers the OCR read on a frame, by their names in the simulator's state.
+
+    The game writes a number's digits in threes between commas ("15,875"), or as a mantissa and
+    an exponent: one read otherwise ("15,87", "1587") has lost a digit, and is not read.
+    """
+    values = {}
+    for name, at in OCR_FIELDS.items():
+        value, text = hud.values.get(at), hud.results[at].text if at in hud.results else ""
+        if value is not None and re.fullmatch(r"\D*(\d{1,3}(,\d{3})*|[\d.]+e\d+)\D*", text):
+            values[name] = value
+    return values
 
 
 def _slot(box: list[int] | None, items: list[Any], side: bool) -> int | None:
@@ -95,32 +106,6 @@ def _slot(box: list[int] | None, items: list[Any], side: bool) -> int | None:
     return min(range(len(items)), key=lambda i: far(items[i]))
 
 
-def missed_sells(game: antezero_sim.Game, money: Any, bar: Callable[[], Counter]) -> list[str]:
-    """The sales whose click the detector missed: jokers that are gone from the joker bar, if the money agrees.
-
-    `bar()` reads the bar's jokers. Nothing is inferred for a joker the game holds twice: the bar
-    does not say which of the two was sold.
-    """
-    if money is None or money == game.dollars:
-        return []
-    state = json.loads(game.state_json())
-    if not state["jokers"]:
-        return []
-    owned = Counter(c["key"] for c in state["jokers"])
-    gone = owned - bar()
-    if bar() - owned or not gone or any(owned[key] > 1 for key in gone):
-        return []
-    ahead = game.clone()
-    codes = []
-    for key in gone:
-        code = f"sell_joker {[c['key'] for c in json.loads(ahead.state_json())['jokers']].index(key)}"
-        if code not in ahead.legal_codes():
-            return []
-        ahead.step(code)
-        codes.append(code)
-    return codes if ahead.dollars == money else []
-
-
 class Screen:
     """What the classifiers read on one frame of a video (`reconcile.Screen`). Each detector looks at a part of it once."""
 
@@ -130,11 +115,11 @@ class Screen:
         self._hands: dict[str, list[Any]] = {}
 
     def shelf(self, name: str) -> list[Any]:
-        """The items the detector sees on one shelf."""
+        """The items the detector sees on one shelf, from the left."""
         if name not in self._shelves:
             start = time.perf_counter()
             found = recognize_shop(self.frame, shelves=[name], device=self.device)
-            self._shelves[name] = getattr(found, SHELF_ITEMS[name])
+            self._shelves[name] = sorted(getattr(found, SHELF_ITEMS[name]), key=lambda item: item.box[0])
             self.walk.seconds["item detector"] += time.perf_counter() - start
         return self._shelves[name]
 
@@ -148,31 +133,25 @@ class Screen:
             self.walk.seconds["hand detector"] += time.perf_counter() - start
         return self._hands[roi]
 
-    def cards(self, states: list[dict[str, Any]]) -> dict[str, Any]:
-        """The cards on a screen that shows one of `states`: the jokers, the consumables and, if any of them has one, the hand."""
-        self.walk.card_reads += 1
-        seen = {"jokers": sorted(item.key for item in self.shelf("joker_bar")),
-                "consumables": sorted(item.key for item in self.shelf("consumeables"))}
-        dealt = [state for state in states if state["hand"]]
-        if dealt:
-            cards = self.hand(dealt[0]["pack_cards"] is not None)
-            seen["hand"] = sorted(f"{c.suit[0]}_{RANKS.get(c.rank, c.rank)}" for c in cards if not c.face_down)
-        return seen
+    def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
+        """The hand cards on the screen, from the left (`reconcile.hand_moves`)."""
+        return [(None if "Stone" in (c.rank, c.enhancement) else "?" if c.face_down or "None" in (c.rank, c.suit)
+                 else f"{c.suit[0]}_{RANKS.get(c.rank, c.rank)}",
+                 _named(c.enhancement, "m_") or "c_base", _named(c.edition), _named(c.seal)) for c in self.hand(in_pack)]
 
-    def sales(self, game: antezero_sim.Game) -> list[str]:
-        return missed_sells(game, self.hud.get("dollars"), lambda: Counter(item.key for item in self.shelf("joker_bar")))
+    def held(self) -> dict[str, list[str]]:
+        return {"jokers": [item.key for item in self.shelf("joker_bar")],
+                "consumables": [item.key for item in self.shelf("consumeables")]}
 
     def read(self, game: antezero_sim.Game, action: Any, legal: list[str]) -> str | None:
         """The classifiers' read of a click that has several legal actions; None if they do not see what it applied to."""
         state = json.loads(game.state_json())
         in_pack = state["pack_cards"] is not None
         mask, raised = 0, None
-        if any(code.split()[-1] != "0" for code in legal if reconcile.verb(code) in ("play", "discard", "use", "pick", "buy_use")):
+        if reconcile.aimed(legal):
             cards = self.hand(in_pack)
             if len(cards) == len(state["hand"]):
                 raised = sum(1 << i for i, card in enumerate(cards) if card.selected)
-            else:
-                self.walk.notes.append(f"frame {action.frame_id}: hand not seen as {len(state['hand'])} cards")
             mask = raised or 0
         button = reconcile.verb(legal[0])
         if button in ("play", "discard"):
@@ -182,7 +161,7 @@ class Screen:
 
         best: tuple[float, str] | None = None
         for name in sorted({reconcile.verb(code) for code in legal}):
-            items = sorted(self.shelf(SHELVES[name]), key=lambda item: item.box[0])
+            items = self.shelf(SHELVES[name])
             side = name in ("sell_joker", "sell_consumable", "use")
             slot = _slot(action.button_box, items, side)
             if slot is None:
@@ -215,8 +194,13 @@ class Screens:
         return self.at(click).read(game, click, legal)
 
 
+
+# How many games the walk follows at once, the likeliest first.
+BEAM = 16
+
+
 def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk) -> None:
-    """Plays in `game` what the clicks did and records it in `walk`, up to the first click that `screens` does not settle.
+    """Plays in `game` what the clicks did and records it in `walk`, up to the first click that no result fits.
 
     `screens.at(click)` is the `reconcile.Screen` just before a click, and `screens.read` the
     classifiers' read of one.
@@ -228,50 +212,61 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         walk.stopped = f"frame {clicks[0].frame_id}: the first screen is not a new run of this deck and stake (HUD {hud})"
         return
     walk.hud_reads += len(hud)
-    # The screen just before the next click shows a click's result.
-    for click, following in zip(clicks, clicks[1:]):
-        name = click.action_type.value
-        base, bridge, legal = reconcile.playable(game, BUTTONS[click.action_type])
-        if not legal:
-            walk.stopped = f"frame {click.frame_id}: no legal {name} in {game.phase}"
-            return
-        guess = legal[0] if len(legal) == 1 else screens.read(base, click, legal)
-        screen = screens.at(following)
-        try:
-            settled = reconcile.settle(base, legal, guess, screen, BUTTONS[following.action_type])
-        except reconcile.Unresolved as e:
-            walk.stopped = f"frame {click.frame_id}: {name}: {e}"
-            return
-        if settled.code is None and bridge is not None:
-            walk.stopped = f"frame {click.frame_id}: {name} is legal only after a missed {bridge}, and did nothing"
-            return
-        steps = [(code, "bridged") for code in (bridge,) if code is not None]
-        steps += [(code, settled.outcome) for code in (settled.code,) if code is not None]
-        steps += [(code, "inferred") for code in settled.sales]
-        result = game.clone()
-        for code, _ in steps:
-            result.step(code)
-        if not reconcile.shows(result, screen.hud):
-            walk.stopped = (f"frame {click.frame_id}: {name}: the next screen (HUD {screen.hud}) "
-                            f"is not the simulator's game after {settled.code}")
-            return
-        walk.hud_reads += len(screen.hud)
+    # Each game followed, with what was played in it: (code or None for a click that did nothing, how it is known, the click's frame).
+    paths: list[tuple[tuple[tuple[str | None, str, int], ...], antezero_sim.Game]] = [((), game)]
 
-        if settled.code is None:
-            walk.outcomes["rejected"] += 1
-            walk.notes.append(f"frame {click.frame_id}: {name} did nothing")
-        elif settled.outcome == "repaired":
-            walk.notes.append(f"frame {click.frame_id}: read {guess}, the screen fits {settled.code}")
-        for code, outcome in steps:
-            if outcome == "inferred":
-                walk.notes.append(f"frame {click.frame_id}: a joker is gone on the next screen and the money fits: {code}")
-            elif outcome == settled.outcome and settled.rivals:
-                walk.unconfirmed[len(walk.codes)] = settled.rivals
-            walk.codes.append(code)
-            walk.outcomes[outcome] += 1
-        game = result
-    walk.notes.append(f"frame {clicks[-1].frame_id}: {clicks[-1].action_type.value} is the last click: "
-                      "no screen after it shows what it did, and it is not recorded")
+    def results(click: Any, following: Any, absent: tuple[str, ...] = ()) -> dict[str, Any]:
+        """The games after a click, by the screen before the next one, which shows the click's result.
+
+        Without those in which a button of `absent` is legal, or was clicked unseen.
+        """
+        ahead = {}
+        for played, at in paths:
+            fits = reconcile.results(at, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
+                                     screens.at(click), screens.at(following), BUTTONS[following.action_type])
+            for fit in fits:
+                if any(reconcile.candidates(fit.game, button) for button in absent) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
+                    continue
+                steps = [(code, outcome, click.frame_id) for code, outcome in fit.steps]
+                steps += [(None, "rejected", click.frame_id)] * fit.rejected
+                ahead.setdefault(fit.game.state_json(), ((*played, *steps), fit.game))
+        return ahead
+
+    at = 0
+    while at + 1 < len(clicks):
+        click, following = clicks[at], clicks[at + 1]
+        ahead = results(click, following)
+        if not ahead and at + 2 < len(clicks):
+            # The detector takes a button that is greyed out for one pressed: such a click is legal after no result.
+            ahead = results(click, clicks[at + 2], BUTTONS[following.action_type])
+            if ahead:
+                walk.notes.append(f"frame {following.frame_id}: no click: {following.action_type.value} is not legal there")
+                at, following = at + 1, clicks[at + 2]
+        if not ahead:
+            screen = screens.at(following)
+            walk.stopped = (f"frame {click.frame_id}: {click.action_type.value}: no result of it is on the next screen "
+                            f"(HUD {screen.hud}, cards {screen.held()})")
+            break
+        paths = list(ahead.values())[:BEAM]
+        walk.widest = max(walk.widest, len(ahead))
+        walk.hud_reads += len(screens.at(following).hud)
+        at += 1
+    else:
+        walk.notes.append(f"frame {clicks[-1].frame_id}: {clicks[-1].action_type.value} is the last click: "
+                          "no screen after it shows what it did, and it is not recorded")
+
+    recordings = [[code for code, _, _ in played if code is not None] for played, _ in paths]
+    walk.codes = recordings[0]
+    walk.rivals = len(recordings) - 1
+    if walk.rivals:
+        walk.doubt = min(next((at for at, (mine, its) in enumerate(zip(recordings[0], other)) if mine != its), len(other))
+                         for other in recordings[1:])
+    for code, outcome, frame in paths[0][0]:
+        walk.outcomes[outcome] += 1
+        if code is None:
+            walk.notes.append(f"frame {frame}: the click did nothing")
+        elif outcome in ("bridged", "inferred", "repaired"):
+            walk.notes.append(f"frame {frame}: {outcome}: {code}")
 
 
 def walk_clicks(video: Path, actions: dict[str, Any], seed: str, back: str, stake: int, steamodded: bool,
@@ -302,7 +297,7 @@ def main() -> None:
     steamodded = args.rules == "steamodded"
     walk = walk_clicks(args.video, json.loads(args.actions.read_text()), args.seed, args.deck, args.stake, steamodded,
                        args.device)
-    comments = {at: f"unconfirmed: {rivals} other results fit the next screen" for at, rivals in walk.unconfirmed.items()}
+    comments = {} if walk.doubt is None else {walk.doubt: f"unconfirmed from here: {walk.rivals} other recordings fit every screen"}
     text = bal.script(args.seed, args.deck, args.stake, walk.codes, steamodded=steamodded, comments=comments)
     bal.check(text)
     if walk.stopped:
@@ -310,8 +305,8 @@ def main() -> None:
     args.out.write_text(text)
     print(f"{len(walk.codes)} actions -> {args.out} in {time.perf_counter() - start:.1f} s")
     print(f"stopped at {walk.stopped}" if walk.stopped else "walked to the video's last click, which is not recorded")
-    print("clicks:", dict(walk.outcomes), "| needed the cards on screen read:", walk.card_reads,
-          "| unconfirmed reads:", len(walk.unconfirmed))
+    print("clicks:", dict(walk.outcomes), "| other recordings that fit every screen:", walk.rivals,
+          "" if walk.doubt is None else f"(from line {walk.doubt + 2})", "| most games followed at once:", walk.widest)
     print(f"HUD numbers read on the screens of the recorded clicks, each the simulator's: {walk.hud_reads}")
     print("seconds:", {name: round(value, 1) for name, value in walk.seconds.items()})
     for note in walk.notes:

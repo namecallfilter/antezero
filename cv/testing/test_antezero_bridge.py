@@ -26,6 +26,8 @@ except ImportError:
 
 # What `antezero_bridge.video` made of the first ten minutes of youtube.com/watch?v=wInI1W_EaEw.
 RECORDING = REPO_ROOT / "testing" / "antezero_fixtures" / "wInI1W_EaEw_0-600.bal"
+# And of the whole video, 58 minutes.
+WHOLE = REPO_ROOT / "testing" / "antezero_fixtures" / "wInI1W_EaEw.bal"
 # White Stake, Red Deck: the first hand holds a straight (`play 31`, 324 chips) and a flush
 # (`play 158`, 308 chips). Either wins the blind, so the screen after it differs in the score alone.
 CASE8 = ("CASE8", "play 31", "play 158")
@@ -36,6 +38,8 @@ CASE8_SHOP = ["select", "play 31", "cash_out"]
 PACKS = ("PACK63", ["select", "play 31", "cash_out"])
 # Jokers by their injection codes, and what they sell for.
 JOKER, CAVENDISH, BLUEPRINT = ("inject_joker 0 0 0", 1), ("inject_joker 60 0 0", 2), ("inject_joker 122 0 0", 5)
+# Pluto, by its injection code, and what it sells for.
+PLUTO = ("inject_cons 1 8 0", 1)
 # The first pack of this run holds The Soul, whose joker vanilla rolls a rarity for and Steamodded does not.
 SOUL = ("RULES2541", ["skip", "pick 0 96", "pick 1 0", "select"])
 
@@ -140,6 +144,19 @@ class TestBal(unittest.TestCase):
         # before the clip's last click, a $5 reroll that no later screen confirms
         self.assertEqual((state["ante"], state["round"], state["dollars"]), (3, 7, 57))
 
+    def test_recording_of_the_whole_video_ends_as_the_video_does(self) -> None:
+        """The video ends on the hand that beats the last boss blind, with Steamodded's rules or vanilla's."""
+        from antezero_bridge import bal
+
+        text = WHOLE.read_text()
+        self.assertEqual(text.splitlines()[:90], RECORDING.read_text().splitlines()[:90])
+        for rules in (text, text.replace(" rules steamodded", "", 1)):
+            game = bal.start(rules)
+            for row in rules.splitlines()[1:]:
+                game.step(bal.legal_code(game, row))
+            self.assertTrue(game.run_won)
+            self.assertEqual((game.ante, game.round, game.chips), (9, 22, 53822814))
+
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
 class TestReconcile(unittest.TestCase):
@@ -170,32 +187,37 @@ class SimScreen:
     """A screen of a game in the simulator, as perfect classifiers read it (`reconcile.Screen`)."""
 
     hud: dict[str, Any]
-    seen: dict[str, Any]
-    # The joker bar, for a screen on which a sale's click was missed.
-    bar: Counter | None = None
+    cards: dict[str, list[str]]
+    hand: list[tuple[Any, ...]]
 
     @classmethod
     def of(cls, game: "antezero_sim.Game") -> "SimScreen":
         from antezero_bridge import reconcile
 
-        view = reconcile.predicted(game)
-        return cls({name: view[name] for name in reconcile.HUD_NUMBERS}, {area: view[area] for area in reconcile.CARDS})
+        state = json.loads(game.state_json())
+        return cls({name: state[name] for name in reconcile.HUD_NUMBERS},
+                   {area: [c["key"] for c in state[area]] for area in ("jokers", "consumables")}, reconcile.hand_faces(state))
 
-    def cards(self, states: list[dict[str, Any]]) -> dict[str, Any]:
-        return self.seen
+    def held(self) -> dict[str, list[str]]:
+        return self.cards
 
-    def sales(self, game: "antezero_sim.Game") -> list[str]:
-        from antezero_bridge import video
+    def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
+        return self.hand
 
-        return [] if self.bar is None else video.missed_sells(game, self.hud.get("dollars"), lambda: self.bar)
+
+def results(game: "antezero_sim.Game", buttons: tuple[str, ...], read: str | None, screen: SimScreen,
+            following: tuple[str, ...]) -> list[tuple[tuple[str, str], ...]]:
+    """The steps of each way a click that the classifiers read as `read` leads to `screen`."""
+    from antezero_bridge import reconcile
+
+    return [fit.steps for fit in reconcile.results(game, buttons, lambda base, legal: read, SimScreen.of(game), screen, following)]
 
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
-class TestSettle(unittest.TestCase):
+class TestResults(unittest.TestCase):
     def setUp(self) -> None:
         seed, self.straight, self.flush = CASE8
         self.game = played(seed, ["select"])
-        self.plays = [code for code in self.game.legal_codes() if code.startswith("play")]
         self.won = played(seed, ["select", self.straight])
         self.screen = SimScreen.of(self.won)
 
@@ -204,110 +226,96 @@ class TestSettle(unittest.TestCase):
 
         wrong = SimScreen.of(played(CASE8[0], ["select", self.flush]))
         self.assertEqual({name for name in reconcile.HUD_NUMBERS if wrong.hud[name] != self.screen.hud[name]}, {"chips"})
-        self.assertEqual(wrong.seen, self.screen.seen)
+        self.assertEqual((wrong.cards, wrong.hand), (self.screen.cards, self.screen.hand))
 
-        settled = reconcile.settle(self.game, self.plays, self.flush, self.screen, ("cash_out",))
-        self.assertEqual((settled.code, settled.outcome), (self.straight, "repaired"))
-        settled = reconcile.settle(self.game, self.plays, self.straight, self.screen, ("cash_out",))
-        self.assertEqual((settled.code, settled.outcome, settled.rivals), (self.straight, "read", 0))
+        self.assertEqual(results(self.game, ("play",), self.flush, self.screen, ("cash_out",)), [((self.straight, "repaired"),)])
+        self.assertEqual(results(self.game, ("play",), self.straight, self.screen, ("cash_out",)), [((self.straight, "read"),)])
 
-    def test_an_unread_score_that_would_tell_them_apart_settles_nothing(self) -> None:
-        from antezero_bridge import reconcile
-
+    def test_an_unread_score_leaves_both_and_the_read_first(self) -> None:
         del self.screen.hud["chips"]
-        for read in (self.straight, self.flush):
-            with self.assertRaisesRegex(reconcile.Unresolved, "chips was not read"):
-                reconcile.settle(self.game, self.plays, read, self.screen, ("cash_out",))
+        for read, other in ((self.straight, self.flush), (self.flush, self.straight)):
+            fits = results(self.game, ("play",), read, self.screen, ("cash_out",))
+            self.assertEqual(fits[0], ((read, "read"),))
+            self.assertIn(((other, "repaired"),), fits)
 
-    def test_a_read_that_does_not_fit_is_not_replaced_by_a_guess(self) -> None:
-        """A pair with any three of the other cards scores the same; without the hand on screen nothing says which three."""
-        from antezero_bridge import reconcile
-
+    def test_the_hand_on_screen_tells_plays_of_one_score_apart(self) -> None:
+        """A pair with any three of the other cards scores the same; the cards left in the hand say which three."""
         pair = "play 211"  # S_A, D_K and D_T with the pair of twos
         screen = SimScreen.of(played(CASE8[0], ["select", pair]))
-        settled = reconcile.settle(self.game, self.plays, "play 199", screen, ("play",))
-        self.assertEqual((settled.code, settled.outcome), (pair, "repaired"))
+        for read in ("play 199", None, "play 0"):
+            self.assertEqual([[code for code, _ in steps] for steps in results(self.game, ("play",), read, screen, ("play",))], [[pair]])
 
-        del screen.seen["hand"]
-        for unread in (None, "play 0"):
-            with self.assertRaisesRegex(reconcile.Unresolved, "does not fit the screen"):
-                reconcile.settle(self.game, self.plays, unread, screen, ("play",))
-        settled = reconcile.settle(self.game, self.plays, pair, screen, ("play",))
-        self.assertEqual((settled.code, settled.outcome), (pair, "read"))
-        self.assertGreater(settled.rivals, 0, "the record rests on the read, and says so")
-
-    def test_cards_read_wrong_do_not_replace_a_read_that_fits_the_hud(self) -> None:
-        from antezero_bridge import reconcile
-
-        pair, other = "play 211", "play 199"
-        screen = SimScreen.of(played(CASE8[0], ["select", pair]))
-        # the detector sees most of the hand another play would leave, and a card that is in neither
-        screen.seen["hand"] = sorted([*SimScreen.of(played(CASE8[0], ["select", other])).seen["hand"][:-1], "X_X"])
-        settled = reconcile.settle(self.game, self.plays, pair, screen, ("play",))
-        self.assertEqual((settled.code, settled.outcome), (pair, "read"))
-        self.assertGreater(settled.rivals, 0)
-        with self.assertRaises(reconcile.Unresolved):
-            reconcile.settle(self.game, self.plays, "play 0", screen, ("play",))
+        screen.hand = [*screen.hand[:-1], ("X_X", "c_base", None, None)]
+        self.assertEqual(results(self.game, ("play",), pair, screen, ("play",)), [], "a card that is in no result's hand")
+        screen.hand = []
+        self.assertEqual(results(self.game, ("play",), pair, screen, ("play",)), [], "a hand that was not read")
 
     def test_a_click_that_did_nothing_is_told_by_the_next_click(self) -> None:
-        from antezero_bridge import reconcile
-
         shop = played(CASE8[0], CASE8_SHOP)
         left = played(CASE8[0], [*CASE8_SHOP, "end_shop"])
         self.assertEqual(SimScreen.of(shop).hud, SimScreen.of(left).hud)
         # still in the shop: its Next Round button is clicked again
-        settled = reconcile.settle(shop, ["end_shop"], "end_shop", SimScreen.of(shop), ("end_shop",))
-        self.assertEqual((settled.code, settled.outcome), (None, "rejected"))
-        settled = reconcile.settle(shop, ["end_shop"], "end_shop", SimScreen.of(left), ("select", "skip"))
-        self.assertEqual((settled.code, settled.outcome, settled.rivals), ("end_shop", "forced", 0))
-        with self.assertRaisesRegex(reconcile.Unresolved, "legal after no result"):
-            reconcile.settle(shop, ["end_shop"], "end_shop", SimScreen.of(left), ("cash_out",))
+        self.assertEqual(results(shop, ("end_shop",), "end_shop", SimScreen.of(shop), ("end_shop",)), [()])
+        # the blind is selected next: the click left the shop, or did nothing and the detector missed the one that did
+        self.assertEqual(results(shop, ("end_shop",), "end_shop", SimScreen.of(left), ("select", "skip")),
+                         [(("end_shop", "forced"),), (("end_shop", "bridged"),)])
+        self.assertEqual(results(shop, ("end_shop",), "end_shop", SimScreen.of(left), ("cash_out",)), [])
 
-    def test_a_click_no_screen_tells_from_nothing_is_marked(self) -> None:
-        from antezero_bridge import reconcile
-
+    def test_a_click_no_screen_tells_from_nothing_comes_before_nothing(self) -> None:
         start = antezero_sim.Game(CASE8[0], "b_red", 1)
         for screen in (SimScreen.of(start), SimScreen.of(played(CASE8[0], ["skip"]))):
-            settled = reconcile.settle(start, ["skip"], "skip", screen, ("select",))
-            self.assertEqual((settled.code, settled.outcome, settled.rivals), ("skip", "forced", 1))
+            self.assertEqual(results(start, ("skip",), "skip", screen, ("select",)), [(("skip", "forced"),), ()])
 
     def test_a_pack_that_deals_no_hand_is_told_from_one_that_does(self) -> None:
-        from antezero_bridge import reconcile
-
         seed, codes = PACKS
         shop = played(seed, codes)
         opened = {code: played(seed, [*codes, code]) for code in ("open 0", "open 1")}
-        self.assertEqual({code: bool(SimScreen.of(game).seen["hand"]) for code, game in opened.items()},
-                         {"open 0": False, "open 1": True})
+        self.assertEqual({code: bool(SimScreen.of(game).hand) for code, game in opened.items()}, {"open 0": False, "open 1": True})
         self.assertEqual(SimScreen.of(opened["open 0"]).hud, SimScreen.of(opened["open 1"]).hud)
         for true, wrong in (("open 0", "open 1"), ("open 1", "open 0")):
             screen = SimScreen.of(opened[true])
-            settled = reconcile.settle(shop, ["open 0", "open 1"], wrong, screen, ("skip_pack",))
-            self.assertEqual((settled.code, settled.outcome), (true, "repaired"))
-            settled = reconcile.settle(shop, ["open 0", "open 1"], true, screen, ("skip_pack",))
-            self.assertEqual((settled.code, settled.outcome, settled.rivals), (true, "read", 0))
+            self.assertEqual(results(shop, ("open",), wrong, screen, ("skip_pack",)), [((true, "repaired"),)])
+            self.assertEqual(results(shop, ("open",), true, screen, ("skip_pack",)), [((true, "read"),)])
 
     def test_a_sale_missed_beside_a_purchase_is_not_taken_for_another_action(self) -> None:
-        from antezero_bridge import reconcile
-
-        buys = ["buy 0", "buy 1"]
         # Runner bought and Blueprint sold, both for $5: the money is where it was
         shop = played(CASE8[0], [*CASE8_SHOP, BLUEPRINT[0]])
-        after = played(CASE8[0], [*CASE8_SHOP, BLUEPRINT[0], "buy 0", "sell_joker 0"])
-        screen = SimScreen.of(after)
+        screen = SimScreen.of(played(CASE8[0], [*CASE8_SHOP, BLUEPRINT[0], "buy 0", "sell_joker 0"]))
         self.assertEqual(screen.hud, SimScreen.of(shop).hud)
-        screen.bar = Counter(screen.seen["jokers"])
-        settled = reconcile.settle(shop, buys, "buy 0", screen, ("end_shop",))
-        self.assertEqual((settled.code, settled.outcome, settled.sales), ("buy 0", "read", ("sell_joker 0",)))
+        self.assertEqual(results(shop, ("buy",), "buy 0", screen, ("end_shop",))[0], (("buy 0", "read"), ("sell_joker 0", "inferred")))
 
         # Runner bought for $5 and Cavendish sold for $2: the money of buying Splash for $3
         shop = played(CASE8[0], [*CASE8_SHOP, CAVENDISH[0]])
-        after = played(CASE8[0], [*CASE8_SHOP, CAVENDISH[0], "buy 0", "sell_joker 0"])
-        screen = SimScreen.of(after)
+        screen = SimScreen.of(played(CASE8[0], [*CASE8_SHOP, CAVENDISH[0], "buy 0", "sell_joker 0"]))
         self.assertEqual(screen.hud, SimScreen.of(played(CASE8[0], [*CASE8_SHOP, CAVENDISH[0], "buy 1"])).hud)
-        screen.bar = Counter(screen.seen["jokers"])
-        settled = reconcile.settle(shop, buys, "buy 0", screen, ("end_shop",))
-        self.assertEqual((settled.code, settled.outcome, settled.sales), ("buy 0", "read", ("sell_joker 0",)))
+        self.assertEqual(results(shop, ("buy",), "buy 0", screen, ("end_shop",))[0], (("buy 0", "read"), ("sell_joker 0", "inferred")))
+
+    def test_a_missed_pick_from_a_pack_is_followed_beside_the_skip(self) -> None:
+        seed, codes = PACKS
+        shop = played(seed, codes)
+        picks = [code for code in played(seed, [*codes, "open 0"]).legal_codes() if code.startswith("pick")]
+        self.assertGreater(len(picks), 1)
+        # the shop again before the next click: a joker was picked from the pack, or it was skipped
+        screen = SimScreen.of(played(seed, [*codes, "open 0", picks[1]]))
+        self.assertEqual(results(shop, ("open",), "open 0", screen, ("end_shop",)), [(("open 0", "read"), (picks[1], "bridged"))])
+        screen = SimScreen.of(played(seed, [*codes, "open 0", "skip_pack"]))
+        self.assertEqual(results(shop, ("open",), "open 0", screen, ("end_shop",))[0], (("open 0", "read"), ("skip_pack", "bridged")))
+
+    def test_jokers_dragged_are_moved(self) -> None:
+        shop = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
+        screen = SimScreen.of(played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0], "end_shop"]))
+        screen.cards["jokers"].reverse()
+        self.assertEqual(results(shop, ("end_shop",), "end_shop", screen, ("select", "skip"))[0],
+                         (("end_shop", "forced"), ("move_joker 1 0", "moved")))
+
+    def test_a_hand_dragged_is_moved_before_its_cards_are_played(self) -> None:
+        from antezero_bridge import reconcile
+
+        before = SimScreen.of(self.game)
+        before.hand = [before.hand[-1], *before.hand[:-1]]
+        # the classifiers read the raised cards by their places on the screen
+        fits = reconcile.results(self.game, ("play",), lambda base, legal: "play 3", before, SimScreen.of(played(CASE8[0], ["select", "play 129"])), ("play",))
+        self.assertEqual([fit.steps for fit in fits], [(("move_hand 7 0", "moved"), ("play 3", "read"))])
 
     def test_a_screen_is_the_simulators_only_in_every_number_read(self) -> None:
         from antezero_bridge import reconcile
@@ -331,21 +339,36 @@ class TestSettle(unittest.TestCase):
 
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
-class TestMissedSells(unittest.TestCase):
-    def test_a_joker_gone_from_the_bar_was_sold_if_the_money_agrees(self) -> None:
-        from antezero_bridge import video
+class TestMissedClicks(unittest.TestCase):
+    def missed(self, game: "antezero_sim.Game", money: Any, jokers: list[str], consumables: list[str]) -> list[str]:
+        from antezero_bridge import reconcile
 
+        return reconcile.missed_clicks(game, money, {"jokers": jokers, "consumables": consumables}, SimScreen.of(game))
+
+    def test_a_joker_gone_from_the_bar_was_sold_if_the_money_agrees(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
         money = game.dollars + CAVENDISH[1]
-        self.assertEqual(video.missed_sells(game, money, lambda: Counter(["j_joker"])), ["sell_joker 1"])
-        self.assertEqual(video.missed_sells(game, money + 1, lambda: Counter(["j_joker"])), [])
-        self.assertEqual(video.missed_sells(game, money, lambda: Counter(["j_joker", "j_cavendish"])), [])
+        self.assertEqual(self.missed(game, money, ["j_joker"], []), ["sell_joker 1"])
+        self.assertEqual(self.missed(game, money + 1, ["j_joker"], []), [])
+        self.assertEqual(self.missed(game, None, ["j_joker"], []), [])
+        self.assertEqual(self.missed(game, money, ["j_joker", "j_blueprint"], []), [])
 
     def test_no_sale_is_inferred_of_a_joker_held_twice(self) -> None:
-        from antezero_bridge import video
-
         game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], JOKER[0]])
-        self.assertEqual(video.missed_sells(game, game.dollars + JOKER[1], lambda: Counter(["j_joker"])), [])
+        self.assertEqual(self.missed(game, game.dollars + JOKER[1], ["j_joker"], []), [])
+
+    def test_a_card_that_is_new_was_bought(self) -> None:
+        game = played(CASE8[0], [*CASE8_SHOP, JOKER[0]])
+        self.assertEqual(self.missed(game, game.dollars - 5, ["j_joker", "j_runner"], []), ["buy 0"])
+        self.assertEqual(self.missed(game, game.dollars - 5 + JOKER[1], ["j_runner"], []), ["sell_joker 0", "buy 0"])
+
+    def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
+        game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
+        self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
+        self.assertEqual(self.missed(game, game.dollars + PLUTO[1], [], []), ["sell_consumable 0"])
+        # two of them are one card: either was used
+        game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0], PLUTO[0]])
+        self.assertEqual(self.missed(game, game.dollars, [], ["c_pluto"]), ["use 0 0"])
 
 
 class SimScreens:
@@ -402,17 +425,27 @@ class TestWalk(unittest.TestCase):
         walk = self.walk(seed, screens)
         self.assertEqual(walk.codes, ["select", straight, "cash_out"])
         self.assertEqual(walk.outcomes["repaired"], 1)
-        self.assertIsNone(walk.stopped)
+        self.assertEqual((walk.rivals, walk.stopped), (0, None))
 
-    def test_the_walk_stops_before_a_play_the_screen_cannot_settle(self) -> None:
+    def test_plays_that_no_screen_tells_apart_are_followed_and_the_read_recorded_with_the_doubt(self) -> None:
         seed, straight, flush = CASE8
         for read in (straight, flush):
             screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
             screens.misreads[1] = read
             del screens.screens[2].hud["chips"]
             walk = self.walk(seed, screens)
-            self.assertEqual(walk.codes, ["select"])
-            self.assertIn("chips was not read", walk.stopped)
+            self.assertEqual(walk.codes, ["select", read, "cash_out"])
+            self.assertGreater(walk.rivals, 0)
+            self.assertEqual((walk.doubt, walk.stopped), (1, None))
+
+    def test_a_misread_pick_is_repaired_by_the_joker_on_the_bar(self) -> None:
+        seed, codes = PACKS
+        truth = [*codes, "open 0", "pick 0 0", "end_shop", "select"]
+        screens = SimScreens(seed, truth)
+        screens.misreads[len(codes) + 1] = "pick 1 0"
+        walk = self.walk(seed, screens)
+        self.assertEqual(walk.codes, truth[:-1])
+        self.assertIsNone(walk.stopped)
 
     def test_the_walk_stops_at_a_screen_that_is_not_the_simulators(self) -> None:
         seed, straight, _ = CASE8
@@ -420,7 +453,7 @@ class TestWalk(unittest.TestCase):
         screens.screens[3].hud["dollars"] += 1
         walk = self.walk(seed, screens)
         self.assertEqual(walk.codes, ["select", straight])
-        self.assertIn("is not the simulator's game after cash_out", walk.stopped)
+        self.assertIn("frame 2: Cash Out: no result of it is on the next screen", walk.stopped)
 
         screens = SimScreens("OTHER", ["select", "play 1"])
         screens.screens[0].hud["dollars"] = 99
@@ -433,19 +466,14 @@ class TestWalk(unittest.TestCase):
 
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
-        clicks = screens.clicks()
-        clicks[1].action_type = ActionType.NEXT_ROUND
-        walk = self.walk(seed, screens, clicks)
-        self.assertEqual(walk.codes, [])
-        self.assertIn("legal after no result", walk.stopped)
+        for at in (0, 1):
+            clicks = screens.clicks()
+            clicks[at].action_type = ActionType.NEXT_ROUND
+            walk = self.walk(seed, screens, clicks)
+            self.assertEqual(walk.codes, [])
+            self.assertIn("frame 0", walk.stopped)
 
-        clicks = screens.clicks()
-        clicks[0].action_type = ActionType.NEXT_ROUND
-        walk = self.walk(seed, screens, clicks)
-        self.assertEqual(walk.codes, [])
-        self.assertIn("no legal", walk.stopped)
-
-    def test_a_click_the_classifiers_read_nothing_of_is_recorded_only_if_the_screen_settles_it(self) -> None:
+    def test_a_click_the_classifiers_read_nothing_of_is_recorded_if_the_screen_tells_it(self) -> None:
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
         screens.misreads[1] = None
@@ -453,10 +481,10 @@ class TestWalk(unittest.TestCase):
 
         screens = SimScreens(seed, ["select", "play 211", "play 1"])
         screens.misreads[1] = None
-        del screens.screens[2].seen["hand"]
+        screens.screens[2].hand = []
         walk = self.walk(seed, screens)
         self.assertEqual(walk.codes, ["select"])
-        self.assertIn("does not fit the screen", walk.stopped)
+        self.assertIn("frame 1: Play Hand", walk.stopped)
 
 
 if __name__ == "__main__":
