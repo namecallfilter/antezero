@@ -1,12 +1,12 @@
-"""PPO: the clipped-surrogate update of a rollout (`PPOTrainer`) and the algorithm a run trains with (`PPO`): its
-optimizer, learning-rate schedule and KL / entropy controllers.
+"""PPO, RLBalatro's recipe: the clipped-surrogate update of each rollout, Muon + Adam, an exp-decay learning rate
+scaled by the KL controller, and an entropy bonus that the entropy controller can adapt.
 
 An algorithm (algorithms.ALGORITHMS) gives the training loop:
-- `buffer`, where the collector stores each rollout step (`store_step`, `store_outcome`),
-- `new_state()`, its part of the run state saved in checkpoints, and `opt` (saved too),
+- `opt`, its optimizer, and `state_dict()` / `load_state_dict(d)`, the rest of its state (both are checkpointed),
 - `setup(obs_dim, n_actions, amp)`, once the first observation is known,
-- `begin_update(state) -> lr`, before the rollout,
-- `update(last_x, state) -> metrics`, after it (state["update"] already counts this update).
+- `buffer`, where the collector stores each rollout step (`store_step`, `store_outcome`),
+- `begin_update(state) -> lr`, before the rollout (state: the RunState, read only),
+- `update(last_x, state) -> metrics`, after it (state.update already counts this update).
 """
 import torch
 import torch.nn as nn
@@ -17,37 +17,75 @@ from .rollout import RolloutBuffer
 from .schedules import compute_lr, update_ent_controller, update_kl_controller
 
 
-class PPOTrainer:
-    def __init__(self, model, opt, cfg, dev, buf_dev, obs_dim, n_actions, amp=False, pick_train=None, pgather=None):
-        self.model, self.opt, self.cfg, self.dev, self.buf_dev = model, opt, cfg, dev, buf_dev
-        self.mb = cfg.minibatch_size
-        self.ent_coef = cfg.ent_coef  # the entropy controller sets it
-        self.amp = amp
-        self.pick_train = pick_train or model.pick_cards
-        self.pgather = pgather
-        self.buffer = RolloutBuffer(cfg.num_steps, cfg.num_envs, obs_dim, n_actions, dev, buf_dev)
+class PPO:
+    def __init__(self, cfg, net, dev, opt=None):
+        """`net`: a models.Net (its model, card-picker call site and text-embedding tables). `opt` replaces the
+        Muon + Adam optimizer (tests)."""
+        self.cfg, self.net, self.model, self.dev = cfg, net, net.model, dev
+        if opt is None:
+            self.opt, self.emb_ids = build_optimizer(net.model, cfg, dev, net.emb_params)
+        else:
+            self.opt, self.emb_ids = opt, set()
+        self.pick_train = net.pick_train or net.model.pick_cards
+        self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
+        self.buffer = self.buf_dev = self.pgather = None
+        self.amp, self.lr = False, float("nan")
 
-    def update(self, last_x):
+    def state_dict(self):
+        """The controllers' state (the KL controller's lr factor, the entropy coefficient, their EMAs)."""
+        return self.state
+
+    def load_state_dict(self, d):
+        self.state = {"kl_ctl": d["kl_ctl"],
+                      "ent_ctl": d.get("ent_ctl", {"coef": self.cfg.ent_coef, "ema": None})}  # (before the controller)
+
+    def setup(self, obs_dim, n_actions, amp):
+        c = self.cfg
+        self.amp = amp
+        self.buf_dev = torch.device(c.buf_device) if c.buf_device else self.dev
+        self.pgather = SP.PinnedGather(self.dev) if c.pinned_gather and c.buf_device == "cpu" else None
+        self.buffer = RolloutBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev)
+
+    def begin_update(self, state):
+        """Set this update's learning rate (embedding tables at 0 while frozen) and return it."""
+        c = self.cfg
+        lr = compute_lr(c, state.update, state.steps, self.state["kl_ctl"])
+        frozen = bool(self.net.emb_params) and (c.embed_freeze_updates < 0 or state.update < c.embed_freeze_updates)
+        for gp in self.opt.param_groups:
+            gp["lr"] = 0.0 if frozen and any(id(p) in self.emb_ids for p in gp["params"]) else lr
+        self.lr = lr
+        return lr
+
+    def update(self, last_x, state):
+        """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
+        ent_coef = self.state["ent_ctl"]["coef"]   # the coefficient this update uses
+        pg, vl, ent, kl = self.optimize(last_x, ent_coef)
+        update_kl_controller(self.cfg, state.update, kl, self.state["kl_ctl"])
+        update_ent_controller(self.cfg, state.update, ent, self.state["ent_ctl"])
+        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"],
+                "ent_coef": ent_coef}
+
+    def optimize(self, last_x, ent_coef):
         """One PPO update on the full buffer. Returns the mean (policy loss, value loss, entropy, approx KL)."""
         c = self.cfg
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
             _, last_v = self.model(last_x)
-        fx, fm, fa, flp, fadv, fret, fpk, fsp, fpm = self.buffer.gae(last_v.float(), c.gamma, c.gae_lambda)
+        b = self.buffer.gae(last_v.float(), c.gamma, c.gae_lambda)
         n = self.buffer.T * self.buffer.E
         self.model.train()
         stats = []
         for _ in range(c.epochs):
             perm = torch.randperm(n, device=self.dev)
-            for i in range(0, n, self.mb):
-                jb = perm[i:i + self.mb]
-                a_mb = fadv[jb]
+            for i in range(0, n, c.minibatch_size):
+                jb = perm[i:i + c.minibatch_size]
+                a_mb = b.adv[jb]
                 a_mb = (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
                 while True:
                     # Out of GPU memory: use less (out_of_memory) and redo this minibatch. The microbatch only splits
                     # the gradient accumulation (losses are summed / the minibatch size), so the update is the same.
                     cs = c.microbatch_size or len(jb)
                     try:
-                        acc = self._minibatch(jb, a_mb, fx, fm, fa, flp, fret, fpk, fsp, fpm)
+                        acc = self._minibatch(jb, a_mb, b, ent_coef)
                         break
                     except torch.OutOfMemoryError:
                         if cs <= 1:
@@ -57,7 +95,7 @@ class PPOTrainer:
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     self.out_of_memory(cs)
-                    fx = self.buffer.x.reshape(n, *self.buffer.x.shape[2:])   # (the buffer may have moved)
+                    b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
                 nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm)
                 self.opt.step()
                 stats.append(acc)
@@ -72,8 +110,8 @@ class PPOTrainer:
             print(f"out of GPU memory at microbatch {cs}: continuing with microbatch {c.microbatch_size}", flush=True)
             return
         cpu = torch.device("cpu")
-        b = self.buffer
-        b.x = b.x.to(cpu).pin_memory() if torch.cuda.is_available() else b.x.to(cpu)
+        buf = self.buffer
+        buf.x = buf.x.to(cpu).pin_memory() if torch.cuda.is_available() else buf.x.to(cpu)
         self.buf_dev = cpu
         if self.pgather is None and getattr(c, "pinned_gather", False) and self.dev.type == "cuda":
             self.pgather = SP.PinnedGather(self.dev)
@@ -82,8 +120,9 @@ class PPOTrainer:
             torch.cuda.empty_cache()
         print(f"out of GPU memory at microbatch {cs}: rollout buffer moved to the CPU", flush=True)
 
-    def _minibatch(self, jb, a_mb, fx, fm, fa, flp, fret, fpk, fsp, fpm):
-        """Gradients of one minibatch, accumulated over microbatches; returns the summed (pg, vl, ent, kl)."""
+    def _minibatch(self, jb, a_mb, b, ent_coef):
+        """Gradients of one minibatch (rows jb of the batch b), accumulated over microbatches; returns the summed
+        (pg, vl, ent, kl)."""
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
@@ -91,67 +130,20 @@ class PPOTrainer:
         for c0 in range(0, nb, cs):
             j, a_ = jb[c0:c0 + cs], a_mb[c0:c0 + cs]
             if self.buf_dev.type == self.dev.type:
-                xb = fx[j]
+                xb = b.x[j]
             elif self.pgather is not None:
-                xb = self.pgather(fx, j)
+                xb = self.pgather(b.x, j)
             else:
-                xb = fx[j.cpu()].to(self.dev, non_blocking=True)
-            lp, v, ent_sum = self.model.evaluate_actions(xb, fm[j], fa[j], fsp[j], fpk[j], fpm[j], amp=self.amp,
-                                                         pick_fn=self.pick_train)
+                xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
+            lp, v, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
+                                                         b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
             ent = ent_sum / nb
-            ratio = (lp - flp[j]).exp()
+            ratio = (lp - b.logp[j]).exp()
             pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
-            vl = 0.5 * ((v - fret[j]) ** 2).sum() / nb
-            loss = pg + c.vf_coef * vl - self.ent_coef * ent
+            vl = 0.5 * ((v - b.ret[j]) ** 2).sum() / nb
+            loss = pg + c.vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
-                kl = ((ratio - 1) - (lp - flp[j])).sum() / nb
+                kl = ((ratio - 1) - (lp - b.logp[j])).sum() / nb
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl])
         return acc
-
-
-class PPO:
-    """RLBalatro's PPO recipe: Muon + Adam, an exp-decay learning rate scaled by the KL controller, and an entropy
-    bonus that the entropy controller can adapt."""
-
-    def __init__(self, cfg, net, dev):
-        self.cfg, self.net, self.dev = cfg, net, dev
-        self.opt, self.emb_ids = build_optimizer(net.model, cfg, dev, net.emb_params)
-        self.trainer = None
-
-    def new_state(self):
-        return {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": self.cfg.ent_coef, "ema": None}}
-
-    def load_state(self, st):
-        st.setdefault("ent_ctl", {"coef": self.cfg.ent_coef, "ema": None})  # checkpoints from before the controller
-
-    def setup(self, obs_dim, n_actions, amp):
-        c = self.cfg
-        buf_dev = torch.device(c.buf_device) if c.buf_device else self.dev
-        pgather = SP.PinnedGather(self.dev) if c.pinned_gather and c.buf_device == "cpu" else None
-        self.trainer = PPOTrainer(self.net.model, self.opt, c, self.dev, buf_dev, obs_dim, n_actions, amp=amp,
-                                  pick_train=self.net.pick_train, pgather=pgather)
-
-    @property
-    def buffer(self):
-        return self.trainer.buffer
-
-    def begin_update(self, st):
-        """Set this update's learning rate (embedding tables at 0 while frozen) and return it."""
-        c = self.cfg
-        lr = compute_lr(c, st["update"], st["steps"], st["kl_ctl"])
-        frozen = bool(self.net.emb_params) and (c.embed_freeze_updates < 0 or st["update"] < c.embed_freeze_updates)
-        for gp in self.opt.param_groups:
-            gp["lr"] = 0.0 if frozen and any(id(p) in self.emb_ids for p in gp["params"]) else lr
-        self.lr = lr
-        return lr
-
-    def update(self, last_x, st):
-        """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
-        self.trainer.ent_coef = st["ent_ctl"]["coef"]
-        pg, vl, ent, kl = self.trainer.update(last_x)
-        update_kl_controller(self.cfg, st["update"], kl, st["kl_ctl"])
-        ent_coef = self.trainer.ent_coef  # the coefficient this update used
-        update_ent_controller(self.cfg, st["update"], ent, st["ent_ctl"])
-        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "lr": self.lr, "kl_factor": st["kl_ctl"]["m"],
-                "ent_coef": ent_coef}

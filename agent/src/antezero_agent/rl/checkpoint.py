@@ -1,21 +1,53 @@
-"""The run directory: config.json, ckpt.pt (resume), kept copies, model.pt, and stopping (SIGTERM, a STOP file).
+"""The run directory and the run's state: config.json, ckpt.pt (resume), kept copies, model.pt, and stopping
+(SIGTERM, a STOP file).
 
-ckpt.pt holds {"model", "config" (models.model_config), "opt", "state" (counters + the algorithm's state),
-"combos", "completion"}; last.pt is a hard link to it (what L2DM's launcher resumes from), ckpts/ckpt_uNNNNN.pt the
-kept copies. A STOP file in the run directory, or SIGTERM (spot preemption), ends the run after the current update
-with a checkpoint; the STOP file is removed so the next launch resumes.
+ckpt.pt holds {"model", "config" (models.model_config), "opt", "state" (RunState's counters + the algorithm's
+state_dict), "combos", "completion"}; last.pt is a hard link to it (what L2DM's launcher resumes from),
+ckpts/ckpt_uNNNNN.pt the kept copies. A STOP file in the run directory, or SIGTERM (spot preemption), ends the run
+after the current update with a checkpoint; the STOP file is removed so the next launch resumes.
 """
+import dataclasses
 import hashlib
 import json
 import os
 import signal
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 
+from .config import as_dict
 from .models import model_config
-from .paths import PKG
+from .paths import PKG, resolve
+
+
+@dataclass
+class RunState:
+    """The run's counters. The training loop advances them (`advance`); the rest of the run reads them."""
+    update: int = 0            # updates done
+    steps: int = 0             # environment steps done
+    games: int = 0             # games finished
+    blinds_attempted: int = 0  # blinds started (rounds entered, over every game)
+
+    def advance(self, steps, roll):
+        """One update of `steps` environment steps, whose rollout counted roll["games"] / roll["blinds"]."""
+        self.update += 1
+        self.steps += steps
+        self.games += roll["games"]
+        self.blinds_attempted += roll["blinds"]
+
+    def to_dict(self, algo_state, next_seed):
+        """ckpt.pt's "state": these counters, the algorithm's state and the envs' next game seed."""
+        return {"steps": self.steps, "games": self.games, "update": self.update,
+                "blinds_attempted": self.blinds_attempted, **algo_state, "next_seed": next_seed}
+
+    @classmethod
+    def from_dict(cls, d):
+        """(RunState, the algorithm's part of the dict, next_seed) of a ckpt.pt "state"."""
+        names = {f.name for f in dataclasses.fields(cls)}
+        rest = {k: v for k, v in d.items() if k not in names and k != "next_seed"}
+        return cls(**{k: d[k] for k in names if k in d}), rest, d["next_seed"]
 
 
 def code_version():
@@ -38,34 +70,31 @@ def code_version():
 
 
 class Run:
-    def __init__(self, cfg, cfgd):
+    def __init__(self, cfg):
         self.cfg = cfg
         self.dir = Path(cfg.out_dir) / cfg.name
         self.dir.mkdir(parents=True, exist_ok=True)
-        json.dump({**cfgd, "code": code_version()}, open(self.dir / "config.json", "w"), indent=1)
+        json.dump({**as_dict(cfg), "code": code_version()}, open(self.dir / "config.json", "w"), indent=1)
         self._sigterm = []
         signal.signal(signal.SIGTERM, lambda *_: self._sigterm.append(1))
         self.stopped = False
 
-    def resume(self, net, algo, env, combos, completion, dev):
-        """The saved state when resuming (model, optimizer, env seeds, curriculum, completion loaded), else None."""
+    def resume(self, net, algo, env, dev):
+        """(RunState, the checkpoint) when resuming, with the model, optimizer, algorithm and env seeds loaded;
+        else (a fresh RunState, None). The curriculum and completion parts of the checkpoint are their owners'."""
         p = self.dir / "ckpt.pt"
         if not (self.cfg.resume and p.exists()):
-            return None
+            return RunState(), None
         ck = torch.load(p, map_location=dev, weights_only=False)
         net.model.load_state_dict(ck["model"])
         algo.opt.load_state_dict(ck["opt"])
-        st = ck["state"]
-        algo.load_state(st)
-        env.next_seed = st["next_seed"]
-        combos.load(ck["combos"])
-        completion.load(ck["completion"])
-        print(f"resumed from {p} at update {st['update']}", flush=True)
-        return st
+        state, algo_state, env.next_seed = RunState.from_dict(ck["state"])
+        algo.load_state_dict(algo_state)
+        print(f"resumed from {p} at update {state.update}", flush=True)
+        return state, ck
 
     def init_source(self):
         """Where init_from's weights are: a .pt file, or a run under out_dir."""
-        from .paths import resolve
         c = self.cfg
         return resolve(c.init_from) if Path(c.init_from).suffix == ".pt" else Path(c.out_dir) / c.init_from
 
@@ -81,17 +110,17 @@ class Run:
         keep = self.cfg.keep_ckpt_every > 0 and update % self.cfg.keep_ckpt_every == 0
         return update % self.cfg.save_every == 0 or keep or last
 
-    def save(self, st, net, algo, env, combos, completion):
+    def save(self, state, net, algo, env, plan, tally):
         c, d = self.cfg, self.dir
-        st["next_seed"] = env.next_seed
         torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
-                    "state": st, "combos": combos.state(), "completion": completion.state()}, d / "ckpt.tmp")
+                    "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
+                    "completion": tally.completion.state()}, d / "ckpt.tmp")
         os.replace(d / "ckpt.tmp", d / "ckpt.pt")
         (d / "last.pt").unlink(missing_ok=True)
         os.link(d / "ckpt.pt", d / "last.pt")
-        if c.keep_ckpt_every > 0 and st["update"] % c.keep_ckpt_every == 0:
+        if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:
             (d / "ckpts").mkdir(exist_ok=True)
-            kp = d / "ckpts" / f"ckpt_u{st['update']:05d}.pt"
+            kp = d / "ckpts" / f"ckpt_u{state.update:05d}.pt"
             kp.unlink(missing_ok=True)
             os.link(d / "ckpt.pt", kp)
 

@@ -62,14 +62,18 @@ def test_the_coefficient_stays_within_its_bounds_and_nan_is_ignored():
     assert ctl == before
 
 
-def test_the_ppo_loss_uses_the_trainer_coefficient():
+def test_the_ppo_loss_uses_the_controller_coefficient():
     x = torch.randn(4, OBS, generator=torch.Generator().manual_seed(2))
     base = Tiny()
     a, b = copy.deepcopy(base), copy.deepcopy(base)
     ta, tb = trainer(a, 16), trainer(b, 16)
-    tb.ent_coef = 0.5
+    tb.state["ent_ctl"]["coef"] = 0.5
+    for t in (ta, tb):
+        t.cfg.target_kl, t.cfg.ent_target = 0.0, 0.0
+        t.lr = 0.1
     torch.manual_seed(0)
-    ta.update(x)
+    ma = ta.update(x, SimpleNamespace(update=1))
     torch.manual_seed(0)
-    tb.update(x)
+    mb = tb.update(x, SimpleNamespace(update=1))
+    assert (ma["ent_coef"], mb["ent_coef"]) == (0.01, 0.5)
     assert not torch.allclose(a.pi.weight, b.pi.weight)  # the entropy term's weight changed the update

@@ -17,68 +17,53 @@ import torch
 from . import algorithms, models
 from .checkpoint import Run
 from .collector import Collector
-from .config import as_dict, parse
-from .curriculum import Combos, StartStates
+from .config import parse
+from .curriculum import Curriculum
 from .env import make_vec_env
-from .logging import BestGames, Logger, Trackers, new_completion
-from .paths import resolve
+from .logging import Logger, Trackers
 
 
 def main(argv=None):
     cfg = parse(argv)
-    cfgd = as_dict(cfg)
-    run = Run(cfg, cfgd)
+    run = Run(cfg)
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.backends.cuda.matmul.allow_tf32 = True
-    amp = dev.type == "cuda" and cfg.bf16
 
-    # ---- env, network, algorithm --------------------------------------------------------------------------------
+    # ---- env, network, algorithm; resumed, or fresh (optionally from other weights) ---------------------------------
     env = make_vec_env(cfg)
     net = models.build(cfg, env.groups, dev)
     algo = algorithms.make(cfg, net, dev)
-
-    # ---- state: resumed, or fresh (optionally from other weights) -----------------------------------------------
-    combos = Combos(cfg, env, np.random.default_rng(cfg.seed))
-    completion = new_completion()
-    st = run.resume(net, algo, env, combos, completion, dev)
-    if st is not None:
-        combos.rng = np.random.default_rng(cfg.seed + st["update"])
-    else:
-        st = {"steps": 0, "games": 0, "update": 0, "blinds_attempted": 0, **algo.new_state()}
-        if cfg.init_from:
-            net.init_from(run.init_source(), env.groups, dev)
+    state, saved = run.resume(net, algo, env, dev)
+    if saved is None and cfg.init_from:
+        net.init_from(run.init_source(), env.groups, dev)
     print(f"{cfg.name}: {sum(p.numel() for p in net.model.parameters()) / 1e6:.2f}M params on {dev}, {cfg.num_envs} "
           f"envs x {cfg.num_steps} steps, reward {cfg.reward_mode}, algo {cfg.algo}", flush=True)
 
     # ---- first games ------------------------------------------------------------------------------------------------
-    pool = resolve(cfg.start_pool) if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
-    starts = StartStates(cfg, env, pool, cfg.seed, st["update"])
-    starts.start()
-    combos.start()
-    trackers = Trackers(env, completion, cfg.endless_ante)
-    best = BestGames(run.dir, cfgd, cfg.resume)
-    collector = Collector(cfg, env, net, dev, amp, run.dir, combos, starts, trackers, best, st)
-    first = collector.reset()
+    plan = Curriculum(cfg, env, state.update, saved)
+    plan.start()
+    tally = Trackers(cfg, env, run.dir, saved)
+    collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
+    first = collector.reset(state)
     if cfg.compile:
-        net.probe(first, amp, algo.opt)
-    algo.setup(first[0].shape[1], env.n_actions, amp)
-    log = Logger(run.dir, cfg, cfgd, algo.opt, trackers, combos, starts, best, st)
+        net.probe(first, collector.amp, algo.opt)
+    algo.setup(first[0].shape[1], env.n_actions, collector.amp)
+    log = Logger(cfg, run.dir, algo.opt, plan, tally, state)
 
     # ---- updates ----------------------------------------------------------------------------------------------------
-    while st["steps"] < cfg.total_steps and not run.stopped:
-        starts.set_update(st["update"])
-        algo.begin_update(st)
-        roll = collector.collect(algo.buffer)
-        st["steps"] += cfg.num_steps * cfg.num_envs
-        st["update"] += 1
-        metrics = algo.update(collector.inputs[0], st)
-        log.update(st, roll, metrics)
-        last = run.should_stop() or st["steps"] >= cfg.total_steps
-        if run.save_due(st["update"], last):
-            run.save(st, net, algo, env, combos, completion)
-            log.tables(st)
+    while state.steps < cfg.total_steps and not run.stopped:
+        plan.set_update(state.update)
+        algo.begin_update(state)
+        roll = collector.collect(algo.buffer, state)
+        state.advance(cfg.num_steps * cfg.num_envs, roll)
+        metrics = algo.update(collector.last_x, state)
+        log.update(state, roll, metrics)
+        last = run.should_stop() or state.steps >= cfg.total_steps
+        if run.save_due(state.update, last):
+            run.save(state, net, algo, env, plan, tally)
+            log.tables(state)
     log.finish(stopped=run.stopped)
     run.finish(net)
 

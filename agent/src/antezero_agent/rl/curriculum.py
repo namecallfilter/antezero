@@ -1,11 +1,43 @@
-"""Which game each env plays next: its (deck, stake) combo, and whether it starts from a start-pool state."""
+"""Which game each env plays next: its (deck, stake) combo (`Combos`), and whether it starts from a start-pool
+state (`StartStates`); `Curriculum` is the two together."""
 from collections import deque
 
 import numpy as np
 
 from .config import combo_weight_table
 from .env import DECKS
+from .paths import resolve
 from .start_points import load_pool
+
+
+class Curriculum:
+    """The combos and the start states of a run's envs. `saved`: the checkpoint resumed from, or None."""
+
+    def __init__(self, cfg, env, update, saved):
+        # (a resumed run draws its combos from a new stream, so it does not replay the first games' draws)
+        self.combos = Combos(cfg, env, np.random.default_rng(cfg.seed + update if saved else cfg.seed))
+        if saved:
+            self.combos.load(saved["combos"])
+        pool = resolve(cfg.start_pool) if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
+        self.starts = StartStates(cfg, env, pool, cfg.seed, update)
+
+    def start(self):
+        """Pick every env's first game (before the envs' first reset)."""
+        self.starts.start()
+        self.combos.start()
+
+    def after_reset(self):
+        self.starts.after_reset()
+
+    def set_update(self, update):
+        self.starts.set_update(update)
+
+    def game_over(self, i, won, ante):
+        """Env i's game ended: pick its next one. Returns the ante its game started at from the pool (None: a new
+        run)."""
+        start_ante = self.starts.game_over(i)
+        self.combos.game_over(i, won, ante, start_ante is None)
+        return start_ante
 
 
 class Combos:

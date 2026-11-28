@@ -1,5 +1,20 @@
 """The rollout buffer: num_steps steps of num_envs envs, and GAE over it."""
+from typing import NamedTuple
+
 import torch
+
+
+class Batch(NamedTuple):
+    """A rollout flattened to T * E rows, with its advantages and returns."""
+    x: torch.Tensor           # observation + selection features
+    mask: torch.Tensor        # legal actions
+    actions: torch.Tensor
+    logp: torch.Tensor        # the rollout policy's log-probability of the action (with its card picks)
+    adv: torch.Tensor         # GAE advantages
+    ret: torch.Tensor         # value targets: adv + value
+    picks: torch.Tensor       # the cards picked (-1: none)
+    specs: torch.Tensor       # the action's card-pick spec
+    pick_masks: torch.Tensor  # the legal cards at each pick (packed)
 
 
 class RolloutBuffer:
@@ -27,7 +42,7 @@ class RolloutBuffer:
         self.d[t] = torch.from_numpy(done.astype("float32")).to(self.dev)
 
     def gae(self, last_v, gamma, lam):
-        """Advantages and returns (T * E,) plus the flattened buffer."""
+        """The flattened buffer with its advantages and returns (a Batch of T * E rows)."""
         T, E = self.T, self.E
         adv = torch.zeros_like(self.r)
         g = torch.zeros(E, device=self.dev)
@@ -39,5 +54,5 @@ class RolloutBuffer:
             adv[t] = g
         ret = adv + self.v
         flat = lambda b: b.reshape(T * E, *b.shape[2:])   # noqa: E731
-        return (flat(self.x), flat(self.m), flat(self.a), flat(self.lp), adv.reshape(-1), ret.reshape(-1),
-                flat(self.pk), flat(self.sp), flat(self.pm))
+        return Batch(flat(self.x), flat(self.m), flat(self.a), flat(self.lp), adv.reshape(-1), ret.reshape(-1),
+                     flat(self.pk), flat(self.sp), flat(self.pm))

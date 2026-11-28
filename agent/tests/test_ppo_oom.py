@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import torch
 import torch.nn as nn
 
-from antezero_agent.rl.algorithms.ppo import PPOTrainer
+from antezero_agent.rl.algorithms.ppo import PPO
 
 OBS, NA = 6, 3
 
@@ -36,9 +36,10 @@ def trainer(model, microbatch):
     torch.manual_seed(0)
     cfg = SimpleNamespace(minibatch_size=16, microbatch_size=microbatch, epochs=2, gamma=0.99, gae_lambda=0.95,
                           clip=0.2, vf_coef=0.5, ent_coef=0.01, max_grad_norm=0.5, num_steps=8, num_envs=4,
-                          pinned_gather=False)
-    cpu = torch.device("cpu")
-    t = PPOTrainer(model, torch.optim.SGD(model.parameters(), lr=0.1), cfg, cpu, cpu, OBS, NA)
+                          pinned_gather=False, buf_device="")
+    net = SimpleNamespace(model=model, pick_train=None, emb_params=[])
+    t = PPO(cfg, net, torch.device("cpu"), opt=torch.optim.SGD(model.parameters(), lr=0.1))
+    t.setup(OBS, NA, amp=False)
     g = torch.Generator().manual_seed(1)
     b = t.buffer
     b.x.copy_(torch.randn(8, 4, OBS, generator=g))
@@ -56,9 +57,9 @@ def test_out_of_memory_halves_the_microbatch_and_gives_the_same_update():
     oom.oom_above = 4
     t_ref, t_oom = trainer(ref, 4), trainer(oom, 16)
     torch.manual_seed(0)
-    s_ref = t_ref.update(torch.randn(4, OBS, generator=torch.Generator().manual_seed(2)))
+    s_ref = t_ref.optimize(torch.randn(4, OBS, generator=torch.Generator().manual_seed(2)), 0.01)
     torch.manual_seed(0)
-    s_oom = t_oom.update(torch.randn(4, OBS, generator=torch.Generator().manual_seed(2)))
+    s_oom = t_oom.optimize(torch.randn(4, OBS, generator=torch.Generator().manual_seed(2)), 0.01)
     assert oom.ooms == 2 and t_oom.cfg.microbatch_size == 4   # 16 -> 8 -> 4, then it stays at 4
     for p, q in zip(ref.parameters(), oom.parameters()):
         assert torch.allclose(p, q, atol=1e-6)
