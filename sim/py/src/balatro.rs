@@ -63,6 +63,7 @@ fn make_config(
 		reward_lose_partial,
 		reward_money,
 		money_per_reward,
+		reward_best_score: false,
 		reward_chips,
 		reward_blue_seal,
 		reward_skip_deferred,
@@ -255,6 +256,14 @@ impl PyStartPool {
 	fn script(&self, id: i32) -> PyResult<&str> {
 		Ok(&point_of(self, id)?.script)
 	}
+
+	/// The point's state as the real game would dump it (JSON, the shape of the mod's `az_state`; "" for a bad id).
+	fn state_json(&self, id: i32) -> String {
+		usize::try_from(id)
+			.ok()
+			.and_then(|i| self.pts.get(i))
+			.map_or(String::new(), |p| p.game.clone().to_dump().to_string())
+	}
 }
 
 /// Point `id` of `pool`.
@@ -311,7 +320,7 @@ enum Seed<'a> {
 /// hands, numbered 0 to 31 in this order. `reset_into` and `step_into` write
 /// five arrays, which must be C-contiguous and have these shapes and dtypes:
 ///
-/// - `obs`, float32 `(8281,)`: the observation (`balatro_obs_layout`);
+/// - `obs`, float32 `(8282,)`: the observation (`balatro_obs_layout`);
 /// - `sel`, float32 `(44,)`: all 0 but entry 7, the chips the blind still
 ///   needs;
 /// - `mask`, uint8 `(152,)`: 1 for each legal action (all 0 once the game is
@@ -498,6 +507,14 @@ impl PyBalatroEnv {
 		Ok(())
 	}
 
+	/// `BalConfig::reward_best_score`. Raises `ValueError` when turning it
+	/// on with `reward_money` set.
+	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
+		self.env
+			.set_reward_best_score(on)
+			.map_err(PyValueError::new_err)
+	}
+
 	/// Makes later resets start from point `id` of `pool`, which keeps its
 	/// own deck and stake. A `pool` of `None` or an `id` of `-1` goes back
 	/// to new runs. Raises `ValueError` for any other id the pool does not
@@ -531,7 +548,7 @@ impl PyBalatroEnv {
 ///
 /// The arrays of `reset_all` and `step_all` are the five of
 /// `BalatroCoreEnv` with a leading axis of `num_envs`: `obs` float32
-/// `(num_envs, 8281)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
+/// `(num_envs, 8282)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
 /// `(num_envs, 152)`, `specs` int32 `(num_envs, 32, 3)` and `hctx` int32
 /// `(num_envs, 32)`, all C-contiguous.
 ///
@@ -723,6 +740,16 @@ impl PyBalatroVecEnv {
 		Ok(())
 	}
 
+	/// `BalConfig::reward_best_score` for every env. Raises `ValueError`
+	/// when turning it on with `reward_money` set (every env shares it).
+	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
+		for env in &mut self.envs {
+			env.set_reward_best_score(on)
+				.map_err(PyValueError::new_err)?;
+		}
+		Ok(())
+	}
+
 	/// `BalatroCoreEnv.set_start` for env `i`. Raises `ValueError` for an
 	/// `i` that is not an env, too.
 	fn set_start(
@@ -794,7 +821,7 @@ pub fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray2<i32>>
 /// The layout of the observation: `(groups, size)`, where `groups` lists
 /// `(name, offset, rows, columns)` for each group in order (it holds
 /// `rows * columns` floats from `offset` on) and `size` is the length of the
-/// observation, 8281.
+/// observation, 8282.
 ///
 /// The groups `stickers`, `hand_target`, `bounty` and `target` belong to
 /// training options of `RLBalatro` that are not implemented, and are always

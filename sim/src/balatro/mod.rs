@@ -2,7 +2,7 @@
 //! discrete actions, 32 of them selection verbs that take cards, plays that
 //! declare their poker hand, steps without a decision taken by the
 //! environment itself, episodes that start from recorded games, and its
-//! observation of 8281 floats.
+//! observation of 8282 floats.
 
 mod hand_eval;
 mod ids;
@@ -203,6 +203,12 @@ pub struct BalConfig {
 	/// The dollars that pay a reward of 1 with `reward_money`. The rewards
 	/// are only finite if it is positive and finite.
 	pub money_per_reward: f32,
+	/// Pay the episode's return as `log10` of its best hand score
+	/// (`floor(chips x mult)`), as it improves: each hand that beats the best
+	/// so far pays `log10(new best) - log10(old best)`, counting from the
+	/// episode's own start. Replaces the blind, win, loss partial credit and
+	/// money rewards. Exclusive with `reward_money`.
+	pub reward_best_score: bool,
 	/// Pay this times the share of the blind's chips that a played hand
 	/// scores, unless the hand beats the blind.
 	pub reward_chips: f32,
@@ -270,6 +276,7 @@ impl Default for BalConfig {
 			reward_lose_partial: true,
 			reward_money: false,
 			money_per_reward: 15.0,
+			reward_best_score: false,
 			reward_chips: 0.0,
 			reward_blue_seal: 0.0,
 			reward_skip_deferred: false,
@@ -346,6 +353,8 @@ pub struct BalEnv {
 	steps: i32,
 	endless: bool,
 	win_score: f64,
+	/// The episode's best hand score so far (`reward_best_score`).
+	best_score: f64,
 	joker_ordered_in_phase: bool,
 	skips_pending: i32,
 	blue_seals: i32,
@@ -434,6 +443,7 @@ impl BalEnv {
 			steps: 0,
 			endless: false,
 			win_score: 0.0,
+			best_score: 0.0,
 			joker_ordered_in_phase: false,
 			skips_pending: 0,
 			blue_seals: 0,
@@ -481,6 +491,7 @@ impl BalEnv {
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless_ante > 8;
 		self.joker_ordered_in_phase = false;
 		self.win_score = 0.0;
+		self.best_score = 0.0;
 		self.blue_seals = self.count_blue_seals();
 		self.skips_pending = 0;
 		self.script.clear();
@@ -513,6 +524,20 @@ impl BalEnv {
 	pub fn set_deck(&mut self, back: Back, stake: Stake) {
 		self.cfg.back = back;
 		self.cfg.stake = stake;
+	}
+
+	/// Sets [`BalConfig::reward_best_score`] for later steps.
+	///
+	/// # Errors
+	///
+	/// Fails, and changes nothing, when turning it on with `reward_money`
+	/// set.
+	pub fn set_reward_best_score(&mut self, on: bool) -> Result<(), &'static str> {
+		if on && self.cfg.reward_money {
+			return Err("reward_best_score and reward_money are exclusive");
+		}
+		self.cfg.reward_best_score = on;
+		Ok(())
 	}
 
 	/// Makes later resets start from a copy of `start`'s game, which keeps
@@ -824,7 +849,12 @@ impl BalEnv {
 		&mut self, obs_out: &mut [f32], sel_out: &mut [f32], mask_out: &mut [u8],
 		specs_out: &mut [i32], hctx_out: &mut [i32],
 	) {
-		write_obs(&mut self.g, self.cfg.hide_face_down, obs_out);
+		write_obs(
+			&mut self.g,
+			self.cfg.hide_face_down,
+			self.cfg.reward_best_score.then_some(self.best_score),
+			obs_out,
+		);
 		write_obs_selection(&self.g, sel_out);
 		self.mask(mask_out);
 		self.sel_specs(mask_out, specs_out);
@@ -909,7 +939,7 @@ impl BalEnv {
 		};
 		let paid = self.cfg.reward_blind * num::feat(f64::from(1 + extra_skips));
 		self.skips_pending = 0;
-		if !self.cfg.reward_money {
+		if !self.cfg.reward_money && !self.cfg.reward_best_score {
 			info.reward += paid;
 		}
 	}
@@ -1246,6 +1276,18 @@ impl BalEnv {
 			let hand = self.g.history.last_hand_played;
 			info.hand_played = i32::from(hand.expect("the game names a played hand") as u8);
 			info.hand_score = self.g.run.last_hand_score.floor();
+			if self.cfg.reward_best_score {
+				let sc = if info.hand_score.is_finite() {
+					info.hand_score
+				} else {
+					1e308
+				};
+				if sc > self.best_score {
+					info.reward +=
+						num::feat(sc.max(1.0).log10() - self.best_score.max(1.0).log10());
+					self.best_score = sc;
+				}
+			}
 		}
 		if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 			self.blind_beaten(info);
@@ -1291,6 +1333,9 @@ impl BalEnv {
 
 	fn finalize_step_info(&mut self, earned0: f64, softlocks0: i32, info: &mut BalStepInfo) {
 		let win_reward = |env: &Self, chips: f64| -> f32 {
+			if env.cfg.reward_best_score {
+				return 0.0;
+			}
 			if env.cfg.reward_win_log {
 				num::feat(chips.max(1.0).log10())
 			} else {
@@ -1298,6 +1343,9 @@ impl BalEnv {
 			}
 		};
 		let lose_partial = |env: &Self| -> f32 {
+			if env.cfg.reward_best_score {
+				return 0.0;
+			}
 			let f = num::feat((env.g.round.chips / env.g.blind.chips).clamp(0.0, 1.0));
 			if env.cfg.reward_money {
 				f * num::feat(env.g.blind.dollars) / env.cfg.money_per_reward

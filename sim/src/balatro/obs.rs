@@ -1,4 +1,4 @@
-//! `RLBalatro`'s observation (`OBS_SIZE = 8281` floats, `SEL_F = 44` floats,
+//! `RLBalatro`'s observation (`OBS_SIZE = 8282` floats, `SEL_F = 44` floats,
 //! `HS_CTX = 32` ints).
 
 use std::cmp::Ordering;
@@ -31,7 +31,10 @@ const TAG_F: usize = 2;
 const HAND_TARGET_F: usize = 14;
 const BOUNTY_F: usize = 19;
 const TARGET_F: usize = N_JOKER_KEYS + 3;
-const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS;
+/// The round context: the last hand, the hands played and forbidden, the
+/// blinds, the vouchers, then the episode's best hand score so far,
+/// `ln(1 + best)`, which only `reward_best_score` writes (0 otherwise).
+const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
 /// The length of the selection observation: `RLBalatro`'s preview of the
 /// hand cards toggled into the selection.
 ///
@@ -84,7 +87,7 @@ pub const OBS_SIZE: usize = {
 	}
 	total
 };
-const _: () = assert!(OBS_SIZE == 8281);
+const _: () = assert!(OBS_SIZE == 8282);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayingZone {
@@ -389,7 +392,11 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 /// Writes the observation of `g` to the first [`OBS_SIZE`] floats of `out`.
 /// With `hide_face_down`, a card that lies face down in the hand or among the
 /// jokers shows only that it is there.
-pub(super) fn write_obs(g: &mut Game, hide_face_down: bool, out: &mut [f32]) {
+/// `best_score` is the episode's best hand score, written as the last float
+/// with `reward_best_score` and left at 0 without.
+pub(super) fn write_obs(
+	g: &mut Game, hide_face_down: bool, best_score: Option<f64>, out: &mut [f32],
+) {
 	g.update_derived();
 	out[..OBS_SIZE].fill(0.0);
 	let mut off = 0usize;
@@ -416,6 +423,9 @@ pub(super) fn write_obs(g: &mut Game, hide_face_down: bool, out: &mut [f32]) {
 	counts[7] = write_deck(g, &ox, &ox_open, &mut out[off..off + MAX_DECK * CARD_F]);
 	off += MAX_DECK * CARD_F;
 	write_tail(g, &mut counts, &mut out[off..OBS_SIZE]);
+	if let Some(best) = best_score {
+		out[OBS_SIZE - 1] = num::feat(best.max(0.0).ln_1p());
+	}
 }
 
 fn write_active_areas(
