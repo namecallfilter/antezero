@@ -134,6 +134,10 @@ class StartPool:
     def script(self, point_id):
         return self._p.script(int(point_id))
 
+    def deck_stats(self, point_id):
+        """Point `point_id`'s deck and round counters (`antezero_sim.StartPool.deck_stats`)."""
+        return self._p.deck_stats(int(point_id))
+
     def challenge(self, point_id):
         """The challenge of a point's run: always "" (no challenge), since this sim plays no challenge runs (the
         envs' set_challenge does nothing)."""
@@ -154,7 +158,7 @@ class BalatroEnv(gym.Env if gym else object):
         reward_win_log=False, endless_ante=0, reward_money=False, money_per_reward=15.0,
         reward_best_score=False, reward_skip_deferred=False, disable_softlocks=False,
         challenge=None, obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0,
+        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
     ):
         assert not (reward_best_score and reward_money), "reward_best_score and reward_money are exclusive"
         cid = challenge_id(challenge)
@@ -179,6 +183,7 @@ class BalatroEnv(gym.Env if gym else object):
             record=bool(record),
         )
         self._core.set_reward_best_score(bool(reward_best_score))
+        self._core.set_reward_deckfix(float(reward_deckfix))
         self._buf = np.zeros(self.obs_size, dtype=np.float32)
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
         self._mask = np.zeros(self.n_actions, dtype=np.uint8)
@@ -244,6 +249,14 @@ class BalatroEnv(gym.Env if gym else object):
     def script(self):
         return self._core.script()
 
+    def deck_stats(self):
+        """The game's deck and round counters (`antezero_sim.BalatroCoreEnv.deck_stats`)."""
+        return self._core.deck_stats()
+
+    def deck_entropy(self):
+        """The deck's card entropy (bits) now, and its lowest at a round start this episode."""
+        return self._core.deck_entropy()
+
     def close(self):
         self._core = None
 
@@ -257,7 +270,7 @@ class BalatroVecEnv:
         endless_ante=0, reward_money=False, money_per_reward=15.0, reward_best_score=False,
         reward_skip_deferred=False, threads=None, seed_start=0, disable_softlocks=False,
         challenge=None, obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0,
+        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
     ):
         cid = challenge_id(challenge)
         if cid or deck == "b_challenge":
@@ -282,6 +295,7 @@ class BalatroVecEnv:
             record=False,
         )
         self._core.set_reward_best_score(bool(reward_best_score))
+        self._core.set_reward_deckfix(float(reward_deckfix))
         self._obs = np.zeros((self.n, self.obs_size), dtype=np.float32)
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
@@ -361,7 +375,8 @@ def env_kwargs(cfg):
                 endless_ante=cfg["endless_ante"], disable_softlocks=cfg["disable_softlocks"],
                 obs_hide_face_down=cfg["obs_hide_face_down"], reward_win_log=cfg["win_log"],
                 reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
-                money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
+                money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score",
+                reward_deckfix=cfg.get("reward_deckfix", 0.0))
 
 
 def make_vec_env(cfg):

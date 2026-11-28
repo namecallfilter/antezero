@@ -74,6 +74,7 @@ class Logger:
         print(f"update {st['update']:5d}  steps {st['steps']:>12,}  games {st['games']:>9,}  {sps:6.0f} sps  "
               f"return {f('return', '.3f')}  ante {f('ante', '.2f')}  win {f('win', '.2%')}  blinds/g "
               f"{f('blinds', '.2f')}  money ${f('money', '.2f')}  best hand 10^{f('best_hand', '.3f')}  "
+              f"deck fixed {f('deck_bits', '.2f')} bits  "
               f"ent {m['ent']:.2f}  ent_coef {m['ent_coef']:.4f}  kl {m['kl']:.4f}"
               + (f"  starts: win {f('start_win', '.2%')} ante +{f('start_ante_gain', '.2f')}" if self.starts.on else ""),
               flush=True)

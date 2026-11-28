@@ -47,6 +47,11 @@ class Config:
     win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of 10
     reward_skip_deferred: bool = True # blinds: a skipped blind's +1 is paid when the next blind is beaten
     money_per_reward: float = 15.0    # money: dollars per unit of reward
+    # Deck fixing, on top of any reward_mode: at each round start, reward_deckfix per bit the deck's card entropy
+    # (rank + suit, Stone one category; standard deck log2 52 = 5.70) falls below its lowest this game. The lowest
+    # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
+    # but pays nothing until the deck is fixed further. Logged as deck_bits (bits fixed per game). 0 = off.
+    reward_deckfix: float = 0.0
 
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
@@ -140,6 +145,8 @@ class Config:
             raise SystemExit(f"config: {msg}")
         if self.reward_mode not in ("blinds", "best_score", "money"):
             bad("reward_mode: one of blinds, best_score, money")
+        if not (0 <= self.reward_deckfix < float("inf")):
+            bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
             bad("curriculum, all_white and all_stakes are exclusive")
         if self.all_decks and not self.curriculum:
