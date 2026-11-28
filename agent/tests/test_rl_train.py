@@ -113,3 +113,31 @@ def test_a_non_finite_observation_stops_the_run_with_a_dump(tmp_path, monkeypatc
     g = rec["games"]["3"]
     assert {"seed", "acts", "picks", "combo"} <= set(g) and len(g["acts"]) == len(g["picks"]) > 0
     assert (run / "ckpt.pt").read_bytes() == ck_before   # (resumed at update 2, died in update 4's rollout)
+
+
+def test_a_checkpoint_from_before_the_round_context_grew_resumes(tmp_path):
+    """A run saved when round_ctx had one column less (before best_score): its weights and optimizer state load with
+    a zero column, a resumed update steps, and the column stays zero while the feature is."""
+    args = [f"out_dir={tmp_path}", "name=old", *TINY, "start_frac=0"]
+    main([*args, f"total_steps={2 * 8 * 16}"])
+    p = tmp_path / "old" / "ckpt.pt"
+    ck = torch.load(p, weights_only=False)
+    full = ck["model"]["glob_ctx.weight"]
+    ck["model"]["glob_ctx.weight"] = full[:, :-1].clone()
+    cut = 0
+    for sd in ck["opt"]:
+        for st in sd["state"].values():
+            for k, v in st.items():
+                if torch.is_tensor(v) and v.shape == full.shape:
+                    st[k], cut = v[:, :-1].clone(), cut + 1
+    assert cut == 1
+    torch.save(ck, p)
+    from antezero_agent.env import BalatroEnv
+    model, _ = models.load(p, BalatroEnv().groups)
+    assert torch.equal(model.glob_ctx.weight[:, :-1], full[:, :-1]) and not model.glob_ctx.weight[:, -1].any()
+    main([*args, f"total_steps={3 * 8 * 16}"])
+    after = torch.load(p, weights_only=False)
+    assert after["state"]["update"] == 3 and after["model"]["glob_ctx.weight"].shape == full.shape
+    assert not after["model"]["glob_ctx.weight"][:, -1].any()
+    assert not torch.equal(after["model"]["glob_ctx.weight"][:, :-1], full[:, :-1])
+

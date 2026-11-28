@@ -1,6 +1,7 @@
 """The optimizer: Muon for the hidden matrices + Adam for the rest (or Adam alone), stepped as one."""
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from .. import speed as SP
 
@@ -27,8 +28,16 @@ class Optimizers:
         return [o.state_dict() for o in self.opts]
 
     def load_state_dict(self, d):
+        """State saved for a weight that has since gained input columns (Policy.load_state_dict) gets zero columns
+        too."""
         for o, s in zip(self.opts, d):
             o.load_state_dict(s)
+            for p, st in o.state.items():
+                if p.ndim != 2:
+                    continue
+                for k, v in st.items():
+                    if torch.is_tensor(v) and v.ndim == 2 and v.shape[0] == p.shape[0] and v.shape[1] < p.shape[1]:
+                        st[k] = F.pad(v, (0, p.shape[1] - v.shape[1]))
 
 
 def muon_params(model, cfg, emb_params=()):

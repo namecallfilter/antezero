@@ -174,6 +174,14 @@ class Policy(nn.Module):
         self.n_ctx = self.g["round_ctx"][2]
         self.glob_ctx = ZeroLinear(self.n_ctx, 2 * d)
 
+    def load_state_dict(self, state_dict, *args, **kwargs):
+        """Weights saved when the round context had fewer columns load too: glob_ctx's new input columns start at
+        zero, so the outputs are unchanged while those features are 0 (best_score outside reward_mode=best_score)."""
+        w = state_dict.get("glob_ctx.weight")
+        if w is not None and w.shape[1] < self.n_ctx:
+            state_dict = {**state_dict, "glob_ctx.weight": F.pad(w, (0, self.n_ctx - w.shape[1]))}
+        return super().load_state_dict(state_dict, *args, **kwargs)
+
     def part(self, x, name):
         """Observation group `name` of x as (B, rows, cols)."""
         off, r, c = self.g[name]
