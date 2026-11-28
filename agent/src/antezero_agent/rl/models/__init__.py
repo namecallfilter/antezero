@@ -1,0 +1,120 @@
+"""The networks: a registry by name (config `model`), building one for a run, and loading saved weights.
+
+A model takes the env's flattened observation (+ selection features) and implements
+`act(x, mask, spec_t, hctx_t, hctx_np, amp, pick_fn) -> (action, logp, value, picks, specs, pick masks)`,
+`evaluate_actions(x, mask, a, specs, picks, pick masks, amp, pick_fn) -> (logp, value, entropy sum)`,
+`forward(x) -> (logits, value)` and `pick_cards` (the card picker the compiled sites wrap).
+"""
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+
+from .. import speed as SP
+from ..paths import resolve
+from . import hand_select as HS
+from .policy import Policy, _hand_tables
+
+MODELS = {"policy": Policy}
+
+
+def model_config(cfg):
+    """What a checkpoint stores to rebuild its network (`load`)."""
+    return {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
+            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+
+
+def _make(mc, groups):
+    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"])
+
+
+def load(path, groups, dev="cpu"):
+    """A model from a model file ({"model": state dict, "config": model_config}) or a run directory."""
+    p = Path(path)
+    if p.is_dir():
+        p = p / "model.pt" if (p / "model.pt").exists() else p / "ckpt.pt"
+    ck = torch.load(p, map_location=dev, weights_only=True)
+    mc = ck["config"]
+    model = _make(mc, groups).to(dev)
+    model.load_state_dict(ck["model"])
+    return model, mc
+
+
+def copy_text_embeddings(model, path, dev):
+    """The embedding tables of `path` (text embeddings of the game's cards) copied into the model's."""
+    sd = torch.load(resolve(path), map_location=dev)
+    params = []
+    with torch.no_grad():
+        for n, m in model.named_modules():
+            if isinstance(m, nn.Embedding) and f"{n}.weight" in sd:
+                m.weight.copy_(sd[f"{n}.weight"])
+                params.append(m.weight)
+    print(f"embeddings from {path}: {len(params)} tables", flush=True)
+    return params
+
+
+@dataclass
+class Net:
+    """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables."""
+    model: nn.Module
+    pick_roll: object
+    pick_train: object
+    emb_params: list = field(default_factory=list)
+
+    def init_from(self, src, groups, dev):
+        """Weights from another run or model file (deck / stake embeddings zeroed if that one had none)."""
+        init, _ = load(src, groups, dev)
+        missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
+        assert all(k.startswith(("deck_emb", "stake_emb")) for k in missing), missing
+        with torch.no_grad():
+            for m in (self.model.deck_emb, self.model.stake_emb) if missing else ():
+                m.weight.zero_()
+        print(f"initialized from {src}", flush=True)
+
+    def probe(self, inputs, amp, opt):
+        """Run every compiled site once on the first observations (the RNG state is kept)."""
+        model, (x, mask, spec_t, hctx_t, hctx_np) = self.model, inputs
+        rng = torch.get_rng_state(), (torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
+        t0 = time.time()
+        try:
+            a, _, _, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll)
+            model(x)
+            model.train()
+            lp, v, ent = model.evaluate_actions(x, mask, a, sp, pk, pm, amp=amp, pick_fn=self.pick_train)
+            if not SP.is_off():
+                (lp.float().sum() + v.sum() + ent.float()).backward()
+        except Exception as ex:   # noqa: BLE001
+            SP.disable(f"probe: {type(ex).__name__}: {str(ex).strip()[:300]}")
+        opt.zero_grad()
+        model.eval()
+        torch.set_rng_state(rng[0])
+        if rng[1] is not None:
+            torch.cuda.set_rng_state_all(rng[1])
+        print(f"compile probe {time.time() - t0:.1f} s; {SP.summary()}", flush=True)
+
+
+def _compile(model, cfg, dev):
+    """compile=1: torch.compile'd forward / card picker sites (each falls back to eager if compiling fails)."""
+    model.len_buckets = cfg.len_buckets
+    model.len_round = cfg.len_round or (8 if cfg.len_buckets > 1 or cfg.compile else 1)
+    if not cfg.compile:
+        return model.pick_cards, model.pick_cards
+    if SP.toolchain_problem():
+        print(f"WARNING: compile=1: {SP.toolchain_problem()}; trying anyway", flush=True)
+    SP.COMPILE_MODE["mode"] = cfg.compile_mode
+    SP.configure()
+    _hand_tables(dev), HS._const(dev)
+    model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
+    return SP.CompiledSite("pick_roll", model.pick_cards), SP.CompiledSite("pick_train", model.pick_cards)
+
+
+def build(cfg, groups, dev):
+    """The run's network: built, compiled (compile=1) and given its initial text embeddings (embed_from)."""
+    if cfg.model not in MODELS:
+        raise SystemExit(f"config: model {cfg.model!r} is not one of {', '.join(MODELS)}")
+    model = _make(model_config(cfg), groups).to(dev)
+    pick_roll, pick_train = _compile(model, cfg, dev)
+    emb = copy_text_embeddings(model, cfg.embed_from, dev) if cfg.embed_from else []
+    return Net(model, pick_roll, pick_train, emb)

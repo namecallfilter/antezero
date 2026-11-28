@@ -1,0 +1,253 @@
+"""Training configuration: every setting with its default and what it does.
+
+Override on the command line as key=value (values are Python literals: 1, 0.5, "x", None; anything else is taken as
+a string), or from YAML files of key: value lines given before them:
+
+    az-rl-train name=az_0102
+    az-rl-train configs/baseline_1024x64.yaml name=az_0102 seed=1
+
+The older flags still work (L2DM/train/cloud/startup.sh uses them): `--name N`, `--preset run95` (d384 x 8, the
+run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `ppo.*` aliases below.
+"""
+import ast
+import dataclasses
+import sys
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from .paths import AGENT_ROOT
+
+
+@dataclass
+class Config:
+    # ---- run ---------------------------------------------------------------------------------------------------------
+    name: str = "run"                 # run directory: <out_dir>/<name> (config.json, log.csv, ckpt.pt, model.pt, ...)
+    out_dir: str = str(AGENT_ROOT / "runs")  # where run directories go
+    seed: int = 0                     # torch / numpy seed; also picks the block of game seeds (seed * 1e9 on)
+    resume: bool = True               # continue from <out_dir>/<name>/ckpt.pt when it exists
+    init_from: str = ""               # start from these weights (a model .pt, or a run name), with a fresh optimizer
+    save_every: int = 100             # updates between ckpt.pt saves
+    keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
+    total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
+    wandb: str = ""                   # Weights & Biases project ("" = off)
+    wandb_entity: str = ""            # W&B entity ("" = your default)
+
+    # ---- environment -------------------------------------------------------------------------------------------------
+    num_envs: int = 512               # games played in parallel
+    num_steps: int = 128              # steps per game per update (an update = num_envs * num_steps steps)
+    env_threads: int = 32             # Rust worker threads stepping the games
+    max_steps: int = 3000             # a game is truncated after this many steps
+    max_free_actions: int = 10        # consecutive joker moves allowed before one must be a real action
+    endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
+    disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
+    obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
+
+    # ---- reward ------------------------------------------------------------------------------------------------------
+    reward_mode: str = "blinds"       # blinds | best_score | money
+    win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of 10
+    reward_skip_deferred: bool = True # blinds: a skipped blind's +1 is paid when the next blind is beaten
+    money_per_reward: float = 15.0    # money: dollars per unit of reward
+
+    # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
+    deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
+    stake: int = 1                    # the stake (1 White .. 8 Gold) of every game (same)
+    challenge: str = "none"           # none | jokerless: every game is that challenge run
+    all_stakes: bool = True           # every game on a random (deck, stake): 15 decks x 8 stakes + Jokerless
+    stake_only: int = 8               # with all_stakes: only this stake (15 decks); 0: all stakes
+    stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck, no
+                                      # Jokerless); overrides stake_only
+    all_white: bool = False           # every game on a random deck (+ Jokerless) at White stake
+    curriculum: bool = False          # start at (deck, stake); a passed combo unlocks its deck's next stake and the
+                                      # next deck (at White stake)
+    all_decks: bool = False           # curriculum: every deck unlocked at White stake from the start
+    unlock_rate: float = 0.02         # curriculum: passed = recent win rate >= this over unlock_window games (0: a win)
+    unlock_window: int = 200          # curriculum: games in that window
+    curriculum_uniform: bool = False  # curriculum: unlocked combos uniformly (default: half the games on unpassed ones)
+
+    # ---- start pool (mid-run states of recorded games) ---------------------------------------------------------------
+    start_pool: str = "pools/human_gold_v2_ante6"   # pool directory (index.jsonl + recordings/), inside agent/
+    start_frac: float = 0.2           # share of games that start from a pool state (0: none)
+    start_filter: str = ""            # conditions on the states' tags, e.g. "ante>=3,jokers:j_baron"
+    start_ante_min: int = 0           # only states at ante >= this
+    start_ante_max: int = 99          # only states at ante <= this
+    start_reseed: bool = True         # re-derive the run's random streams from the game's seed (else: as recorded)
+
+    # ---- model -------------------------------------------------------------------------------------------------------
+    model: str = "policy"             # the network (models.MODELS)
+    d_model: int = 256                # token width
+    layers: int = 6                   # Transformer layers
+    heads: int = 8                    # attention heads
+    embed_from: str = "data/text_embeddings_256.pt"  # initial embedding tables (text embeddings of the cards;
+                                      # "": none). d_model=384 switches the default to the 384 file
+    embed_freeze_updates: int = 0     # keep those tables frozen for this many updates (-1: always; 0: trainable)
+
+    # ---- algorithm and optimizer -------------------------------------------------------------------------------------
+    algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
+    lr: float = 6e-4                  # peak learning rate
+    lr_schedule: str = "exp"          # exp: decays toward lr_floor over ~lr_decay_updates | linear: to 0 over the budget
+    lr_floor: float = 5e-5            # exp: the floor
+    lr_decay_updates: int = 800       # exp: within lr_floor of the floor after this many updates
+    optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
+    muon_wd: float = 0.05             # Muon weight decay
+    embed_adam: bool = True           # embedding tables in Adam, not Muon
+    target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
+    kl_start: int = 2000              # the controller acts from this update on
+    kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
+    kl_low: float = 0.75              # raise it while KL < kl_low * target
+    kl_step: float = 0.03             # by this fraction per update
+    kl_max_factor: float = 2.0        # up to this factor
+    kl_ema: float = 0.1               # EMA weight of the measured KL
+    gamma: float = 1.0                # discount
+    gae_lambda: float = 0.95          # GAE lambda
+    clip: float = 0.2                 # PPO ratio clip
+    epochs: int = 1                   # passes over each rollout
+    minibatch_size: int = 4096        # rows per optimizer step
+    microbatch_size: int = 2048       # rows per forward / backward (gradient accumulation; memory only)
+    ent_coef: float = 0.01            # entropy bonus (the start value when the entropy controller is on)
+    # Entropy controller (off at ent_target 0): from update ent_start on, ent_coef is adapted to hold an EMA of the
+    # policy entropy at ent_target, like SAC's automatic temperature: each update
+    # log(ent_coef) += ent_gain * (ent_target - ema) / ent_target, kept within [ent_coef_min, ent_coef_max].
+    # With the fixed bonus the entropy drifts up all run (0093: 0.74 at update 600, 1.04 at 10k), which also raises
+    # the KL per unit of learning rate, so the KL controller keeps cutting it.
+    ent_target: float = 0.0
+    ent_start: int = 1000
+    ent_gain: float = 0.02
+    ent_ema: float = 0.1
+    ent_coef_min: float = 1e-4
+    ent_coef_max: float = 0.05
+    vf_coef: float = 0.5              # value loss weight
+    max_grad_norm: float = 0.5        # gradient norm clip
+
+    # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
+    bf16: bool = True                 # bfloat16 autocast on GPU
+    compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
+    compile_mode: str = "default"     # torch.compile mode
+    len_buckets: int = 2              # pack rows into this many length buckets per forward (less padding)
+    len_round: int = 0                # round packed lengths up to a multiple of this (0: 8 when bucketing / compiling)
+    fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together
+    buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
+    pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
+
+    def check(self):
+        def bad(msg):
+            raise SystemExit(f"config: {msg}")
+        if self.reward_mode not in ("blinds", "best_score", "money"):
+            bad("reward_mode: one of blinds, best_score, money")
+        if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
+            bad("curriculum, all_white and all_stakes are exclusive")
+        if self.all_decks and not self.curriculum:
+            bad("all_decks needs curriculum=1")
+        if self.stakes and not self.all_stakes:
+            bad("stakes needs all_stakes=1")
+        if self.stakes and not all(p.strip().isdigit() and 1 <= int(p) <= 8 for p in self.stakes.split(",")):
+            bad("stakes: a comma list of 1..8")
+        if self.stake_only and not self.all_stakes:
+            bad("stake_only needs all_stakes=1")
+        if self.challenge != "none" and (self.curriculum or self.all_white or self.all_stakes):
+            bad("challenge: not with curriculum / all_white / all_stakes (they include Jokerless already)")
+        if self.minibatch_size > self.num_envs * self.num_steps:
+            bad("minibatch_size is larger than an update's batch (num_envs * num_steps)")
+        return self
+
+
+def _value(text, current):
+    try:
+        v = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        v = text
+    if isinstance(current, bool) and isinstance(v, str) and v.lower() in ("true", "false"):
+        v = v.lower() == "true"
+    elif isinstance(current, bool) and isinstance(v, int):
+        v = bool(v)
+    elif isinstance(current, float) and isinstance(v, int):
+        v = float(v)
+    if v is None and isinstance(current, str):
+        v = ""
+    elif isinstance(current, str) and not isinstance(v, str):
+        v = text  # e.g. stakes=1,2,3 (a tuple to literal_eval)
+    if type(v) is not type(current):
+        raise SystemExit(f"config: {text!r} is a {type(v).__name__}, expected {type(current).__name__}")
+    return v
+
+
+# Keys of the native trainer's config (and of older launch scripts) that mean the same here.
+_ALIASES = {
+    "model.d_model": "d_model",
+    "model.n_layers": "layers",
+    "model.n_heads": "heads",
+    "ppo.total_steps": "total_steps",
+    "ppo.num_envs": "num_envs",
+    "ppo.num_steps": "num_steps",
+    "ppo.minibatch_size": "minibatch_size",
+}
+_EMBED_256 = "data/text_embeddings_256.pt"
+_EMBED_384 = "data/text_embeddings_384_v2.pt"
+
+
+def _preset_run95(cfg):
+    """The run95 / 0098 recipe: d384 x 8, its text embeddings, face-down cards hidden."""
+    cfg.d_model, cfg.layers, cfg.heads = 384, 8, 12
+    cfg.embed_from = _EMBED_384
+    cfg.microbatch_size = 4096
+    cfg.obs_hide_face_down = True
+    cfg.keep_ckpt_every = 500
+    cfg.total_steps = 1_310_720_000
+
+
+PRESETS = {"run95": _preset_run95, "0095": _preset_run95, "0098": _preset_run95}
+
+
+def parse(argv=None):
+    """Config from YAML files and key=value overrides (argv, default sys.argv[1:]), plus the older flags."""
+    cfg = Config()
+    names = {f.name for f in fields(Config)}
+
+    def set_(k, raw):
+        k = _ALIASES.get(k, k)
+        if k in ("grad_accum", "ppo.grad_accum"):
+            cfg.microbatch_size = max(1, cfg.minibatch_size // max(1, int(raw)))
+            return
+        if k not in names:
+            raise SystemExit(f"config: unknown key {k!r}")
+        setattr(cfg, k, _value(raw, getattr(cfg, k)))
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--name", "-n") and i + 1 < len(args):
+            cfg.name = args[i + 1]
+            i += 2
+        elif a == "--preset" and i + 1 < len(args):
+            if args[i + 1] in PRESETS:
+                PRESETS[args[i + 1]](cfg)
+            i += 2
+        elif a == "--resume":
+            # (a path after it is the native trainer's; this trainer resumes from <out_dir>/<name>/ckpt.pt)
+            cfg.resume = True
+            i += 2 if i + 1 < len(args) and "=" not in args[i + 1] and not args[i + 1].startswith("-") else 1
+        elif a == "--set" and i + 1 < len(args):
+            i += 1
+            while i < len(args) and not args[i].startswith("-"):
+                if "=" in args[i]:
+                    k, v = args[i].split("=", 1)
+                    set_(k.lstrip("-").replace("-", "_"), v)
+                i += 1
+        elif "=" in a:
+            k, v = a.split("=", 1)
+            set_(k.lstrip("-").replace("-", "_"), v)
+            i += 1
+        elif a.endswith((".yaml", ".yml")):
+            import yaml
+            for k, v in (yaml.safe_load(Path(a).read_text()) or {}).items():
+                set_(k, repr(v) if not isinstance(v, str) else v)
+            i += 1
+        else:
+            raise SystemExit(f"config: expected key=value or a .yaml file, got {a!r}")
+    if cfg.d_model == 384 and cfg.embed_from == _EMBED_256:
+        cfg.embed_from = _EMBED_384
+    return cfg.check()
+
+
+def as_dict(cfg):
+    return dataclasses.asdict(cfg)

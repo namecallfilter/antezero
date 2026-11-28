@@ -1,0 +1,103 @@
+"""Per-game bookkeeping: the totals of the games in progress, their actions (to replay one), and the best won game
+of each deck (best/<deck>.bal)."""
+import json
+from collections import deque
+
+import numpy as np
+
+from ..env import BalatroEnv, env_kwargs
+
+
+class GameStats:
+    """Per-env totals of the game in progress, and the last 2000 finished games."""
+
+    def __init__(self, E):
+        self.ret, self.blinds, self.money, self.best = (np.zeros(E) for _ in range(4))
+        self.recent, self.recent_starts = deque(maxlen=2000), deque(maxlen=2000)
+        self.best_score = 0.0
+
+    def step(self, r, info):
+        self.ret += r
+        self.blinds += info["blinds"]
+        self.money += info["earned"]
+        np.maximum(self.best, info["hand_score"], out=self.best)
+
+    def game_over(self, i, info, start_ante, endless_ante):
+        won, ante, score = bool(info["won"][i]), int(info["ante"][i]), float(info["score"][i])
+        if start_ante is not None:
+            self.recent_starts.append({"win": won, "blinds": self.blinds[i], "ante": ante,
+                                       "ante_gain": ante - start_ante, "return": self.ret[i]})
+        else:
+            self.recent.append({"return": self.ret[i], "ante": ante, "win": won, "blinds": self.blinds[i],
+                                "game_steps": info["steps"][i], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
+                                "win_endless": won and endless_ante > 8 and ante > endless_ante,
+                                "money": self.money[i], "best_hand": np.log10(max(1.0, self.best[i]))})
+            if won:
+                self.best_score = max(self.best_score, score)
+        self.ret[i] = self.blinds[i] = self.money[i] = self.best[i] = 0
+
+    def row(self):
+        def means(q, prefix=""):
+            keys = q[0].keys() if q else ()
+            return {prefix + k: float(np.nanmean([g[k] for g in q])) if any(not np.isnan(g[k]) for g in q) else np.nan
+                    for k in keys}
+        out = means(self.recent)
+        if self.recent_starts:
+            n = len(self.recent_starts)
+            out["start_share"] = n / (n + len(self.recent))
+            out.update(means(self.recent_starts, "start_"))
+        return out
+
+
+class GameRecords:
+    """The seed and the actions (with card picks) of each env's game in progress."""
+
+    def __init__(self, env, max_steps):
+        E = env.n
+        self.seed = np.arange(env.next_seed - E, env.next_seed, dtype=np.uint64)
+        self.acts = np.zeros((E, max_steps + 16), np.int16)
+        self.picks = np.full((E, max_steps + 16, 5), -1, np.int8)
+        self.len = np.zeros(E, np.int64)
+        self._rows = np.arange(E)
+
+    def step(self, a_np, pk_np):
+        k = np.minimum(self.len, self.acts.shape[1] - 1)
+        self.acts[self._rows, k], self.picks[self._rows, k] = a_np, pk_np
+        self.len += 1
+
+    def game_over(self, i, next_seed):
+        self.seed[i], self.len[i] = next_seed, 0
+
+    def game(self, i):
+        """Env i's game so far: {"seed", "acts", "picks"} (for the non-finite observation dumps)."""
+        n = self.len[i]
+        return {"seed": int(self.seed[i]), "acts": self.acts[i, :n].tolist(), "picks": self.picks[i, :n].tolist()}
+
+
+class BestGames:
+    """The best won game of each deck (highest stake, then score), replayed and written as best/<deck>.bal."""
+
+    def __init__(self, run_dir, cfgd, resume):
+        self.run, self.cfgd = run_dir, cfgd
+        self.challenge = None if cfgd["challenge"] == "none" else cfgd["challenge"]
+        self.best = json.load(open(run_dir / "best.json")) if resume and (run_dir / "best.json").exists() else {}
+        (run_dir / "best").mkdir(exist_ok=True)
+
+    def won(self, i, combo, score, records, update):
+        """Env i won a new run of `combo` (deck, stake) with this score: keep it if it beats the deck's best."""
+        prev = self.best.get(combo[0])
+        if prev is None or (combo[1], float(score)) > (prev["stake"], prev["score"]):
+            self._save(i, combo, score, records, update)
+
+    def _save(self, i, c, score, rec, update):
+        d, s = c
+        e = BalatroEnv(deck="b_challenge" if d == "jokerless" else d, stake=s, record=True,
+                       challenge="jokerless" if d == "jokerless" else self.challenge, **env_kwargs(self.cfgd))
+        e.reset(seed=int(rec.seed[i]))
+        for a_, pk in zip(rec.acts[i, :rec.len[i]], rec.picks[i, :rec.len[i]]):
+            *_, inf = e.step((int(a_), [int(q) for q in pk if q >= 0]))
+        if inf.get("won"):
+            (self.run / "best" / f"{d}.bal").write_text(e.script())
+            self.best[d] = {"stake": int(s), "score": float(score), "seed": int(rec.seed[i]), "update": update}
+            json.dump(self.best, open(self.run / "best.json", "w"), indent=1)
+        e.close()

@@ -7,6 +7,7 @@ dependencies = [
     "antezero-sim",
     "numpy>=2.0",
     "torch>=2.9",
+    "wandb>=0.19",
 ]
 
 [project.optional-dependencies]
@@ -15,6 +16,7 @@ game = ["antezero-bridge"]
 
 [project.scripts]
 az-train = "antezero_agent.train:main"
+az-rl-train = "antezero_agent.rl.train:main"
 az-eval = "antezero_agent.eval:main"
 
 [build-system]

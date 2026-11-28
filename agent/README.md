@@ -42,6 +42,26 @@ uv run python -m antezero_agent.bot --install CKPT                 # the in-game
 uv run --with pytest pytest agent/tests -q
 ```
 
+`antezero_agent.rl` is RLBalatro's training recipe: its lean-actions environment, ported
+natively as `antezero_sim.BalatroCoreVecEnv`, its policy, and PPO. It is configured by YAML
+files and `key=value` overrides of `rl/config.py` (every setting is documented there):
+
+```
+az-rl-train --preset run95 --name az_run95_d384_l8              # the run95 recipe (d384 x 8)
+az-rl-train name=smoke num_envs=16 num_steps=16 compile=0 bf16=0 total_steps=768
+```
+
+Its parts:
+
+- `rl/train.py`, the loop;
+- `rl/collector.py`, the rollout;
+- `rl/algorithms/`, PPO with its optimizer, schedules and controllers; a new variant is a class registered by name (`algo=`);
+- `rl/models/`, the networks, by name (`model=`);
+- `rl/env.py` and `rl/curriculum.py`, the envs and which game each plays next;
+- `rl/logging/`, log.csv, W&B and the interval tables;
+- `rl/checkpoint.py`, the run directory, resume and stopping;
+- `rl/human_pool.py` and `rl/clean_recording.py`, start pools built from recorded games.
+
 `play_real` and `bot` need the real-game stack (`uv sync --extra game` when the agent
 is installed on its own; the uv workspace has it).
 
