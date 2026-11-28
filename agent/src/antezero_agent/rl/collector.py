@@ -18,7 +18,6 @@ class Collector:
             # observations are written by the envs straight into pinned memory, then copied to the GPU in one go
             self.obs_pin = torch.zeros(env.obs_buffer.shape, dtype=torch.float32, pin_memory=True)
             env._obs = self.obs_pin.numpy()
-        self.nonfinite = {"steps": 0, "dumped": 0}
         self.records = None
         self.prev_round = np.zeros(env.n, np.int32)
 
@@ -35,31 +34,29 @@ class Collector:
         """The observations after the last rollout step (the value bootstrap)."""
         return self.inputs[0]
 
-    def _scrub_obs(self, state):
-        """Replace inf/NaN observation features (a CUDA assert in sampling otherwise ends the run); dump the first few."""
+    def _check_obs(self, state):
+        """Stop on inf/NaN observation features, after dumping the games that show them (seed, combo, actions, picks,
+        columns, values) to nonfinite_obs.jsonl. No checkpoint is saved, so the last ckpt.pt stays the resume point."""
         buf = self.env.obs_buffer
         if np.isfinite(buf).all():
             return
         bad = ~np.isfinite(buf)
-        nf = self.nonfinite
-        nf["steps"] += 1
-        if nf["dumped"] < 5:
-            nf["dumped"] += 1
-            rows = np.flatnonzero(bad.any(1))
-            rec = {"update": state.update, "steps": state.steps, "envs": rows.tolist(),
-                   "cols": {int(i): np.flatnonzero(bad[i]).tolist() for i in rows},
-                   "vals": {int(i): [str(v) for v in buf[i][bad[i]]] for i in rows}}
-            if self.records is not None:
-                rec["games"] = {int(i): {**self.records.game(i), "combo": list(map(str, self.plan.combos.cur[i]))}
-                                for i in rows}
-            with open(self.run / "nonfinite_obs.jsonl", "a") as f:
-                f.write(json.dumps(rec) + "\n")
-            print(f"WARNING: non-finite observation features at update {state.update}: "
-                  f"{ {int(i): rec['cols'][int(i)] for i in rows[:4]} } (dumped to nonfinite_obs.jsonl)", flush=True)
-        np.nan_to_num(buf, copy=False, nan=0.0, posinf=1e30, neginf=-1e30)
+        rows = np.flatnonzero(bad.any(1))
+        rec = {"update": state.update, "steps": state.steps, "envs": rows.tolist(),
+               "cols": {int(i): np.flatnonzero(bad[i]).tolist() for i in rows},
+               "vals": {int(i): [str(v) for v in buf[i][bad[i]]] for i in rows}}
+        if self.records is not None:
+            rec["games"] = {int(i): {**self.records.game(i), "combo": list(map(str, self.plan.combos.cur[i]))}
+                            for i in rows}
+        path = self.run / "nonfinite_obs.jsonl"
+        with open(path, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        raise RuntimeError(f"non-finite observation features in the rollout after update {state.update}: env {int(rows[0])} columns "
+                           f"{rec['cols'][int(rows[0])][:8]}" + (f" (and {len(rows) - 1} more envs)" if len(rows) > 1
+                                                                  else "") + f"; the games are dumped to {path}")
 
     def _inputs(self, o, info, state):
-        self._scrub_obs(state)
+        self._check_obs(state)
         dev, env = self.dev, self.env
         b = (self.obs_pin if self.obs_pin is not None else torch.from_numpy(env.obs_buffer)).to(dev)
         return (torch.cat([b, torch.from_numpy(o["selection"]).to(dev)], 1), torch.from_numpy(info["action_mask"]).to(dev),

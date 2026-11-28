@@ -19,14 +19,6 @@ N_CENTER, N_BLIND, N_TAG = 300, 31, 25
 _HAND_TABLES = {}
 
 
-def _finite_or_uniform(lp, allow):
-    """Log-probs with any row holding inf/NaN replaced by uniform over the allowed entries (no host sync): a NaN row
-    would trip multinomial's device assert and end the run."""
-    bad = ~torch.isfinite(lp).all(-1, keepdim=True)
-    uni = (-torch.log(allow.sum(-1, keepdim=True).clamp(min=1).float())).expand_as(lp).masked_fill(~allow, -1e9)
-    return torch.where(bad, uni, lp)
-
-
 def _hand_tables(dev):
     t = _HAND_TABLES.get(dev)
     if t is not None:
@@ -449,7 +441,7 @@ class Policy(nn.Module):
             allow[:, MAX_HAND] |= done | ~allow[:, :MAX_HAND].any(1)
             if record:
                 rec.append(HS.pack_allow(allow))
-            lp_all = _finite_or_uniform(F.log_softmax(lg.masked_fill(~allow, -1e9), -1), allow)
+            lp_all = F.log_softmax(lg.masked_fill(~allow, -1e9), -1)
             probs = lp_all.exp()
             c = torch.multinomial(probs, 1, True).squeeze(1)
             live = ~done
@@ -476,7 +468,6 @@ class Policy(nn.Module):
             out = self(x, extra=True)
             logits, v = out[0], out[1]
             lp_a, _ = self.action_dist(logits, out[3], mask)
-        lp_a = _finite_or_uniform(lp_a, mask)
         a = torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
         lp = lp_a.gather(1, a[:, None]).squeeze(1)
         vi = self.sel_vmap[a]

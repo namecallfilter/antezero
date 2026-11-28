@@ -75,3 +75,33 @@ def test_the_defaults_name_files_that_exist():
     assert cfg.len_buckets == 4
     assert resolve(cfg.embed_from).exists() and resolve(cfg.start_pool).exists()
     assert resolve(parse(["d_model=384"]).embed_from).name == "text_embeddings_384_v2.pt"
+
+
+def test_a_non_finite_observation_stops_the_run_with_a_dump(tmp_path, monkeypatch):
+    """No fallback: an inf/NaN observation feature raises, after writing the game to nonfinite_obs.jsonl, and no
+    checkpoint is written after it (the last good ckpt.pt stays the resume point)."""
+    import numpy as np
+
+    from antezero_agent.rl import env as env_mod
+    args = [f"out_dir={tmp_path}", "name=nf", *TINY, "start_frac=0", f"total_steps={10 * 8 * 16}"]
+    main([*args[:-1], f"total_steps={2 * 8 * 16}"])   # a good checkpoint at update 2
+    run = tmp_path / "nf"
+    ck_before = (run / "ckpt.pt").read_bytes()
+    step, calls = env_mod.BalatroVecEnv.step, {"n": 0}
+
+    def bad_step(self, *a, **k):
+        out = step(self, *a, **k)
+        calls["n"] += 1
+        if calls["n"] == 20:   # in update 4's rollout (after update 3)
+            self.obs_buffer[3, 8206] = np.inf
+            self.obs_buffer[5, 10] = np.nan
+        return out
+    monkeypatch.setattr(env_mod.BalatroVecEnv, "step", bad_step)
+    with pytest.raises(RuntimeError, match=r"non-finite observation features in the rollout after update 3: env 3 columns \[8206\]"):
+        main(args)
+    rec = json.loads((run / "nonfinite_obs.jsonl").read_text().splitlines()[-1])
+    assert rec["update"] == 3 and rec["envs"] == [3, 5]
+    assert rec["cols"] == {"3": [8206], "5": [10]} and rec["vals"] == {"3": ["inf"], "5": ["nan"]}
+    g = rec["games"]["3"]
+    assert {"seed", "acts", "picks", "combo"} <= set(g) and len(g["acts"]) == len(g["picks"]) > 0
+    assert (run / "ckpt.pt").read_bytes() == ck_before   # (resumed at update 2, died in update 4's rollout)
