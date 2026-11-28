@@ -47,7 +47,9 @@ class Config:
 
     # ---- reward ------------------------------------------------------------------------------------------------------
     reward_mode: str = "blinds"       # blinds | best_score | money
-    win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of 10
+    reward_blind: float = 1.0         # blinds: reward per blind beaten
+    reward_win: float = 10.0          # blinds / money: reward for winning when win_log=False
+    win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of reward_win
     reward_skip_deferred: bool = True # blinds: a skipped blind's +1 is paid when the next blind is beaten
     money_per_reward: float = 15.0    # money: dollars per unit of reward
     # Deck fixing, on top of any reward_mode: at each round start, reward_deckfix per bit the deck's card entropy
