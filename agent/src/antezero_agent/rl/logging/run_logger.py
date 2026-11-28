@@ -16,10 +16,24 @@ def _fmt(v):
     return v
 
 
+def _drop_rows_after(path, update):
+    """Rewrite log.csv without its rows past `update` (none: the file is left as it is)."""
+    rows = list(csv.reader(open(path, newline="")))
+    i = rows[0].index("update")
+    keep = [rows[0]] + [r for r in rows[1:] if r and int(float(r[i])) <= update]
+    if len(keep) < len(rows):
+        with open(path, "w", newline="") as f:
+            csv.writer(f).writerows(keep)
+        print(f"log.csv: dropped {len(rows) - len(keep)} rows past update {update} (logged after the last "
+              f"checkpoint)", flush=True)
+
+
 class RunLogger:
     """log.csv (+ W&B) rows of named values, and the interval tables written at each checkpoint."""
 
-    def __init__(self, run_dir, cfg_dict, opt, resume):
+    def __init__(self, run_dir, cfg_dict, opt, resume, update=0):
+        """`update`: the update the run resumes from; rows past it (logged after the last checkpoint, before a
+        crash) are dropped, since the resumed run logs those updates again."""
         self.run = run_dir
         self.cfg = cfg_dict
         self.cols = None
@@ -28,6 +42,7 @@ class RunLogger:
         self.new = not (has_log and has_ckpt and resume)
         if not self.new:
             self.cols = open(run_dir / "log.csv").readline().strip().split(",")
+            _drop_rows_after(run_dir / "log.csv", update)
         self.logf = open(run_dir / "log.csv", "w" if self.new else "a", newline="")
         self.log = csv.writer(self.logf)
         self.wb = None

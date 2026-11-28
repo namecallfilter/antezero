@@ -44,7 +44,7 @@ class Logger:
 
     def __init__(self, run_dir, cfg, cfgd, opt, trackers, combos, starts, best, st):
         self.cfg, self.tr, self.combos, self.starts, self.best = cfg, trackers, combos, starts, best
-        self.out = RunLogger(run_dir, cfgd, opt, cfg.resume)
+        self.out = RunLogger(run_dir, cfgd, opt, cfg.resume, st["update"])
         self.t_start, self.s_start, self.games_at_save = time.time(), st["steps"], st["games"]
         c = cfg
         if c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)

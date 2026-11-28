@@ -32,6 +32,13 @@ def test_tiny_run_trains_saves_and_resumes(tmp_path):
     assert ck["state"]["update"] == 2 and ck["config"]["arch"] == "policy"
     main([*args, f"total_steps={3 * 8 * 16}"])   # resumes at update 2
     assert [r["update"] for r in rows(run)] == ["1", "2", "3"]
+    # a crash after a logged update but before its checkpoint: that row is dropped and logged again on resume
+    ck3 = torch.load(run / "ckpt.pt", weights_only=False)
+    assert ck3["state"]["update"] == 3
+    log = (run / "log.csv").read_text()
+    (run / "log.csv").write_text(log + log.splitlines()[-1].replace("3,", "4,", 1) + "\n")
+    main([*args, f"total_steps={4 * 8 * 16}"])   # resumes at update 3
+    assert [r["update"] for r in rows(run)] == ["1", "2", "3", "4"]
 
 
 def test_a_stop_file_ends_the_run_with_a_checkpoint(tmp_path):
