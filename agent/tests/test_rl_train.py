@@ -58,3 +58,11 @@ def test_the_older_flags_still_parse():
                  "agent/runs/r/last.pt"])
     assert (cfg.name, cfg.d_model, cfg.layers, cfg.num_envs, cfg.resume) == ("r", 384, 4, 256, True)
     assert cfg.embed_from.endswith("384_v2.pt")
+
+
+def test_the_defaults_name_files_that_exist():
+    from antezero_agent.rl.paths import resolve
+    cfg = parse([])
+    assert cfg.len_buckets == 4
+    assert resolve(cfg.embed_from).exists() and resolve(cfg.start_pool).exists()
+    assert resolve(parse(["d_model=384"]).embed_from).name == "text_embeddings_384_v2.pt"

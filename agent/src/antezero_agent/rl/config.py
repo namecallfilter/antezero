@@ -84,7 +84,7 @@ class Config:
     d_model: int = 256                # token width
     layers: int = 6                   # Transformer layers
     heads: int = 8                    # attention heads
-    embed_from: str = "data/text_embeddings_256.pt"  # initial embedding tables (text embeddings of the cards;
+    embed_from: str = "data/text_embeddings_256_v2.pt"  # initial embedding tables (text embeddings of the cards;
                                       # "": none). d_model=384 switches the default to the 384 file
     embed_freeze_updates: int = 0     # keep those tables frozen for this many updates (-1: always; 0: trainable)
 
@@ -129,7 +129,7 @@ class Config:
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
     compile_mode: str = "default"     # torch.compile mode
-    len_buckets: int = 2              # pack rows into this many length buckets per forward (less padding)
+    len_buckets: int = 4              # pack rows into this many length buckets per forward (less padding)
     len_round: int = 0                # round packed lengths up to a multiple of this (0: 8 when bucketing / compiling)
     fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
@@ -234,7 +234,7 @@ _ALIASES = {
     "ppo.num_steps": "num_steps",
     "ppo.minibatch_size": "minibatch_size",
 }
-_EMBED_256 = "data/text_embeddings_256.pt"
+_EMBED_256 = "data/text_embeddings_256_v2.pt"
 _EMBED_384 = "data/text_embeddings_384_v2.pt"
 
 
