@@ -415,6 +415,29 @@ fn a_huge_last_hand_shows_a_finite_log_share_of_the_blind() {
 }
 
 #[test]
+fn an_infinite_last_hand_shows_finite_round_features() {
+	let (seen, chips) = blind_share_seen(f64::INFINITY);
+	let want = num::feat(f64::MAX.ln() - chips.ln());
+	assert!((seen - want).abs() < 1e-3, "{seen} vs {want}");
+	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	game.history.last_hand_played = Some(HandType::Pair);
+	game.run.last_hand_score = f64::INFINITY;
+	game.run.last_hand_chips = f64::INFINITY;
+	game.run.last_hand_mult = f64::NAN;
+	let mut env = env_at(game, BalConfig::default());
+	let off = group_offset("round_ctx");
+	let obs = see(&mut env).obs;
+	assert!(
+		obs[off..off + 4].iter().all(|x| x.is_finite()),
+		"{:?}",
+		&obs[off..off + 4]
+	);
+	assert_eq!(obs[off + 2], 0.0);
+}
+
+#[test]
 fn a_hand_below_the_blind_shows_a_negative_log_share() {
 	let (seen, chips) = blind_share_seen(10.0);
 	assert!(seen < 0.0, "{seen}");

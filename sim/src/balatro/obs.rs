@@ -347,12 +347,23 @@ fn write_scalars(g: &Game, s: &mut [f32]) {
 	s[47] = num::feat(g.blind.mult);
 }
 
+/// `x` clamped to `[0, f64::MAX]`, NaN as 0.
+fn finite(x: f64) -> f64 {
+	if x.is_nan() {
+		0.0
+	} else {
+		x.clamp(0.0, f64::MAX)
+	}
+}
+
 fn write_round_ctx(g: &Game, p: &mut [f32]) {
 	if let Some(lh) = g.history.last_hand_played {
-		let score = g.run.last_hand_score.floor();
-		p[0] = num::feat(score.max(0.0).ln_1p());
-		p[1] = num::feat(g.run.last_hand_chips.max(0.0).ln_1p());
-		p[2] = num::feat(g.run.last_hand_mult.max(0.0).ln_1p());
+		// A score past f64 is infinite (the game's "naneinf"); it shows as the
+		// largest f64, so the log features stay finite (ln(f64::MAX) = 709.8).
+		let score = finite(g.run.last_hand_score.floor());
+		p[0] = num::feat(score.ln_1p());
+		p[1] = num::feat(finite(g.run.last_hand_chips).ln_1p());
+		p[2] = num::feat(finite(g.run.last_hand_mult).ln_1p());
 		let den = if g.blind.chips > 0.0 {
 			g.blind.chips
 		} else {
@@ -363,7 +374,7 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 		// negative below it. (The plain ratio overflowed f32 to inf in endless
 		// games, which ended training runs with a CUDA assert in sampling.)
 		if den > 0.0 {
-			p[3] = num::feat((score.max(0.0) + 1.0).ln() - den.ln());
+			p[3] = num::feat((score + 1.0).ln() - finite(den).ln());
 		}
 		p[4 + lh as usize] = 1.0;
 	}
