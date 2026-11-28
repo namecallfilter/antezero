@@ -4,6 +4,7 @@
 //! environment itself, episodes that start from recorded games, and its
 //! observation of 8282 floats.
 
+mod deckfix;
 mod hand_eval;
 mod ids;
 mod obs;
@@ -12,6 +13,7 @@ mod script;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+pub use self::deckfix::{DeckMetrics, deck_metrics};
 use self::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, core_ctx, core_rule, sel_ctx, sel_eval};
 pub use self::hand_eval::{HS_CTX, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
@@ -209,6 +211,14 @@ pub struct BalConfig {
 	/// episode's own start. Replaces the blind, win, loss partial credit and
 	/// money rewards. Exclusive with `reward_money`.
 	pub reward_best_score: bool,
+	/// The deck-fixing reward per bit, on top of the other rewards: at each
+	/// round start (the first hand drawn), the fall of the deck's card
+	/// entropy ([`DeckMetrics::idol_entropy`]) below its lowest this episode
+	/// is paid times this, and the lowest moves down. The lowest starts at
+	/// the deck the episode began with, a start point's included, so adding
+	/// cards back costs nothing but pays nothing again until the deck is
+	/// fixed further than before. 0 turns it off.
+	pub reward_deckfix: f32,
 	/// Pay this times the share of the blind's chips that a played hand
 	/// scores, unless the hand beats the blind.
 	pub reward_chips: f32,
@@ -277,6 +287,7 @@ impl Default for BalConfig {
 			reward_money: false,
 			money_per_reward: 15.0,
 			reward_best_score: false,
+			reward_deckfix: 0.0,
 			reward_chips: 0.0,
 			reward_blue_seal: 0.0,
 			reward_skip_deferred: false,
@@ -344,6 +355,15 @@ pub struct BalStepInfo {
 	pub hs_declared: i32,
 	/// The score of the hand the step played; 0 if it played none.
 	pub hand_score: f64,
+	/// The bits of card entropy by which the deck fell below the episode's
+	/// lowest at a round start this step, paid or not; 0 otherwise.
+	pub deck_drop: f32,
+	/// A round started this step (its first hand was drawn), and
+	/// `deck_metrics` holds the deck at that point.
+	pub round_start: u8,
+	/// At a round start, the deck's rank, suit and card entropy and its
+	/// unreachable cards ([`DeckMetrics`]); 0 on any other step.
+	pub deck_metrics: [f32; 4],
 }
 
 /// One environment: a game, and the rewards and the episode around it.
@@ -355,6 +375,10 @@ pub struct BalEnv {
 	win_score: f64,
 	/// The episode's best hand score so far (`reward_best_score`).
 	best_score: f64,
+	/// The deck's lowest card entropy at a round start this episode (from its
+	/// deck at reset), and the round it was last measured at.
+	deck_ent_min: f64,
+	deck_round: i32,
 	joker_ordered_in_phase: bool,
 	skips_pending: i32,
 	blue_seals: i32,
@@ -444,6 +468,8 @@ impl BalEnv {
 			endless: false,
 			win_score: 0.0,
 			best_score: 0.0,
+			deck_ent_min: 0.0,
+			deck_round: -1,
 			joker_ordered_in_phase: false,
 			skips_pending: 0,
 			blue_seals: 0,
@@ -513,6 +539,12 @@ impl BalEnv {
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
 		self.show_forced_cards();
+		self.deck_ent_min = deck_metrics(&self.g).idol_entropy;
+		self.deck_round = if self.g.flow.state == State::SelectingHand {
+			self.g.run.round
+		} else {
+			-1
+		};
 		self.refresh_core();
 	}
 
@@ -524,6 +556,26 @@ impl BalEnv {
 	pub fn set_deck(&mut self, back: Back, stake: Stake) {
 		self.cfg.back = back;
 		self.cfg.stake = stake;
+	}
+
+	/// Sets [`BalConfig::reward_deckfix`] for later steps.
+	///
+	/// # Errors
+	///
+	/// Fails, and changes nothing, for a negative or non-finite reward.
+	pub fn set_reward_deckfix(&mut self, per_bit: f32) -> Result<(), &'static str> {
+		if !(per_bit.is_finite() && per_bit >= 0.0) {
+			return Err("reward_deckfix must be finite and >= 0");
+		}
+		self.cfg.reward_deckfix = per_bit;
+		Ok(())
+	}
+
+	/// The deck's card entropy now, and its lowest at a round start this
+	/// episode (see [`BalConfig::reward_deckfix`]).
+	#[must_use]
+	pub fn deck_entropy(&self) -> (f64, f64) {
+		(deck_metrics(&self.g).idol_entropy, self.deck_ent_min)
 	}
 
 	/// Sets [`BalConfig::reward_best_score`] for later steps.
@@ -571,6 +623,35 @@ impl BalEnv {
 	#[must_use]
 	pub fn game(&self) -> &Game {
 		&self.g
+	}
+
+	/// At a round start (the first hand drawn), writes the deck's metrics to
+	/// `info` and pays [`BalConfig::reward_deckfix`] per bit its card entropy
+	/// fell below the episode's lowest, which then moves down.
+	fn deckfix_round_start(&mut self, info: &mut BalStepInfo) {
+		if info.terminated != 0
+			|| self.g.flow.state != State::SelectingHand
+			|| self.g.run.round == self.deck_round
+		{
+			return;
+		}
+		self.deck_round = self.g.run.round;
+		let m = deck_metrics(&self.g);
+		info.round_start = 1;
+		info.deck_metrics = [
+			num::feat(m.rank_entropy),
+			num::feat(m.suit_entropy),
+			num::feat(m.idol_entropy),
+			num::feat(m.unreachable),
+		];
+		if m.idol_entropy < self.deck_ent_min - 1e-9 {
+			let drop = num::feat(self.deck_ent_min - m.idol_entropy);
+			info.deck_drop = drop;
+			if self.cfg.reward_deckfix != 0.0 {
+				info.reward += self.cfg.reward_deckfix * drop;
+			}
+			self.deck_ent_min = m.idol_entropy;
+		}
 	}
 
 	fn count_blue_seals(&self) -> i32 {
@@ -1413,6 +1494,7 @@ impl BalEnv {
 		if self.cfg.reward_money {
 			info.reward += info.earned / self.cfg.money_per_reward;
 		}
+		self.deckfix_round_start(info);
 		info.ante = self.g.run.ante;
 		info.round = self.g.run.round;
 		#[expect(
