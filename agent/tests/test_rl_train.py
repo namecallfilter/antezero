@@ -58,6 +58,8 @@ def test_the_older_flags_still_parse():
                  "agent/runs/r/last.pt"])
     assert (cfg.name, cfg.d_model, cfg.layers, cfg.num_envs, cfg.resume) == ("r", 384, 4, 256, True)
     assert cfg.embed_from.endswith("384_v2.pt")
+    with pytest.raises(SystemExit):   # a misspelt preset is an error, not the defaults
+        parse(["--preset", "run59"])
 
 
 def test_the_defaults_name_files_that_exist():

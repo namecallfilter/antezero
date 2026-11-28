@@ -276,8 +276,9 @@ def parse(argv=None):
             cfg.name = args[i + 1]
             i += 2
         elif a == "--preset" and i + 1 < len(args):
-            if args[i + 1] in PRESETS:
-                PRESETS[args[i + 1]](cfg)
+            if args[i + 1] not in PRESETS:
+                raise SystemExit(f"config: unknown preset {args[i + 1]!r} (presets: {', '.join(PRESETS)})")
+            PRESETS[args[i + 1]](cfg)
             i += 2
         elif a == "--resume":
             # (a path after it is the native trainer's; this trainer resumes from <out_dir>/<name>/ckpt.pt)
