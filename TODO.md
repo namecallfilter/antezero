@@ -16,7 +16,7 @@
 - [x] **Value vs policy gradient norms before clipping** — **Done (`grad_norm`, `grad_pg`, `grad_v`, `grad_cos`):** pre-clip norm ~8.6 (clipped ~17× at 0.5); value grad is 3–4× policy grad (4.4–5.2 vs 1.3–1.8), cosine -0.03.
 - [x] **Post-ante-8 steps and timeouts** — **Done (`post_win_share`, `timeouts`):** 14% of steps are post-win; 1 timeout in 32.8M steps; max ante 16.
 - [x] **Action counts per game** — **Done (`act_*`):** joker reorders are 24.7% of training steps (24.8% greedy); plays are 15.8%.
-- [x] **Deck-fixing metrics at round start (rank/suit/card entropy, unreachable cards)** — **Done (`deck_bits`, `deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`; `start_deck_*` for pool starts):** per game, at its last round start, in every run's log and W&B; under 0.5% of env step time. `python -m antezero_agent.rl.deckfix baseline|measure` gives the same numbers per round from `.bal` recordings.
+- [x] **Deck-fixing metrics at round start (rank/suit/card entropy, unreachable cards)** — **Done (`deck_bits`, `deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`; `start_deck_*` for pool starts):** per game, at its last round start, in every run's log and W&B; under 0.5% of env step time.
 
 ## 3. Speed benchmarks
 
