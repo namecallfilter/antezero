@@ -134,7 +134,8 @@ class StartPool:
 
 
 class BalatroEnv(gym.Env if gym else object):
-    """Single Balatro environment with RLBalatro's exact observation and action layout."""
+    """Single Balatro environment with RLBalatro's exact observation and action layout. `max_free_actions` is
+    accepted for RLBalatro's callers and ignored: the sim allows one joker reorder until another action."""
 
     metadata = {"render_modes": []}
 

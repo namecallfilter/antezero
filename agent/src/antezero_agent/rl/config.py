@@ -37,7 +37,8 @@ class Config:
     num_steps: int = 128              # steps per game per update (an update = num_envs * num_steps steps)
     env_threads: int = 32             # Rust worker threads stepping the games
     max_steps: int = 3000             # a game is truncated after this many steps
-    max_free_actions: int = 10        # consecutive joker moves allowed before one must be a real action
+    max_free_actions: int = 10        # ignored (RLBalatro's cap on joker moves in a row): this sim's REORDER_JOKERS
+                                      # is legal once until another action changes the game
     endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
