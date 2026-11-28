@@ -4,8 +4,8 @@ from collections import deque
 
 import numpy as np
 
-from .config import combo_weight_table
-from .env import DECKS
+from ..config import combo_weight_table
+from ..env import DECKS
 from .start_points import load_pool
 
 

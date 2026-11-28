@@ -1,70 +1,36 @@
 # antezero agent
 
 Transformer policy/value agent for Balatro, trained with PPO on the Rust
-simulator (`sim/`, exposed to Python as `antezero_sim`).
+simulator (`sim/`, exposed to Python as `antezero_sim`, specifically `antezero_sim.BalatroCoreVecEnv`).
 
 ```
 agent/
+  configs/               YAML training configs (e.g. baseline_1024x64.yaml)
+  data/                  pretrained text-embedding tables (text_embeddings_*_v2.pt)
+  pools/                 start pools of recorded human games (index.jsonl + recordings/)
   src/antezero_agent/
-    config.py      presets (smoke / cpu / base / large), all hyperparameters, validation
-    model.py       entity transformer + factored action heads
-    runtime.py     device, environment factory, checkpoints (shared by train / eval / play)
-    effects.py     what each card does, as fixed features of its token
-    train.py       PPO over antezero_sim.VecEnv (parallel Rust envs)
-    collect.py     rollout collection: acting on CUDA graphs, in groups of similar length
-    critic.py      the decoupled critic and its learner
-    eval.py        win rate (95% Wilson intervals) + endless survival, held-out seeds
-    search.py      determinized lookahead (test-time policy improvement)
-    round_search.py risk-gated within-round search over determinized worlds (batched)
-    bench.py       env-only and end-to-end PPO throughput on a device
-    bot.py         the agent behind the in-game bot button (plays the real game, sim rebuilt from it every decision)
-    play_real.py   win rate in the real game through the bridge, sim in lockstep
-    stats.py       Wilson intervals, sample sizes
-  tests/           legality, log-probs, shaping, GAE, truncation, overfit, config, training / resume
+    train.py             training loop entrypoint (az-train)
+    config.py            Config dataclass, YAML + key=value overrides, presets
+    env.py               BalatroEnv / BalatroVecEnv, StartPool, observation/action layout, ids.json
+    checkpoint.py        run directory, ckpt.pt / model.pt, resume, SIGTERM / STOP handling
+    speed.py             torch.compile wrappers, length bucketing, PinnedGather
+    algorithms/          PPO, RolloutBuffer, Collector, Muon+Adam optimizer, LR/KL/entropy schedules
+    models/              Policy transformer, FastEncoder layers, card-pick masking
+    curriculum/          deck/stake curriculum, start-pool sampling, human_pool & clean_recording CLIs
+    logging/             log.csv, W&B, interval tables, per-game/joker/hand/consumable trackers
+  tests/                 training, curriculum, reward, OOM fallback, and sim-binding tests
 ```
-
-The real game is reached through `bridge/` and the `mod/` it installs (see
-`bridge/README.md`).
 
 ## Commands
 
-```
-uv run python -m antezero_agent.bench --preset base --device cuda
-uv run python -m antezero_agent.train --preset base --name run1 --device cuda
-uv run python -m antezero_agent.train --preset cpu --name dbg --set env.num_envs=128 ppo.lr=2e-4
-uv run python -m antezero_agent.train --resume agent/runs/run1/last.pt
-uv run python -m antezero_agent.eval agent/runs/run1/last.pt --episodes 10000
-uv run python -m antezero_agent.eval CKPT --episodes 200 --search          # search ablation, same seeds
-uv run python -m antezero_agent.eval CKPT --episodes 512 --round-search --device cuda
-uv run python -m antezero_agent.play_real agent/runs/run1/last.pt --seeds 20 --search
-uv run python -m antezero_agent.play_real CKPT --seeds 20 --round-search --device cuda
-uv run python -m antezero_agent.bot --install CKPT                 # the in-game bot button (see the root README)
-uv run --with pytest pytest agent/tests -q
-```
-
-`antezero_agent.rl` is RLBalatro's training recipe: its lean-actions environment, ported
-natively as `antezero_sim.BalatroCoreVecEnv`, its policy, and PPO. It is configured by YAML
-files and `key=value` overrides of `rl/config.py` (every setting is documented there):
+Run from `agent/`:
 
 ```
-az-rl-train configs/baseline_1024x64.yaml name=az_0102          # the next baseline (configs/README.md)
-az-rl-train --preset run95 --name az_run95_d384_l8              # the run95 recipe (d384 x 8)
-az-rl-train name=smoke num_envs=16 num_steps=16 compile=0 bf16=0 total_steps=768
+uv run az-train configs/baseline_1024x64.yaml name=az_0102
+uv run az-train --preset run95 --name az_run95_d384_l8
+uv run az-train name=smoke num_envs=16 num_steps=16 compile=0 bf16=0 total_steps=768
+uv run --with pytest pytest tests -q
 ```
-
-Its parts:
-
-- `rl/train.py`, the loop;
-- `rl/collector.py`, the rollout;
-- `rl/algorithms/`, PPO with its optimizer, schedules and controllers; a new variant is a class registered by name (`algo=`);
-- `rl/models/`, the networks, by name (`model=`);
-- `rl/env.py` and `rl/curriculum.py`, the envs and which game each plays next;
-- `rl/logging/`, log.csv, W&B and the interval tables;
-- `rl/checkpoint.py`, the run directory, resume and stopping;
-- `rl/human_pool.py` and `rl/clean_recording.py`, start pools built from recorded games.
-
-`play_real` and `bot` need the real-game stack (`uv sync --extra game` when the agent
-is installed on its own; the uv workspace has it).
 
 Logs go to `agent/runs/<name>/log.csv` (fixed columns: win rate with its 95%
 interval, ante reached, losses, KL, optimizer steps, fps, logp drift,

@@ -1,13 +1,13 @@
-"""The start-pool anneal and the combo weights of the curriculum (antezero_agent.rl)."""
+"""The start-pool anneal and the combo weights of the curriculum."""
 import json
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from antezero_agent.rl.config import Config, as_dict, combo_weight_table, parse
-from antezero_agent.rl.curriculum import Combos, StartStates
-from antezero_agent.rl.env import DECKS
+from antezero_agent.config import Config, as_dict, combo_weight_table, parse
+from antezero_agent.curriculum import Combos, StartStates
+from antezero_agent.env import DECKS
 
 
 def stub_env(n=4):
@@ -40,7 +40,7 @@ def test_bad_anneals_are_rejected(args):
 
 
 def test_start_states_draw_with_the_annealed_share(monkeypatch):
-    import antezero_agent.rl.curriculum as cur
+    import antezero_agent.curriculum as cur
     pts = [{"sid": i, "tags": {"ante": 3}} for i in range(5)]
     monkeypatch.setattr(cur, "load_pool", lambda *a, **k: (object(), pts))
     cfg = parse(["start_frac=0.5", "start_frac_end=0", "start_frac_anneal_updates=100"])

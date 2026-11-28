@@ -42,7 +42,7 @@ def read_index(pool_dir):
 
 def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True):
     """Load the pool's points that pass the filter into a StartPool (one replay per recording)."""
-    from .env import StartPool
+    from ..env import StartPool
     pool_dir = Path(pool_dir)
     pred = parse_filter(spec)
     pts = [p for p in read_index(pool_dir) if ante_min <= p["tags"]["ante"] <= ante_max and pred(p["tags"])]

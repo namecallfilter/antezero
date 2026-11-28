@@ -16,8 +16,6 @@ game = ["antezero-bridge"]
 
 [project.scripts]
 az-train = "antezero_agent.train:main"
-az-rl-train = "antezero_agent.rl.train:main"
-az-eval = "antezero_agent.eval:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

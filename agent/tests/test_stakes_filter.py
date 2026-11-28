@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from antezero_agent.rl.curriculum import Combos
-from antezero_agent.rl.config import parse
-from antezero_agent.rl.env import DECKS
+from antezero_agent.curriculum import Combos
+from antezero_agent.config import parse
+from antezero_agent.env import DECKS
 
 
 def test_stakes_limits_the_combos():

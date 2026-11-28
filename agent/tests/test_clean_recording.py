@@ -1,5 +1,5 @@
 """clean_recording's notes: the recorder's card codes and its card / targets notes."""
-from antezero_agent.rl.clean_recording import card_code, notes_for, parse
+from antezero_agent.curriculum.clean_recording import card_code, notes_for, parse
 
 
 def test_card_codes_match_the_recorder():

@@ -1,7 +1,7 @@
 """Build a start pool from recordings of real games, checked against this sim (not RLBalatro's C++ port).
 
-    python -m antezero_agent.rl.human_pool POOL_DIR rec1.bal rec2.bal ... [--points shop,blind]
-    python -m antezero_agent.rl.human_pool POOL_DIR --clean CLEAN_DIR/*.bal [--wins-only]
+    python -m antezero_agent.curriculum.human_pool POOL_DIR rec1.bal rec2.bal ... [--points shop,blind]
+    python -m antezero_agent.curriculum.human_pool POOL_DIR --clean CLEAN_DIR/*.bal [--wins-only]
 
 --clean takes recordings written by clean_recording (they replay in this sim to the end, so every state along the
 replay is used, not just the checkpointed ones; won runs' endless states included); --wins-only skips the runs
@@ -17,7 +17,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .env import BalatroEnv, StartPool
+from ..env import BalatroEnv, StartPool
 
 
 def checkpoints(text):

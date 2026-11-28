@@ -5,7 +5,7 @@ import json
 import numpy as np
 import torch
 
-from .logging.games import GameRecords
+from ..logging.games import GameRecords
 
 
 class Collector:

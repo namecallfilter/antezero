@@ -2,7 +2,7 @@
 must take it like a torch optimizer."""
 import torch
 
-from antezero_agent.rl.algorithms.optim import Optimizers
+from antezero_agent.algorithms.optim import Optimizers
 
 
 def test_optimizers_zero_grad_takes_set_to_none():

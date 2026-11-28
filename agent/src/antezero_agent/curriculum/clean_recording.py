@@ -1,6 +1,6 @@
 """Rewrite a real-game recording (.bal) in the current recorder format, as this sim replays it.
 
-    python -m antezero_agent.rl.clean_recording OUT_DIR rec.bal [rec2.bal ...] [--drop rec.bal:348,352 ...]
+    python -m antezero_agent.curriculum.clean_recording OUT_DIR rec.bal [rec2.bal ...] [--drop rec.bal:348,352 ...]
 
 Every action line gets the recorder's notes (bridge recorder.lua): "card: <code>" for the card it acts on (the
 consumable used, the shop / pack card bought or picked, the card sold, the booster opened, the voucher redeemed) and
@@ -18,7 +18,7 @@ import json
 import math
 from pathlib import Path
 
-from .env import ACTIONS, BalatroEnv, StartPool
+from ..env import ACTIONS, BalatroEnv, StartPool
 
 RC = 8203  # round_ctx in the flat observation: [0] = ln(1 + last hand score)
 PLAY = ACTIONS.index("PLAY")

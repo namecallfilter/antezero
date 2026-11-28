@@ -12,8 +12,8 @@ import math
 import numpy as np
 import pytest
 
-from antezero_agent.rl.config import parse
-from antezero_agent.rl.env import BalatroEnv
+from antezero_agent.config import parse
+from antezero_agent.env import BalatroEnv
 from test_best_score_reward import random_action
 
 

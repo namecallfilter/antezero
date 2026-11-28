@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import torch
 
-from antezero_agent.rl.algorithms.schedules import update_ent_controller
+from antezero_agent.algorithms.schedules import update_ent_controller
 from test_ppo_oom import OBS, Tiny, trainer
 
 

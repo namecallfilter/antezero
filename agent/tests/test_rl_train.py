@@ -1,4 +1,4 @@
-"""The training loop (antezero_agent.rl.train): a tiny CPU run, resume, the STOP file and the registries."""
+"""The training loop (antezero_agent.train): a tiny CPU run, resume, the STOP file and the registries."""
 import csv
 from pathlib import Path
 import json
@@ -6,9 +6,9 @@ import json
 import pytest
 import torch
 
-from antezero_agent.rl import algorithms, models
-from antezero_agent.rl.config import parse
-from antezero_agent.rl.train import main
+from antezero_agent import algorithms, models
+from antezero_agent.config import parse
+from antezero_agent.train import main
 
 TINY = ["num_envs=8", "num_steps=16", "minibatch_size=64", "microbatch_size=32", "d_model=32", "layers=1", "heads=2",
         "embed_from=", "compile=0", "bf16=0", "env_threads=2", "keep_ckpt_every=0", "save_every=2", "seed=1"]
@@ -90,7 +90,7 @@ def test_a_non_finite_observation_stops_the_run_with_a_dump(tmp_path, monkeypatc
     checkpoint is written after it (the last good ckpt.pt stays the resume point)."""
     import numpy as np
 
-    from antezero_agent.rl import env as env_mod
+    from antezero_agent import env as env_mod
     args = [f"out_dir={tmp_path}", "name=nf", *TINY, "start_frac=0", f"total_steps={10 * 8 * 16}"]
     main([*args[:-1], f"total_steps={2 * 8 * 16}"])   # a good checkpoint at update 2
     run = tmp_path / "nf"

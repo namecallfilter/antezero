@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import torch
 import torch.nn as nn
 
-from antezero_agent.rl.algorithms.ppo import PPO
+from antezero_agent.algorithms.ppo import PPO
 
 OBS, NA = 6, 3
 

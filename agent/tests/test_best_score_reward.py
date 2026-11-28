@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from antezero_agent.rl.env import ACTIONS, SEL_VERBS, BalatroEnv
+from antezero_agent.env import ACTIONS, SEL_VERBS, BalatroEnv
 
 SEL = {ACTIONS.index(v): i for i, v in enumerate(SEL_VERBS) if v in ACTIONS}
 HAND_VERBS = {ACTIONS.index(v) for v in SEL_VERBS if v.startswith("PLAY_") or v == "REORDER_JOKERS"}

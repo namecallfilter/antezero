@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from antezero_agent.rl.env import BalatroEnv
+from antezero_agent.env import BalatroEnv
 
 GAME = json.loads((Path(__file__).parent / "data" / "az_0101b_inf_game.json").read_text())
 
