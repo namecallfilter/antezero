@@ -1018,7 +1018,8 @@ impl BalEnv {
 		} else {
 			0
 		};
-		let paid = self.cfg.reward_blind * num::feat(f64::from(1 + extra_skips));
+		let final_win = self.g.run_won() && !self.endless;
+		let paid = self.cfg.reward_blind * num::feat(f64::from(i32::from(!final_win) + extra_skips));
 		self.skips_pending = 0;
 		if !self.cfg.reward_money && !self.cfg.reward_best_score {
 			info.reward += paid;
@@ -1431,7 +1432,7 @@ impl BalEnv {
 			if env.cfg.reward_money {
 				f * num::feat(env.g.blind.dollars) / env.cfg.money_per_reward
 			} else {
-				f
+				f * env.cfg.reward_blind
 			}
 		};
 
