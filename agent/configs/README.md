@@ -1,0 +1,59 @@
+# Training configs
+
+Baseline hyperparameters for the next from-scratch runs, from the 2026-11-28 discussion
+and the results in [`TODO.md`](../../TODO.md). Run with:
+
+```
+az-rl-train configs/baseline_1024x64.yaml name=az_0102_d256_1024x64
+```
+
+## Baseline (`baseline_1024x64.yaml`)
+
+The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with every change marked `CHANGED` in the YAML. Two settings that run95 had and that differ from `rl/config.py`'s defaults are easy to lose: `obs_hide_face_down: true` and `microbatch_size: 4096`.
+
+| Setting | Value | Why |
+|---|---|---|
+| Rollout | 1,024 envs × 64 steps (65,536 / update) | +1.2 / +1.7 greedy over 512×128 on two seeds, same speed. Picked over tuning the LR because it's the sturdier gain |
+| Minibatch | 4,096 | 8k / 16k gave nothing; no bigger minibatches |
+| Model | d256 × 6 layers, 8 heads, `text_embeddings_256_v2.pt` | 1.8× faster than run95's d384×8 on a 4090. Do the recipe search at d256, then train one d384 at the end. The YAML names the v2 table (now also the d256 default; the old default, `text_embeddings_256.pt`, never existed in `data/`) |
+| LR | exp 3e-4 → 2.5e-5, `lr_decay_updates: 800` | run95's schedule halved. `lr_decay_updates` is the update at which the excess over the floor equals the floor (run95: 1.0e-4 at u800), so the LR only reaches the floor around u2,000. From then on the KL controller sets it (run95: 3.0e-5 at u2,200, 2.0e-5 by u10k) |
+| KL controller | on, target 0.0012 from update 2,000 | Kept as a safety net; turning it off at 2e-5 made no difference |
+| Entropy | fixed 0.01 | The entropy controller run (az_0099) stopped with no verdict; annealing gave no greedy gain |
+| GAE λ / γ | 0.95 / 1.0 | λ 0.99 was worse |
+| Episode end | play on to ante 16 (`endless_ante: 16`) | Stopping at the ante-8 win was worse (−1.3 greedy), probably because it changes what the value head has to learn. If tried at all, it should be on from the start |
+| Reward | blinds (1.0 each), log10-chips win | Unchanged; reward changes come in a later run |
+| Deck weights | Gold only, Black and Plasma 2× for fresh games (`combo_weights`) | 3× read +1.2 greedy on one run (Black 10.6% → 14.0%, Plasma 16.9% → 20.0%, other decks within noise); 2× is the milder version. Not repeated |
+| Start pool | 0.2 → 0, annealed | See "New flags". The old run trained at 0.2 and then hard-dropped (0.1 near u10k); late tests favour 0–0.1 |
+| Length buckets | 4 (`len_buckets`) | Speed only: 5.08 vs 6.05 s/update on a 4090 (+19%), learn padding 41% → 22%, peak VRAM 18.9 → 14.7 GB. Now the default (we always compile; only an uncompiled 4060 Ti was faster at 2) |
+
+## New flags
+
+Both are in `rl/config.py` and on in the baseline YAML:
+
+- **`start_frac` anneal**, 0.2 → 0 over 20k updates (`start_frac_end`, `start_frac_anneal_updates`): the share moves linearly from `start_frac` at update 0 to `start_frac_end`, then holds. `start_frac_end: -1` (the default) turns it off. It's logged as the `start_frac` column. This has only been tested from a checkpoint, not from scratch, so it's a risk.
+- **`combo_weights`**: a weight for every (deck, stake), one row of 8 stake weights per deck, for the games that don't start from the pool. `default` is the row of every deck not listed, and a weight of 0 never plays that combo. A `jokerless` row is allowed (only its first weight, stake 1, may be non-zero) and is 0 unless listed. It needs `all_stakes: true`: it replaces `stake_only` (ignored when set), and giving `stakes` with it is an error. Unset (`{}`), sampling is exactly as before. On the command line: `combo_weights="{'default':[0,0,0,0,0,0,0,1],'b_black':[0,0,0,0,0,0,0,2]}"`.
+
+  ```yaml
+  combo_weights:
+    default:  [0, 0, 0, 0, 0, 0, 0, 1]
+    b_black:  [0, 0, 0, 0, 0, 0, 0, 2]
+    b_plasma: [0, 0, 0, 0, 0, 0, 0, 2]
+  ```
+
+## Planned runs
+
+1. **Baseline**: the table above, from scratch.
+2. **Reward variant**: the same recipe with reward changes, from scratch. Candidates:
+   - blind reward 0.5, to move toward win/loss without going pure 0/1, which gives too weak a signal early. Alone it read +0.8 greedy (borderline) and it has never been combined.
+   - the deck-fixing reward (`reward_deckfix`), once ported.
+
+   Also for later (not in the baseline):
+   - **PopArt value normalisation**, from the PopArt branch on origin. It made no greedy change (+1.0 sampled) but rebalanced the value and policy gradients (0.23 vs 2.0, down from 3–4× value-heavy), harmlessly.
+3. **Final d384×8** with the winning recipe.
+
+## Open questions
+
+- **2,048 × 32** has never been tested (about 60 min to set up and run on a rented GPU).
+- **Larger batches late** (1,024×128 or 2,048×128) at an unchanged or lower LR are untested. The sqrt-scaled LR version was −1.8.
+- **Throughput:** about 8–9k steps/s on the 5070 Ti box, varying with deck size. A d256 should roughly double that; a high win-rate policy keeps more cards, which lengthens the context.
+- **Eval**: greedy and sampled on the fixed 8,010 games (`rl_eval`). Averaging the last few checkpoints adds about +1.1 to +1.4.

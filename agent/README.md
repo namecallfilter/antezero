@@ -47,6 +47,7 @@ natively as `antezero_sim.BalatroCoreVecEnv`, its policy, and PPO. It is configu
 files and `key=value` overrides of `rl/config.py` (every setting is documented there):
 
 ```
+az-rl-train configs/baseline_1024x64.yaml name=az_0102          # the next baseline (configs/README.md)
 az-rl-train --preset run95 --name az_run95_d384_l8              # the run95 recipe (d384 x 8)
 az-rl-train name=smoke num_envs=16 num_steps=16 compile=0 bf16=0 total_steps=768
 ```
