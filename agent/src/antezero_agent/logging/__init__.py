@@ -54,7 +54,7 @@ class Logger:
     def __init__(self, cfg, run_dir, opt, plan, tally, state):
         self.cfg, self.tr, self.combos, self.starts = cfg, tally, plan.combos, plan.starts
         self.out = RunLogger(run_dir, as_dict(cfg), opt, cfg.resume, state.update)
-        self.t_start, self.s_start, self.games_at_save = time.time(), state.steps, state.games
+        self.last_time, self.last_steps, self.games_at_save = time.time(), state.steps, state.games
         c, combos = cfg, plan.combos
         if c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
             self.stake = max(s for (_, s) in combos.all_combos)
@@ -65,7 +65,9 @@ class Logger:
     def update(self, state, roll, m):
         """Write the row of the update that just ended (roll: the collector's counts, m: the algorithm's metrics)."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
-        sps = (state.steps - self.s_start) / (time.time() - self.t_start)
+        now = time.time()
+        sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
+        self.last_time, self.last_steps = now, state.steps
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "illegal": roll["illegal"], **m, "best_score": tr.games.best_score,
                "unlocked": len(combos.unlocked), "passed": len(combos.passed),
