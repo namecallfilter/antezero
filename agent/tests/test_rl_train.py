@@ -1,5 +1,6 @@
 """The training loop (antezero_agent.rl.train): a tiny CPU run, resume, the STOP file and the registries."""
 import csv
+from pathlib import Path
 import json
 
 import pytest
@@ -70,11 +71,18 @@ def test_the_older_flags_still_parse():
 
 
 def test_the_defaults_name_files_that_exist():
-    from antezero_agent.rl.paths import resolve
-    cfg = parse([])
+    cfg = parse([])   # (check() refuses a path that does not exist; the tests run from agent/, see conftest.py)
     assert cfg.len_buckets == 4
-    assert resolve(cfg.embed_from).exists() and resolve(cfg.start_pool).exists()
-    assert resolve(parse(["d_model=384"]).embed_from).name == "text_embeddings_384_v2.pt"
+    assert Path(cfg.embed_from).exists() and Path(cfg.start_pool).exists()
+    assert Path(parse(["d_model=384"]).embed_from).name == "text_embeddings_384_v2.pt"
+
+
+def test_a_missing_path_is_a_config_error():
+    with pytest.raises(SystemExit, match="start_pool: nope does not exist"):
+        parse(["start_pool=nope"])
+    with pytest.raises(SystemExit, match="embed_from"):
+        parse(["embed_from=nope.pt"])
+    parse(["start_pool=nope", "start_frac=0"])   # an unused pool is not checked
 
 
 def test_a_non_finite_observation_stops_the_run_with_a_dump(tmp_path, monkeypatch):

@@ -19,7 +19,8 @@ import torch
 
 from .config import as_dict
 from .models import model_config
-from .paths import PKG, resolve
+
+PKG = Path(__file__).resolve().parent   # the package (code_version hashes its sources)
 
 
 @dataclass
@@ -96,7 +97,7 @@ class Run:
     def init_source(self):
         """Where init_from's weights are: a .pt file, or a run under out_dir."""
         c = self.cfg
-        return resolve(c.init_from) if Path(c.init_from).suffix == ".pt" else Path(c.out_dir) / c.init_from
+        return Path(c.init_from) if Path(c.init_from).suffix == ".pt" else Path(c.out_dir) / c.init_from
 
     def should_stop(self):
         if (self.dir / "STOP").exists():

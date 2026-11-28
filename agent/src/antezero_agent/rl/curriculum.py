@@ -6,7 +6,6 @@ import numpy as np
 
 from .config import combo_weight_table
 from .env import DECKS
-from .paths import resolve
 from .start_points import load_pool
 
 
@@ -18,7 +17,7 @@ class Curriculum:
         self.combos = Combos(cfg, env, np.random.default_rng(cfg.seed + update if saved else cfg.seed))
         if saved:
             self.combos.load(saved["combos"])
-        pool = resolve(cfg.start_pool) if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
+        pool = cfg.start_pool if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
         self.starts = StartStates(cfg, env, pool, cfg.seed, update)
 
     def start(self):

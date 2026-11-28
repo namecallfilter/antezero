@@ -6,6 +6,9 @@ a string), or from YAML files of key: value lines given before them:
     az-rl-train name=az_0102
     az-rl-train configs/baseline_1024x64.yaml name=az_0102 seed=1
 
+Paths (start_pool, embed_from, init_from, out_dir) are used as given, relative to the working directory; the
+defaults assume agent/. check() refuses a path that does not exist.
+
 The older flags still work (L2DM/train/cloud/startup.sh uses them): `--name N`, `--preset run95` (d384 x 8, the
 run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `ppo.*` aliases below.
 """
@@ -15,14 +18,13 @@ import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-from .paths import AGENT_ROOT
 
 
 @dataclass
 class Config:
     # ---- run ---------------------------------------------------------------------------------------------------------
     name: str = "run"                 # run directory: <out_dir>/<name> (config.json, log.csv, ckpt.pt, model.pt, ...)
-    out_dir: str = str(AGENT_ROOT / "runs")  # where run directories go
+    out_dir: str = "runs"             # where run directories go
     seed: int = 0                     # torch / numpy seed; also picks the block of game seeds (seed * 1e9 on)
     resume: bool = True               # continue from <out_dir>/<name>/ckpt.pt when it exists
     init_from: str = ""               # start from these weights (a model .pt, or a run name), with a fresh optimizer
@@ -76,7 +78,7 @@ class Config:
     curriculum_uniform: bool = False  # curriculum: unlocked combos uniformly (default: half the games on unpassed ones)
 
     # ---- start pool (mid-run states of recorded games) ---------------------------------------------------------------
-    start_pool: str = "pools/human_gold_v2_ante6"   # pool directory (index.jsonl + recordings/), inside agent/
+    start_pool: str = "pools/human_gold_v2_ante6"   # pool directory (index.jsonl + recordings/)
     start_frac: float = 0.2           # share of games that start from a pool state (0: none)
     start_frac_end: float = -1.0      # >= 0: anneal the share linearly from start_frac to this (-1: no anneal)
     start_frac_anneal_updates: int = 0  # over this many updates (from update 0), then hold start_frac_end
@@ -172,6 +174,14 @@ class Config:
             bad("start_frac_end: a share in [0, 1], or -1 for no anneal")
         if self.start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
             bad("start_frac_end needs start_frac_anneal_updates > 0")
+        files = [("embed_from", self.embed_from)] if self.embed_from else []
+        if max(self.start_frac, self.start_frac_end) > 0:
+            files.append(("start_pool", self.start_pool))
+        if Path(self.init_from).suffix == ".pt":
+            files.append(("init_from", self.init_from))
+        for key, path in files:
+            if not Path(path).exists():
+                bad(f"{key}: {path} does not exist (paths are relative to the working directory, {Path.cwd()})")
         return self
 
     def start_frac_at(self, update):

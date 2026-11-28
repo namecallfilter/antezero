@@ -6,18 +6,18 @@ BalatroCoreEnv / BalatroCoreVecEnv), the names of its actions and observation co
 """
 import dataclasses
 import json
+from pathlib import Path
 
 import antezero_sim
 import numpy as np
 
-from .paths import DATA
 
 try:
     import gymnasium as gym
 except ImportError:
     gym = None
 
-IDS = json.loads((DATA / "ids.json").read_text())
+IDS = json.loads((Path(__file__).with_name("ids.json")).read_text())
 
 CARD_FEATURES = [
     "present", "center_id", "rank", "suit", "edition", "seal", "debuff", "face_down", "selected",

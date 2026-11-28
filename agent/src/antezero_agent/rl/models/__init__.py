@@ -13,7 +13,6 @@ import torch
 import torch.nn as nn
 
 from .. import speed as SP
-from ..paths import resolve
 from . import hand_select as HS
 from .policy import Policy, _hand_tables
 
@@ -44,7 +43,7 @@ def load(path, groups, dev="cpu"):
 
 def copy_text_embeddings(model, path, dev):
     """The embedding tables of `path` (text embeddings of the game's cards) copied into the model's."""
-    sd = torch.load(resolve(path), map_location=dev)
+    sd = torch.load(path, map_location=dev)
     params = []
     with torch.no_grad():
         for n, m in model.named_modules():

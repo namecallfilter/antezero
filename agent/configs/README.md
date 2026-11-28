@@ -1,11 +1,13 @@
 # Training configs
 
 Baseline hyperparameters for the next from-scratch runs, from the 2026-11-28 discussion
-and the results in [`TODO.md`](../../TODO.md). Run with:
+and the results in [`TODO.md`](../../TODO.md). Run from `agent/`:
 
 ```
 az-rl-train configs/baseline_1024x64.yaml name=az_0102_d256_1024x64
 ```
+
+Every path in a config (`start_pool`, `embed_from`, `init_from`, `out_dir`) is used as given, relative to the working directory. A path that doesn't exist is a config error at startup.
 
 ## Baseline (`baseline_1024x64.yaml`)
 
