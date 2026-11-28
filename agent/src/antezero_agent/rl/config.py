@@ -67,6 +67,8 @@ class Config:
     # ---- start pool (mid-run states of recorded games) ---------------------------------------------------------------
     start_pool: str = "pools/human_gold_v2_ante6"   # pool directory (index.jsonl + recordings/), inside agent/
     start_frac: float = 0.2           # share of games that start from a pool state (0: none)
+    start_frac_end: float = -1.0      # >= 0: anneal the share linearly from start_frac to this (-1: no anneal)
+    start_frac_anneal_updates: int = 0  # over this many updates (from update 0), then hold start_frac_end
     start_filter: str = ""            # conditions on the states' tags, e.g. "ante>=3,jokers:j_baron"
     start_ante_min: int = 0           # only states at ante >= this
     start_ante_max: int = 99          # only states at ante <= this
@@ -147,7 +149,18 @@ class Config:
             bad("challenge: not with curriculum / all_white / all_stakes (they include Jokerless already)")
         if self.minibatch_size > self.num_envs * self.num_steps:
             bad("minibatch_size is larger than an update's batch (num_envs * num_steps)")
+        if self.start_frac_end >= 0 and not (0 <= self.start_frac_end <= 1):
+            bad("start_frac_end: a share in [0, 1], or -1 for no anneal")
+        if self.start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
+            bad("start_frac_end needs start_frac_anneal_updates > 0")
         return self
+
+    def start_frac_at(self, update):
+        """The share of games that start from a pool state at update `update` (the anneal, if on)."""
+        if self.start_frac_end < 0:
+            return self.start_frac
+        t = min(1.0, update / self.start_frac_anneal_updates)
+        return self.start_frac + (self.start_frac_end - self.start_frac) * t
 
 
 def _value(text, current):

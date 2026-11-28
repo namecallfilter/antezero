@@ -61,6 +61,8 @@ class Logger:
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": st["blinds_attempted"],
                "jokers_won1": comp.coverage(self.stake, 1), "jokers_won100": comp.coverage(self.stake, 100),
                **tr.plays.row()}
+        if self.cfg.start_frac_end >= 0:
+            row["start_frac"] = self.starts.frac
         self.out.write(row, tr.plays.wandb() if self.out.wb else None)
         tr.plays.reset()
         if self.cfg.compile and st["update"] <= 2:

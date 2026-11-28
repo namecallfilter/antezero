@@ -53,7 +53,7 @@ def main(argv=None):
           f"envs x {cfg.num_steps} steps, reward {cfg.reward_mode}, algo {cfg.algo}", flush=True)
 
     # ---- first games ------------------------------------------------------------------------------------------------
-    pool = resolve(cfg.start_pool) if cfg.start_frac > 0 else None
+    pool = resolve(cfg.start_pool) if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
     starts = StartStates(cfg, env, pool, cfg.seed, st["update"])
     starts.start()
     combos.start()
@@ -68,6 +68,7 @@ def main(argv=None):
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     while st["steps"] < cfg.total_steps and not run.stopped:
+        starts.set_update(st["update"])
         algo.begin_update(st)
         roll = collector.collect(algo.buffer)
         st["steps"] += cfg.num_steps * cfg.num_envs

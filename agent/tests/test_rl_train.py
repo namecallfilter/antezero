@@ -18,14 +18,16 @@ def rows(run):
 
 
 def test_tiny_run_trains_saves_and_resumes(tmp_path):
-    args = [f"out_dir={tmp_path}", "name=t", *TINY, "start_frac=0.5"]
+    args = [f"out_dir={tmp_path}", "name=t", *TINY, "start_frac=0.5", "start_frac_end=0",
+            "start_frac_anneal_updates=2"]
     main([*args, f"total_steps={2 * 8 * 16}"])
     run = tmp_path / "t"
     assert [r["update"] for r in rows(run)] == ["1", "2"]
+    assert [float(r["start_frac"]) for r in rows(run)] == [0.5, 0.25]
     for f in ("config.json", "ckpt.pt", "last.pt", "model.pt", "hands.csv", "jokers.csv", "combos.csv"):
         assert (run / f).exists(), f
     cfg = json.load(open(run / "config.json"))
-    assert cfg["start_frac"] == 0.5 and "code" in cfg
+    assert cfg["start_frac_end"] == 0 and "code" in cfg
     ck = torch.load(run / "ckpt.pt", weights_only=False)
     assert ck["state"]["update"] == 2 and ck["config"]["arch"] == "policy"
     main([*args, f"total_steps={3 * 8 * 16}"])   # resumes at update 2

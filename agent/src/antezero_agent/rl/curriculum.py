@@ -100,11 +100,13 @@ class Combos:
 
 
 class StartStates:
-    """With probability start_frac, an env's next game starts from a random start-pool state."""
+    """With probability start_frac (annealed by set_update when start_frac_end is set), an env's next game starts
+    from a random start-pool state."""
 
     def __init__(self, cfg, env, pool_dir, seed, update):
         self.cfg, self.env = cfg, env
-        self.on = cfg.start_frac > 0
+        self.on = max(cfg.start_frac, cfg.start_frac_end) > 0
+        self.frac = cfg.start_frac
         self.cur = np.full(env.n, -1)
         self.nxt = np.full(env.n, -1)
         if not self.on:
@@ -113,13 +115,19 @@ class StartStates:
                                            challenge=challenge_id(cfg.challenge))
         assert self.points, f"no start points in {pool_dir} pass the filter (challenge {cfg.challenge})"
         self.rng = np.random.default_rng([seed, update, 4])
-        print(f"start pool: {cfg.start_frac:.0%} of games start from {len(self.points)} points of {pool_dir}"
+        anneal = (f" -> {cfg.start_frac_end:.0%} over {cfg.start_frac_anneal_updates} updates"
+                  if cfg.start_frac_end >= 0 else "")
+        print(f"start pool: {cfg.start_frac:.0%}{anneal} of games start from {len(self.points)} points of {pool_dir}"
               f" ({'reseeded' if cfg.start_reseed else 'recorded seeds'})", flush=True)
 
     def assign(self, i):
-        k = int(self.rng.integers(len(self.points))) if self.rng.random() < self.cfg.start_frac else -1
+        k = int(self.rng.integers(len(self.points))) if self.rng.random() < self.frac else -1
         self.nxt[i] = k
         self.env.set_start(i, self.pool, self.points[k]["sid"] if k >= 0 else -1, self.cfg.start_reseed)
+
+    def set_update(self, update):
+        """The share of games that start from a pool state from now on (start_frac, or its anneal)."""
+        self.frac = self.cfg.start_frac_at(update)
 
     def start(self):
         if self.on:
