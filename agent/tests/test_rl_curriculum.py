@@ -52,6 +52,11 @@ def test_start_states_draw_with_the_annealed_share(monkeypatch):
     for i in range(64):
         s.assign(i)
     assert (s.nxt < 0).all()
+    # resumed after the anneal: the first games already use the end share
+    s1 = StartStates(cfg, stub_env(64), "pool", seed=0, update=150)
+    assert s1.frac == 0
+    s1.start()
+    assert (s1.nxt < 0).all()
     # a pool is loaded when only the end share is positive
     s0 = StartStates(parse(["start_frac=0", "start_frac_end=0.3", "start_frac_anneal_updates=10"]), stub_env(), "p",
                      seed=0, update=0)

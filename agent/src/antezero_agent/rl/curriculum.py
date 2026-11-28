@@ -110,7 +110,7 @@ class StartStates:
     def __init__(self, cfg, env, pool_dir, seed, update):
         self.cfg, self.env = cfg, env
         self.on = max(cfg.start_frac, cfg.start_frac_end) > 0
-        self.frac = cfg.start_frac
+        self.frac = cfg.start_frac_at(update)   # (a resumed run continues its anneal from the first games on)
         self.cur = np.full(env.n, -1)
         self.nxt = np.full(env.n, -1)
         if not self.on:
