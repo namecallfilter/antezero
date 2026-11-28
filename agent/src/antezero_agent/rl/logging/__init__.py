@@ -47,8 +47,11 @@ class Logger:
         self.out = RunLogger(run_dir, cfgd, opt, cfg.resume)
         self.t_start, self.s_start, self.games_at_save = time.time(), st["steps"], st["games"]
         c = cfg
-        self.stake = (max(int(x) for x in c.stakes.split(",")) if c.all_stakes and c.stakes
-                      else c.stake_only if c.all_stakes and c.stake_only else c.stake)
+        if c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
+            self.stake = max(s for (_, s) in combos.all_combos)
+        else:
+            self.stake = (max(int(x) for x in c.stakes.split(",")) if c.all_stakes and c.stakes
+                          else c.stake_only if c.all_stakes and c.stake_only else c.stake)
 
     def update(self, st, roll, m):
         """Write the row of the update that just ended (roll: the collector's counts, m: the algorithm's metrics)."""

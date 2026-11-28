@@ -3,6 +3,7 @@ from collections import deque
 
 import numpy as np
 
+from .config import combo_weight_table
 from .env import DECKS, challenge_id
 from .start_points import load_pool
 
@@ -15,7 +16,13 @@ class Combos:
         self.dynamic = bool(cfg.all_stakes or cfg.all_white or cfg.curriculum)
         self.all_white = [*DECKS, "jokerless"]
         self.all_combos = [(d, s) for d in DECKS for s in range(1, 9)] + [("jokerless", 1)]
-        if cfg.stakes:
+        self.p = None
+        if cfg.combo_weights:
+            table = combo_weight_table(cfg.combo_weights)
+            self.all_combos = [c for c, _ in table]
+            w = np.array([w for _, w in table])
+            self.p = w / w.sum()
+        elif cfg.stakes:
             keep = {int(x) for x in cfg.stakes.split(",")}
             self.all_combos = [c for c in self.all_combos if c[1] in keep and c[0] != "jokerless"]
         elif cfg.stake_only:
@@ -48,6 +55,8 @@ class Combos:
     def _sample(self):
         c = self.cfg
         if c.all_stakes:
+            if self.p is not None:
+                return self.all_combos[self.rng.choice(len(self.all_combos), p=self.p)]
             return self.all_combos[self.rng.integers(len(self.all_combos))]
         if c.all_white:
             return (self.all_white[self.rng.integers(len(self.all_white))], 1)
