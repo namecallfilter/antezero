@@ -12,6 +12,8 @@ Two uses:
 
 ## The bot button
 
+The agent's side of it is `antezero_agent.bot` of the v0.2.0 release (the
+trainer on `master` has no bot yet). There,
 `python -m antezero_agent.bot --install CKPT` copies the mod into the game's
 `Mods` folder and stores the command that starts the agent in
 `%APPDATA%/Balatro/antezero.json`. The mod starts that process the first time
@@ -75,16 +77,7 @@ uv run python -m antezero_bridge.serve --install   # copy the mod into Mods/
 uv run python -m antezero_bridge.serve --serve     # start the game with parity settings
 uv run python -m antezero_bridge.replay .scratch/fail_T0000004_b_red_1.txt --oracle-cli target/release/ocli.exe
 uv run python -m antezero_bridge.compare game.jsonl oracle.jsonl
-uv run python -m antezero_agent.play_real CKPT --seeds 20 --round-search --device cuda   # win rate in the real game
-uv run python -m antezero_agent.bot_check CKPT --drain 120   # the bot's loop against the oracle (no game needed)
 ```
-
-`bot_check` plays the bot's own loop (`antezero_agent.bot.play_run`) against
-the headless game of `sim/oracle`, read through the mod's `state.lua`, for
-every deck and stake, on into Endless Mode after a win: a stop there is a
-false stop of the bot's checks. It also counts the steps the expected-state
-check excused, and with `--drain` the fields that still changed after a reply
-the mod calls settled.
 
 ```python
 from antezero_bridge import GameEnv, Action

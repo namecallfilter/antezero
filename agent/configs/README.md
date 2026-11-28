@@ -60,4 +60,4 @@ Both are in `config.py` and on in the baseline YAML:
 - **2,048 × 32** has never been tested (about 60 min to set up and run on a rented GPU).
 - **Larger batches late** (1,024×128 or 2,048×128) at an unchanged or lower LR are untested. The sqrt-scaled LR version was −1.8.
 - **Throughput:** about 8–9k steps/s on the 5070 Ti box, varying with deck size. A d256 should roughly double that; a high win-rate policy keeps more cards, which lengthens the context.
-- **Eval**: greedy and sampled on the fixed 8,010 games (`rl_eval`). Averaging the last few checkpoints adds about +1.1 to +1.4.
+- **Eval**: greedy and sampled on the fixed 8,010 games (no tool for it in this tree yet). Averaging the last few checkpoints adds about +1.1 to +1.4.
