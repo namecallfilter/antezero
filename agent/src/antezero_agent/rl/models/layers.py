@@ -1,4 +1,4 @@
-"""Building blocks of the policy (models/rl_policy.py): a pre-norm Transformer encoder with the parameter names, init and
+"""Building blocks of the policy (models/policy.py): a pre-norm Transformer encoder with the parameter names, init and
 maths of nn.TransformerEncoder, on scaled_dot_product_attention (faster), plus small helpers (a zero-initialised
 bias-free linear, zero-padding a linear's inputs, symlog)."""
 import copy

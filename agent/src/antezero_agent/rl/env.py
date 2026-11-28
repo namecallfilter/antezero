@@ -1,4 +1,9 @@
-"""Balatro (1.0.1o) RLBalatro-compatible environments backed by `antezero_sim`."""
+"""The envs: RLBalatro's exact observation and action layout on the antezero Rust engine (antezero_sim's
+BalatroCoreEnv / BalatroCoreVecEnv), the names of its actions and observation columns, and start pools.
+
+    env = make_vec_env(cfg)               # a run's training envs
+    BalatroEnv(deck="b_red", stake=8)     # one game (replays, evaluation, tests)
+"""
 import dataclasses
 import json
 
