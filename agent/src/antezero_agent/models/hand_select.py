@@ -158,8 +158,14 @@ class HandMasker:
         modes = (0, 1, 2, 3) if fl is None else np.unique((fl & 1) * 2 + ((fl >> 1) & 1)).tolist()
         mt, mvalid, self.mbits, self.mbT = straight_table(dev, modes)
         have = ((self.tot > 0).long() * C["p2"]).sum(-1)
-        mfeas = ((mt & ~have[..., None]) == 0) & mvalid[ff * 2 + sc][:, None, :] & chan & (f == 3)[:, None, None]
-        self.mbase = self.mbits.sum(-1) + pen(mfeas)
+        mfeas = ((mt & ~have[..., None]) == 0) & mvalid[ff * 2 + sc][:, None, :]
+        flush_too = (f == 3) & suited
+        self.mbase = self.mbits.sum(-1) + pen(mfeas & chan & ((f == 3) & ~suited)[:, None, None])
+        # A straight flush is a straight and a flush among the cards played, each found on its own, as the game
+        # finds them (sim's eval_straight_flush): with Four Fingers one card may be off suit and one off the straight.
+        self.fbase = self.mbits.sum(-1) + pen(mfeas[:, 0] & flush_too[:, None])
+        self.fpen = pen((self.stot >= self.need) & flush_too[:, None])
+        self.suited = self.tot[:, 1:] > 0
         self.zero1 = torch.zeros(Bn, 1, dtype=torch.bool, device=dev)
 
     def card_stop(self, chosen):
@@ -190,10 +196,21 @@ class HandMasker:
             dm = self.mbase - ((cnt > 0).float() @ self.mbT)
             cost = torch.minimum(cost, dm.amin((1, 2)))
             use |= (((dm <= r).float() @ self.mbits) > 0) & (cnt == 0)
-            ds = (self.need - cnt_all[:, 65:69]).clamp_(min=0).add_(self.spen)
+            lack = (self.need - cnt_all[:, 65:69]).clamp_(min=0)
+            ds = lack + self.spen
             cost = torch.minimum(cost, ds.amin(1))
             cost = torch.minimum(cost, (n == 0).float() + self.anypen)
-            us = torch.cat([use.view(Bn, 65), ds <= r1, self.zero1], 1)
+            # straight flush, per suit and straight: the straight's missing ranks cost a card each, and the flush
+            # costs what it still lacks after the missing ranks that a card of the suit can fill
+            absent = cnt[:, 0] == 0
+            spare = ((self.suited & absent[:, None]).float() @ self.mbT) - lack[..., None]
+            df = (self.fbase - (~absent).float() @ self.mbT)[:, None] + (-spare).clamp(min=0) + self.fpen[..., None]
+            cost = torch.minimum(cost, df.amin((1, 2)))
+            fits = df <= r
+            ranks = lambda sets: ((sets.float() @ self.mbits) > 0) & absent[:, None]   # noqa: E731
+            use[:, 1:] |= ranks(fits)
+            use[:, 0] |= (ranks(fits & (spare > 0)) | (ranks(fits & (spare <= 0)) & ~self.suited)).any(1)
+            us = torch.cat([use.view(Bn, 65), (ds <= r1) | (fits & (spare < 0)).any(2), self.zero1], 1)
             hit = us.gather(1, self.slot).view(Bn, MAX_HAND, 9).any(-1)
             rr = r1[:, 0]
             free = (cost <= rr - 1) | self.any_on
