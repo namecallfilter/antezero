@@ -11,8 +11,7 @@ from antezero_agent.rl.env import DECKS
 
 
 def stub_env(n=4):
-    return SimpleNamespace(n=n, set_deck=lambda *a: None, set_challenge=lambda *a: None,
-                           set_start=lambda *a: None)
+    return SimpleNamespace(n=n, set_deck=lambda *a: None, set_start=lambda *a: None)
 
 
 # ---- start_frac anneal ----------------------------------------------------------------------------------------------
@@ -87,10 +86,15 @@ def test_sampling_frequencies_match_the_weights():
         assert counts[(d, 8)] / n == pytest.approx(want, abs=0.004), d
 
 
-def test_jokerless_is_off_unless_listed():
-    assert ("jokerless", 1) not in [c for c, _ in combo_weight_table({"default": [1] * 8})]
-    t = dict(combo_weight_table({"b_red": [1, 0, 0, 0, 0, 0, 0, 0], "jokerless": [3, 0, 0, 0, 0, 0, 0, 0]}))
-    assert t == {("b_red", 1): 1.0, ("jokerless", 1): 3.0}
+def test_there_are_no_challenge_runs():
+    """This sim plays no challenge runs: no Jokerless combo, and challenge=jokerless is refused (it used to play a
+    plain Red deck at White stake under the Jokerless label)."""
+    assert len(combo_weight_table({"default": [1] * 8})) == len(DECKS) * 8
+    for args in (["stake_only=0"], ["all_stakes=0", "stake_only=0", "all_white=1"]):
+        c = Combos(parse(args), stub_env(), np.random.default_rng(0))
+        assert all(d in DECKS for d, _ in c.all_combos + [(d, 1) for d in c.all_white])
+    with pytest.raises(SystemExit):
+        parse(["all_stakes=0", "stake_only=0", "challenge=jokerless"])
 
 
 @pytest.mark.parametrize("cw", [
@@ -101,7 +105,7 @@ def test_jokerless_is_off_unless_listed():
     {"default": [1, 1, 1, 1, 1, 1, 1, "x"]},      # not a number
     {"default": [1, 1, 1, 1, 1, 1, 1, float("inf")]},
     {"default": [0] * 8},                         # nothing positive
-    {"jokerless": [1, 1, 0, 0, 0, 0, 0, 0]},      # jokerless above stake 1
+    {"jokerless": [1, 0, 0, 0, 0, 0, 0, 0]},      # no challenge runs
 ])
 def test_bad_weight_tables_are_rejected(cw):
     with pytest.raises(SystemExit):

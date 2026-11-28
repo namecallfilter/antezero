@@ -4,7 +4,7 @@ from collections import deque
 import numpy as np
 
 from .config import combo_weight_table
-from .env import DECKS, challenge_id
+from .env import DECKS
 from .start_points import load_pool
 
 
@@ -14,8 +14,8 @@ class Combos:
     def __init__(self, cfg, env, rng):
         self.cfg, self.env, self.rng = cfg, env, rng
         self.dynamic = bool(cfg.all_stakes or cfg.all_white or cfg.curriculum)
-        self.all_white = [*DECKS, "jokerless"]
-        self.all_combos = [(d, s) for d in DECKS for s in range(1, 9)] + [("jokerless", 1)]
+        self.all_white = list(DECKS)
+        self.all_combos = [(d, s) for d in DECKS for s in range(1, 9)]
         self.p = None
         if cfg.combo_weights:
             table = combo_weight_table(cfg.combo_weights)
@@ -24,9 +24,9 @@ class Combos:
             self.p = w / w.sum()
         elif cfg.stakes:
             keep = {int(x) for x in cfg.stakes.split(",")}
-            self.all_combos = [c for c in self.all_combos if c[1] in keep and c[0] != "jokerless"]
+            self.all_combos = [c for c in self.all_combos if c[1] in keep]
         elif cfg.stake_only:
-            self.all_combos = [c for c in self.all_combos if c[1] == cfg.stake_only and c[0] != "jokerless"]
+            self.all_combos = [c for c in self.all_combos if c[1] == cfg.stake_only]
         if cfg.all_stakes:
             self.unlocked = set(self.all_combos)
         elif cfg.all_white or (cfg.curriculum and cfg.all_decks):
@@ -69,12 +69,7 @@ class Combos:
 
     def assign(self, i):
         self.nxt[i] = d, s = self._sample()
-        if d == "jokerless":
-            self.env.set_deck(i, "b_challenge", 1)
-            self.env.set_challenge(i, "jokerless")
-        else:
-            self.env.set_deck(i, d, s)
-            self.env.set_challenge(i, None)
+        self.env.set_deck(i, d, s)
 
     def start(self):
         if self.dynamic:
@@ -99,9 +94,9 @@ class Combos:
             if ok and c not in self.passed and self.dynamic:
                 self.passed.add(c)
                 if cfg.curriculum:
-                    if not cfg.all_decks and c[0] in DECKS and DECKS.index(c[0]) + 1 < len(DECKS):
+                    if not cfg.all_decks and DECKS.index(c[0]) + 1 < len(DECKS):
                         self.unlocked.add((DECKS[DECKS.index(c[0]) + 1], 1))
-                    if c[0] != "jokerless" and c[1] < 8:
+                    if c[1] < 8:
                         self.unlocked.add((c[0], c[1] + 1))
         if self.dynamic:
             self.cur[i] = self.nxt[i]
@@ -120,9 +115,8 @@ class StartStates:
         self.nxt = np.full(env.n, -1)
         if not self.on:
             return
-        self.pool, self.points = load_pool(pool_dir, cfg.start_filter, cfg.start_ante_min, cfg.start_ante_max,
-                                           challenge=challenge_id(cfg.challenge))
-        assert self.points, f"no start points in {pool_dir} pass the filter (challenge {cfg.challenge})"
+        self.pool, self.points = load_pool(pool_dir, cfg.start_filter, cfg.start_ante_min, cfg.start_ante_max)
+        assert self.points, f"no start points in {pool_dir} pass the filter"
         self.rng = np.random.default_rng([seed, update, 4])
         anneal = (f" -> {cfg.start_frac_end:.0%} over {cfg.start_frac_anneal_updates} updates"
                   if cfg.start_frac_end >= 0 else "")

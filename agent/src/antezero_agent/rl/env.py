@@ -22,7 +22,6 @@ CARD_FEATURES = [
     "has_rank", "forced", "fib", "even", "odd", "hack", "idol_match", "mail_match", "ancient_match",
     "castle_match",
 ]
-CHALLENGES = {"jokerless": "c_jokerless_1"}
 DECKS = [
     "b_red", "b_blue", "b_yellow", "b_green", "b_black", "b_magic", "b_nebula", "b_ghost",
     "b_abandoned", "b_checkered", "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic",
@@ -30,14 +29,6 @@ DECKS = [
 COUNT_NAMES = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack", "deck", "tags", "discard"]
 N_HAND = 24
 HS_CTX = 32
-
-
-def challenge_id(name):
-    if not name or name == "none":
-        return ""
-    cid = CHALLENGES.get(name, name)
-    assert cid in CHALLENGES.values(), f"unknown challenge {name!r} (known: {', '.join(CHALLENGES)})"
-    return cid
 
 
 def _layout():
@@ -138,11 +129,6 @@ class StartPool:
         """Point `point_id`'s deck and round counters (`antezero_sim.StartPool.deck_stats`)."""
         return self._p.deck_stats(int(point_id))
 
-    def challenge(self, point_id):
-        """The challenge of a point's run: always "" (no challenge), since this sim plays no challenge runs (the
-        envs' set_challenge does nothing)."""
-        return ""
-
     def close(self):
         self._p = None
 
@@ -157,13 +143,10 @@ class BalatroEnv(gym.Env if gym else object):
         reward_lose=0.0, reward_lose_partial=True, record=False, max_free_actions=0,
         reward_win_log=False, endless_ante=0, reward_money=False, money_per_reward=15.0,
         reward_best_score=False, reward_skip_deferred=False, disable_softlocks=False,
-        challenge=None, obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
+        obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
         step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
     ):
         assert not (reward_best_score and reward_money), "reward_best_score and reward_money are exclusive"
-        cid = challenge_id(challenge)
-        if cid or deck == "b_challenge":
-            deck = "b_red"
         assert deck in DECKS, f"unknown deck {deck!r}"
         self.deck, self.stake, self.max_steps = deck, int(stake), int(max_steps)
         self.groups, self.obs_size = _layout()
@@ -196,13 +179,8 @@ class BalatroEnv(gym.Env if gym else object):
         return self._buf
 
     def set_deck(self, deck, stake):
-        if deck == "b_challenge":
-            deck = "b_red"
         self.deck, self.stake = deck, int(stake)
         self._core.set_deck(deck, int(stake))
-
-    def set_challenge(self, challenge=None):
-        return None
 
     def set_start(self, pool=None, i=-1, reseed=True):
         self._pool = pool
@@ -269,12 +247,9 @@ class BalatroVecEnv:
         reward_lose=0.0, reward_lose_partial=True, max_free_actions=0, reward_win_log=False,
         endless_ante=0, reward_money=False, money_per_reward=15.0, reward_best_score=False,
         reward_skip_deferred=False, threads=None, seed_start=0, disable_softlocks=False,
-        challenge=None, obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
+        obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
         step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
     ):
-        cid = challenge_id(challenge)
-        if cid or deck == "b_challenge":
-            deck = "b_red"
         self.n = int(n)
         self.num_envs = self.n
         self.threads = int(threads or 16)
@@ -311,12 +286,7 @@ class BalatroVecEnv:
         return self._obs
 
     def set_deck(self, i, deck, stake):
-        if deck == "b_challenge":
-            deck = "b_red"
         self._core.set_deck(int(i), deck, int(stake))
-
-    def set_challenge(self, i, challenge=None):
-        return None
 
     def set_start(self, i, pool=None, k=-1, reseed=True):
         self._core.set_start(int(i), pool._p if pool is not None else None, int(k) if pool is not None else -1, bool(reseed))
@@ -381,7 +351,6 @@ def env_kwargs(cfg):
 
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
-    challenge = None if cfg.challenge == "none" else cfg.challenge
-    return BalatroVecEnv(cfg.num_envs, deck="b_challenge" if challenge else cfg.deck, stake=cfg.stake,
-                         threads=cfg.env_threads, seed_start=cfg.seed * 1_000_000_000, challenge=challenge,
+    return BalatroVecEnv(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
+                         seed_start=cfg.seed * 1_000_000_000,
                          **env_kwargs(dataclasses.asdict(cfg)))

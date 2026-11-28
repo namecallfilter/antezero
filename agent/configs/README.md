@@ -31,7 +31,7 @@ The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with eve
 Both are in `rl/config.py` and on in the baseline YAML:
 
 - **`start_frac` anneal**, 0.2 → 0 over 20k updates (`start_frac_end`, `start_frac_anneal_updates`): the share moves linearly from `start_frac` at update 0 to `start_frac_end`, then holds. `start_frac_end: -1` (the default) turns it off. It's logged as the `start_frac` column. This has only been tested from a checkpoint, not from scratch, so it's a risk.
-- **`combo_weights`**: a weight for every (deck, stake), one row of 8 stake weights per deck, for the games that don't start from the pool. `default` is the row of every deck not listed, and a weight of 0 never plays that combo. A `jokerless` row is allowed (only its first weight, stake 1, may be non-zero) and is 0 unless listed. It needs `all_stakes: true`: it replaces `stake_only` (ignored when set), and giving `stakes` with it is an error. Unset (`{}`), sampling is exactly as before. On the command line: `combo_weights="{'default':[0,0,0,0,0,0,0,1],'b_black':[0,0,0,0,0,0,0,2]}"`.
+- **`combo_weights`**: a weight for every (deck, stake), one row of 8 stake weights per deck, for the games that don't start from the pool. `default` is the row of every deck not listed, and a weight of 0 never plays that combo. There is no `jokerless` row: this sim plays no challenge runs. It needs `all_stakes: true`: it replaces `stake_only` (ignored when set), and giving `stakes` with it is an error. Unset (`{}`), sampling is exactly as before. On the command line: `combo_weights="{'default':[0,0,0,0,0,0,0,1],'b_black':[0,0,0,0,0,0,0,2]}"`.
 
   ```yaml
   combo_weights:

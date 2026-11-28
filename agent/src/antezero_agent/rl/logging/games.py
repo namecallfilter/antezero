@@ -97,7 +97,6 @@ class BestGames:
 
     def __init__(self, run_dir, cfgd, resume):
         self.run, self.cfgd = run_dir, cfgd
-        self.challenge = None if cfgd["challenge"] == "none" else cfgd["challenge"]
         self.best = json.load(open(run_dir / "best.json")) if resume and (run_dir / "best.json").exists() else {}
         (run_dir / "best").mkdir(exist_ok=True)
 
@@ -109,8 +108,7 @@ class BestGames:
 
     def _save(self, i, c, score, rec, update):
         d, s = c
-        e = BalatroEnv(deck="b_challenge" if d == "jokerless" else d, stake=s, record=True,
-                       challenge="jokerless" if d == "jokerless" else self.challenge, **env_kwargs(self.cfgd))
+        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd))
         e.reset(seed=int(rec.seed[i]))
         for a_, pk in zip(rec.acts[i, :rec.len[i]], rec.picks[i, :rec.len[i]]):
             *_, inf = e.step((int(a_), [int(q) for q in pk if q >= 0]))

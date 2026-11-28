@@ -40,7 +40,7 @@ def read_index(pool_dir):
     return [json.loads(l) for l in open(Path(pool_dir) / "index.jsonl") if l.strip()]
 
 
-def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True, challenge=None):
+def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True):
     """Load the pool's points that pass the filter into a StartPool (one replay per recording)."""
     from .env import StartPool
     pool_dir = Path(pool_dir)
@@ -51,7 +51,6 @@ def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True, challeng
     for p in pts:
         by_rec.setdefault(p["rec"], []).append(p)
     out = []
-    n_other = 0
     for rec, ps in sorted(by_rec.items()):
         script = (pool_dir / "recordings" / rec).read_text()
         ids = pool.add(script, [p["k"] for p in ps])
@@ -60,14 +59,9 @@ def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True, challeng
                 if verbose:
                     print(f"start pool: {rec} action {p['k']} not loadable: {pool.error()}", flush=True)
                 continue
-            ch = pool.challenge(sid)
-            if challenge is not None and ch != challenge:
-                n_other += 1
-                continue
-            out.append({**p, "sid": int(sid), "challenge": ch})
+            out.append({**p, "sid": int(sid)})
     if verbose:
         print(f"start pool {pool_dir}: {len(out)} of {len(read_index(pool_dir))} points pass "
-              f"(ante {ante_min}..{ante_max}{', ' + spec if spec else ''}"
-              f"{f', challenge {challenge or None}: {n_other} of another dropped' if challenge is not None else ''}), "
+              f"(ante {ante_min}..{ante_max}{', ' + spec if spec else ''}), "
               f"from {len(by_rec)} recordings", flush=True)
     return pool, out

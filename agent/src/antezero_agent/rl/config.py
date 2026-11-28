@@ -56,17 +56,17 @@ class Config:
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
     stake: int = 1                    # the stake (1 White .. 8 Gold) of every game (same)
-    challenge: str = "none"           # none | jokerless: every game is that challenge run
-    all_stakes: bool = True           # every game on a random (deck, stake): 15 decks x 8 stakes + Jokerless
+    challenge: str = "none"           # none only: this sim plays no challenge runs (RLBalatro's jokerless is gone)
+    all_stakes: bool = True           # every game on a random (deck, stake) of the 15 decks x 8 stakes
     stake_only: int = 8               # with all_stakes: only this stake (15 decks); 0: all stakes
-    stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck, no
-                                      # Jokerless); overrides stake_only
+    stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck);
+                                      # overrides stake_only
     # with all_stakes: the relative weight of each (deck, stake) combo for the next fresh game (one not started
     # from a start-pool point), as {deck: [8 weights, stakes 1..8]}. A "default" row is the row of every deck not
-    # listed; "jokerless" (its weight is the first number; the rest must be 0) is 0 unless listed. 0 = never played.
+    # listed (0 if there is none). 0 = never played.
     # Replaces stake_only (ignored when set) and stakes (an error with it). {} = off: uniform over the combos.
     combo_weights: dict = field(default_factory=dict)
-    all_white: bool = False           # every game on a random deck (+ Jokerless) at White stake
+    all_white: bool = False           # every game on a random deck at White stake
     curriculum: bool = False          # start at (deck, stake); a passed combo unlocks its deck's next stake and the
                                       # next deck (at White stake)
     all_decks: bool = False           # curriculum: every deck unlocked at White stake from the start
@@ -157,8 +157,8 @@ class Config:
             bad("stakes: a comma list of 1..8")
         if self.stake_only and not self.all_stakes:
             bad("stake_only needs all_stakes=1")
-        if self.challenge != "none" and (self.curriculum or self.all_white or self.all_stakes):
-            bad("challenge: not with curriculum / all_white / all_stakes (they include Jokerless already)")
+        if self.challenge != "none":
+            bad("challenge: only none (this sim plays no challenge runs)")
         if self.minibatch_size > self.num_envs * self.num_steps:
             bad("minibatch_size is larger than an update's batch (num_envs * num_steps)")
         if self.combo_weights:
@@ -192,20 +192,16 @@ def combo_weight_table(cw):
         bad(f"a mapping of deck -> 8 weights, got {type(cw).__name__}")
     rows = {}
     for k, row in cw.items():
-        if k not in (*DECKS, "default", "jokerless"):
-            bad(f"unknown deck {k!r} (decks: {', '.join(DECKS)}, or default / jokerless)")
+        if k not in (*DECKS, "default"):
+            bad(f"unknown deck {k!r} (decks: {', '.join(DECKS)}, or default)")
         if not isinstance(row, (list, tuple)) or len(row) != 8:
             bad(f"{k}: a list of 8 weights (stakes 1..8)")
         if not all(isinstance(w, (int, float)) and not isinstance(w, bool) and w >= 0 and w < float("inf")
                    for w in row):
             bad(f"{k}: weights must be finite numbers >= 0, got {list(row)}")
         rows[k] = [float(w) for w in row]
-    if any(rows.get("jokerless", [0.0] * 8)[1:]):
-        bad("jokerless: only stake 1 exists (the first weight); the other 7 must be 0")
     default = rows.get("default", [0.0] * 8)
     out = [((d, s + 1), w) for d in DECKS for s, w in enumerate(rows.get(d, default)) if w > 0]
-    if rows.get("jokerless", [0.0])[0] > 0:
-        out.append((("jokerless", 1), rows["jokerless"][0]))
     if not out:
         bad("no combo has a positive weight")
     return out
