@@ -274,8 +274,9 @@ class TestResults(unittest.TestCase):
         self.assertEqual(SimScreen.of(opened["open 0"]).hud, SimScreen.of(opened["open 1"]).hud)
         for true, wrong in (("open 0", "open 1"), ("open 1", "open 0")):
             screen = SimScreen.of(opened[true])
-            self.assertEqual(results(shop, ("open",), wrong, screen, ("skip_pack",)), [((true, "repaired"),)])
-            self.assertEqual(results(shop, ("open",), true, screen, ("skip_pack",)), [((true, "read"),)])
+            # the click opened it, or did nothing and the detector missed the one that did
+            self.assertEqual(results(shop, ("open",), wrong, screen, ("skip_pack",)), [((true, "repaired"),), ((true, "bridged"),)])
+            self.assertEqual(results(shop, ("open",), true, screen, ("skip_pack",)), [((true, "read"),), ((true, "bridged"),)])
 
     def test_a_sale_missed_beside_a_purchase_is_not_taken_for_another_action(self) -> None:
         # Runner bought and Blueprint sold, both for $5: the money is where it was
@@ -337,6 +338,13 @@ class TestResults(unittest.TestCase):
         self.assertEqual(reconcile.agreement({"chips": 899_400_000_000}, {"chips": 9.00e11}), 0)
         self.assertEqual(reconcile.agreement({"chips": 99_999_999_999}, {"chips": 1e11}), 0)
 
+    def test_a_score_read_without_its_last_digit_is_the_score(self) -> None:
+        from antezero_bridge import reconcile
+
+        self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
+        self.assertEqual(reconcile.agreement({"chips": 468}, {"chips": 46}), 0)
+        self.assertEqual(reconcile.agreement({"dollars": 1468}, {"dollars": 146}), 0)
+
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
 class TestMissedClicks(unittest.TestCase):
@@ -383,6 +391,8 @@ class SimScreens:
             self.screens.append(SimScreen.of(game))
         # What a test makes the classifiers read of a click, by its frame.
         self.misreads: dict[int, str | None] = {}
+        # The screens a little before those of `screens`, where a test has them differ.
+        self.befores: dict[int, SimScreen] = {}
 
     def clicks(self) -> list[SimpleNamespace]:
         from antezero_bridge import video
@@ -395,6 +405,9 @@ class SimScreens:
 
     def at(self, click: SimpleNamespace) -> SimScreen:
         return self.screens[click.target_frame]
+
+    def earlier(self, click: SimpleNamespace) -> SimScreen:
+        return self.befores.get(click.target_frame, self.at(click))
 
     def read(self, game: "antezero_sim.Game", click: SimpleNamespace, legal: list[str]) -> str | None:
         return self.misreads.get(click.target_frame, self.truth[click.target_frame])
@@ -446,6 +459,18 @@ class TestWalk(unittest.TestCase):
         walk = self.walk(seed, screens)
         self.assertEqual(walk.codes, truth[:-1])
         self.assertIsNone(walk.stopped)
+
+    def test_a_screen_with_a_joker_hidden_is_read_again_a_little_earlier(self) -> None:
+        codes = [*CASE8_SHOP, "buy 0", "buy 0", "end_shop", "select"]
+        screens = SimScreens(CASE8[0], codes)
+        whole = screens.screens[5]
+        screens.befores[5] = whole
+        screens.screens[5] = SimScreen(whole.hud, {**whole.cards, "jokers": whole.cards["jokers"][:1]}, whole.hand)
+        walk = self.walk(CASE8[0], screens)
+        self.assertEqual((walk.codes, walk.stopped), (codes[:-1], None))
+
+        del screens.befores[5]
+        self.assertIn("frame 4: Buy Card", self.walk(CASE8[0], screens).stopped)
 
     def test_the_walk_stops_at_a_screen_that_is_not_the_simulators(self) -> None:
         seed, straight, _ = CASE8

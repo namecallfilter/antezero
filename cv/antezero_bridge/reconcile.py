@@ -100,8 +100,8 @@ MIN_AGREEMENT = 3
 # From here the game prints a number as a few digits and an exponent (`number_format`).
 E_SWITCH_POINT = 1e11
 # Clicks the detector can miss without the game stopping: the next click's button is then legal
-# only after one of them. Leaving a pack is one too, by its Skip button or by picking a card.
-BRIDGES = ("cash_out", "end_shop", "select", "skip_pack", "pick")
+# only after one of them. Opening a pack is one, and leaving it, by its Skip button or by picking a card.
+BRIDGES = ("cash_out", "end_shop", "select", "open", "skip_pack", "pick")
 # How many clicks on the cards held (`missed_clicks`) the detector may have missed between two it saw.
 MAX_MISSED = 3
 
@@ -159,9 +159,18 @@ def _displays(number: float) -> set[float]:
     return {float(f"{mantissa:.{decimals}f}e{exponent}") for decimals in (3, 1 if exponent >= 100 else 2)}
 
 
+def _reads(name: str, value: float, number: float) -> bool:
+    """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
+
+    Under some boss blinds the OCR loses the last digit of a round score of four digits or more
+    ("1,468" read as "146"): such a read is the score's too.
+    """
+    return value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
+
+
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
     """How many of the HUD numbers read are the ones the HUD shows for `expected`."""
-    return sum(value in _displays(expected[name]) for name, value in hud.items())
+    return sum(_reads(name, value, expected[name]) for name, value in hud.items())
 
 
 def shows(game: antezero_sim.Game, hud: dict[str, Any]) -> bool:
@@ -347,7 +356,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
             if option is not None:
                 after.step(option)
             # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
-            if "chips" in hud and after.phase != "round_eval" and hud["chips"] not in _displays(after.chips):
+            if "chips" in hud and after.phase != "round_eval" and not _reads("chips", hud["chips"], after.chips):
                 continue
             missed = missed_clicks(after, hud.get("dollars"), held, screen) if search else []
             for code in missed:

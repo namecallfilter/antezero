@@ -174,10 +174,17 @@ class Screen:
         return best[1] if best else None
 
 
+# How many frames before a click the walk looks again if the frame at the click shows no result of
+# the click before: a joker that is being dragged hides the one beside it.
+EARLIER = 30
+
+
 class Screens:
     """What the classifiers read on the frames just before the clicks of a video."""
 
     def __init__(self, video: Path, clicks: list[Any], walk: Walk, device: str) -> None:
+        self.video, self.walk, self.device = video, walk, device
+        self.again: dict[int, Screen] = {}
         start = time.perf_counter()
         images = extract_video_frames(video, [click.target_frame for click in clicks])
         walk.seconds["frame extraction"] = time.perf_counter() - start
@@ -190,9 +197,17 @@ class Screens:
     def at(self, click: Any) -> Screen:
         return self.screens[click.target_frame]
 
+    def earlier(self, click: Any) -> Screen:
+        """The screen `EARLIER` frames before the one of `at`."""
+        frame = max(0, click.target_frame - EARLIER)
+        if frame not in self.again:
+            shot = (extract_video_frames(self.video, [frame])[frame], frame, 0.0)
+            hud = batch_recognize_hud([shot], fields=tuple(OCR_FIELDS.values()), device=self.device)[0]
+            self.again[frame] = Screen(shot, hud_numbers(hud), self.walk, self.device)
+        return self.again[frame]
+
     def read(self, game: antezero_sim.Game, click: Any, legal: list[str]) -> str | None:
         return self.at(click).read(game, click, legal)
-
 
 
 # How many games the walk follows at once, the likeliest first.
@@ -202,8 +217,8 @@ BEAM = 16
 def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk) -> None:
     """Plays in `game` what the clicks did and records it in `walk`, up to the first click that no result fits.
 
-    `screens.at(click)` is the `reconcile.Screen` just before a click, and `screens.read` the
-    classifiers' read of one.
+    `screens.at(click)` is the `reconcile.Screen` just before a click, `screens.earlier(click)`
+    one a little before that, and `screens.read` the classifiers' read of a click.
     """
     if not clicks:
         return
@@ -215,15 +230,15 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
     # Each game followed, with what was played in it: (code or None for a click that did nothing, how it is known, the click's frame).
     paths: list[tuple[tuple[tuple[str | None, str, int], ...], antezero_sim.Game]] = [((), game)]
 
-    def results(click: Any, following: Any, absent: tuple[str, ...] = ()) -> dict[str, Any]:
-        """The games after a click, by the screen before the next one, which shows the click's result.
+    def results(games: list[Any], click: Any, following: Any, screen: Any, absent: tuple[str, ...] = ()) -> dict[str, Any]:
+        """The games after a click in each of `games`, by a screen before the next click, which shows the click's result.
 
         Without those in which a button of `absent` is legal, or was clicked unseen.
         """
         ahead = {}
-        for played, at in paths:
+        for played, at in games:
             fits = reconcile.results(at, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
-                                     screens.at(click), screens.at(following), BUTTONS[following.action_type])
+                                     screens.at(click), screen, BUTTONS[following.action_type])
             for fit in fits:
                 if any(reconcile.candidates(fit.game, button) for button in absent) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
                     continue
@@ -232,22 +247,33 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
                 ahead.setdefault(fit.game.state_json(), ((*played, *steps), fit.game))
         return ahead
 
-    at = 0
+    at, before = 0, None
     while at + 1 < len(clicks):
         click, following = clicks[at], clicks[at + 1]
-        ahead = results(click, following)
+        ahead = results(paths, click, following, screens.at(following))
+        if not ahead:
+            ahead = results(paths, click, following, screens.earlier(following))
+            if ahead:
+                walk.notes.append(f"frame {following.frame_id}: the screen {EARLIER} frames earlier shows the result, the one at the click none")
         if not ahead and at + 2 < len(clicks):
             # The detector takes a button that is greyed out for one pressed: such a click is legal after no result.
-            ahead = results(click, clicks[at + 2], BUTTONS[following.action_type])
+            ahead = results(paths, click, clicks[at + 2], screens.at(clicks[at + 2]), BUTTONS[following.action_type])
             if ahead:
                 walk.notes.append(f"frame {following.frame_id}: no click: {following.action_type.value} is not legal there")
                 at, following = at + 1, clicks[at + 2]
+        if not ahead and before is not None:
+            # Or a button beside the one just clicked, a frame or two later: then the screen before this click is too
+            # early to show what the click before it did, and the screen after it shows that.
+            ahead = results(*before, following, screens.at(following))
+            if ahead:
+                walk.notes.append(f"frame {click.frame_id}: no click: no result of {click.action_type.value} is on the next screen, "
+                                  f"which shows the click before it")
         if not ahead:
             screen = screens.at(following)
             walk.stopped = (f"frame {click.frame_id}: {click.action_type.value}: no result of it is on the next screen "
                             f"(HUD {screen.hud}, cards {screen.held()})")
             break
-        paths = list(ahead.values())[:BEAM]
+        before, paths = (paths, click), list(ahead.values())[:BEAM]
         walk.widest = max(walk.widest, len(ahead))
         walk.hud_reads += len(screens.at(following).hud)
         at += 1
