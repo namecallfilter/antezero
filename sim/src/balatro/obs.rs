@@ -31,7 +31,9 @@ const TAG_F: usize = 2;
 const HAND_TARGET_F: usize = 14;
 const BOUNTY_F: usize = 19;
 const TARGET_F: usize = N_JOKER_KEYS + 3;
-/// The round context: the last hand, the hands played and forbidden, the
+/// The round context: the last hand (its score, chips and mult as
+/// `ln(1 + x)`, its score over the blind's chips as `ln(1 + score) -
+/// ln(chips)`, and its poker hand), the hands played and forbidden, the
 /// blinds, the vouchers, then the episode's best hand score so far,
 /// `ln(1 + best)`, which only `reward_best_score` writes (0 otherwise).
 const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
@@ -356,8 +358,12 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 		} else {
 			g.run.last_hand_blind
 		};
+		// The last hand's score against the blind's chips as a log ratio,
+		// ln(1 + score) - ln(chips): 0 near a hand that just reaches the blind,
+		// negative below it. (The plain ratio overflowed f32 to inf in endless
+		// games, which ended training runs with a CUDA assert in sampling.)
 		if den > 0.0 {
-			p[3] = num::feat(score / den);
+			p[3] = num::feat((score.max(0.0) + 1.0).ln() - den.ln());
 		}
 		p[4 + lh as usize] = 1.0;
 	}

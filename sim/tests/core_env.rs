@@ -383,3 +383,40 @@ fn a_step_reports_debt_as_negative_dollars() {
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
 	assert_eq!((info.illegal, info.dollars), (0, -3));
 }
+
+/// The offset of the observation group `name`.
+fn group_offset(name: &str) -> usize {
+	OBS_GROUPS
+		.iter()
+		.take_while(|(n, ..)| *n != name)
+		.map(|(_, rows, cols)| rows * cols)
+		.sum()
+}
+
+/// The last hand's score over the blind's chips that the round context
+/// shows, for a game whose last hand scored `score`.
+fn blind_share_seen(score: f64) -> (f32, f64) {
+	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	game.history.last_hand_played = Some(HandType::Pair);
+	game.run.last_hand_score = score;
+	let chips = game.blind.chips;
+	let mut env = env_at(game, BalConfig::default());
+	(see(&mut env).obs[group_offset("round_ctx") + 3], chips)
+}
+
+#[test]
+fn a_huge_last_hand_shows_a_finite_log_share_of_the_blind() {
+	let (seen, chips) = blind_share_seen(1e300);
+	assert!(seen.is_finite(), "{seen}");
+	let want = num::feat(1e300_f64.ln() - chips.ln());
+	assert!((seen - want).abs() < 1e-3, "{seen} vs {want}");
+}
+
+#[test]
+fn a_hand_below_the_blind_shows_a_negative_log_share() {
+	let (seen, chips) = blind_share_seen(10.0);
+	assert!(seen < 0.0, "{seen}");
+	assert!((f64::from(seen) - (11.0_f64.ln() - chips.ln())).abs() < 1e-5);
+}
