@@ -45,7 +45,9 @@ Both are in `rl/config.py` and on in the baseline YAML:
 1. **Baseline**: the table above, from scratch.
 2. **Reward variant**: the same recipe with reward changes, from scratch. Candidates:
    - blind reward 0.5, to move toward win/loss without going pure 0/1, which gives too weak a signal early. Alone it read +0.8 greedy (borderline) and it has never been combined.
-   - the deck-fixing reward (`reward_deckfix`), once ported.
+   - the deck-fixing reward, `reward_deckfix: 1.0`: at each round start, 1.0 per bit the deck's card entropy (rank + suit; a standard deck is 5.70 bits) falls below its lowest this game. Adding cards back costs nothing, but pays nothing again until the deck is fixed further. az_0101 runs it at 1.0 on top of `reward_mode: best_score`. The baseline keeps it at 0.
+
+   Every run logs the deck-fixing metrics whatever the reward: `deck_bits` (bits fixed per game), and the rank / suit / card entropy and unreachable cards at the game's last round start (`deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`, and `start_deck_*` for pool starts). `python -m antezero_agent.rl.deckfix measure` gives the same numbers per round from `.bal` recordings.
 
    Also for later (not in the baseline):
    - **PopArt value normalisation**, from the PopArt branch on origin. It made no greedy change (+1.0 sampled) but rebalanced the value and policy gradients (0.23 vs 2.0, down from 3–4× value-heavy), harmlessly.
