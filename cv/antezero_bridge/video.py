@@ -61,7 +61,7 @@ class Walk:
     # from any of them in: from there it rests on the classifiers' reads.
     rivals: int = 0
     doubt: int | None = None
-    # The most games followed at once.
+    # The most games followed at once (`BEAM` at most).
     widest: int = 1
     # Why the walk stopped before the video's last click, if it did.
     stopped: str | None = None
@@ -145,7 +145,7 @@ class Screen:
 
     def read(self, game: antezero_sim.Game, action: Any, legal: list[str]) -> str | None:
         """The classifiers' read of a click that has several legal actions; None if they do not see what it applied to."""
-        state = json.loads(game.state_json())
+        state = game.seen()
         in_pack = state["pack_cards"] is not None
         mask, raised = 0, None
         if reconcile.aimed(legal):
@@ -240,11 +240,13 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
             fits = reconcile.results(at, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
                                      screens.at(click), screen, BUTTONS[following.action_type])
             for fit in fits:
-                if any(reconcile.candidates(fit.game, button) for button in absent) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
+                if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
                     continue
                 steps = [(code, outcome, click.frame_id) for code, outcome in fit.steps]
                 steps += [(None, "rejected", click.frame_id)] * fit.rejected
                 ahead.setdefault(fit.game.state_json(), ((*played, *steps), fit.game))
+                if len(ahead) == BEAM:
+                    return ahead
         return ahead
 
     at, before = 0, None
@@ -273,8 +275,8 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
             walk.stopped = (f"frame {click.frame_id}: {click.action_type.value}: no result of it is on the next screen "
                             f"(HUD {screen.hud}, cards {screen.held()})")
             break
-        before, paths = (paths, click), list(ahead.values())[:BEAM]
-        walk.widest = max(walk.widest, len(ahead))
+        before, paths = (paths, click), list(ahead.values())
+        walk.widest = max(walk.widest, len(paths))
         walk.hud_reads += len(screens.at(following).hud)
         at += 1
     else:

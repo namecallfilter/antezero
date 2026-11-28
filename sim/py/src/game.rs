@@ -1,3 +1,5 @@
+use std::fmt;
+
 use numpy::{PyArray1, PyArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -13,7 +15,32 @@ use sim::{Action, CardMask, Stake, canon, json};
 use crate::rows::{
 	OPS_F_SHAPE, OPS_SHAPE, ObsOptions, ObsRow, TOK_F_SHAPE, TOK_I_SHAPE, op_options,
 };
-use crate::slot;
+use crate::{screen, slot};
+
+/// Keeps what is written to it up to the first space, and stops the writer
+/// there with an error.
+struct FirstWord<'buf>(&'buf mut String);
+
+impl fmt::Write for FirstWord<'_> {
+	fn write_str(&mut self, s: &str) -> fmt::Result {
+		if let Some((word, _)) = s.split_once(' ') {
+			self.0.push_str(word);
+			return Err(fmt::Error);
+		}
+		self.0.push_str(s);
+		Ok(())
+	}
+}
+
+/// The first word of the code of `a`, written into `buf`.
+fn first_word(a: Action, buf: &mut String) -> &str {
+	use fmt::Write;
+
+	buf.clear();
+	// The error is `FirstWord` stopping at the space after the word.
+	let _stopped = write!(FirstWord(buf), "{a}");
+	buf
+}
 
 pub(crate) fn parse_back(key: &str) -> PyResult<Back> {
 	match Back::from_key(key) {
@@ -240,6 +267,16 @@ impl Game {
 		self.g.to_dump().to_string()
 	}
 
+	/// The part of `state_json` that a screen of the game shows, as a dict
+	/// with the dump's names and values: `dollars`, `chips`, `hands_left`,
+	/// `discards_left`, `ante`, `round`, and of the cards in `hand`,
+	/// `jokers`, `consumables`, `shop_jokers` and `pack_cards` (None outside
+	/// a pack) their `key`, `edition` and `facing`, with `card` and `seal`
+	/// for playing cards. A hundred times cheaper than the dump.
+	fn seen<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+		screen::seen(py, &mut self.g)
+	}
+
 	/// Free rearranges (hand and joker moves, sorts) since the last other
 	/// action: `encode` stops offering them at `max_rearranges`.
 	#[getter]
@@ -387,6 +424,35 @@ impl Game {
 	fn legal_codes(&mut self) -> Vec<String> {
 		self.g.legal_actions(&mut self.buf);
 		self.buf.iter().map(ToString::to_string).collect()
+	}
+
+	/// Codes of the legal actions whose first word is one of `verbs` (a
+	/// button of the game: `play`, `buy`, ...), in `legal_codes`' order.
+	#[expect(
+		clippy::needless_pass_by_value,
+		reason = "pyo3 extracts `verbs` as an owned `Vec<String>`, which is only read"
+	)]
+	fn legal_codes_of(&mut self, verbs: Vec<String>) -> Vec<String> {
+		self.g.legal_actions(&mut self.buf);
+		let mut verb = String::new();
+		self.buf
+			.iter()
+			.filter(|&&a| verbs.iter().any(|v| v == first_word(a, &mut verb)))
+			.map(ToString::to_string)
+			.collect()
+	}
+
+	/// Whether `legal_codes_of(verbs)` has any code.
+	#[expect(
+		clippy::needless_pass_by_value,
+		reason = "pyo3 extracts `verbs` as an owned `Vec<String>`, which is only read"
+	)]
+	fn has_legal(&mut self, verbs: Vec<String>) -> bool {
+		self.g.legal_actions(&mut self.buf);
+		let mut verb = String::new();
+		self.buf
+			.iter()
+			.any(|&a| verbs.iter().any(|v| v == first_word(a, &mut verb)))
 	}
 
 	fn num_legal(&mut self) -> usize {

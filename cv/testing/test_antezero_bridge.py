@@ -347,6 +347,34 @@ class TestResults(unittest.TestCase):
 
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
+class TestSeen(unittest.TestCase):
+    def test_seen_is_the_part_of_the_dump_a_screen_shows(self) -> None:
+        """In every state of the whole video's run, and of random play."""
+        from antezero_bridge import bal, reconcile
+
+        def shown(card: dict[str, Any]) -> dict[str, Any]:
+            return {name: card[name] for name in ("key", "edition", "facing", "card", "seal") if name in card}
+
+        def compare(game: "antezero_sim.Game") -> None:
+            dump = json.loads(game.state_json())
+            expected = {name: dump[name] for name in reconcile.HUD_NUMBERS}
+            for area in ("hand", "jokers", "consumables", "shop_jokers", "pack_cards"):
+                expected[area] = None if dump[area] is None else [shown(card) for card in dump[area]]
+            self.assertEqual(game.seen(), expected)
+
+        text = WHOLE.read_text()
+        game = bal.start(text)
+        for row in text.splitlines()[1:]:
+            game.step(bal.legal_code(game, row))
+            compare(game)
+        for seed in ("BRIDGE1", "BRIDGE2", "BRIDGE3"):
+            game, rng = antezero_sim.Game(seed, "b_red", 1), random.Random(seed)
+            while not game.is_terminal():
+                game.step(rng.choice(game.legal_codes()))
+                compare(game)
+
+
+@unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
 class TestMissedClicks(unittest.TestCase):
     def missed(self, game: "antezero_sim.Game", money: Any, jokers: list[str], consumables: list[str]) -> list[str]:
         from antezero_bridge import reconcile

@@ -14,6 +14,7 @@ mod game;
 mod interval;
 mod pool;
 mod rows;
+mod screen;
 mod slot;
 mod vecenv;
 

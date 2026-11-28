@@ -411,9 +411,27 @@ too. It is `cv/testing/antezero_fixtures/wInI1W_EaEw.bal`; the clip's fixture is
 screen: the slot reads that looked off by one were right, the simulator's joker order was
 not the player's).
 
-The walk takes 10 minutes on this video (the clip takes 83 s now, 31 s before): 5 of them
-in a few clicks where a missed click is searched for under each of 218 plays in each of 16
-games. Nothing has been done about that yet.
+The walk took 10 minutes on this video when it first reached the end (640 s; the clip 83 s),
+nearly all of it in the search.
+
+**Speed of the walk (2026-11-28, after a review by four models).** The search read the
+simulator's state after every candidate action as the full state dump: 27 KB of JSON, built
+in Rust and parsed in Python, 0.8 ms, where the action itself takes 0.007 ms. The walk reads a
+dozen fields of it. The binding now gives those alone (`Game.seen()`, 0.006 ms; a test holds
+it to the dump on every state of this run), and says whether a button has a legal action
+without listing all of them as text (`Game.has_legal`, `Game.legal_codes_of`). The search
+also stops at the 16 results it keeps instead of finding up to 1,212 first.
+
+| | before | now |
+|---|---|---|
+| the clip's walk | 83 s | 30 s |
+| the whole video's walk | 640 s | 181 s |
+| of which the search | about 510 s | about 38 s |
+
+The recordings are the same (the clip's byte for byte). What is left is not search: 55 s of
+seeking to 700 frames that stage 1 had already decoded, and 88 s of the detectors, which run
+on the CPU one frame and one shelf at a time. Stage 1 (641 s) is now three quarters of a
+video's time.
 
 Not known: how many other videos walk to the end. This one needed nine rounds of "see where
 it stops, find out why", and each cause was a new one. Not handled, because this video did
@@ -436,6 +454,7 @@ All under `cv/` in the worktree `C:\Users\Admin\Code\antezero-wt-cv`, branch `cv
 | `cv/antezero_bridge/measure.py` | the table and repair numbers above, from `.bal` recordings |
 | `cv/antezero_bridge/video.py` | the prototype stage 2: stage 1's clicks to a `.bal` file |
 | `cv/matcher_gpu.py` | stage 1's template matching for a batch of frames on the GPU |
+| `sim/py/src/screen.rs` | `Game.seen()`: the part of the state dump the walk reads |
 | `cv/testing/test_matcher_gpu.py` | the GPU's matches against OpenCV's |
 | `cv/testing/test_antezero_parity.py` | the parity test of section 2 |
 | `cv/testing/test_antezero_bridge.py` | `.bal` round trip, repair, and the clip's recording against the video's deck view |
