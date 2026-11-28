@@ -162,8 +162,14 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
-        if self.minibatch_size > self.num_envs * self.num_steps:
-            bad("minibatch_size is larger than an update's batch (num_envs * num_steps)")
+        if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
+            bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
+        if self.num_envs * self.num_steps % self.minibatch_size == 1:
+            bad("minibatch_size leaves a last minibatch of one row, whose advantages cannot be normalised")
+        if self.microbatch_size < 0:
+            bad("microbatch_size: >= 0 (0: the whole minibatch)")
+        if not (0 <= self.start_frac <= 1):
+            bad("start_frac: a share in [0, 1]")
         if self.combo_weights:
             combo_weight_table(self.combo_weights)   # (raises on a bad table)
             if not self.all_stakes:

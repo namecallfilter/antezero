@@ -141,3 +141,53 @@ def test_a_checkpoint_from_before_the_round_context_grew_resumes(tmp_path):
     assert not after["model"]["glob_ctx.weight"][:, -1].any()
     assert not torch.equal(after["model"]["glob_ctx.weight"][:, :-1], full[:, :-1])
 
+
+def test_a_fixed_entropy_bonus_follows_the_config_on_resume(tmp_path):
+    args = [f"out_dir={tmp_path}", "name=e", *TINY, "start_frac=0"]
+    main([*args, "ent_coef=0.01", f"total_steps={2 * 8 * 16}"])
+    main([*args, "ent_coef=0.02", f"total_steps={3 * 8 * 16}"])
+    assert [float(r["ent_coef"]) for r in rows(tmp_path / "e")] == [0.01, 0.01, 0.02]
+
+
+def test_a_last_minibatch_of_one_row_is_a_config_error():
+    with pytest.raises(SystemExit, match="one row"):
+        parse([*TINY, "num_envs=3", "num_steps=3", "minibatch_size=4", "microbatch_size=4"])
+    with pytest.raises(SystemExit, match="start_frac"):
+        parse([*TINY, "start_frac=1.5"])
+
+
+def test_a_log_row_cut_short_is_dropped_on_resume(tmp_path):
+    from antezero_agent.logging.run_logger import _drop_rows_after
+    log = tmp_path / "log.csv"
+    for tail in ("3", "3,0.", "x"):
+        log.write_text("update,v\n1,0.5\n2,0.6\n" + tail)
+        _drop_rows_after(log, 2)
+        assert log.read_text().split() == ["update,v", "1,0.5", "2,0.6"], tail
+
+
+def test_out_of_memory_in_a_compiled_site_reaches_the_caller():
+    """PPO halves the microbatch on it; it must not be taken for a compile failure (which ends compiling)."""
+    from antezero_agent import speed as SP
+
+    def oom(*a):
+        raise torch.OutOfMemoryError("CUDA out of memory")
+    site = SP.CompiledSite("t", lambda x: x, enabled=False)
+    site.cfn = oom
+    with pytest.raises(torch.OutOfMemoryError):
+        site(1)
+    assert not SP.is_off()
+
+
+def test_a_non_finite_selection_feature_stops_the_run(tmp_path, monkeypatch):
+    import numpy as np
+
+    from antezero_agent import env as env_mod
+    step = env_mod.BalatroVecEnv.step
+
+    def bad_step(self, *a, **k):
+        out = step(self, *a, **k)
+        self._sel[2, 7] = np.inf
+        return out
+    monkeypatch.setattr(env_mod.BalatroVecEnv, "step", bad_step)
+    with pytest.raises(RuntimeError, match=rf"env 2 columns \[{env_mod.BalatroEnv().obs_size + 7}\]"):
+        main([f"out_dir={tmp_path}", "name=sel", *TINY, "start_frac=0", f"total_steps={8 * 16}"])

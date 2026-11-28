@@ -36,8 +36,8 @@ class PPO:
         return self.state
 
     def load_state_dict(self, d):
-        self.state = {"kl_ctl": d["kl_ctl"],
-                      "ent_ctl": d.get("ent_ctl", {"coef": self.cfg.ent_coef, "ema": None})}  # (before the controller)
+        ent_ctl = d.get("ent_ctl") if self.cfg.ent_target > 0 else None   # controller off: the config's ent_coef
+        self.state = {"kl_ctl": d["kl_ctl"], "ent_ctl": ent_ctl or {"coef": self.cfg.ent_coef, "ema": None}}
 
     def setup(self, obs_dim, n_actions, amp):
         c = self.cfg

@@ -139,6 +139,8 @@ class CompiledSite:
         s0, t0 = _snap(), time.time()
         try:
             out = self.cfn(*a, **kw)
+        except torch.OutOfMemoryError:
+            raise
         except Exception as ex:   # noqa: BLE001
             disable(f"{self.name}: {type(ex).__name__}: {str(ex).strip().splitlines()[0][:300] if str(ex).strip() else ''}")
             return self.fn(*a, **kw)

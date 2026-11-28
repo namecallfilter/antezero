@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+import os
 
 import numpy as np
 import torch
@@ -17,15 +18,27 @@ def _fmt(v):
 
 
 def _drop_rows_after(path, update):
-    """Rewrite log.csv without its rows past `update` (none: the file is left as it is)."""
-    rows = list(csv.reader(open(path, newline="")))
+    """Rewrite log.csv without its rows past `update`, and without a last row that a kill cut short (no line end,
+    or not a full row). Nothing to drop: the file is left as it is."""
+    text = open(path, newline="").read()
+    rows = list(csv.reader(text.splitlines()))
     i = rows[0].index("update")
-    keep = [rows[0]] + [r for r in rows[1:] if r and int(float(r[i])) <= update]
+
+    def whole(r):
+        try:
+            return len(r) == len(rows[0]) and int(float(r[i])) <= update
+        except ValueError:
+            return False
+    keep = [rows[0]] + [r for r in rows[1:] if whole(r)]
+    if not text.endswith("\n") and len(keep) == len(rows) > 1:
+        keep.pop()
     if len(keep) < len(rows):
-        with open(path, "w", newline="") as f:
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", newline="") as f:
             csv.writer(f).writerows(keep)
-        print(f"log.csv: dropped {len(rows) - len(keep)} rows past update {update} (logged after the last "
-              f"checkpoint)", flush=True)
+        os.replace(tmp, path)
+        print(f"log.csv: dropped {len(rows) - len(keep)} rows past update {update} or cut short (logged after the "
+              f"last checkpoint)", flush=True)
 
 
 class RunLogger:

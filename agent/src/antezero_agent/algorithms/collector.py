@@ -34,12 +34,13 @@ class Collector:
         """The observations after the last rollout step (the value bootstrap)."""
         return self.inputs[0]
 
-    def _check_obs(self, state):
+    def _check_obs(self, sel, state):
         """Stop on inf/NaN observation features, after dumping the games that show them (seed, combo, actions, picks,
-        columns, values) to nonfinite_obs.jsonl. No checkpoint is saved, so the last ckpt.pt stays the resume point."""
-        buf = self.env.obs_buffer
-        if np.isfinite(buf).all():
+        columns, values) to nonfinite_obs.jsonl. Columns past the observation's are the selection features `sel`.
+        No checkpoint is saved, so the last ckpt.pt stays the resume point."""
+        if np.isfinite(self.env.obs_buffer).all() and np.isfinite(sel).all():
             return
+        buf = np.concatenate([self.env.obs_buffer, sel], 1)
         bad = ~np.isfinite(buf)
         rows = np.flatnonzero(bad.any(1))
         rec = {"update": state.update, "steps": state.steps, "envs": rows.tolist(),
@@ -56,7 +57,7 @@ class Collector:
                                                                   else "") + f"; the games are dumped to {path}")
 
     def _inputs(self, o, info, state):
-        self._check_obs(state)
+        self._check_obs(o["selection"], state)
         dev, env = self.dev, self.env
         b = (self.obs_pin if self.obs_pin is not None else torch.from_numpy(env.obs_buffer)).to(dev)
         return (torch.cat([b, torch.from_numpy(o["selection"]).to(dev)], 1), torch.from_numpy(info["action_mask"]).to(dev),
