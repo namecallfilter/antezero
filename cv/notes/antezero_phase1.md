@@ -433,6 +433,27 @@ seeking to 700 frames that stage 1 had already decoded, and 88 s of the detector
 on the CPU one frame and one shelf at a time. Stage 1 (641 s) is now three quarters of a
 video's time.
 
+**A video's walk beside the next video's stage 1.** Two new videos one after the other, each
+walk started when its stage 1 ended: stage 1 took 607 s alone and 643 s with the first
+video's walk (149 s) running beside it. So a batch costs about one stage 1 per video.
+
+**Stage 1, measured after the review and not changed:**
+
+- Single precision on the GPU with an exact recheck near the top (the review's proposal).
+  On this card the coarse pass in single precision takes 39 ms for 64 frames against 101 ms
+  in double, and it is 118 of the 300 ms a batch of all 23 templates takes (fine pass 110,
+  gathering windows on the CPU 75). Its scores are within 8e-6 of double's at every position
+  of 11,200 maps, so a recheck of the positions within 2e-4 of the top would be exact; but
+  10 to 20% of the maps have more than eight such positions (flat areas) and would go to
+  OpenCV on top of today's 8%. At best a fifth off the matching, less after that. Not built.
+- Decoding. One `cv2.VideoCapture` gives a kept frame in 3.9 ms; two at once 2.9 ms each,
+  four 2.5 ms, six 2.4 ms. FFmpeg already uses the cores, so decoding the video in pieces
+  gains 1.5 times at most, and 105,517 kept frames cost 260 s whatever the matching does.
+- So stage 1 with the same pixels has about 1.5 times left in it. More needs the GPU's
+  decoder, which gives other pixels (the review measured about 20 levels after the colour
+  conversion) and so other stage 1 output; the walk, which now holds every screen to the
+  simulator, would be what says whether a recording is still right.
+
 Not known: how many other videos walk to the end. This one needed nine rounds of "see where
 it stops, find out why", and each cause was a new one. Not handled, because this video did
 not need them: a missed Play or Discard, a missed Reroll, a missed Skip Blind, hand cards
