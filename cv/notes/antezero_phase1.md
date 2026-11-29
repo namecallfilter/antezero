@@ -488,11 +488,23 @@ video's walk (149 s) running beside it. So a batch costs about one stage 1 per v
   conversion) and so other stage 1 output; the walk, which now holds every screen to the
   simulator, would be what says whether a recording is still right.
 
-Not known: how many other videos walk to the end. This one needed nine rounds of "see where
-it stops, find out why", and each cause was a new one. Not handled, because this video did
-not need them: a missed Play or Discard, a missed Reroll, a missed Skip Blind, hand cards
-face down under a boss blind that are then played, what is in the shop (the item detector
-could read it; a wrong pick from a Celestial Pack shows only when that hand is played).
+**Tried on 2026-11-28 with the recordings as the test, and not kept:**
+
+- Every fourth frame instead of every second. Stage 1 takes 300 s instead of 640. The
+  10-minute clip and one whole video give the same start points, a second differs in one of
+  57, and the third stops after 279 actions instead of 461: clicks are lost that the walk
+  does not make up for.
+- The frame reader's FFmpeg path (`frame.VideoReader`). It asks FFmpeg for `-vsync 0`, which
+  FFmpeg 8 and later refuse, so it has been falling back to `cv2.VideoCapture` without a
+  word. With `-fps_mode passthrough` it works, and FFmpeg alone decodes a kept frame in
+  1.4 ms on the CPU (2.0 to 2.5 ms with the GPU's decoder and the copy back). But the frames
+  come through a pipe, 3 MB each, and in stage 1 a frame then costs 4.4 ms against 3.9 ms:
+  three whole videos gave the same recordings in 759, 577 and 572 s (637 and 602 s before
+  for the first two). The decoder is where stage 1 spends its time (the GPU matches a frame
+  in 1.1 ms of 6), and it would have to hand frames over without a pipe to be faster.
+
+Not known: how many other videos walk to the end. The first needed nine rounds of "see where
+it stops, find out why", and each cause was a new one.
 
 ## 4. What was built
 
