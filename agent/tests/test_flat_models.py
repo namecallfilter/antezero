@@ -100,3 +100,20 @@ def test_the_policy_reads_deck_stats_only_when_asked(tmp_path):
     main([*args, f"total_steps={8 * 16}"])
     m, mc = models.load(tmp_path / "p" / "model.pt", env.groups)
     assert mc["deck_stats"] and m.dstats is not None
+
+
+def test_the_policy_with_a_softmax_action_head_trains_saves_and_reloads(tmp_path):
+    env = BalatroEnv()
+    pointer = models._make(models.model_config(parse(["d_model=32", "layers=1", "heads=2", "embed_from="])), env.groups)
+    sd = pointer.state_dict()
+    assert "verb_head.weight" in sd and not any(k.startswith("act_head") for k in sd)
+    assert "action_head" not in models.model_config(parse([]))   # old checkpoints load as pointer
+    args = [f"out_dir={tmp_path}", "name=s", *TINY, "action_head=softmax"]
+    main([*args, f"total_steps={2 * 8 * 16}"])
+    main([*args, f"total_steps={3 * 8 * 16}"])   # resumes
+    assert [r["update"] for r in rows(tmp_path / "s")] == ["1", "2", "3"]
+    m, mc = models.load(tmp_path / "s" / "model.pt", env.groups)
+    assert mc["action_head"] == "softmax" and m.act_head.out_features == len(m.actions)
+    assert not hasattr(m, "verb_head") and not hasattr(m, "glob_head")
+    with pytest.raises(SystemExit, match="action_head"):
+        parse(["action_head=pointy"])

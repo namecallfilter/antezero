@@ -96,6 +96,9 @@ class Config:
     heads: int = 8                    # attention heads
     deck_stats: bool = False          # policy: the deck token also reads the deck_stats rows (full + remaining deck
                                       # counts); the flat models (mlp, resnet) always do
+    action_head: str = "pointer"      # policy: pointer = a card-slot action scored from its card's token, the rest from
+                                      # the readout | softmax = every action from the readout, one linear. The flat
+                                      # models always use softmax (on their trunk) and ignore this
     # mlp / resnet (models/flat.py): the observation as one padded vector. layers = hidden layers / residual blocks,
     # d_model = the card / global vectors' and the heads' width; heads is unused
     flat_width: int = 1024            # trunk width
@@ -176,6 +179,8 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
+        if self.action_head not in ("pointer", "softmax"):
+            bad("action_head: pointer or softmax")
         if self.flat_deck not in ("stats", "detailed"):
             bad("flat_deck: stats or detailed")
         if self.model in ("mlp", "resnet"):

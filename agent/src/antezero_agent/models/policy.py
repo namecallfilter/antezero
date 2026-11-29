@@ -63,6 +63,7 @@ VERBS = [("BUY_USE_", "shop"), ("BUY_", "shop"), ("REDEEM_", "vouchers"), ("OPEN
          ("SELL_JOKER_", "jokers"), ("SELL_CONS_", "consumables"), ("USE_CONS_", "consumables"),
          ("JOKER_RIGHT_", "jokers"), ("JOKER_FRONT_", "jokers"), ("JOKER_BACK_", "jokers")]
 JOKER_MOVES = ("JOKER_RIGHT_", "JOKER_FRONT_", "JOKER_BACK_")
+ACTION_HEADS = ("pointer", "softmax")
 
 
 class DeckStats(nn.Module):
@@ -100,9 +101,11 @@ def action_table(actions=ACTIONS):
 
 class Policy(nn.Module):
     """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
-    deck_stats: the deck token also reads the observation's deck_stats rows (full deck + remaining deck counts)."""
+    deck_stats: the deck token also reads the observation's deck_stats rows (full deck + remaining deck counts).
+    action_head: "pointer" scores a card-slot action from its card's token (verb_head) and the others from the
+    readout (glob_head); "softmax" scores every action from the readout with one linear (act_head)."""
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, deck_stats=False):
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, deck_stats=False, action_head="pointer"):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -138,8 +141,15 @@ class Policy(nn.Module):
         self.register_buffer("verb", torch.tensor(verb), persistent=False)
         self.register_buffer("aslot", torch.tensor(slot), persistent=False)
         self.n_glob_act = len(glob)
-        self.verb_head = nn.Linear(d, len(VERBS))
-        self.glob_head = nn.Linear(d, self.n_glob_act)
+        if action_head not in ACTION_HEADS:
+            raise ValueError(f"action_head: {action_head!r} is not one of {', '.join(ACTION_HEADS)}")
+        self.action_head = action_head
+        if action_head == "pointer":
+            self.verb_head = nn.Linear(d, len(VERBS))
+            self.glob_head = nn.Linear(d, self.n_glob_act)
+        else:
+            self.act_head = nn.Linear(d, len(self.actions))
+            nn.init.zeros_(self.act_head.weight), nn.init.zeros_(self.act_head.bias)
         self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
         self.tok_off = {}
         off = 4
@@ -148,7 +158,8 @@ class Policy(nn.Module):
             off += self.g[name][1]
         idx = [self.tok_off[VERBS[v][1]] + s if v >= 0 else 0 for v, s in zip(verb, slot)]
         self.register_buffer("atok", torch.tensor(idx), persistent=False)
-        nn.init.zeros_(self.verb_head.weight), nn.init.zeros_(self.glob_head.weight)
+        if action_head == "pointer":
+            nn.init.zeros_(self.verb_head.weight), nn.init.zeros_(self.glob_head.weight)
         self.sel_verb = nn.Embedding(len(self.sel_verbs), d)
         self.sel_q = nn.Sequential(nn.Linear(2 * d, d), nn.GELU(), nn.Linear(d, d))
         self.sel_k = nn.Linear(d, d)
@@ -327,10 +338,13 @@ class Policy(nn.Module):
         Bn = x.shape[0]
         tok = inv[:, self.atok]
         ro = h[:, 0]
-        verb_logits = self.verb_head(h)
-        card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
-        glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
-        logits = torch.where(self.verb >= 0, card, glob_l)
+        if self.action_head == "pointer":
+            verb_logits = self.verb_head(h)
+            card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
+            glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
+            logits = torch.where(self.verb >= 0, card, glob_l)
+        else:
+            logits = self.act_head(ro)
         if not extra:
             return logits, self.v(ro).squeeze(-1)
         off = self.tok_off["hand"]

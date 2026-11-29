@@ -75,7 +75,7 @@ class FlatPolicy(Policy):
 
     def __init__(self, groups, d=256, layers=4, heads=8, deck_emb=False, deck_stats=True, width=1024, expand=4,
                  slot_dim=64, slots="", deck="stats", deck_rows=32):
-        super().__init__(groups, d, 1, heads, deck_emb=deck_emb, deck_stats=False)
+        super().__init__(groups, d, 1, heads, deck_emb=deck_emb, deck_stats=False, action_head="softmax")
         del self.enc, self.readout
         if deck not in DECK_MODES:
             raise ValueError(f"flat_deck: {deck!r} is not one of {', '.join(DECK_MODES)}")
@@ -98,8 +98,7 @@ class FlatPolicy(Policy):
             self.inp = nn.Identity()
             self.trunk = nn.Sequential(*mods)
         self.out = nn.Linear(width, d)
-        del self.verb_head, self.glob_head
-        self.act_head = nn.Linear(width, len(self.actions))
+        self.act_head = nn.Linear(width, len(self.actions))   # on the trunk's output, not the d-wide readout
         nn.init.zeros_(self.act_head.weight), nn.init.zeros_(self.act_head.bias)
         assert self.sel_verbs[0] == "PLAY"   # action_dist reads sel_h[:, 0] as the plain readout
         self.register_buffer("sel_card", torch.where(self.sel_vtok > 0, self.sel_vtok - 4, -1), persistent=False)

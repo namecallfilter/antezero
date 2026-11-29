@@ -28,16 +28,19 @@ def model_config(cfg):
     if cfg.model in FLAT:
         mc.update(width=cfg.flat_width, expand=cfg.flat_expand, slot_dim=cfg.flat_slot_dim, slots=cfg.flat_slots,
                   deck=cfg.flat_deck, deck_rows=cfg.flat_deck_rows)
-    elif cfg.deck_stats:
-        mc["deck_stats"] = True
+    else:
+        if cfg.deck_stats:
+            mc["deck_stats"] = True
+        if cfg.action_head != "pointer":
+            mc["action_head"] = cfg.action_head
     return mc
 
 
 def _make(mc, groups):
     arch = mc.get("arch", "policy")
     kw = {k: mc[k] for k in ("width", "expand", "slot_dim", "slots", "deck", "deck_rows") if k in mc}
-    if arch == "policy" and mc.get("deck_stats"):
-        kw["deck_stats"] = True
+    if arch == "policy":
+        kw.update({k: mc[k] for k in ("deck_stats", "action_head") if k in mc})
     return MODELS[arch](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"], **kw)
 
 
