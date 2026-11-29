@@ -42,8 +42,9 @@ fn list<'py, T>(
 	Ok(out)
 }
 
-/// The HUD's numbers, the hand, the jokers, the consumables, the shop's
-/// cards and the open pack's of `g`, as `Game::to_dump` has them.
+/// The HUD's numbers, the state's name, the hand, the jokers, the
+/// consumables, the shop's cards and the open pack's of `g`, as
+/// `Game::to_dump` has them.
 pub(crate) fn seen<'py>(py: Python<'py>, g: &mut Game) -> PyResult<Bound<'py, PyDict>> {
 	g.update_derived();
 	let a = &g.areas;
@@ -54,6 +55,7 @@ pub(crate) fn seen<'py>(py: Python<'py>, g: &mut Game) -> PyResult<Bound<'py, Py
 	d.set_item("discards_left", g.round.discards_left)?;
 	d.set_item("ante", g.run.ante)?;
 	d.set_item("round", g.run.round)?;
+	d.set_item("state", g.flow.state.name())?;
 	d.set_item("hand", list(py, &a.hand.cards, playing_card)?)?;
 	d.set_item(
 		"jokers",

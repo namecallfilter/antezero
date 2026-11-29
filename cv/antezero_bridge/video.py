@@ -143,6 +143,9 @@ class Screen:
         return {"jokers": [item.key for item in self.shelf("joker_bar")],
                 "consumables": [item.key for item in self.shelf("consumeables")]}
 
+    def shop(self) -> list[str]:
+        return [item.key for item in self.shelf("shop") if item.key.startswith(("j_", "c_")) and item.key != "c_base"]
+
     def read(self, game: antezero_sim.Game, action: Any, legal: list[str]) -> str | None:
         """The classifiers' read of a click that has several legal actions; None if they do not see what it applied to."""
         state = game.seen()

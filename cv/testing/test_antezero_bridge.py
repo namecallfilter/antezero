@@ -40,6 +40,8 @@ PACKS = ("PACK63", ["select", "play 31", "cash_out"])
 JOKER, CAVENDISH, BLUEPRINT = ("inject_joker 0 0 0", 1), ("inject_joker 60 0 0", 2), ("inject_joker 122 0 0", 5)
 # Pluto, by its injection code, and what it sells for.
 PLUTO = ("inject_cons 1 8 0", 1)
+# White Stake, Red Deck: after this the shop sells Saturn for $3 and Supernova for $5.
+PLANET_SHOP = ("SHOP147", ["select", "play 31", "cash_out"])
 # The first pack of this run holds The Soul, whose joker vanilla rolls a rarity for and Steamodded does not.
 SOUL = ("RULES2541", ["skip", "pick 0 96", "pick 1 0", "select"])
 
@@ -189,17 +191,22 @@ class SimScreen:
     hud: dict[str, Any]
     cards: dict[str, list[str]]
     hand: list[tuple[Any, ...]]
+    wares: list[str]
 
     @classmethod
     def of(cls, game: "antezero_sim.Game") -> "SimScreen":
         from antezero_bridge import reconcile
 
-        state = json.loads(game.state_json())
+        state = game.seen()
         return cls({name: state[name] for name in reconcile.HUD_NUMBERS},
-                   {area: [c["key"] for c in state[area]] for area in ("jokers", "consumables")}, reconcile.hand_faces(state))
+                   {area: [c["key"] for c in state[area]] for area in ("jokers", "consumables")}, reconcile.hand_faces(state),
+                   reconcile.wares(state))
 
     def held(self) -> dict[str, list[str]]:
         return self.cards
+
+    def shop(self) -> list[str]:
+        return self.wares
 
     def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
         return self.hand
@@ -342,6 +349,7 @@ class TestResults(unittest.TestCase):
         from antezero_bridge import reconcile
 
         self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 242, 2)], [1, 1, 0, 0])
         self.assertEqual(reconcile.agreement({"chips": 468}, {"chips": 46}), 0)
         self.assertEqual(reconcile.agreement({"dollars": 1468}, {"dollars": 146}), 0)
 
@@ -357,7 +365,7 @@ class TestSeen(unittest.TestCase):
 
         def compare(game: "antezero_sim.Game") -> None:
             dump = json.loads(game.state_json())
-            expected = {name: dump[name] for name in reconcile.HUD_NUMBERS}
+            expected = {name: dump[name] for name in (*reconcile.HUD_NUMBERS, "state")}
             for area in ("hand", "jokers", "consumables", "shop_jokers", "pack_cards"):
                 expected[area] = None if dump[area] is None else [shown(card) for card in dump[area]]
             self.assertEqual(game.seen(), expected)
@@ -376,10 +384,16 @@ class TestSeen(unittest.TestCase):
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
 class TestMissedClicks(unittest.TestCase):
-    def missed(self, game: "antezero_sim.Game", money: Any, jokers: list[str], consumables: list[str]) -> list[str]:
+    def missed(self, game: "antezero_sim.Game", money: Any, jokers: list[str], consumables: list[str],
+               wares: list[str] | None = None) -> list[str]:
+        """The missed clicks that lead to a screen with these cards held and, if given, these for sale."""
         from antezero_bridge import reconcile
 
-        return reconcile.missed_clicks(game, money, {"jokers": jokers, "consumables": consumables}, SimScreen.of(game))
+        screen = SimScreen.of(game)
+        screen.cards = {"jokers": jokers, "consumables": consumables}
+        if wares is not None:
+            screen.wares = wares
+        return reconcile.missed_clicks(game, money, screen)
 
     def test_a_joker_gone_from_the_bar_was_sold_if_the_money_agrees(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
@@ -395,8 +409,22 @@ class TestMissedClicks(unittest.TestCase):
 
     def test_a_card_that_is_new_was_bought(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, JOKER[0]])
-        self.assertEqual(self.missed(game, game.dollars - 5, ["j_joker", "j_runner"], []), ["buy 0"])
-        self.assertEqual(self.missed(game, game.dollars - 5 + JOKER[1], ["j_runner"], []), ["sell_joker 0", "buy 0"])
+        self.assertEqual(self.missed(game, game.dollars - 5, ["j_joker", "j_runner"], [], ["j_splash"]), ["buy 0"])
+        self.assertEqual(self.missed(game, game.dollars - 5 + JOKER[1], ["j_runner"], [], ["j_splash"]), ["sell_joker 0", "buy 0"])
+        self.assertEqual(self.missed(game, game.dollars - 5, ["j_joker", "j_runner"], []), [], "the shop still sells it")
+
+    def test_a_card_gone_from_the_shop_was_bought_and_used_if_it_is_not_held(self) -> None:
+        seed, codes = PLANET_SHOP
+        game = played(seed, codes)
+        self.assertEqual(self.missed(game, game.dollars - 3, [], [], ["j_supernova"]), ["buy_use 0 0"])
+        self.assertEqual(self.missed(game, game.dollars - 3, [], ["c_saturn"], ["j_supernova"]), ["buy 0"])
+        self.assertEqual(self.missed(game, game.dollars, [], [], ["j_supernova"]), [])
+
+    def test_a_shop_that_sells_other_cards_was_rerolled(self) -> None:
+        game = played(CASE8[0], CASE8_SHOP)
+        after = played(CASE8[0], [*CASE8_SHOP, "reroll"])
+        self.assertEqual(self.missed(game, after.dollars, [], [], SimScreen.of(after).wares), ["reroll"])
+        self.assertEqual(self.missed(game, game.dollars, [], [], SimScreen.of(after).wares), [])
 
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
@@ -493,7 +521,7 @@ class TestWalk(unittest.TestCase):
         screens = SimScreens(CASE8[0], codes)
         whole = screens.screens[5]
         screens.befores[5] = whole
-        screens.screens[5] = SimScreen(whole.hud, {**whole.cards, "jokers": whole.cards["jokers"][:1]}, whole.hand)
+        screens.screens[5] = SimScreen(whole.hud, {**whole.cards, "jokers": whole.cards["jokers"][:1]}, whole.hand, whole.wares)
         walk = self.walk(CASE8[0], screens)
         self.assertEqual((walk.codes, walk.stopped), (codes[:-1], None))
 

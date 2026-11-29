@@ -269,7 +269,7 @@ impl Game {
 
 	/// The part of `state_json` that a screen of the game shows, as a dict
 	/// with the dump's names and values: `dollars`, `chips`, `hands_left`,
-	/// `discards_left`, `ante`, `round`, and of the cards in `hand`,
+	/// `discards_left`, `ante`, `round`, `state`, and of the cards in `hand`,
 	/// `jokers`, `consumables`, `shop_jokers` and `pack_cards` (None outside
 	/// a pack) their `key`, `edition` and `facing`, with `card` and `seal`
 	/// for playing cards. A hundred times cheaper than the dump.

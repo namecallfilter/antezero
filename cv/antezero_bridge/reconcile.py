@@ -120,6 +120,9 @@ class Screen(Protocol):
     def held(self) -> dict[str, list[str]]:
         """The jokers and the consumables on the screen, each from the left."""
 
+    def shop(self) -> list[str]:
+        """The jokers and the consumables for sale on the screen of a shop, from the left."""
+
     def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
         """The hand cards on the screen, from the left, as `hand_faces` has the game's; "?" for the card of one face down."""
 
@@ -168,9 +171,11 @@ def _reads(name: str, value: float, number: float) -> bool:
     """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
 
     Under some boss blinds the OCR loses the last digit of a round score of four digits or more
-    ("1,468" read as "146"): such a read is the score's too.
+    ("1,468" read as "146"), and reads the last digit of the round's number twice (24 as "244"):
+    such a read is the number's too.
     """
-    return value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
+    return (value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
+            or (name == "round" and value == number * 10 + number % 10))
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
@@ -199,9 +204,15 @@ def reaching(game: antezero_sim.Game, buttons: tuple[str, ...]) -> list[tuple[an
     return out
 
 
-def holds(state: dict[str, Any], held: dict[str, list[str]]) -> bool:
-    """Whether the jokers and consumables of a game's state are the ones `held`, in any order."""
-    return all(Counter(c["key"] for c in state[area]) == Counter(keys) for area, keys in held.items())
+def wares(state: dict[str, Any]) -> list[str]:
+    """The jokers and consumables for sale in a game's state. (A shop can sell playing cards too, which the item detector does not name.)"""
+    return [c["key"] for c in state["shop_jokers"] if "card" not in c]
+
+
+def holds(state: dict[str, Any], screen: Screen) -> bool:
+    """Whether the jokers and consumables of a game's state are the ones on the screen, in any order, and in a shop the ones for sale."""
+    return (all(Counter(c["key"] for c in state[area]) == Counter(keys) for area, keys in screen.held().items())
+            and (state["state"] != "SHOP" or Counter(wares(state)) == Counter(screen.shop())))
 
 
 def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
@@ -209,17 +220,19 @@ def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
     return [(None if c["key"] == "m_stone" else c["card"], c["key"], c["edition"], c["seal"]) for c in state["hand"]]
 
 
-def missed_clicks(game: antezero_sim.Game, money: Any, held: dict[str, list[str]], screen: Screen) -> list[str]:
-    """The clicks the detector missed, if they turn `game` into a game with `money` and the cards `held`.
+def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[str]:
+    """The clicks the detector missed, if they turn `game` into a game with `money` and the cards on `screen` (`holds`).
 
-    They are sales and uses of cards that are gone, purchases of cards that are new and the
-    Cash Out, `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it leaves
-    the hand that `screen` shows. Nothing is inferred without the money read, or if such clicks
-    lead to more than one game (but for two that differ in which of two equal cards was used on:
-    then the one with the hand in the screen's order).
+    They are sales and uses of cards that are gone, purchases of cards that are new or gone from
+    the shop (bought, or bought and used), a Reroll of a shop that sells other cards, and the
+    Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
+    leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
+    clicks lead to more than one game (but for two that differ in which of two equal cards was
+    used on: then the one with the hand in the screen's order).
     """
     if money is None:
         return []
+    held = screen.held()
     found: dict[str, tuple[list[str], dict[str, Any]]] = {}
     paths = [(game, [])]
     for _ in range(MAX_MISSED + 1):
@@ -230,7 +243,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, held: dict[str, list[str]
             # No other of these clicks changes the hand, so a use on hand cards is followed only if it leaves the screen's.
             if aimed(codes[-1:]) and Counter(hand_faces(state)) != Counter(screen.faces(state["pack_cards"] is not None)):
                 continue
-            if state["dollars"] == money and all(owned[area] == Counter(held[area]) for area in held):
+            if state["dollars"] == money and holds(state, screen):
                 found.setdefault(at.state_json(), (codes, state))
                 continue
             gone = {area: owned[area] - Counter(held[area]) for area in held}
@@ -241,7 +254,15 @@ def missed_clicks(game: antezero_sim.Game, money: Any, held: dict[str, list[str]
                 # Of consumables that are the same card, the first stands for all.
                 if gone["consumables"][c["key"]] and (c["key"], c["edition"]) not in [(o["key"], o["edition"]) for o in state["consumables"][:i]]:
                     clicks += [f"sell_consumable {i}", *(code for code in legal if code.startswith(f"use {i} "))]
-            clicks += [f"buy {i}" for i, c in enumerate(state["shop_jokers"] or []) if new[c["key"]]]
+            sold, restocked = Counter(), False
+            if state["state"] == "SHOP":
+                sold = Counter(wares(state)) - Counter(screen.shop())
+                restocked = bool(Counter(screen.shop()) - Counter(wares(state)))
+            for i, c in enumerate(state["shop_jokers"]):
+                if new[c["key"]] or sold[c["key"]]:
+                    clicks += [f"buy {i}", f"buy_use {i} 0"]
+            if restocked:
+                clicks.append("reroll")
             # A Cash Out counts its money up for seconds: the screen before a click made meanwhile does not show it
             # yet, and the click then counts as one that did nothing.
             clicks.append("cash_out")
@@ -343,7 +364,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     the ways whose next click needs no missed click come before the others. They are found as
     they are asked for: a caller that wants the first few does not pay for the rest.
     """
-    hud, held = screen.hud, screen.held()
+    hud = screen.hud
     legal = [code for button in buttons for code in candidates(game, button)]
     if len(hud) < MIN_AGREEMENT or not legal:
         return
@@ -363,14 +384,14 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
             # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
             if "chips" in hud and after.phase != "round_eval" and not _reads("chips", hud["chips"], after.chips):
                 continue
-            missed = missed_clicks(after, hud.get("dollars"), held, screen) if search else []
+            missed = missed_clicks(after, hud.get("dollars"), screen) if search else []
             for code in missed:
                 after.step(code)
             for end, bridge in reaching(after, following):
                 state = end.seen()
-                if agreement(state, hud) < len(hud) or not holds(state, held) or not hand_shown(state, screen):
+                if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
                     continue
-                moves = joker_moves(state, held["jokers"])
+                moves = joker_moves(state, screen.held()["jokers"])
                 if moves:
                     end = end.clone()
                     for code in moves:
