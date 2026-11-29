@@ -1,4 +1,4 @@
-//! `RLBalatro`'s observation (`OBS_SIZE = 8282` floats, `SEL_F = 44` floats,
+//! `RLBalatro`'s observation (`OBS_SIZE = 8488` floats, `SEL_F = 44` floats,
 //! `HS_CTX = 32` ints).
 
 use std::cmp::Ordering;
@@ -37,6 +37,25 @@ const TARGET_F: usize = N_JOKER_KEYS + 3;
 /// blinds, the vouchers, then the episode's best hand score so far,
 /// `ln(1 + best)`, which only `reward_best_score` writes (0 otherwise).
 const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
+/// One row of the `deck_stats` group: counts over a set of playing cards.
+///
+/// - 0: the number of cards;
+/// - 1..53: the cards that are not Stone cards by suit and rank, at
+///   `1 + suit * 13 + rank - 2`;
+/// - 53..62: by enhancement (`Enhancement` discriminant, Stone included);
+/// - 62..67: by edition (`Edition::id`: none, Foil, Holo, Polychrome,
+///   Negative);
+/// - 67..72: by seal (none, then the `Seal` discriminant + 1);
+/// - 72..100: the enhanced cards that are neither Base nor Stone by
+///   enhancement and suit, at `72 + (enhancement - 1) * 4 + suit` (with
+///   Stone's place skipped: Bonus, Mult, Wild, Glass, Steel, Gold, Lucky);
+/// - 100: the cards' chips summed (rank nominal + enhancement bonus +
+///   permanent bonus);
+/// - 101: their permanent chip bonuses summed;
+/// - 102: the face cards (Jack, Queen, King; not Stone).
+///
+/// Unlike the `deck` rows these have no length limit.
+pub const DECK_STATS_F: usize = 103;
 /// The length of the selection observation: `RLBalatro`'s preview of the
 /// hand cards toggled into the selection.
 ///
@@ -58,7 +77,7 @@ pub const SEL_F: usize = 8 + 12 + MAX_HAND;
 /// (cards selected) are 0 because no card is ever selected, see [`SEL_F`];
 /// scalar 32 (play blocked) is only set between the events of a draw, and
 /// scalar 46 (inflation) only in challenge runs, which are not simulated.
-pub const OBS_GROUPS: [(&str, usize, usize); 18] = [
+pub const OBS_GROUPS: [(&str, usize, usize); 19] = [
 	("scalars", 1, SCALAR_F),
 	("hand_levels", 12, HAND_LEVEL_F),
 	("hand", MAX_HAND, CARD_F),
@@ -77,6 +96,7 @@ pub const OBS_GROUPS: [(&str, usize, usize); 18] = [
 	("bounty", 1, BOUNTY_F),
 	("target", 1, TARGET_F),
 	("round_ctx", 1, ROUND_CTX_F),
+	("deck_stats", 2, DECK_STATS_F),
 ];
 
 /// The length of the observation: the sum of [`OBS_GROUPS`].
@@ -89,7 +109,7 @@ pub const OBS_SIZE: usize = {
 	}
 	total
 };
-const _: () = assert!(OBS_SIZE == 8282);
+const _: () = assert!(OBS_SIZE == 8488);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayingZone {
@@ -439,9 +459,64 @@ pub(super) fn write_obs(
 	off += write_active_areas(g, &ox, &ox_open, &mut counts, &mut out[off..]);
 	counts[7] = write_deck(g, &ox, &ox_open, &mut out[off..off + MAX_DECK * CARD_F]);
 	off += MAX_DECK * CARD_F;
-	write_tail(g, &mut counts, &mut out[off..OBS_SIZE]);
+	let stats_off = OBS_SIZE - 2 * DECK_STATS_F;
+	write_tail(g, &mut counts, &mut out[off..stats_off]);
 	if let Some(best) = best_score {
-		out[OBS_SIZE - 1] = num::feat(best.max(0.0).ln_1p());
+		out[stats_off - 1] = num::feat(best.max(0.0).ln_1p());
+	}
+	write_deck_stats(g, &ox, &mut out[stats_off..OBS_SIZE]);
+}
+
+/// Writes the two `deck_stats` rows (see [`DECK_STATS_F`]): every playing card
+/// the run owns (draw pile, hand, played and discarded cards: the game's
+/// full deck view), then the cards the deck rows show (the draw pile, or with
+/// face-down cards hidden the cards not seen placed: the "remaining" view).
+fn write_deck_stats(g: &Game, ox: &ObsCtx, out: &mut [f32]) {
+	let a = &g.areas;
+	let (full, rest) = out.split_at_mut(DECK_STATS_F);
+	deck_stats_row(
+		a.deck
+			.iter()
+			.chain(&a.hand.cards)
+			.chain(&a.play)
+			.chain(&a.discard),
+		full,
+	);
+	if ox.hide {
+		deck_stats_row(unseen_pool(a), rest);
+	} else {
+		deck_stats_row(a.deck.iter(), rest);
+	}
+}
+
+fn deck_stats_row<'a>(cards: impl Iterator<Item = &'a PlayingCard>, out: &mut [f32]) {
+	let mut f = [0.0f64; DECK_STATS_F];
+	for c in cards {
+		let enh = c.enhancement as usize;
+		let suit = c.suit as usize;
+		f[0] += 1.0;
+		if !c.is_stone() {
+			f[1 + suit * 13 + usize::from(c.rank.id() - 2)] += 1.0;
+			if matches!(c.rank.id(), 11..=13) {
+				f[102] += 1.0;
+			}
+		}
+		f[53 + enh] += 1.0;
+		f[62 + usize::from(Edition::id(c.core.edition))] += 1.0;
+		f[67 + c.seal.map_or(0, |s| s as usize + 1)] += 1.0;
+		if enh != Enhancement::Base as usize && enh != Enhancement::Stone as usize {
+			let e = if enh > Enhancement::Stone as usize {
+				enh - 2
+			} else {
+				enh - 1
+			};
+			f[72 + e * 4 + suit] += 1.0;
+		}
+		f[100] += c.rank.nominal() + c.enhancement.bonus() + c.perma_bonus;
+		f[101] += c.perma_bonus;
+	}
+	for (o, x) in out.iter_mut().zip(f) {
+		*o = num::feat(x);
 	}
 }
 

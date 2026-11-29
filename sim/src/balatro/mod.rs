@@ -2,7 +2,7 @@
 //! discrete actions, 32 of them selection verbs that take cards, plays that
 //! declare their poker hand, steps without a decision taken by the
 //! environment itself, episodes that start from recorded games, and its
-//! observation of 8282 floats.
+//! observation of 8488 floats.
 
 mod deckfix;
 mod hand_eval;
