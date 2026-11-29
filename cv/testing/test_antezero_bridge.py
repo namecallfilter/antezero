@@ -670,6 +670,17 @@ class TestWalk(unittest.TestCase):
         self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
         self.assertTrue(any("Discard is not legal there" in note for note in walk.notes), walk.notes)
 
+    def test_plays_and_a_discard_the_detector_missed_are_found_by_the_cards_gone_from_the_hand(self) -> None:
+        truth = ["select", "play 1", "play 3", "discard 6", "play 16", "discard 1", "discard 1"]
+        screens = SimScreens(CASE8[0], truth)
+        clicks = screens.clicks()
+        del clicks[2:4]
+        walk = self.walk(CASE8[0], screens, clicks)
+        self.assertIsNone(walk.stopped)
+        self.assertEqual(walk.outcomes["inferred"], 2)
+        after = played(CASE8[0], walk.codes).seen()
+        self.assertEqual(after, played(CASE8[0], truth[:-1]).seen())
+
     def test_two_clicks_missed_on_end_before_a_button_that_needs_both_are_filled_in(self) -> None:
         seed, straight, _ = CASE8
         truth = ["select", straight, "cash_out", "end_shop", "select", "play 1", "play 1"]

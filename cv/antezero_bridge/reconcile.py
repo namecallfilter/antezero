@@ -330,6 +330,51 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     return fits[0][0] if len(fits) == 1 else []
 
 
+# How many cards may have left the hand for `missed_hands` to look for the Plays and Discards that took them.
+MAX_GONE = 6
+
+
+def missed_hands(game: antezero_sim.Game, screen: Screen) -> list[str]:
+    """The Plays and Discards the detector missed in a round, if they turn `game` into the game on `screen`.
+
+    The HUD tells that there are any: fewer hands or discards are left than in `game`. Each
+    took cards that are no longer in the hand on the screen (`MAX_GONE` at most, or nothing is
+    inferred). `MAX_MISSED` at most and no more than needed; of several ways to the screen's
+    game, the first found.
+    """
+    hud = screen.hud
+    paths = [(game, [])]
+    for _ in range(MAX_MISSED):
+        ahead = []
+        for at, codes in paths:
+            if at.phase != "round":
+                continue
+            state = look(at)
+            verbs = [verb for verb, left in (("play", "hands_left"), ("discard", "discards_left")) if hud.get(left, state[left]) < state[left]]
+            shown = Counter(face[0] for face in screen.faces(False))
+            gone = []
+            for i, face in enumerate(hand_faces(state)):
+                if shown[face[0]]:
+                    shown[face[0]] -= 1
+                else:
+                    gone.append(i)
+            if not verbs or not 0 < len(gone) <= MAX_GONE:
+                continue
+            legal = set(at.legal_codes_of(verbs))
+            for mask in range(1, 1 << len(gone)):
+                cards = sum(1 << i for at_, i in enumerate(gone) if mask >> at_ & 1)
+                for verb in verbs:
+                    if f"{verb} {cards}" in legal:
+                        after = at.clone()
+                        after.step(f"{verb} {cards}")
+                        result = look(after)
+                        if agreement(result, hud) == len(hud) and holds(result, screen) and hand_shown(result, screen):
+                            return [*codes, f"{verb} {cards}"]
+                        ahead.append((after, [*codes, f"{verb} {cards}"]))
+        paths = ahead
+    return []
+
+
 def _moves(verb: str, have: list[Any], want: list[Any]) -> list[str]:
     """The moves that put the cards `have` in the order `want`, which lists the same cards."""
     have, codes = list(have), []
@@ -407,8 +452,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     before the next click and `following` the buttons that click may be of.
 
     A way is: the hand dragged into the order on `before`, one of the legal actions or nothing
-    (the click did nothing), the clicks missed after it (`missed_clicks`, if no way fits without
-    any), the missed click without which the next click's button is not legal (`reaching`), the
+    (the click did nothing), the clicks missed after it (`missed_clicks` and `missed_hands`, if no
+    way fits without any), the missed clicks without which the next click's button is not legal (`reaching`), the
     jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
     number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`).
 
@@ -437,10 +482,17 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
                 after.step(option)
             # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
             if "chips" in hud and after.phase != "round_eval" and not _reads(hud["chips"], after.chips):
-                continue
+                # Unless more hands were played than this one (`missed_hands`): the HUD then has fewer left.
+                if not (search and hud.get("hands_left", math.inf) < after.seen()["hands_left"]):
+                    continue
             missed = missed_clicks(after, hud.get("dollars"), screen) if search else []
             for code in missed:
                 after.step(code)
+            if search:
+                hands = missed_hands(after, screen)
+                for code in hands:
+                    after.step(code)
+                missed += hands
             for end, bridge in reaching(after, following):
                 state = look(end)
                 if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
