@@ -420,8 +420,8 @@ nearly all of it in the search.
 |---|---|---|---|
 | `wInI1W_EaEw` | Magic | 571 | the video's last click (the win) |
 | `DDu8tXvMTD4` | Magic | 461 | the video's last click (the ante 8 boss) |
-| `9p7qcNq_79s` | Anaglyph | 332 | stops in ante 8, at a Buy |
-| `jkfdaahxZIc` | Erratic | 319 | stops in ante 5, at a Reroll |
+| `jkfdaahxZIc` | Erratic | 509 | the video's last click (the ante 8 boss) |
+| `9p7qcNq_79s` | Anaglyph | 350 | stops in the ante 8 boss round, at a Play: 13 jokers, whose order the bar does not show |
 | `VmFa2kLrmWg` | Magic | 41 | stops in ante 2: Two Pair is a level higher in the video |
 
 What they had that the first video did not:
@@ -436,6 +436,13 @@ What they had that the first video did not:
   A joker face down in the simulator is any card on the bar.
 - Under boss blinds the OCR reads the round number 24 as "244" and 11 as "1": a round read is
   the round's if both are the same digits with repeats taken as one.
+- A Wee Joker is the Joker's picture at 0.7 of its size, and the item detector names it a
+  Joker: a Joker that low on the screen is a Wee Joker (`video.WEE_HEIGHT`).
+- Twelve or more jokers lie so close that the detector reads two of twelve wrong and finds
+  eleven of thirteen: a shelf with a card mostly under the next names none (`video.COVERED`),
+  and the game may hold more cards than it shows. The joker order is then not read either.
+- Cerulean Bell forces a card into every play, so which plays are legal changes when the
+  hand is dragged: the legal plays are listed after the drag.
 
 Going back two levels deep (for a way that itself needs a correction the walk made before)
 was tried and dropped: no video got further, and the Erratic one used up the replays before

@@ -119,7 +119,7 @@ class Screen(Protocol):
     hud: dict[str, Any]
 
     def held(self) -> dict[str, list[str]]:
-        """The jokers and the consumables on the screen, each from the left."""
+        """The jokers and the consumables on the screen, each from the left; "?" for one it does not name."""
 
     def shop(self) -> list[str]:
         """The jokers and the consumables for sale on the screen of a shop, from the left."""
@@ -215,14 +215,26 @@ def wares(state: dict[str, Any]) -> list[str]:
     return [c["key"] for c in state["shop_jokers"] if "card" not in c]
 
 
-def holds(state: dict[str, Any], screen: Screen) -> bool:
-    """Whether the jokers and consumables of a game's state are the ones on the screen, in any order, and it sells what the screen has for sale.
+def _same(cards: list[dict[str, Any]], keys: list[str]) -> bool:
+    """Whether cards of a game's state are the ones read on the screen (`Screen.held`), in any order.
 
     A card that lies face down (Amber Acorn turns the jokers over) is any card on the screen.
+    A card the screen does not name ("?") is any card of the state, and lies among cards so
+    close that the screen can show fewer than there are.
+    """
+    front = Counter(c["key"] for c in cards if c["facing"] == "front")
+    named = Counter(key for key in keys if key != "?")
+    unnamed = len(keys) - named.total()
+    return ((len(keys) == len(cards) or 0 < unnamed and len(keys) < len(cards))
+            and (front - named).total() <= len(cards) - named.total() and (named - front).total() <= len(cards) - front.total())
+
+
+def holds(state: dict[str, Any], screen: Screen) -> bool:
+    """Whether the jokers and consumables of a game's state are the ones on the screen (`_same`), and it sells what the screen has for sale.
+
     (A shop that slides back in after a pack shows none of its cards yet: the screen can have fewer for sale.)
     """
-    return (all(len(state[area]) == len(keys) and not Counter(c["key"] for c in state[area] if c["facing"] == "front") - Counter(keys)
-                for area, keys in screen.held().items())
+    return (all(_same(state[area], keys) for area, keys in screen.held().items())
             and (state["state"] != "SHOP" or not Counter(screen.shop()) - Counter(wares(state))))
 
 
@@ -303,8 +315,8 @@ def _moves(verb: str, have: list[Any], want: list[Any]) -> list[str]:
 
 
 def joker_moves(state: dict[str, Any], bar: list[str]) -> list[str]:
-    """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order; none while one lies face down."""
-    if any(c["facing"] == "back" for c in state["jokers"]):
+    """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order; none while the bar does not tell them all."""
+    if any(c["facing"] == "back" for c in state["jokers"]) or "?" in bar:
         return []
     return _moves("move_joker", [c["key"] for c in state["jokers"]], bar)
 
@@ -386,6 +398,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
         game = game.clone()
         for code in dragged:
             game.step(code)
+        # Cerulean Bell forces one card into every play: which plays are legal goes by where the cards lie.
+        legal = [code for button in buttons for code in candidates(game, button)]
     guess = legal[0] if len(legal) == 1 else read(game, legal)
 
     def fitting(search: bool) -> Iterator[Fit]:

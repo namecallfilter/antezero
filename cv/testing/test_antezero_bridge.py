@@ -452,6 +452,17 @@ class TestMissedClicks(unittest.TestCase):
             self.assertEqual(reconcile.holds(state, screen), held, bar)
         self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "j_certificate"]), [])
 
+    def test_a_card_the_screen_does_not_name_is_any_card_of_the_game_and_the_screen_can_show_fewer(self) -> None:
+        from antezero_bridge import reconcile
+
+        game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
+        state, screen = game.seen(), SimScreen.of(game)
+        for bar, held in ((["?", "j_cavendish"], True), (["?", "j_joker"], True), (["?", "?"], True), (["?"], True),
+                          (["?", "j_blueprint"], False), (["j_joker"], False), (["?", "j_joker", "j_cavendish"], False)):
+            screen.cards = {**screen.cards, "jokers": bar}
+            self.assertEqual(reconcile.holds(state, screen), held, bar)
+        self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "?"]), [])
+
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
@@ -459,6 +470,35 @@ class TestMissedClicks(unittest.TestCase):
         # two of them are one card: either was used
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0], PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], ["c_pluto"]), ["use 0 0"])
+
+
+class TestScreen(unittest.TestCase):
+    def test_a_joker_at_a_wee_jokers_size_is_one(self) -> None:
+        from unittest import mock
+
+        import numpy as np
+
+        from antezero_bridge import video
+
+        frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
+        bar = [SimpleNamespace(key="j_joker", box=[100, 40, 268, 265]), SimpleNamespace(key="j_joker", box=[300, 80, 418, 238]),
+               SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
+        with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=bar, consumeables=[])):
+            held = video.Screen(frame, {}, video.Walk(), "cpu").held()
+        self.assertEqual(held["jokers"], ["j_joker", "j_wee", "j_half"])
+
+    def test_no_card_is_named_on_a_shelf_where_one_is_mostly_under_the_next(self) -> None:
+        from unittest import mock
+
+        import numpy as np
+
+        from antezero_bridge import video
+
+        frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
+        bar = [SimpleNamespace(key=key, box=[x, 60, x + 87, 280]) for key, x in (("j_mail", 500), ("j_sly", 560), ("j_golden", 650))]
+        with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=bar, consumeables=[])):
+            held = video.Screen(frame, {}, video.Walk(), "cpu").held()
+        self.assertEqual(held["jokers"], ["?", "?", "?"])
 
 
 class SimScreens:
