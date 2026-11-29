@@ -66,14 +66,17 @@ def test_a_flat_model_trains_and_resumes(tmp_path, arch, deck):
     assert m.deck_rows == (4 if deck == "detailed" else 0)
 
 
-def test_the_cards_past_the_slot_maxima_still_get_head_states():
-    """A joker past flat_slots' maximum is out of the trunk's input but still has a state for its actions."""
+def test_the_cards_past_the_slot_maxima_still_get_logits_and_picker_states():
+    """A joker past flat_slots' maximum is out of the trunk's input, but every action has a logit (one linear head)
+    and every hand card / joker a picker state."""
     env, obs = _first_obs()
     cfg = parse(["model=mlp", "d_model=32", "layers=1", "flat_width=32", "flat_slot_dim=4", "embed_from=",
                  "flat_slots=jokers=1"])
     m = models._make(models.model_config(cfg), env.groups).eval()
     out = m(_x(env), extra=True)
-    assert out[0].shape == (1, len(m.actions)) and out[5].shape == (1, 20, 32)
+    assert out[0].shape == (1, len(m.actions)) and out[2].shape == (1, 24, 32) and out[5].shape == (1, 20, 32)
+    assert out[3].shape == (1, len(m.sel_verbs), 32) and torch.equal(out[3][:, 0], out[3][:, 1])  # PLAY, DISCARD
+    assert not hasattr(m, "verb_head") and not out[0].any()   # act_head starts at zero
     assert m.n_in == 3 * 32 + (16 + 1 + 6 + 8 + 4 + 4 + 8 + 6) * 4
 
 

@@ -1,19 +1,23 @@
 """Flat backbones: the observation as one fixed-size vector (padded card slots up to fixed maxima) through an MLP or a
 residual MLP ("resnet"), in place of the policy's entity Transformer.
 
-Everything else is the Transformer policy's (models/policy.py), so a comparison changes only the backbone:
+The rest follows the Transformer policy (models/policy.py), so a comparison changes little but the backbone:
 
 - the same featurization: a card row is the sum of its center / rank / suit / edition / seal embeddings, its numeric
   features, its group and slot embeddings (the policy's tables and text-embedding init), and the global, blind and
   deck vectors are the policy's;
-- the same heads: the action logits, the value and the hand-select picker read token states laid out as the policy's
-  (readout + one state per card slot), so `act`, `evaluate_actions`, `pick_cards` and the compiled sites are shared.
+- the same value head and hand-select picker (`act`, `evaluate_actions`, `pick_cards` and the compiled sites are
+  shared).
+
+The action logits come from one linear head on the trunk's output, one logit per action of the fixed action list
+(BUY_3, SELL_JOKER_12, ...), under one softmax. The picker (play / discard / tarot targets / joker order) scores each
+hand card or joker by its own embedding against a query from the trunk's output (+ the card the verb belongs to, for
+USE_CONS_i / PICK_i), one card at a time.
 
 The trunk sees, flattened, each card slot up to `slots` (default: hand 16, jokers 8, consumables 6, shop 8,
 vouchers 4, boosters 4, pack 8, tags 6) projected to `slot_dim`, empty slots zero. The observation has more rows
-(hand 24, jokers 20, consumables 10); cards past a group's maximum do not enter the trunk, but every card still gets
-a state for the heads: a card's state is its own embedding mixed with the trunk's output (late fusion, as in
-OpenAI Five / AlphaStar's pointer heads), so selling the 12th joker or picking the 20th hand card stays possible.
+(hand 24, jokers 20, consumables 10): cards past a group's maximum get logits and can be picked, but the trunk does
+not see them.
 
 The deck is described by the deck_stats rows (DeckStats: full-deck and remaining-deck counts, any deck size) plus the
 policy's remaining-deck histogram. deck="detailed" also puts the first `deck_rows` special remaining cards
@@ -30,7 +34,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .layers import symlog
-from .policy import C_BASE, CARD_GROUPS, N_BLIND, N_CENTER, N_TAG, DeckStats, Policy
+from .policy import C_BASE, CARD_GROUPS, MAX_HAND, N_BLIND, N_CENTER, N_TAG, DeckStats, Policy
 
 DEFAULT_SLOTS = "hand=16,jokers=8,consumables=6,shop=8,vouchers=4,boosters=4,pack=8,tags=6"
 DECK_MODES = ("stats", "detailed")
@@ -94,10 +98,11 @@ class FlatPolicy(Policy):
             self.inp = nn.Identity()
             self.trunk = nn.Sequential(*mods)
         self.out = nn.Linear(width, d)
-        self.fuse_ctx = nn.Linear(width, d)
-        self.fuse_in = nn.Linear(d, d)
-        self.fuse_out = nn.Linear(d, d)
-        self.register_buffer("tok_inv", torch.arange(4 + self.card_rows), persistent=False)
+        del self.verb_head, self.glob_head
+        self.act_head = nn.Linear(width, len(self.actions))
+        nn.init.zeros_(self.act_head.weight), nn.init.zeros_(self.act_head.bias)
+        assert self.sel_verbs[0] == "PLAY"   # action_dist reads sel_h[:, 0] as the plain readout
+        self.register_buffer("sel_card", torch.where(self.sel_vtok > 0, self.sel_vtok - 4, -1), persistent=False)
         self.n_in = n_in
 
     def forward(self, x, extra=False):
@@ -137,8 +142,8 @@ class FlatPolicy(Policy):
         deck = self.deck(self.deck_counts(fdeck, keep=~special if self.deck_rows else None)) + self.dstats(x)
 
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
-        ct = self._card_tok(f_cards, self.card_gi, self.card_si)
-        ct = ct * (f_cards[..., 0] > 0)[..., None]
+        present = f_cards[..., 0] > 0
+        ct = self._card_tok(f_cards, self.card_gi, self.card_si) * present[..., None]
         slots = [ct.index_select(1, self.cap_idx)]
         tg = self.part(x, "tags")[:, :self.caps["tags"], 0].long()
         slots.append((self.tag(tg.clamp(0, N_TAG)) + self.group.weight[len(CARD_GROUPS) + 1]) * (tg > 0)[..., None])
@@ -151,9 +156,17 @@ class FlatPolicy(Policy):
         z = self.slot_proj(torch.cat(slots, 1)).flatten(1)
         t = self.trunk(self.inp(torch.cat([glob, blind, deck, z], 1)))
         ro = self.norm(self.out(t))
-        hc = self.norm(ct + self.fuse_out(F.gelu(self.fuse_in(ct) + self.fuse_ctx(t)[:, None])))
-        h = torch.cat([ro[:, None].expand(-1, 4, -1), hc], 1)
-        return self._heads(x, h, self.tok_inv.expand(Bn, -1), extra)
+        logits, v = self.act_head(t), self.v(ro).squeeze(-1)
+        if not extra:
+            return logits, v
+        cn = self.norm(ct) * present[..., None]   # the picker's card states: the cards' own embeddings
+        off, joff = self.tok_off["hand"] - 4, self.tok_off["jokers"] - 4
+        hand_h, joker_h = cn[:, off:off + MAX_HAND], cn[:, joff:joff + self.g["jokers"][1]]
+        has = (self.sel_card >= 0)[None, :, None]
+        sel_h = ro[:, None] + cn[:, self.sel_card.clamp(min=0)] * has
+        jc = self.part(x, "jokers")[..., 1].long()
+        mods = (jc[..., None] == self.mod_centers).any(1)
+        return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
 
 
 class ResNetPolicy(FlatPolicy):

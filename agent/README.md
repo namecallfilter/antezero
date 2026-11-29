@@ -28,8 +28,10 @@ agent/
 The flat ones read the observation as one padded vector: each card slot up to `flat_slots` (default hand 16,
 jokers 8, consumables 6, shop 8, vouchers 4, boosters 4, pack 8, tags 6), projected to `flat_slot_dim`, plus the
 global, blind and deck vectors, through `layers` MLP layers or SimBa-style residual blocks of width `flat_width`.
-They keep the Transformer's card featurization and heads, so only the backbone differs. Cards past a slot maximum
-stay out of the trunk but keep a head state, so their actions still work. Pilots, layered on the baseline:
+They keep the Transformer's card featurization, value head and card picker. The action logits come from one linear
+head on the trunk (one logit per action, one softmax), and the picker scores the hand cards / jokers by their own
+embeddings against a query from the trunk. Cards past a slot maximum get logits and can be picked, but the trunk
+doesn't see them. Pilots, layered on the baseline:
 
 ```
 uv run az-train configs/baseline_1024x64.yaml configs/mlp_pilot.yaml name=<number>
