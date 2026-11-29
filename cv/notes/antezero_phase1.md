@@ -489,6 +489,19 @@ video's walk (149 s) running beside it. So a batch costs about one stage 1 per v
   conversion) and so other stage 1 output; the walk, which now holds every screen to the
   simulator, would be what says whether a recording is still right.
 
+**A start pool from the channel (2026-11-29).** Of the channel's 1,157 videos, 548
+descriptions were read before YouTube limited the requests; 268 name one deck and one seed
+(December 2025 to November 2026, all 15 decks). `antezero_bridge/pool.py` turns recordings into
+a pool in the trainer's layout: the shop after each Cash Out and each blind selection, about 46
+start points for a whole game. 23 videos went through before YouTube refused further downloads
+("Sign in to confirm you're not a bot"). With the five above: 28 recordings and 923 start
+points; 7 walk to the last click, 14 have their last start point in ante 8, 17 in ante 6 or
+later. A recording that stops gives the start points before the stop. Stops that the walk
+cannot make up for: a whole round of which stage 1 found no click, and artwork drawn over the
+play area that the item detector takes for a joker. Stops still open: several Plays or
+Discards in quick succession that stage 1 reports as one, and scores that differ for a reason
+not found (hand levels or card enhancements that no screen showed).
+
 **Tried on 2026-11-28 with the recordings as the test, and not kept:**
 
 - Every fourth frame instead of every second. Stage 1 takes 300 s instead of 640. The
