@@ -394,13 +394,13 @@ The rules now (`reconcile.results`, `video.follow`):
   this video the detectors did not once disagree with the simulator where the simulator was
   right: 128 screens of jokers and consumables and 121 hands were compared before the
   checks were made binding.
-- **Several games are followed at once** (`video.BEAM`, 16). Where a screen fits more than one
-  result (a play whose score was not read, a pack left by a missed click: skipped, or which
-  card picked), each is followed until a later screen leaves one: the hand dealt next round
-  tells which card joined the deck. The classifiers' read comes first, so it is what is
-  recorded where nothing ever tells. The recording then says from which line on other
-  recordings fit every screen as well (`# unconfirmed from here`); in this video that is
-  the 568th of 571 actions, the last hands, which no later screen follows.
+- **The walk takes the likeliest result and comes back for another.** Where a screen fits
+  more than one result (a play whose score was not read, a pack left by a missed click:
+  skipped, or which card picked), the classifiers' read is taken first. A wrong one shows
+  later (the hand dealt next round tells which card joined the deck): at a click that then
+  has no result, the walk goes back click by click, takes another result there, and keeps
+  the first that leads past that click (`video.follow`). The recording marks the lines that
+  another result fitted as well on their own screen (`# unconfirmed`).
 - **Missed clicks are searched for only where no result fits without them**, and a use on
   hand cards counts only if it leaves the hand on screen.
 
@@ -413,6 +413,33 @@ not the player's).
 
 The walk took 10 minutes on this video when it first reached the end (640 s; the clip 83 s),
 nearly all of it in the search.
+
+**Four more videos (2026-11-28).** Each is a whole Gold Stake run of a later day.
+
+| video | deck | actions recorded | ends |
+|---|---|---|---|
+| `wInI1W_EaEw` | Magic | 571 | the video's last click (the win) |
+| `DDu8tXvMTD4` | Magic | 461 | the video's last click (the ante 8 boss) |
+| `9p7qcNq_79s` | Anaglyph | 332 | stops in ante 8, at a Buy |
+| `jkfdaahxZIc` | Erratic | 319 | stops in ante 5, at a Reroll |
+| `VmFa2kLrmWg` | Magic | 41 | stops in ante 2: Two Pair is a level higher in the video |
+
+What they had that the first video did not:
+
+- A wrong pack pick that fits its own screen: going back (above) instead of following 16
+  games at once, which lost the right one where choices multiplied.
+- Whole shop visits that stage 1 saw no click of. The screen of a shop must not sell a card
+  the simulator's shop does not (then it was rerolled), and a card gone from the shop that is
+  not held was bought and used (`reconcile.holds`, `missed_clicks`). A shop sliding back in
+  after a pack shows none of its cards, so the screen may sell fewer.
+- Amber Acorn turns the jokers face down; the item detector names the backs as some joker.
+  A joker face down in the simulator is any card on the bar.
+- Under boss blinds the OCR reads the round number 24 as "244" and 11 as "1": a round read is
+  the round's if both are the same digits with repeats taken as one.
+
+Going back two levels deep (for a way that itself needs a correction the walk made before)
+was tried and dropped: no video got further, and the Erratic one used up the replays before
+it reached the result that one level finds.
 
 **Speed of the walk (2026-11-28, after a review by four models).** The search read the
 simulator's state after every candidate action as the full state dump: 27 KB of JSON, built

@@ -8,16 +8,17 @@ The simulator holds the game. A click whose button has one legal action needs no
 For the others the hand detector says which cards are raised and the item detector which
 slot the button sits at. The screen before the next click then says what the click did
 (`reconcile.results`): the simulator's game after it must be the one on that screen in every
-HUD number, joker, consumable and hand card read. Where several results are, the walk follows
-each until a later screen leaves one. It stops at the first click no result of which is on the
-next screen, and the recording is what came before it. The last click has no screen after it
-and is not recorded.
+HUD number, joker, consumable and hand card read. Where several results are, the walk takes
+the likeliest, and comes back for another when a later click has no result on any screen. It
+stops at a click for which that does not help, and the recording is what came before it. The
+last click has no screen after it and is not recorded.
 """
 
 from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -57,12 +58,9 @@ class Walk:
     # How each recorded action is known (`reconcile.Fit.steps`), and "rejected" for the clicks that did nothing.
     outcomes: Counter = field(default_factory=Counter)
     notes: list[str] = field(default_factory=list)
-    # The other recordings that every screen fits as well, and the first line this one differs
-    # from any of them in: from there it rests on the classifiers' reads.
-    rivals: int = 0
-    doubt: int | None = None
-    # The most games followed at once (`BEAM` at most).
-    widest: int = 1
+    # The lines whose click has another result on the next screen as well: they rest on the
+    # classifiers' read, and on no later screen having ruled them out.
+    unconfirmed: list[int] = field(default_factory=list)
     # Why the walk stopped before the video's last click, if it did.
     stopped: str | None = None
     seconds: Counter = field(default_factory=Counter)
@@ -213,8 +211,22 @@ class Screens:
         return self.at(click).read(game, click, legal)
 
 
-# How many games the walk follows at once, the likeliest first.
-BEAM = 16
+# How many clicks the walk may replay in all when it goes back to try another result of an earlier click.
+RETRIES = 20_000
+
+
+@dataclass
+class _Point:
+    """A point of the walk: the game before the click at `at`, how the walk came there from the point before, and the ways on not yet tried."""
+
+    at: int
+    game: antezero_sim.Game
+    # What was played: (code or None for a click that did nothing, how it is known, the click's frame).
+    steps: tuple[tuple[str | None, str, int], ...]
+    notes: tuple[str, ...]
+    # The screen that showed the result of the click before.
+    screen: Any
+    ways: Iterator["_Point"]
 
 
 def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk) -> None:
@@ -222,6 +234,11 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
 
     `screens.at(click)` is the `reconcile.Screen` just before a click, `screens.earlier(click)`
     one a little before that, and `screens.read` the classifiers' read of a click.
+
+    The walk takes the likeliest result of every click. A wrong one can fit its own screen and
+    show only later (which card of a pack was picked, when that card is dealt): at a click with
+    no result, the walk goes back click by click, takes another result there and follows it; the
+    first that leads past the click without a result is how the walk goes on.
     """
     if not clicks:
         return
@@ -230,74 +247,108 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         walk.stopped = f"frame {clicks[0].frame_id}: the first screen is not a new run of this deck and stake (HUD {hud})"
         return
     walk.hud_reads += len(hud)
-    # Each game followed, with what was played in it: (code or None for a click that did nothing, how it is known, the click's frame).
-    paths: list[tuple[tuple[tuple[str | None, str, int], ...], antezero_sim.Game]] = [((), game)]
 
-    def results(games: list[Any], click: Any, following: Any, screen: Any, absent: tuple[str, ...] = ()) -> dict[str, Any]:
-        """The games after a click in each of `games`, by a screen before the next click, which shows the click's result.
+    def results(game: antezero_sim.Game, at: int, target: int, screen: Any,
+                absent: tuple[str, ...] = ()) -> Iterator[tuple[antezero_sim.Game, Any]]:
+        """The games after the click at `at`, by a screen before the click at `target`, which shows the click's result.
 
         Without those in which a button of `absent` is legal, or was clicked unseen.
         """
-        ahead = {}
-        for played, at in games:
-            fits = reconcile.results(at, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
-                                     screens.at(click), screen, BUTTONS[following.action_type])
-            for fit in fits:
-                if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
-                    continue
-                steps = [(code, outcome, click.frame_id) for code, outcome in fit.steps]
-                steps += [(None, "rejected", click.frame_id)] * fit.rejected
-                ahead.setdefault(fit.game.state_json(), ((*played, *steps), fit.game))
-                if len(ahead) == BEAM:
-                    return ahead
-        return ahead
+        click = clicks[at]
+        for fit in reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
+                                     screens.at(click), screen, BUTTONS[clicks[target].action_type]):
+            if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
+                continue
+            steps = tuple((code, outcome, click.frame_id) for code, outcome in fit.steps)
+            yield fit.game, steps + ((None, "rejected", click.frame_id),) * fit.rejected
 
-    at, before = 0, None
-    while at + 1 < len(clicks):
-        click, following = clicks[at], clicks[at + 1]
-        ahead = results(paths, click, following, screens.at(following))
-        if not ahead:
-            ahead = results(paths, click, following, screens.earlier(following))
-            if ahead:
-                walk.notes.append(f"frame {following.frame_id}: the screen {EARLIER} frames earlier shows the result, the one at the click none")
-        if not ahead and at + 2 < len(clicks):
-            # The detector takes a button that is greyed out for one pressed: such a click is legal after no result.
-            ahead = results(paths, click, clicks[at + 2], screens.at(clicks[at + 2]), BUTTONS[following.action_type])
-            if ahead:
-                walk.notes.append(f"frame {following.frame_id}: no click: {following.action_type.value} is not legal there")
-                at, following = at + 1, clicks[at + 2]
-        if not ahead and before is not None:
-            # Or a button beside the one just clicked, a frame or two later: then the screen before this click is too
-            # early to show what the click before it did, and the screen after it shows that.
-            ahead = results(*before, following, screens.at(following))
-            if ahead:
-                walk.notes.append(f"frame {click.frame_id}: no click: no result of {click.action_type.value} is on the next screen, "
-                                  f"which shows the click before it")
-        if not ahead:
-            screen = screens.at(following)
-            walk.stopped = (f"frame {click.frame_id}: {click.action_type.value}: no result of it is on the next screen "
+    def ways(game: antezero_sim.Game, at: int) -> Iterator[_Point]:
+        """The ways on from the click at `at`, the likeliest first, without the games the walk has been in before that click already.
+
+        Its results on the screen before the next click; if there are none, those on the screen a
+        little earlier. Then those on the screen before the click after the next, for a next click
+        that is none. The detector takes a button that is greyed out for one pressed: after a
+        click without a result, the next is none if its button is not legal. And it takes the
+        button beside the one just clicked, a frame or two later: the screen before that click
+        is too early to show the result of the one before it, which it shows as none.
+        """
+        following, found = clicks[at + 1], False
+
+        def points(target: int, screen: Any, *notes: str, absent: tuple[str, ...] = ()) -> Iterator[_Point]:
+            nonlocal found
+            for after, steps in results(game, at, target, screen, absent):
+                found = True
+                state = (target, after.state_json())
+                if state not in been:
+                    been.add(state)
+                    yield _Point(target, after, steps, notes, screen, ways(after, target))
+
+        yield from points(at + 1, screens.at(following))
+        if not found:
+            yield from points(at + 1, screens.earlier(following),
+                              f"frame {following.frame_id}: the screen {EARLIER} frames earlier shows the result, the one at the click none")
+        if at + 2 < len(clicks):
+            none = f"frame {following.frame_id}: no click: "
+            if found:
+                yield from points(at + 2, screens.at(clicks[at + 2]), none + "the next screen shows what the click before it did")
+            else:
+                yield from points(at + 2, screens.at(clicks[at + 2]), none + f"{following.action_type.value} is not legal there",
+                                  absent=BUTTONS[following.action_type])
+
+    def reaches(path: list[_Point], goal: int) -> bool:
+        """Walks on from the end of `path`, the likeliest way each time, until past the click at `goal`; False at a click without a result."""
+        while path[-1].at <= goal and path[-1].at + 1 < len(clicks):
+            onward = next(path[-1].ways, None)
+            if onward is None:
+                return False
+            path.append(onward)
+        return True
+
+    been: set[tuple[int, str]] = set()
+    path = [_Point(0, game, (), (), None, ways(game, 0))]
+    replays = 0
+    while not reaches(path, len(clicks)):
+        dead = path[-1].at
+        for back in range(len(path) - 2, -1, -1):
+            for other in path[back].ways:
+                branch = [other]
+                if reaches(branch, dead):
+                    other.notes += (f"frame {clicks[path[back].at].frame_id}: another result of "
+                                    f"{clicks[path[back].at].action_type.value} taken: after the first, no result of the click "
+                                    f"at frame {clicks[dead].frame_id} was on a screen",)
+                    path[back + 1:] = branch
+                    break
+                replays += len(branch)
+                if replays >= RETRIES:
+                    break
+            if path[-1].at > dead or replays >= RETRIES:
+                break
+        if path[-1].at == dead:
+            screen = screens.at(clicks[dead + 1])
+            walk.stopped = (f"frame {clicks[dead].frame_id}: {clicks[dead].action_type.value}: no result of it is on the next screen "
                             f"(HUD {screen.hud}, cards {screen.held()})")
             break
-        before, paths = (paths, click), list(ahead.values())
-        walk.widest = max(walk.widest, len(paths))
-        walk.hud_reads += len(screens.at(following).hud)
-        at += 1
     else:
         walk.notes.append(f"frame {clicks[-1].frame_id}: {clicks[-1].action_type.value} is the last click: "
                           "no screen after it shows what it did, and it is not recorded")
 
-    recordings = [[code for code, _, _ in played if code is not None] for played, _ in paths]
-    walk.codes = recordings[0]
-    walk.rivals = len(recordings) - 1
-    if walk.rivals:
-        walk.doubt = min(next((at for at, (mine, its) in enumerate(zip(recordings[0], other)) if mine != its), len(other))
-                         for other in recordings[1:])
-    for code, outcome, frame in paths[0][0]:
-        walk.outcomes[outcome] += 1
-        if code is None:
-            walk.notes.append(f"frame {frame}: the click did nothing")
-        elif outcome in ("bridged", "inferred", "repaired"):
-            walk.notes.append(f"frame {frame}: {outcome}: {code}")
+    for before, point in zip(path, path[1:]):
+        walk.hud_reads += len(point.screen.hud)
+        walk.notes.extend(point.notes)
+        states = set()
+        for after, _ in results(before.game, before.at, point.at, point.screen):
+            states.add(after.state_json())
+            if len(states) > 1:
+                walk.unconfirmed.append(len(walk.codes))
+                break
+        for code, outcome, frame in point.steps:
+            walk.outcomes[outcome] += 1
+            if code is None:
+                walk.notes.append(f"frame {frame}: the click did nothing")
+                continue
+            if outcome in ("bridged", "inferred", "repaired"):
+                walk.notes.append(f"frame {frame}: {outcome}: {code}")
+            walk.codes.append(code)
 
 
 def walk_clicks(video: Path, actions: dict[str, Any], seed: str, back: str, stake: int, steamodded: bool,
@@ -328,7 +379,7 @@ def main() -> None:
     steamodded = args.rules == "steamodded"
     walk = walk_clicks(args.video, json.loads(args.actions.read_text()), args.seed, args.deck, args.stake, steamodded,
                        args.device)
-    comments = {} if walk.doubt is None else {walk.doubt: f"unconfirmed from here: {walk.rivals} other recordings fit every screen"}
+    comments = dict.fromkeys(walk.unconfirmed, "unconfirmed: another result fits the next screen as well")
     text = bal.script(args.seed, args.deck, args.stake, walk.codes, steamodded=steamodded, comments=comments)
     bal.check(text)
     if walk.stopped:
@@ -336,8 +387,7 @@ def main() -> None:
     args.out.write_text(text)
     print(f"{len(walk.codes)} actions -> {args.out} in {time.perf_counter() - start:.1f} s")
     print(f"stopped at {walk.stopped}" if walk.stopped else "walked to the video's last click, which is not recorded")
-    print("clicks:", dict(walk.outcomes), "| other recordings that fit every screen:", walk.rivals,
-          "" if walk.doubt is None else f"(from line {walk.doubt + 2})", "| most games followed at once:", walk.widest)
+    print("clicks:", dict(walk.outcomes), "| lines that another result fits as well:", len(walk.unconfirmed))
     print(f"HUD numbers read on the screens of the recorded clicks, each the simulator's: {walk.hud_reads}")
     print("seconds:", {name: round(value, 1) for name, value in walk.seconds.items()})
     for note in walk.notes:

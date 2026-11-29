@@ -40,6 +40,8 @@ PACKS = ("PACK63", ["select", "play 31", "cash_out"])
 JOKER, CAVENDISH, BLUEPRINT = ("inject_joker 0 0 0", 1), ("inject_joker 60 0 0", 2), ("inject_joker 122 0 0", 5)
 # Pluto, by its injection code, and what it sells for.
 PLUTO = ("inject_cons 1 8 0", 1)
+# White Stake, Red Deck: a Celestial Pack is open; Mercury (`pick 0 0`) raises the pair that `play 3` then plays, Mars does not.
+LATER = ("PICK10", ["select", "play 31", "cash_out", "open 1"], "pick 0 0", "pick 1 0", "play 3")
 # White Stake, Red Deck: after this the shop sells Saturn for $3 and Supernova for $5.
 PLANET_SHOP = ("SHOP147", ["select", "play 31", "cash_out"])
 # The first pack of this run holds The Soul, whose joker vanilla rolls a rarity for and Steamodded does not.
@@ -350,6 +352,7 @@ class TestResults(unittest.TestCase):
 
         self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
         self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 242, 2)], [1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"round": 11}, {"round": read}) for read in (11, 1, 12, 2)], [1, 1, 0, 0])
         self.assertEqual(reconcile.agreement({"chips": 468}, {"chips": 46}), 0)
         self.assertEqual(reconcile.agreement({"dollars": 1468}, {"dollars": 146}), 0)
 
@@ -426,6 +429,29 @@ class TestMissedClicks(unittest.TestCase):
         self.assertEqual(self.missed(game, after.dollars, [], [], SimScreen.of(after).wares), ["reroll"])
         self.assertEqual(self.missed(game, game.dollars, [], [], SimScreen.of(after).wares), [])
 
+    def test_a_shop_screen_can_show_fewer_cards_for_sale_than_the_game_but_no_other(self) -> None:
+        from antezero_bridge import reconcile
+
+        game = played(CASE8[0], CASE8_SHOP)
+        screen = SimScreen.of(game)
+        self.assertTrue(screen.wares)
+        screen.wares = screen.wares[1:]
+        self.assertTrue(reconcile.holds(game.seen(), screen))
+        screen.wares = SimScreen.of(played(CASE8[0], [*CASE8_SHOP, "reroll"])).wares
+        self.assertFalse(reconcile.holds(game.seen(), screen))
+
+    def test_a_joker_that_lies_face_down_is_any_card_on_the_bar(self) -> None:
+        from antezero_bridge import reconcile
+
+        game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
+        state, screen = game.seen(), SimScreen.of(game)
+        state["jokers"][0]["facing"] = "back"
+        for bar, held in ((["j_certificate", "j_cavendish"], True), (["j_cavendish", "j_certificate"], True),
+                          (["j_certificate", "j_blueprint"], False), (["j_cavendish"], False)):
+            screen.cards = {**screen.cards, "jokers": bar}
+            self.assertEqual(reconcile.holds(state, screen), held, bar)
+        self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "j_certificate"]), [])
+
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
@@ -494,9 +520,9 @@ class TestWalk(unittest.TestCase):
         walk = self.walk(seed, screens)
         self.assertEqual(walk.codes, ["select", straight, "cash_out"])
         self.assertEqual(walk.outcomes["repaired"], 1)
-        self.assertEqual((walk.rivals, walk.stopped), (0, None))
+        self.assertEqual((walk.unconfirmed, walk.stopped), ([], None))
 
-    def test_plays_that_no_screen_tells_apart_are_followed_and_the_read_recorded_with_the_doubt(self) -> None:
+    def test_of_plays_that_no_screen_tells_apart_the_read_is_recorded_and_marked(self) -> None:
         seed, straight, flush = CASE8
         for read in (straight, flush):
             screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
@@ -504,8 +530,18 @@ class TestWalk(unittest.TestCase):
             del screens.screens[2].hud["chips"]
             walk = self.walk(seed, screens)
             self.assertEqual(walk.codes, ["select", read, "cash_out"])
-            self.assertGreater(walk.rivals, 0)
-            self.assertEqual((walk.doubt, walk.stopped), (1, None))
+            self.assertEqual((walk.unconfirmed, walk.stopped), ([1], None))
+
+    def test_a_result_that_only_a_later_screen_rules_out_is_taken_back(self) -> None:
+        """Which planet was picked from a pack shows in no number or card until its hand is played, a round later."""
+        seed, codes, picked, other, pair = LATER
+        truth = [*codes, picked, "end_shop", "select", pair, "play 1"]
+        screens = SimScreens(seed, truth)
+        screens.misreads[len(codes)] = other
+        walk = self.walk(seed, screens)
+        self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
+        self.assertTrue(any("another result of" in note for note in walk.notes), walk.notes)
+        self.assertIn(len(codes), walk.unconfirmed)
 
     def test_a_misread_pick_is_repaired_by_the_joker_on_the_bar(self) -> None:
         seed, codes = PACKS

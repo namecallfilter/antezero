@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 import json
 import math
+import re
 from typing import Any, Protocol
 
 import antezero_sim
@@ -167,15 +168,20 @@ def _displays(number: float) -> set[float]:
     return {float(f"{mantissa:.{decimals}f}e{exponent}") for decimals in (3, 1 if exponent >= 100 else 2)}
 
 
+def _once(number: float) -> str:
+    """A whole number's digits, each run of equal ones as one."""
+    return re.sub(r"(\d)\1+", r"\1", str(int(number)))
+
+
 def _reads(name: str, value: float, number: float) -> bool:
     """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
 
     Under some boss blinds the OCR loses the last digit of a round score of four digits or more
-    ("1,468" read as "146"), and reads the last digit of the round's number twice (24 as "244"):
-    such a read is the number's too.
+    ("1,468" read as "146"), and reads a digit of the round's number twice (24 as "244") or two
+    equal digits of it once (11 as "1"): such a read is the number's too.
     """
     return (value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
-            or (name == "round" and value == number * 10 + number % 10))
+            or (name == "round" and _once(value) == _once(number)))
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
@@ -210,9 +216,14 @@ def wares(state: dict[str, Any]) -> list[str]:
 
 
 def holds(state: dict[str, Any], screen: Screen) -> bool:
-    """Whether the jokers and consumables of a game's state are the ones on the screen, in any order, and in a shop the ones for sale."""
-    return (all(Counter(c["key"] for c in state[area]) == Counter(keys) for area, keys in screen.held().items())
-            and (state["state"] != "SHOP" or Counter(wares(state)) == Counter(screen.shop())))
+    """Whether the jokers and consumables of a game's state are the ones on the screen, in any order, and it sells what the screen has for sale.
+
+    A card that lies face down (Amber Acorn turns the jokers over) is any card on the screen.
+    (A shop that slides back in after a pack shows none of its cards yet: the screen can have fewer for sale.)
+    """
+    return (all(len(state[area]) == len(keys) and not Counter(c["key"] for c in state[area] if c["facing"] == "front") - Counter(keys)
+                for area, keys in screen.held().items())
+            and (state["state"] != "SHOP" or not Counter(screen.shop()) - Counter(wares(state))))
 
 
 def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
@@ -292,7 +303,9 @@ def _moves(verb: str, have: list[Any], want: list[Any]) -> list[str]:
 
 
 def joker_moves(state: dict[str, Any], bar: list[str]) -> list[str]:
-    """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order."""
+    """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order; none while one lies face down."""
+    if any(c["facing"] == "back" for c in state["jokers"]):
+        return []
     return _moves("move_joker", [c["key"] for c in state["jokers"]], bar)
 
 
