@@ -168,20 +168,21 @@ def _displays(number: float) -> set[float]:
     return {float(f"{mantissa:.{decimals}f}e{exponent}") for decimals in (3, 1 if exponent >= 100 else 2)}
 
 
-def _once(number: float) -> str:
-    """A whole number's digits, each run of equal ones as one."""
-    return re.sub(r"(\d)\1+", r"\1", str(int(number)))
+def _within(short: float, long: float) -> bool:
+    """Whether a whole number's digits are among another's, in their order."""
+    digits = iter(str(int(long)))
+    return all(digit in digits for digit in str(int(short)))
 
 
 def _reads(name: str, value: float, number: float) -> bool:
     """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
 
     Under some boss blinds the OCR loses the last digit of a round score of four digits or more
-    ("1,468" read as "146"), and reads a digit of the round's number twice (24 as "244") or two
-    equal digits of it once (11 as "1"): such a read is the number's too.
+    ("1,468" read as "146"), and reads a digit of the round's number twice (24 as "244") or not
+    at all (11 as "1", 21 as "2"): such a read is the number's too.
     """
     return (value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
-            or (name == "round" and _once(value) == _once(number)))
+            or (name == "round" and (_within(value, number) or _within(number, value))))
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:

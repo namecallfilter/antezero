@@ -351,7 +351,7 @@ class TestResults(unittest.TestCase):
         from antezero_bridge import reconcile
 
         self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
-        self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 242, 2)], [1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 2, 25, 42, 13)], [1, 1, 1, 0, 0, 0])
         self.assertEqual([reconcile.agreement({"round": 11}, {"round": read}) for read in (11, 1, 12, 2)], [1, 1, 0, 0])
         self.assertEqual(reconcile.agreement({"chips": 468}, {"chips": 46}), 0)
         self.assertEqual(reconcile.agreement({"dollars": 1468}, {"dollars": 146}), 0)

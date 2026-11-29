@@ -434,8 +434,8 @@ What they had that the first video did not:
   after a pack shows none of its cards, so the screen may sell fewer.
 - Amber Acorn turns the jokers face down; the item detector names the backs as some joker.
   A joker face down in the simulator is any card on the bar.
-- Under boss blinds the OCR reads the round number 24 as "244" and 11 as "1": a round read is
-  the round's if both are the same digits with repeats taken as one.
+- Under boss blinds the OCR reads the round number 24 as "244", 11 as "1" and 21 as "2": a
+  round read is the round's if the digits of one are among the other's, in order.
 - A Wee Joker is the Joker's picture at 0.7 of its size, and the item detector names it a
   Joker: a Joker that low on the screen is a Wee Joker (`video.WEE_HEIGHT`).
 - Twelve or more jokers lie so close that the detector reads two of twelve wrong and finds
