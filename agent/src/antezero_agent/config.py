@@ -94,6 +94,18 @@ class Config:
     d_model: int = 256                # token width
     layers: int = 6                   # Transformer layers
     heads: int = 8                    # attention heads
+    deck_stats: bool = False          # policy: the deck token also reads the deck_stats rows (full + remaining deck
+                                      # counts); the flat models (mlp, resnet) always do
+    # mlp / resnet (models/flat.py): the observation as one padded vector. layers = hidden layers / residual blocks,
+    # d_model = the card / global vectors' and the heads' width; heads is unused
+    flat_width: int = 1024            # trunk width
+    flat_expand: int = 4              # resnet: a block's hidden width, in trunk widths
+    flat_slot_dim: int = 64           # each card slot's width in the trunk's input
+    flat_slots: str = ""              # slots per group in the trunk's input, over the defaults
+                                      # "hand=16,jokers=8,consumables=6,shop=8,vouchers=4,boosters=4,pack=8,tags=6"
+    flat_deck: str = "stats"          # stats: the deck as counts (deck_stats + histogram) | detailed: also the first
+                                      # flat_deck_rows special remaining cards (enhanced / edition / seal) as slots
+    flat_deck_rows: int = 32
     embed_from: str = "data/text_embeddings_256_v2.pt"  # initial embedding tables (text embeddings of the cards;
                                       # "": none). d_model=384 switches the default to the 384 file
     embed_freeze_updates: int = 0     # keep those tables frozen for this many updates (-1: always; 0: trainable)
@@ -164,6 +176,17 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
+        if self.flat_deck not in ("stats", "detailed"):
+            bad("flat_deck: stats or detailed")
+        if self.model in ("mlp", "resnet"):
+            from .env import _layout
+            from .models.flat import parse_slots
+            try:
+                parse_slots(self.flat_slots, {n: (o, r, c) for n, o, r, c in _layout()[0]})
+            except ValueError as e:
+                bad(str(e))
+            if min(self.layers, self.flat_width, self.flat_expand, self.flat_slot_dim) < 1:
+                bad("layers, flat_width, flat_expand and flat_slot_dim: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:

@@ -1,0 +1,11 @@
+# Residual-MLP ("resnet") backbone pilot (models/flat.py): SimBa-style pre-LayerNorm residual blocks.
+#   az-train configs/baseline_1024x64.yaml configs/resnet_pilot.yaml name=<number>
+# Only the backbone changes: the card / global featurization (d_model 256, text embeddings) and the heads are the
+# Transformer policy's. ~40M params.
+model: resnet
+layers: 4                      # residual blocks: x + W2 GELU(W1 LN(x))
+flat_width: 1024
+flat_expand: 4                 # a block's hidden width: 4,096
+flat_slot_dim: 64
+flat_slots: "hand=16,jokers=8,consumables=6,shop=8,vouchers=4,boosters=4,pack=8,tags=6"
+flat_deck: stats

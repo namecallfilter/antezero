@@ -65,6 +65,24 @@ VERBS = [("BUY_USE_", "shop"), ("BUY_", "shop"), ("REDEEM_", "vouchers"), ("OPEN
 JOKER_MOVES = ("JOKER_RIGHT_", "JOKER_FRONT_", "JOKER_BACK_")
 
 
+class DeckStats(nn.Module):
+    """The observation's deck_stats rows (full deck, remaining deck: see env.DECK_STATS_FEATURES) as a d vector: the
+    counts, the remaining share of each full-deck count, and the counts as shares of their deck, through an MLP."""
+
+    def __init__(self, groups, d):
+        super().__init__()
+        self.off, rows, self.cols = groups["deck_stats"]
+        assert rows == 2, rows
+        self.mlp = nn.Sequential(nn.Linear(5 * self.cols, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
+
+    def forward(self, x):
+        s = x[:, self.off:self.off + 2 * self.cols]
+        full, rest = s[:, :self.cols], s[:, self.cols:]
+        frac = torch.cat([full / full[:, :1].clamp(min=1), rest / rest[:, :1].clamp(min=1)], 1)
+        left = rest / full.clamp(min=1)
+        return self.mlp(torch.cat([symlog(s), frac, left], 1))
+
+
 def action_table(actions=ACTIONS):
     """Per action: a card-slot verb `(verb index >= 0, slot)`, scored from that card's token, or a global action
     `(-1, global head index)`, scored from the readout token. Returns (verb, slot, global action names)."""
@@ -81,9 +99,10 @@ def action_table(actions=ACTIONS):
 
 
 class Policy(nn.Module):
-    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake)."""
+    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
+    deck_stats: the deck token also reads the observation's deck_stats rows (full deck + remaining deck counts)."""
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False):
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, deck_stats=False):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -173,6 +192,7 @@ class Policy(nn.Module):
                                                                                     "j_smeared")]), persistent=False)
         self.n_ctx = self.g["round_ctx"][2]
         self.glob_ctx = ZeroLinear(self.n_ctx, 2 * d)
+        self.dstats = DeckStats(self.g, d) if deck_stats else None
 
     def load_state_dict(self, state_dict, *args, **kwargs):
         """Weights saved when the round context had fewer columns load too: glob_ctx's new input columns start at
@@ -265,6 +285,8 @@ class Policy(nn.Module):
         ids_d = fdeck.long()
         special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
         deck = self.deck(self.deck_counts(fdeck, keep=~special))
+        if self.dstats is not None:
+            deck = deck + self.dstats(x)
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         cm = f_cards[..., 0] > 0
         tg = self.part(x, "tags")[..., 0].long()
@@ -278,7 +300,6 @@ class Policy(nn.Module):
         keep = keep.gather(1, order)
         inv = torch.zeros(Bn, S, dtype=torch.long, device=x.device)
         inv.scatter_(1, order, torch.arange(L, device=x.device).expand(Bn, L))
-        tok = inv[:, self.atok]
         sub = order[:, 4:] - 4
         is_tag = (sub >= self.card_rows) & (sub < self.card_rows + tg.shape[1])
         c_idx = torch.where(sub < self.card_rows, sub,
@@ -298,6 +319,13 @@ class Policy(nn.Module):
         ct = torch.where(is_tag[..., None], tt, ct)
         seq = torch.cat([self.readout.expand(Bn, -1)[:, None], glob[:, None], blind[:, None], deck[:, None], ct], 1)
         h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
+        return self._heads(x, h, inv, extra)
+
+    def _heads(self, x, h, inv, extra=False):
+        """Action logits and value (+ with extra: the picker's inputs) from the token states h (B, L, d): h[:, 0] is
+        the readout, and inv (B, slots) is each token slot's position in h (card slot `tok_off[group] + i`)."""
+        Bn = x.shape[0]
+        tok = inv[:, self.atok]
         ro = h[:, 0]
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]

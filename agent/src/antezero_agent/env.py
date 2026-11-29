@@ -54,6 +54,19 @@ ROUND_CTX_FEATURES = (
     + [f"voucher_{v}" for v in VOUCHER_KEYS]
     + ["best_score"]  # ln(1 + the episode's best hand score), reward_mode=best_score only
 )
+# The two deck_stats rows (full deck, then the remaining deck the `deck` rows show), DECK_STATS_F columns each.
+_SUITS = ["spades", "hearts", "clubs", "diamonds"]
+_RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
+_ENH = ["base", "bonus", "mult", "wild", "glass", "steel", "stone", "gold", "lucky"]
+DECK_STATS_FEATURES = (
+    ["cards"] + [f"{r}_{s}" for s in _SUITS for r in _RANKS]
+    + [f"enh_{e}" for e in _ENH]
+    + [f"ed_{e}" for e in ["none", "foil", "holo", "polychrome", "negative"]]
+    + [f"seal_{e}" for e in ["none", "gold", "red", "blue", "purple"]]
+    + [f"{e}_{s}" for e in _ENH if e not in ("base", "stone") for s in _SUITS]
+    + ["chips", "perma_bonus", "face"]
+)
+DECK_STATS_F = len(DECK_STATS_FEATURES)
 SEL_FEATURES = (
     ["n_selected", "poker_hand", "level", "chips", "mult", "n_scoring", "boss_disallows", "chips_needed"]
     + [f"contains_{i}" for i in range(12)]

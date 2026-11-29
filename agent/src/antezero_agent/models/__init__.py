@@ -14,19 +14,31 @@ import torch.nn as nn
 
 from .. import speed as SP
 from . import hand_select as HS
+from .flat import FlatPolicy, ResNetPolicy
 from .policy import Policy, _hand_tables
 
-MODELS = {"policy": Policy}
+MODELS = {"policy": Policy, "mlp": FlatPolicy, "resnet": ResNetPolicy}
+FLAT = ("mlp", "resnet")
 
 
 def model_config(cfg):
     """What a checkpoint stores to rebuild its network (`load`)."""
-    return {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
-            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+    mc = {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
+          "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+    if cfg.model in FLAT:
+        mc.update(width=cfg.flat_width, expand=cfg.flat_expand, slot_dim=cfg.flat_slot_dim, slots=cfg.flat_slots,
+                  deck=cfg.flat_deck, deck_rows=cfg.flat_deck_rows)
+    elif cfg.deck_stats:
+        mc["deck_stats"] = True
+    return mc
 
 
 def _make(mc, groups):
-    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"])
+    arch = mc.get("arch", "policy")
+    kw = {k: mc[k] for k in ("width", "expand", "slot_dim", "slots", "deck", "deck_rows") if k in mc}
+    if arch == "policy" and mc.get("deck_stats"):
+        kw["deck_stats"] = True
+    return MODELS[arch](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"], **kw)
 
 
 def load(path, groups, dev="cpu"):

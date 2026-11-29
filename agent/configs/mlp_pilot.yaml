@@ -1,0 +1,10 @@
+# Flat MLP backbone pilot (models/flat.py). Layer it on top of the baseline, which sets everything else:
+#   az-train configs/baseline_1024x64.yaml configs/mlp_pilot.yaml name=<number>
+# Only the backbone changes: the card / global featurization (d_model 256, text embeddings) and the heads are the
+# Transformer policy's. ~10M params.
+model: mlp
+layers: 4                      # hidden layers: Linear -> LayerNorm -> GELU
+flat_width: 1024
+flat_slot_dim: 64              # each padded card slot's width in the input (4,608 inputs with the default slots)
+flat_slots: "hand=16,jokers=8,consumables=6,shop=8,vouchers=4,boosters=4,pack=8,tags=6"
+flat_deck: stats               # full-deck + remaining-deck counts; "detailed" adds 32 special-card slots

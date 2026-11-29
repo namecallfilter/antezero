@@ -15,11 +15,32 @@ agent/
     checkpoint.py        run directory, ckpt.pt / model.pt, resume, SIGTERM / STOP handling
     speed.py             torch.compile wrappers, length bucketing, PinnedGather
     algorithms/          PPO, RolloutBuffer, Collector, Muon+Adam optimizer, LR/KL/entropy schedules
-    models/              Policy transformer, FastEncoder layers, card-pick masking
+    models/              Policy transformer, flat MLP / ResNet backbones (flat.py), FastEncoder layers,
+                         card-pick masking
     curriculum/          deck/stake curriculum, start-pool sampling, human_pool & clean_recording CLIs
     logging/             log.csv, W&B, interval tables, per-game/joker/hand/consumable trackers
   tests/                 training, curriculum, reward, OOM fallback, and sim-binding tests
 ```
+
+## Backbones
+
+`model=` picks the network: `policy` (the entity Transformer, default), `mlp` or `resnet` (`models/flat.py`).
+The flat ones read the observation as one padded vector: each card slot up to `flat_slots` (default hand 16,
+jokers 8, consumables 6, shop 8, vouchers 4, boosters 4, pack 8, tags 6), projected to `flat_slot_dim`, plus the
+global, blind and deck vectors, through `layers` MLP layers or SimBa-style residual blocks of width `flat_width`.
+They keep the Transformer's card featurization and heads, so only the backbone differs. Cards past a slot maximum
+stay out of the trunk but keep a head state, so their actions still work. Pilots, layered on the baseline:
+
+```
+uv run az-train configs/baseline_1024x64.yaml configs/mlp_pilot.yaml name=<number>
+uv run az-train configs/baseline_1024x64.yaml configs/resnet_pilot.yaml name=<number>
+```
+
+The deck: the observation's `deck_stats` rows count every card the run owns (the full deck view) and the cards
+still to come (the remaining view), by rank x suit, enhancement, edition, seal, enhancement x suit, chips and face
+cards, with no limit on deck size (`env.DECK_STATS_FEATURES`). The flat models always read them; `flat_deck=detailed`
+also gives the first `flat_deck_rows` (32) special remaining cards (enhanced, edition or seal) a slot each. The
+Transformer reads them with `deck_stats=1` (off by default, so its outputs are unchanged).
 
 ## Commands
 

@@ -11,6 +11,7 @@ import numpy as np
 
 from antezero_agent.env import ACTIONS, SEL_VERBS, BalatroEnv
 
+_RC = next(off + c - 1 for name, off, r, c in BalatroEnv().groups if name == "round_ctx")  # the best_score slot
 SEL = {ACTIONS.index(v): i for i, v in enumerate(SEL_VERBS) if v in ACTIONS}
 HAND_VERBS = {ACTIONS.index(v) for v in SEL_VERBS if v.startswith("PLAY_") or v == "REORDER_JOKERS"}
 
@@ -41,7 +42,7 @@ def test_return_is_log10_of_the_best_hand():
         for ep in range(15):
             _, info = e.reset(seed=100 * stake + ep)
             ret, best, done = 0.0, 0.0, False
-            assert e.obs_buffer[-1] == 0.0
+            assert e.obs_buffer[_RC] == 0.0
             while not done:
                 _, r, term, trunc, info = e.step(random_action(e, rng))
                 hs = float(info["hand_score"]) if info["hand_score"] > 0 else 0.0
@@ -51,7 +52,7 @@ def test_return_is_log10_of_the_best_hand():
                 best = max(best, hs)
                 ret += r
                 if not (term or trunc):
-                    assert math.isclose(float(e.obs_buffer[-1]), math.log1p(best), rel_tol=1e-6)
+                    assert math.isclose(float(e.obs_buffer[_RC]), math.log1p(best), rel_tol=1e-6)
                 done = term or trunc
             assert abs(ret - lg(best)) < 1e-3, (stake, ep, ret, lg(best))
         assert hands > 50  # the random games did play hands
