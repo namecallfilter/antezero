@@ -69,9 +69,6 @@ class Walk:
 
 
 RANKS = {"10": "T", "Jack": "J", "Queen": "Q", "King": "K", "Ace": "A"}
-# A Wee Joker is the Joker's picture at 0.7 of its size, and the item detector names it a Joker. A joker card is
-# 0.21 of the frame high, a Wee Joker 0.15: a Joker lower than this is one.
-WEE_HEIGHT = 0.18
 # The item detector's boxes are 0.6 of a card wide. A card whose next lies nearer than this share of its box shows
 # less than half of itself (a bar of twelve jokers). The detector read two of twelve such jokers wrong, and found
 # eleven of thirteen.
@@ -147,16 +144,19 @@ class Screen:
 
     def keys(self, name: str) -> list[str]:
         """The cards on one shelf, from the left; each "?" if one of them is mostly under the next (`COVERED`)."""
-        items, low = self.shelf(name), WEE_HEIGHT * self.frame[0].shape[0]
+        items = self.shelf(name)
         if any(after.box[0] - item.box[0] < COVERED * (item.box[2] - item.box[0]) for item, after in zip(items, items[1:])):
             return ["?"] * len(items)
-        return ["j_wee" if item.key == "j_joker" and item.box[3] - item.box[1] < low else item.key for item in items]
+        return [item.key for item in items]
 
     def held(self) -> dict[str, list[str]]:
         return {"jokers": self.keys("joker_bar"), "consumables": self.keys("consumeables")}
 
     def shop(self) -> list[str]:
         return [key for key in self.keys("shop") if key.startswith(("j_", "c_")) and key != "c_base"]
+
+    def pack(self) -> list[str]:
+        return [key for key in self.keys("pack") if key.startswith(("j_", "c_")) and key != "c_base"]
 
     def read(self, game: antezero_sim.Game, action: Any, legal: list[str]) -> str | None:
         """The classifiers' read of a click that has several legal actions; None if they do not see what it applied to."""

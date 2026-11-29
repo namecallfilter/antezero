@@ -6,7 +6,7 @@ Run from the `cv` folder: `python -m unittest testing.test_antezero_bridge`.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import random
@@ -194,6 +194,7 @@ class SimScreen:
     cards: dict[str, list[str]]
     hand: list[tuple[Any, ...]]
     wares: list[str]
+    opened: list[str] = field(default_factory=list)
 
     @classmethod
     def of(cls, game: "antezero_sim.Game") -> "SimScreen":
@@ -209,6 +210,9 @@ class SimScreen:
 
     def shop(self) -> list[str]:
         return self.wares
+
+    def pack(self) -> list[str]:
+        return self.opened
 
     def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
         return self.hand
@@ -424,12 +428,28 @@ class TestMissedClicks(unittest.TestCase):
         self.assertEqual(self.missed(game, game.dollars - 3, [], ["c_saturn"], ["j_supernova"]), ["buy 0"])
         self.assertEqual(self.missed(game, game.dollars, [], [], ["j_supernova"]), [])
 
+    def test_a_wee_joker_is_a_joker_to_the_item_detector(self) -> None:
+        from antezero_bridge import reconcile
+
+        wee = next(f"inject_joker {at} 0 0" for at in range(150)
+                   if played(CASE8[0], [*CASE8_SHOP, f"inject_joker {at} 0 0"]).seen()["jokers"][0]["key"] == "j_wee")
+        game = played(CASE8[0], [*CASE8_SHOP, wee, CAVENDISH[0]])
+        screen = SimScreen.of(game)
+        screen.cards = {**screen.cards, "jokers": ["j_joker", "j_cavendish"]}
+        self.assertTrue(reconcile.holds(reconcile.look(game), screen))
+        self.assertEqual(self.missed(game, game.dollars + 4, ["j_cavendish"], []), ["sell_joker 0"])
+
     def test_a_pack_that_was_paid_for_was_opened(self) -> None:
+        from antezero_bridge import reconcile
+
         game = played(CASE8[0], CASE8_SHOP)
         self.assertEqual(self.missed(game, game.dollars - 6, [], []), ["open 1"])
         seed, codes = PACKS
         game = played(seed, codes)
         self.assertEqual(self.missed(game, game.dollars - 4, [], []), [], "two packs at one price")
+        screen = SimScreen.of(game)
+        screen.opened = [card["key"] for card in played(seed, [*codes, "open 1"]).seen()["pack_cards"]][:2]
+        self.assertEqual(reconcile.missed_clicks(game, game.dollars - 4, screen), ["open 1"], "the screen shows the pack's cards")
 
     def test_a_shop_that_sells_other_cards_was_rerolled(self) -> None:
         game = played(CASE8[0], CASE8_SHOP)
@@ -481,7 +501,7 @@ class TestMissedClicks(unittest.TestCase):
 
 
 class TestScreen(unittest.TestCase):
-    def test_a_joker_at_a_wee_jokers_size_is_one_and_an_unknown_item_is_no_card(self) -> None:
+    def test_an_item_the_detector_takes_for_no_card_is_none(self) -> None:
         from unittest import mock
 
         import numpy as np
@@ -490,10 +510,10 @@ class TestScreen(unittest.TestCase):
 
         frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
         bar = [SimpleNamespace(key="unknown", box=[20, 40, 70, 265]), SimpleNamespace(key="j_joker", box=[100, 40, 268, 265]),
-               SimpleNamespace(key="j_joker", box=[300, 80, 418, 238]), SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
+               SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
         with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=bar, consumeables=[])):
             held = video.Screen(frame, {}, video.Walk(), "cpu").held()
-        self.assertEqual(held["jokers"], ["j_joker", "j_wee", "j_half"])
+        self.assertEqual(held["jokers"], ["j_joker", "j_half"])
 
     def test_no_card_is_named_on_a_shelf_where_one_is_mostly_under_the_next(self) -> None:
         from unittest import mock

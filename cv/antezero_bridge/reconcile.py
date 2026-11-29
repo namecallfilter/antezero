@@ -124,6 +124,9 @@ class Screen(Protocol):
     def shop(self) -> list[str]:
         """The jokers and the consumables for sale on the screen of a shop, from the left."""
 
+    def pack(self) -> list[str]:
+        """The jokers and the consumables of the open pack on the screen, from the left."""
+
     def faces(self, in_pack: bool) -> list[tuple[Any, ...]]:
         """The hand cards on the screen, from the left, as `hand_faces` has the game's; "?" for the card of one face down."""
 
@@ -207,6 +210,16 @@ def reaching(game: antezero_sim.Game, buttons: tuple[str, ...]) -> list[tuple[an
     return out
 
 
+def look(game: antezero_sim.Game) -> dict[str, Any]:
+    """`Game.seen` under the names the item detector gives: a Wee Joker is the Joker's picture, smaller, and it names both a Joker."""
+    state = game.seen()
+    for area in ("jokers", "shop_jokers", "pack_cards"):
+        for card in state[area] or []:
+            if card["key"] == "j_wee":
+                card["key"] = "j_joker"
+    return state
+
+
 def wares(state: dict[str, Any]) -> list[str]:
     """The jokers and consumables for sale in a game's state. (A shop can sell playing cards too, which the item detector does not name.)"""
     return [c["key"] for c in state["shop_jokers"] if "card" not in c]
@@ -248,7 +261,8 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     opened and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
     leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
     clicks lead to more than one game (but for two that differ in which of two equal cards was
-    used on: then the one with the hand in the screen's order).
+    used on: then the one with the hand in the screen's order; and for two packs: the one with
+    the cards the screen shows).
     """
     if money is None:
         return []
@@ -258,7 +272,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     for _ in range(MAX_MISSED + 1):
         ahead = []
         for at, codes in paths:
-            state = at.seen()
+            state = look(at)
             owned = {area: Counter(c["key"] for c in state[area]) for area in held}
             # No other of these clicks changes the hand, so a use on hand cards is followed only if it leaves the screen's.
             if aimed(codes[-1:]) and Counter(hand_faces(state)) != Counter(screen.faces(state["pack_cards"] is not None)):
@@ -299,6 +313,10 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     fits = list(found.values())
     if len(fits) > 1 and all(aimed(codes) for codes, _ in fits):
         fits = [(codes, state) for codes, state in fits if hand_faces(state) == screen.faces(state["pack_cards"] is not None)]
+    if len(fits) > 1 and screen.pack():
+        # Of two packs at one price, the one whose cards the screen shows was opened.
+        fits = [(codes, state) for codes, state in fits
+                if not Counter(screen.pack()) - Counter(c["key"] for c in state["pack_cards"] or [])]
     return fits[0][0] if len(fits) == 1 else []
 
 
@@ -414,7 +432,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
             for code in missed:
                 after.step(code)
             for end, bridge in reaching(after, following):
-                state = end.seen()
+                state = look(end)
                 if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
                     continue
                 moves = joker_moves(state, screen.held()["jokers"])
