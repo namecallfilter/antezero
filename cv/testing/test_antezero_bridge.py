@@ -354,6 +354,8 @@ class TestResults(unittest.TestCase):
         self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 2, 25, 42, 4)], [1, 1, 1, 0, 0, 0])
         self.assertEqual([reconcile.agreement({"dollars": 51}, {"dollars": read}) for read in (51, 5, 1, 50)], [1, 1, 0, 0])
         self.assertEqual([reconcile.agreement({"chips": 7}, {"chips": read}) for read in (7, 0)], [1, 0])
+        self.assertEqual([reconcile.agreement({"chips": 8557}, {"chips": read}) for read in (557, 57, 8)], [1, 0, 0])
+        self.assertEqual([reconcile.agreement({"chips": 30}, {"chips": read}) for read in (0, 3)], [0, 1])
 
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
@@ -421,6 +423,13 @@ class TestMissedClicks(unittest.TestCase):
         self.assertEqual(self.missed(game, game.dollars - 3, [], [], ["j_supernova"]), ["buy_use 0 0"])
         self.assertEqual(self.missed(game, game.dollars - 3, [], ["c_saturn"], ["j_supernova"]), ["buy 0"])
         self.assertEqual(self.missed(game, game.dollars, [], [], ["j_supernova"]), [])
+
+    def test_a_pack_that_was_paid_for_was_opened(self) -> None:
+        game = played(CASE8[0], CASE8_SHOP)
+        self.assertEqual(self.missed(game, game.dollars - 6, [], []), ["open 1"])
+        seed, codes = PACKS
+        game = played(seed, codes)
+        self.assertEqual(self.missed(game, game.dollars - 4, [], []), [], "two packs at one price")
 
     def test_a_shop_that_sells_other_cards_was_rerolled(self) -> None:
         game = played(CASE8[0], CASE8_SHOP)

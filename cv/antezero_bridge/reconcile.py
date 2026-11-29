@@ -172,10 +172,13 @@ def _reads(value: float, number: float) -> bool:
     """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
 
     Under boss blinds, which colour the HUD, the OCR loses the last digit of a number ("1,468"
-    read as "146", $51 as "5", round 21 as "2") or reads it twice (round 24 as "244"): such a
-    read is the number's too.
+    read as "146", $51 as "5", round 21 as "2"), reads it twice (round 24 as "244"), or loses
+    the first digit of a number of three or more ("8,557" read as "557"): such a read is the
+    number's too.
     """
-    return value in _displays(number) or (10 <= number < E_SWITCH_POINT and value in (number // 10, number * 10 + number % 10))
+    if value in _displays(number) or not 10 <= number < E_SWITCH_POINT:
+        return value in _displays(number)
+    return value in (number // 10, number * 10 + number % 10) or (number >= 100 and value == int(str(int(number))[1:]))
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
@@ -241,8 +244,8 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     """The clicks the detector missed, if they turn `game` into a game with `money` and the cards on `screen` (`holds`).
 
     They are sales and uses of cards that are gone, purchases of cards that are new or gone from
-    the shop (bought, or bought and used), a Reroll of a shop that sells other cards, and the
-    Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
+    the shop (bought, or bought and used), a Reroll of a shop that sells other cards, a pack
+    opened and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
     leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
     clicks lead to more than one game (but for two that differ in which of two equal cards was
     used on: then the one with the hand in the screen's order).
@@ -281,6 +284,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
                     clicks += [f"buy {i}", f"buy_use {i} 0"]
             if restocked:
                 clicks.append("reroll")
+            clicks += [code for code in legal if code.startswith("open ")]
             # A Cash Out counts its money up for seconds: the screen before a click made meanwhile does not show it
             # yet, and the click then counts as one that did nothing.
             clicks.append("cash_out")
