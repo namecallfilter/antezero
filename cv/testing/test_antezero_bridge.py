@@ -644,5 +644,27 @@ class TestWalk(unittest.TestCase):
         self.assertIn("frame 1: Play Hand", walk.stopped)
 
 
+class TestPool(unittest.TestCase):
+    def test_a_recordings_shops_and_blind_selections_are_its_start_points(self) -> None:
+        import tempfile
+
+        from antezero_bridge import pool
+
+        with tempfile.TemporaryDirectory() as made:
+            pool.build(Path(made), [WHOLE])
+            pool.build(Path(made), [WHOLE])
+            entries = [json.loads(row) for row in (Path(made) / "index.jsonl").read_text().splitlines()]
+            recording = (Path(made) / "recordings" / WHOLE.name).read_text()
+        self.assertEqual([entry["id"] for entry in entries], list(range(len(entries))))
+        self.assertEqual(Counter(entry["tags"]["state"] for entry in entries), {"SHOP": 21, "BLIND_SELECT": 23})
+        self.assertEqual(sorted({entry["tags"]["ante"] for entry in entries}), list(range(1, 9)))
+        self.assertEqual(len(recording.splitlines()) - 1, entries[-1]["k"])
+        for entry in entries:
+            state = json.loads(antezero_sim.Game.from_recording(recording, entry["k"]).state_json())
+            self.assertEqual((state["state"], [card["key"] for card in state["jokers"]], state["won"]),
+                             (entry["tags"]["state"], entry["tags"]["jokers"], False))
+        self.assertEqual((entries[0]["tags"]["deck_name"], entries[0]["tags"]["stake"], entries[0]["tags"]["deck_size"]), ("b_magic", 8, 52))
+
+
 if __name__ == "__main__":
     unittest.main()
