@@ -629,6 +629,18 @@ class TestWalk(unittest.TestCase):
             self.assertEqual(walk.codes, [])
             self.assertIn("frame 0", walk.stopped)
 
+    def test_a_click_on_a_button_that_is_not_legal_after_a_click_on_the_same_button_is_none(self) -> None:
+        from game.balatro_models import ActionType
+
+        truth = ["select", *["discard 1"] * 4, "play 1", "play 1"]
+        screens = SimScreens(CASE8[0], truth)
+        self.assertEqual(screens.screens[5].hud["discards_left"], 0)
+        clicks = screens.clicks()
+        clicks.insert(5, SimpleNamespace(action_type=ActionType.DISCARD, target_frame=5, frame_id=5))
+        walk = self.walk(CASE8[0], screens, clicks)
+        self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
+        self.assertTrue(any("Discard is not legal there" in note for note in walk.notes), walk.notes)
+
     def test_a_click_the_classifiers_read_nothing_of_is_recorded_if_the_screen_tells_it(self) -> None:
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])

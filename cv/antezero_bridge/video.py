@@ -271,7 +271,8 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         click = clicks[at]
         for fit in reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
                                      screens.at(click), screen, BUTTONS[clicks[target].action_type]):
-            if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code, _ in fit.steps):
+            unseen = [code for code, outcome in fit.steps if outcome in ("inferred", "bridged")]
+            if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code in unseen):
                 continue
             steps = tuple((code, outcome, click.frame_id) for code, outcome in fit.steps)
             yield fit.game, steps + ((None, "rejected", click.frame_id),) * fit.rejected
