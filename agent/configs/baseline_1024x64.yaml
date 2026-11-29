@@ -50,9 +50,9 @@ heads: 8                       # CHANGED from 12 (keeps 32 dims per head)
 embed_from: data/text_embeddings_256_v2.pt   # CHANGED from the 384_v2 table, to match d_model
 
 # ---- PPO and optimizer ----
-lr: 3.0e-4                     # CHANGED from 6e-4 (whole schedule x 0.5)
+lr: 6.0e-4
 lr_schedule: exp
-lr_floor: 2.5e-5               # CHANGED from 5e-5 (x 0.5)
+lr_floor: 5.0e-5
 lr_decay_updates: 800
 optimizer: muon
 muon_wd: 0.05

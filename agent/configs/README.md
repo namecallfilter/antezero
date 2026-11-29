@@ -11,6 +11,8 @@ Name runs with just a number (`name=100`), not hyperparameter text — all setti
 
 ## Baseline (`baseline_1024x64.yaml`)
 
+This is the recipe of W&B run `balatro-101b`: 0.7% / 4.4% / 8.3% training win rate at updates 500 / 1,000 / 2,000, and 14% at u4,100. (101b ran before the blind reward of the winning blind was dropped, c3014d8.)
+
 The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with every change marked `CHANGED` in the YAML. Two settings that run95 had and that differ from `config.py`'s defaults are easy to lose: `obs_hide_face_down: true` and `microbatch_size: 4096`.
 
 | Setting | Value | Why |
@@ -18,7 +20,7 @@ The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with eve
 | Rollout | 1,024 envs × 64 steps (65,536 / update) | +1.2 / +1.7 greedy over 512×128 on two seeds, same speed. Picked over tuning the LR because it's the sturdier gain |
 | Minibatch | 4,096 | 8k / 16k gave nothing; no bigger minibatches |
 | Model | d256 × 6 layers, 8 heads, `text_embeddings_256_v2.pt` | 1.8× faster than run95's d384×8 on a 4090. Do the recipe search at d256, then train one d384 at the end. The YAML names the v2 table (now also the d256 default; the old default, `text_embeddings_256.pt`, never existed in `data/`) |
-| LR | exp 3e-4 → 2.5e-5, `lr_decay_updates: 800` | run95's schedule halved. `lr_decay_updates` is the update at which the excess over the floor equals the floor (run95: 1.0e-4 at u800), so the LR only reaches the floor around u2,000. From then on the KL controller sets it (run95: 3.0e-5 at u2,200, 2.0e-5 by u10k) |
+| LR | exp 6e-4 → 5e-5, `lr_decay_updates: 800` | run95's schedule, unchanged. `lr_decay_updates` is the update at which the excess over the floor equals the floor (1.0e-4 at u800), so the LR only reaches the floor around u2,000. From then on the KL controller sets it (run95: 3.0e-5 at u2,200, 2.0e-5 by u10k). The halved schedule (3e-4 → 2.5e-5, run 100) trained at about half the pace: 4.1% win at u2,000 against 8.3% with this one (run 101b). The late-training gain of a lower rate does not carry to the start |
 | KL controller | on, target 0.0012 from update 2,000 | Kept as a safety net; turning it off at 2e-5 made no difference |
 | Entropy | fixed 0.01 | The entropy controller run (az_0099) stopped with no verdict; annealing gave no greedy gain |
 | GAE λ / γ | 0.95 / 1.0 | λ 0.99 was worse |
@@ -52,7 +54,7 @@ Both are in `config.py` and on in the baseline YAML:
    Every run logs the deck-fixing metrics whatever the reward: `deck_bits` (bits fixed per game), and the rank / suit / card entropy and unreachable cards at the game's last round start (`deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`, and `start_deck_*` for pool starts).
 
    Also for later (not in the baseline):
-   - **PopArt value normalisation**, from the PopArt branch on origin. It made no greedy change (+1.0 sampled) but rebalanced the value and policy gradients (0.23 vs 2.0, down from 3–4× value-heavy), harmlessly.
+   - **PopArt value normalisation.** Late in training it made no greedy change (+1.0 sampled) but rebalanced the value and policy gradients (0.23 vs 2.0, down from 3–4× value-heavy), harmlessly. From scratch, together with Black and Plasma 3× and the blind reward annealed 1.0 → 0.25 over 20k updates (run `balatro-plan1`), it was behind this baseline: 6.2% against 8.3% at u2,000, on 14 of 15 decks. Which of the three cost it is not known; the code is not in this tree.
 3. **Final d384×8** with the winning recipe.
 
 ## Open questions
