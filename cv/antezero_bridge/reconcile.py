@@ -168,26 +168,19 @@ def _displays(number: float) -> set[float]:
     return {float(f"{mantissa:.{decimals}f}e{exponent}") for decimals in (3, 1 if exponent >= 100 else 2)}
 
 
-def _within(short: float, long: float) -> bool:
-    """Whether a whole number's digits are among another's, in their order."""
-    digits = iter(str(int(long)))
-    return all(digit in digits for digit in str(int(short)))
-
-
-def _reads(name: str, value: float, number: float) -> bool:
+def _reads(value: float, number: float) -> bool:
     """Whether the OCR's read `value` of a HUD number is what the HUD shows for `number`.
 
-    Under some boss blinds the OCR loses the last digit of a round score of four digits or more
-    ("1,468" read as "146"), and reads a digit of the round's number twice (24 as "244") or not
-    at all (11 as "1", 21 as "2"): such a read is the number's too.
+    Under boss blinds, which colour the HUD, the OCR loses the last digit of a number ("1,468"
+    read as "146", $51 as "5", round 21 as "2") or reads it twice (round 24 as "244"): such a
+    read is the number's too.
     """
-    return (value in _displays(number) or (name == "chips" and 1000 <= number < E_SWITCH_POINT and value == number // 10)
-            or (name == "round" and (_within(value, number) or _within(number, value))))
+    return value in _displays(number) or (10 <= number < E_SWITCH_POINT and value in (number // 10, number * 10 + number % 10))
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
     """How many of the HUD numbers read are the ones the HUD shows for `expected`."""
-    return sum(_reads(name, value, expected[name]) for name, value in hud.items())
+    return sum(_reads(value, expected[name]) for name, value in hud.items())
 
 
 def shows(game: antezero_sim.Game, hud: dict[str, Any]) -> bool:
@@ -275,8 +268,9 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
             clicks = [f"sell_joker {i}" for i, c in enumerate(state["jokers"]) if gone["jokers"][c["key"]]]
             legal = at.legal_codes()
             for i, c in enumerate(state["consumables"]):
-                # Of consumables that are the same card, the first stands for all.
-                if gone["consumables"][c["key"]] and (c["key"], c["edition"]) not in [(o["key"], o["edition"]) for o in state["consumables"][:i]]:
+                # Of consumables that are the same card, the first stands for all (the screen's keys do not tell
+                # Perkeo's Negative copy from the card it copied).
+                if gone["consumables"][c["key"]] and c["key"] not in [o["key"] for o in state["consumables"][:i]]:
                     clicks += [f"sell_consumable {i}", *(code for code in legal if code.startswith(f"use {i} "))]
             sold, restocked = Counter(), False
             if state["state"] == "SHOP":
@@ -410,7 +404,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
             if option is not None:
                 after.step(option)
             # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
-            if "chips" in hud and after.phase != "round_eval" and not _reads("chips", hud["chips"], after.chips):
+            if "chips" in hud and after.phase != "round_eval" and not _reads(hud["chips"], after.chips):
                 continue
             missed = missed_clicks(after, hud.get("dollars"), screen) if search else []
             for code in missed:

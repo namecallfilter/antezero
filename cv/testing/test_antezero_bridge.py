@@ -347,14 +347,13 @@ class TestResults(unittest.TestCase):
         self.assertEqual(reconcile.agreement({"chips": 899_400_000_000}, {"chips": 9.00e11}), 0)
         self.assertEqual(reconcile.agreement({"chips": 99_999_999_999}, {"chips": 1e11}), 0)
 
-    def test_a_score_read_without_its_last_digit_is_the_score(self) -> None:
+    def test_a_number_read_without_its_last_digit_or_with_it_twice_is_the_number(self) -> None:
         from antezero_bridge import reconcile
 
         self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
-        self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 2, 25, 42, 13)], [1, 1, 1, 0, 0, 0])
-        self.assertEqual([reconcile.agreement({"round": 11}, {"round": read}) for read in (11, 1, 12, 2)], [1, 1, 0, 0])
-        self.assertEqual(reconcile.agreement({"chips": 468}, {"chips": 46}), 0)
-        self.assertEqual(reconcile.agreement({"dollars": 1468}, {"dollars": 146}), 0)
+        self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 2, 25, 42, 4)], [1, 1, 1, 0, 0, 0])
+        self.assertEqual([reconcile.agreement({"dollars": 51}, {"dollars": read}) for read in (51, 5, 1, 50)], [1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"chips": 7}, {"chips": read}) for read in (7, 0)], [1, 0])
 
 
 @unittest.skipIf(antezero_sim is None, "antezero_sim is not installed")
@@ -473,7 +472,7 @@ class TestMissedClicks(unittest.TestCase):
 
 
 class TestScreen(unittest.TestCase):
-    def test_a_joker_at_a_wee_jokers_size_is_one(self) -> None:
+    def test_a_joker_at_a_wee_jokers_size_is_one_and_an_unknown_item_is_no_card(self) -> None:
         from unittest import mock
 
         import numpy as np
@@ -481,8 +480,8 @@ class TestScreen(unittest.TestCase):
         from antezero_bridge import video
 
         frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
-        bar = [SimpleNamespace(key="j_joker", box=[100, 40, 268, 265]), SimpleNamespace(key="j_joker", box=[300, 80, 418, 238]),
-               SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
+        bar = [SimpleNamespace(key="unknown", box=[20, 40, 70, 265]), SimpleNamespace(key="j_joker", box=[100, 40, 268, 265]),
+               SimpleNamespace(key="j_joker", box=[300, 80, 418, 238]), SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
         with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=bar, consumeables=[])):
             held = video.Screen(frame, {}, video.Walk(), "cpu").held()
         self.assertEqual(held["jokers"], ["j_joker", "j_wee", "j_half"])

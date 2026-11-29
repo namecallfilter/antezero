@@ -120,11 +120,12 @@ class Screen:
         self._hands: dict[str, list[Any]] = {}
 
     def shelf(self, name: str) -> list[Any]:
-        """The items the detector sees on one shelf, from the left."""
+        """The items the detector sees on one shelf, from the left, without those it takes for no card ("unknown")."""
         if name not in self._shelves:
             start = time.perf_counter()
             found = recognize_shop(self.frame, shelves=[name], device=self.device)
-            self._shelves[name] = sorted(getattr(found, SHELF_ITEMS[name]), key=lambda item: item.box[0])
+            items = [item for item in getattr(found, SHELF_ITEMS[name]) if item.key != "unknown"]
+            self._shelves[name] = sorted(items, key=lambda item: item.box[0])
             self.walk.seconds["item detector"] += time.perf_counter() - start
         return self._shelves[name]
 
