@@ -501,7 +501,7 @@ class TestMissedClicks(unittest.TestCase):
 
 
 class TestScreen(unittest.TestCase):
-    def test_an_item_the_detector_takes_for_no_card_is_none(self) -> None:
+    def test_an_item_the_detector_takes_for_no_card_is_none_and_a_wee_joker_goes_by_jokers_name(self) -> None:
         from unittest import mock
 
         import numpy as np
@@ -509,7 +509,7 @@ class TestScreen(unittest.TestCase):
         from antezero_bridge import video
 
         frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
-        bar = [SimpleNamespace(key="unknown", box=[20, 40, 70, 265]), SimpleNamespace(key="j_joker", box=[100, 40, 268, 265]),
+        bar = [SimpleNamespace(key="unknown", box=[20, 40, 70, 265]), SimpleNamespace(key="j_wee", box=[100, 40, 268, 265]),
                SimpleNamespace(key="j_half", box=[450, 40, 618, 180])]
         with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=bar, consumeables=[])):
             held = video.Screen(frame, {}, video.Walk(), "cpu").held()
@@ -669,6 +669,16 @@ class TestWalk(unittest.TestCase):
         walk = self.walk(CASE8[0], screens, clicks)
         self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
         self.assertTrue(any("Discard is not legal there" in note for note in walk.notes), walk.notes)
+
+    def test_two_clicks_missed_on_end_before_a_button_that_needs_both_are_filled_in(self) -> None:
+        seed, straight, _ = CASE8
+        truth = ["select", straight, "cash_out", "end_shop", "select", "play 1", "play 1"]
+        screens = SimScreens(seed, truth)
+        clicks = screens.clicks()
+        del clicks[3:5]
+        walk = self.walk(seed, screens, clicks)
+        self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
+        self.assertEqual(walk.outcomes["bridged"], 2)
 
     def test_a_click_the_classifiers_read_nothing_of_is_recorded_if_the_screen_tells_it(self) -> None:
         seed, straight, _ = CASE8

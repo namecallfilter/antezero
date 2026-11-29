@@ -147,7 +147,7 @@ class Screen:
         items = self.shelf(name)
         if any(after.box[0] - item.box[0] < COVERED * (item.box[2] - item.box[0]) for item, after in zip(items, items[1:])):
             return ["?"] * len(items)
-        return [item.key for item in items]
+        return [reconcile.ALIKE.get(item.key, item.key) for item in items]
 
     def held(self) -> dict[str, list[str]]:
         return {"jokers": self.keys("joker_bar"), "consumables": self.keys("consumeables")}

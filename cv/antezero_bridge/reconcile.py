@@ -106,8 +106,10 @@ MIN_AGREEMENT = 3
 # From here the game prints a number as a few digits and an exponent (`number_format`).
 E_SWITCH_POINT = 1e11
 # Clicks the detector can miss without the game stopping: the next click's button is then legal
-# only after one of them. Opening a pack is one, and leaving it, by its Skip button or by picking a card.
+# only after them. Opening a pack is one, and leaving it, by its Skip button or by picking a card.
+# It misses two on end (Next Round and Select Blind, a Cash Out and a pack opened), not seen: three.
 BRIDGES = ("cash_out", "end_shop", "select", "open", "skip_pack", "pick")
+MAX_BRIDGES = 2
 # How many clicks on the cards held (`missed_clicks`) the detector may have missed between two it saw.
 MAX_MISSED = 3
 
@@ -195,28 +197,36 @@ def shows(game: antezero_sim.Game, hud: dict[str, Any]) -> bool:
 
 
 def reaching(game: antezero_sim.Game, buttons: tuple[str, ...]) -> list[tuple[antezero_sim.Game, list[str]]]:
-    """The games in which a click of one of `buttons` is legal, each with the missed click that leads to it.
+    """The games in which a click of one of `buttons` is legal, each with the missed clicks that lead to it.
 
-    That is `game`; or, if none is legal in it, `game` after each one click of `BRIDGES` after which one is.
+    That is `game`; or, if none is legal in it, `game` after the fewest clicks of `BRIDGES`
+    (`MAX_BRIDGES` at most) after which one is.
     """
-    if clickable(game, buttons):
-        return [(game, [])]
-    out = []
-    for bridge in game.legal_codes_of(BRIDGES):
-        ahead = game.clone()
-        ahead.step(bridge)
-        if clickable(ahead, buttons):
-            out.append((ahead, [bridge]))
+    out, level = [], [(game, [])]
+    for _ in range(MAX_BRIDGES + 1):
+        out = [(at, codes) for at, codes in level if clickable(at, buttons)]
+        if out:
+            break
+        ahead = []
+        for at, codes in level:
+            for bridge in at.legal_codes_of(BRIDGES):
+                after = at.clone()
+                after.step(bridge)
+                ahead.append((after, [*codes, bridge]))
+        level = ahead
     return out
 
 
+# A Wee Joker is the Joker's picture, smaller. The item detector names either one the other: both go by one name.
+ALIKE = {"j_wee": "j_joker"}
+
+
 def look(game: antezero_sim.Game) -> dict[str, Any]:
-    """`Game.seen` under the names the item detector gives: a Wee Joker is the Joker's picture, smaller, and it names both a Joker."""
+    """`Game.seen` with the cards the item detector does not tell apart under one name (`ALIKE`)."""
     state = game.seen()
     for area in ("jokers", "shop_jokers", "pack_cards"):
         for card in state[area] or []:
-            if card["key"] == "j_wee":
-                card["key"] = "j_joker"
+            card["key"] = ALIKE.get(card["key"], card["key"])
     return state
 
 
