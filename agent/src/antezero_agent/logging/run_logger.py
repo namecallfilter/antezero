@@ -1,0 +1,141 @@
+"""log.csv rows (and W&B), and the interval tables written with each checkpoint."""
+import csv
+import json
+import math
+import os
+
+import numpy as np
+import torch
+
+from ..env import HANDS
+from .trackers import CONS_EVENTS, PLANETS, SPECTRALS, TAROTS
+
+
+def _fmt(v):
+    if isinstance(v, float):
+        return "nan" if math.isnan(v) else f"{v:.6g}"
+    return v
+
+
+def _drop_rows_after(path, update):
+    """Rewrite log.csv without its rows past `update`, and without a last row that a kill cut short (no line end,
+    or not a full row). Nothing to drop: the file is left as it is."""
+    text = open(path, newline="").read()
+    rows = list(csv.reader(text.splitlines()))
+    i = rows[0].index("update")
+
+    def whole(r):
+        try:
+            return len(r) == len(rows[0]) and int(float(r[i])) <= update
+        except ValueError:
+            return False
+    keep = [rows[0]] + [r for r in rows[1:] if whole(r)]
+    if not text.endswith("\n") and len(keep) == len(rows) > 1:
+        keep.pop()
+    if len(keep) < len(rows):
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", newline="") as f:
+            csv.writer(f).writerows(keep)
+        os.replace(tmp, path)
+        print(f"log.csv: dropped {len(rows) - len(keep)} rows past update {update} or cut short (logged after the "
+              f"last checkpoint)", flush=True)
+
+
+class RunLogger:
+    """log.csv (+ W&B) rows of named values, and the interval tables written at each checkpoint."""
+
+    def __init__(self, run_dir, cfg_dict, opt, resume, update=0):
+        """`update`: the update the run resumes from; rows past it (logged after the last checkpoint, before a
+        crash) are dropped, since the resumed run logs those updates again."""
+        self.run = run_dir
+        self.cfg = cfg_dict
+        self.cols = None
+        has_log = (run_dir / "log.csv").exists() and (run_dir / "log.csv").stat().st_size > 0
+        has_ckpt = (run_dir / "ckpt.pt").exists()
+        self.new = not (has_log and has_ckpt and resume)
+        if not self.new:
+            self.cols = open(run_dir / "log.csv").readline().strip().split(",")
+            _drop_rows_after(run_dir / "log.csv", update)
+        self.logf = open(run_dir / "log.csv", "w" if self.new else "a", newline="")
+        self.log = csv.writer(self.logf)
+        self.wb = None
+        if cfg_dict.get("wandb"):
+            import wandb
+            name = cfg_dict["name"]
+            self.wb = wandb.init(entity=cfg_dict.get("wandb_entity") or None, project=cfg_dict["wandb"],
+                                 name=f"balatro-{name}", id=f"balatro-{name}", resume="allow", config=cfg_dict,
+                                 dir=str(run_dir))
+        self.w_groups = [("weights/rms_muon" if isinstance(o, torch.optim.Muon) else "weights/rms_adam",
+                          [q for g in o.param_groups for q in g["params"]]) for o in opt.opts]
+
+    def write(self, row, extra_wb=None):
+        if self.cols is None:
+            self.cols = list(row)
+            self.log.writerow(self.cols)
+        self.log.writerow([_fmt(row.get(k, float("nan"))) for k in self.cols])
+        self.logf.flush()
+        if self.wb:
+            d = {f"train/{k}": float(v) for k, v in row.items() if k != "update" and not
+                 (isinstance(v, float) and math.isnan(v))}
+            with torch.no_grad():
+                for k, ps in self.w_groups:
+                    if ps:
+                        d[k] = math.sqrt(float(torch.stack([q.float().square().sum() for q in ps]).sum())
+                                         / sum(q.numel() for q in ps))
+            self.wb.log({**d, **(extra_wb or {})}, step=row["update"])
+
+    def _append(self, name, header, rows):
+        new = not (self.run / name).exists()
+        with open(self.run / name, "a", newline="") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(header)
+            w.writerows(rows)
+
+    def interval_tables(self, update, steps, games, n_g, completion, cons, jok, hands, combos, best):
+        head = [update, steps, games, n_g]
+        completion.write_csv(self.run / "completion.csv")
+        cc, js, (hs, h_wins) = cons.flush(), jok.flush(), hands.flush()
+        self._append("hands.csv", ["update", "steps", "games", "interval_games", "interval_wins", "hand", "plays",
+                                   "plays_won"], [[*head, h_wins, nm, *hs[k]] for k, nm in enumerate(HANDS)])
+        self._append("jokers.csv", ["update", "steps", "games", "interval_games", "joker", "runs", "wins", "losses",
+                                    "ante_sum", "blinds"], [[*head, nm, *js[nm]] for nm in sorted(js)])
+        self._append("consumables.csv", ["update", "steps", "games", "interval_games", "card", "set", *CONS_EVENTS],
+                     [[*head, nm, st, *[cc.get(((nm, st), e), 0) for e in CONS_EVENTS]]
+                      for nm, st in sorted({k[0] for k in cc})])
+        self._append("combos.csv", ["update", "steps", "games", "deck", "stake", "combo_games", "combo_wins",
+                                    "recent_n", "recent_win", "recent_ante"],
+                     [[update, steps, games, d, s, combos.games.get((d, s), 0), combos.wins.get((d, s), 0), len(q),
+                       f"{np.mean([w for w, _ in q]):.4f}", f"{np.mean([a for _, a in q]):.2f}"]
+                      for (d, s), q in sorted(combos.recent.items())])
+        json.dump({"unlocked": sorted(combos.unlocked), "passed": sorted(combos.passed),
+                   "games": {f"{d}/{s}": n for (d, s), n in combos.games.items()},
+                   "wins": {f"{d}/{s}": n for (d, s), n in combos.wins.items()}},
+                  open(self.run / "curriculum.json", "w"), indent=1)
+        if self.wb:
+            per = {f"combo/{d[2:] if d.startswith('b_') else d}_{s}": float(np.mean([w for w, _ in q]))
+                   for (d, s), q in combos.recent.items()}
+            for st in ("tarot", "planet", "spectral"):
+                per[f"consumables/{st}_used_per_game"] = sum(
+                    v for (k, e), v in cc.items() if k[1] == st and e in ("used", "buy_use", "pack_pick")) / max(1, n_g)
+                per[f"consumables/{st}_sold_per_game"] = sum(
+                    v for (k, e), v in cc.items() if k[1] == st and e == "sold") / max(1, n_g)
+            # each card: used (from the consumable slots, bought-and-used in the shop, or picked from a pack) and
+            # sold per game, e.g. tarot/death_used_per_game (0 for the cards not seen this interval)
+            for st, lst in (("tarot", TAROTS), ("planet", PLANETS), ("spectral", SPECTRALS)):
+                for nm in lst:
+                    per[f"{st}/{nm}_used_per_game"] = sum(
+                        cc.get(((nm, st), e), 0) for e in ("used", "buy_use", "pack_pick")) / max(1, n_g)
+                    per[f"{st}/{nm}_sold_per_game"] = cc.get(((nm, st), "sold"), 0) / max(1, n_g)
+            for k, nm in enumerate(HANDS):
+                per[f"hands/{nm.lower().replace(' ', '_')}_per_game"] = hs[k][0] / max(1, n_g)
+            for deck, b in best.items():
+                per[f"best/{deck[2:] if deck.startswith('b_') else deck}_stake"] = b["stake"]
+            for st in completion.wins:
+                for k in (1, 10, 100, 1000):
+                    per[f"completion/stake{st}_ge{k}"] = completion.coverage(st, k)
+            self.wb.log(per, step=update)
+
+    def finish(self, stopped=False):
+        if self.wb:
+            self.wb.finish(exit_code=143 if stopped else 0)

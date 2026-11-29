@@ -17,7 +17,8 @@ use sim::balatro::{
 	OBS_SIZE, SEL_F, StartPoint, load_starts,
 };
 use sim::data::{Back, HandType};
-use sim::{MAX_SEED_LEN, Stake, num};
+use sim::game::{Game, State};
+use sim::{Card, MAX_SEED_LEN, Stake, num};
 
 use crate::game::parse_back;
 use crate::rows::{borrow, slice};
@@ -63,6 +64,8 @@ fn make_config(
 		reward_lose_partial,
 		reward_money,
 		money_per_reward,
+		reward_best_score: false,
+		reward_deckfix: 0.0,
 		reward_chips,
 		reward_blue_seal,
 		reward_skip_deferred,
@@ -196,6 +199,55 @@ fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'p
 	d.set_item("blue_played", s.blue_played)?;
 	d.set_item("hs_declared", s.hs_declared)?;
 	d.set_item("hand_score", s.hand_score)?;
+	d.set_item("deck_drop", s.deck_drop)?;
+	d.set_item("round_start", s.round_start != 0)?;
+	d.set_item("deck_metrics", s.deck_metrics.to_vec())?;
+	Ok(d)
+}
+
+/// A game's playing cards and round counters, for deck-fixing metrics:
+///
+/// - `cards`, uint8 `(n, 3)`: (rank id 2..14, suit 0..3 in Spades, Hearts,
+///   Clubs, Diamonds order, enhancement id with 6 = Stone) of every card the
+///   run owns. The first `n_deck` rows are the draw pile, the next `n_hand`
+///   the hand in order, then the played and the discarded cards.
+/// - `hand_size`, `hands_left`, `discards_left`, `hands_played`,
+///   `discards_used`, `selecting_hand`, `ante`, `round`.
+/// - `consumables` and `jokers` (their kinds), `n_consumables`, `n_jokers`,
+///   `dollars`.
+fn deck_stats_dict<'py>(py: Python<'py>, g: &Game) -> PyResult<Bound<'py, PyDict>> {
+	let a = &g.areas;
+	let rows: Vec<u8> = a
+		.deck
+		.iter()
+		.chain(&a.hand.cards)
+		.chain(&a.play)
+		.chain(&a.discard)
+		.flat_map(|c| [c.rank as u8, c.suit as u8, c.enhancement as u8])
+		.collect();
+	let n = rows.len() / 3;
+	let kinds = |cs: &[Card]| {
+		cs.iter()
+			.map(|c| format!("{:?}", c.kind))
+			.collect::<Vec<_>>()
+	};
+	let d = PyDict::new(py);
+	d.set_item("cards", PyArray1::from_vec(py, rows).reshape([n, 3])?)?;
+	d.set_item("n_deck", a.deck.len())?;
+	d.set_item("n_hand", a.hand.cards.len())?;
+	d.set_item("hand_size", a.hand.limit.limit)?;
+	d.set_item("hands_left", g.round.hands_left)?;
+	d.set_item("discards_left", g.round.discards_left)?;
+	d.set_item("hands_played", g.round.hands_played)?;
+	d.set_item("discards_used", g.round.discards_used)?;
+	d.set_item("selecting_hand", g.flow.state == State::SelectingHand)?;
+	d.set_item("ante", g.run.ante)?;
+	d.set_item("round", g.run.round)?;
+	d.set_item("n_consumables", a.consumables.len())?;
+	d.set_item("consumables", kinds(&a.consumables))?;
+	d.set_item("dollars", g.run.dollars)?;
+	d.set_item("n_jokers", a.jokers.len())?;
+	d.set_item("jokers", kinds(&a.jokers))?;
 	Ok(d)
 }
 
@@ -255,6 +307,24 @@ impl PyStartPool {
 	fn script(&self, id: i32) -> PyResult<&str> {
 		Ok(&point_of(self, id)?.script)
 	}
+
+	/// Point `id`'s deck and round counters (see `deck_stats_dict`).
+	/// Raises `ValueError` for an id the pool does not hold.
+	fn deck_stats<'py>(&self, py: Python<'py>, id: i32) -> PyResult<Bound<'py, PyDict>> {
+		let p = usize::try_from(id)
+			.ok()
+			.and_then(|i| self.pts.get(i))
+			.ok_or_else(|| PyValueError::new_err(format!("no start point {id}")))?;
+		deck_stats_dict(py, &p.game)
+	}
+
+	/// The point's state as the real game would dump it (JSON, the shape of the mod's `az_state`; "" for a bad id).
+	fn state_json(&self, id: i32) -> String {
+		usize::try_from(id)
+			.ok()
+			.and_then(|i| self.pts.get(i))
+			.map_or(String::new(), |p| p.game.clone().to_dump().to_string())
+	}
 }
 
 /// Point `id` of `pool`.
@@ -311,7 +381,7 @@ enum Seed<'a> {
 /// hands, numbered 0 to 31 in this order. `reset_into` and `step_into` write
 /// five arrays, which must be C-contiguous and have these shapes and dtypes:
 ///
-/// - `obs`, float32 `(8281,)`: the observation (`balatro_obs_layout`);
+/// - `obs`, float32 `(8282,)`: the observation (`balatro_obs_layout`);
 /// - `sel`, float32 `(44,)`: all 0 but entry 7, the chips the blind still
 ///   needs;
 /// - `mask`, uint8 `(152,)`: 1 for each legal action (all 0 once the game is
@@ -498,6 +568,14 @@ impl PyBalatroEnv {
 		Ok(())
 	}
 
+	/// `BalConfig::reward_best_score`. Raises `ValueError` when turning it
+	/// on with `reward_money` set.
+	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
+		self.env
+			.set_reward_best_score(on)
+			.map_err(PyValueError::new_err)
+	}
+
 	/// Makes later resets start from point `id` of `pool`, which keeps its
 	/// own deck and stake. A `pool` of `None` or an `id` of `-1` goes back
 	/// to new runs. Raises `ValueError` for any other id the pool does not
@@ -523,6 +601,25 @@ impl PyBalatroEnv {
 	fn script(&self) -> &str {
 		self.env.script()
 	}
+
+	/// The game's deck and round counters (see `deck_stats_dict`).
+	fn deck_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+		deck_stats_dict(py, self.env.game())
+	}
+
+	/// `BalConfig::reward_deckfix`. Raises `ValueError` for a negative or
+	/// non-finite reward.
+	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
+		self.env
+			.set_reward_deckfix(per_bit)
+			.map_err(PyValueError::new_err)
+	}
+
+	/// The deck's card entropy (bits) now, and its lowest at a round start
+	/// this episode.
+	fn deck_entropy(&self) -> (f64, f64) {
+		self.env.deck_entropy()
+	}
 }
 
 /// `num_envs` games stepped together on `threads` threads, each as a
@@ -531,7 +628,7 @@ impl PyBalatroEnv {
 ///
 /// The arrays of `reset_all` and `step_all` are the five of
 /// `BalatroCoreEnv` with a leading axis of `num_envs`: `obs` float32
-/// `(num_envs, 8281)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
+/// `(num_envs, 8282)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
 /// `(num_envs, 152)`, `specs` int32 `(num_envs, 32, 3)` and `hctx` int32
 /// `(num_envs, 32)`, all C-contiguous.
 ///
@@ -723,6 +820,26 @@ impl PyBalatroVecEnv {
 		Ok(())
 	}
 
+	/// `BalConfig::reward_best_score` for every env. Raises `ValueError`
+	/// when turning it on with `reward_money` set (every env shares it).
+	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
+		for env in &mut self.envs {
+			env.set_reward_best_score(on)
+				.map_err(PyValueError::new_err)?;
+		}
+		Ok(())
+	}
+
+	/// `BalConfig::reward_deckfix` for every env. Raises `ValueError` for a
+	/// negative or non-finite reward.
+	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
+		for env in &mut self.envs {
+			env.set_reward_deckfix(per_bit)
+				.map_err(PyValueError::new_err)?;
+		}
+		Ok(())
+	}
+
 	/// `BalatroCoreEnv.set_start` for env `i`. Raises `ValueError` for an
 	/// `i` that is not an env, too.
 	fn set_start(
@@ -776,6 +893,13 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	d.set_item("blue_played", i32_col(|s| s.blue_played))?;
 	d.set_item("hs_declared", i32_col(|s| s.hs_declared))?;
 	d.set_item("hand_score", f64_col(|s| s.hand_score))?;
+	d.set_item("deck_drop", f32_col(|s| s.deck_drop))?;
+	d.set_item("round_start", u8_col(|s| s.round_start))?;
+	let metrics: Vec<f32> = infos.iter().flat_map(|s| s.deck_metrics).collect();
+	d.set_item(
+		"deck_metrics",
+		PyArray1::from_vec(py, metrics).reshape([infos.len(), 4])?,
+	)?;
 	Ok(d)
 }
 
@@ -794,7 +918,7 @@ pub fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray2<i32>>
 /// The layout of the observation: `(groups, size)`, where `groups` lists
 /// `(name, offset, rows, columns)` for each group in order (it holds
 /// `rows * columns` floats from `offset` on) and `size` is the length of the
-/// observation, 8281.
+/// observation, 8282.
 ///
 /// The groups `stickers`, `hand_target`, `bounty` and `target` belong to
 /// training options of `RLBalatro` that are not implemented, and are always

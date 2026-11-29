@@ -16,7 +16,7 @@
 - [x] **Value vs policy gradient norms before clipping** — **Done (`grad_norm`, `grad_pg`, `grad_v`, `grad_cos`):** pre-clip norm ~8.6 (clipped ~17× at 0.5); value grad is 3–4× policy grad (4.4–5.2 vs 1.3–1.8), cosine -0.03.
 - [x] **Post-ante-8 steps and timeouts** — **Done (`post_win_share`, `timeouts`):** 14% of steps are post-win; 1 timeout in 32.8M steps; max ante 16.
 - [x] **Action counts per game** — **Done (`act_*`):** joker reorders are 24.7% of training steps (24.8% greedy); plays are 15.8%.
-- [ ] **Deck-fixing metrics at round start (rank/suit/card entropy, unreachable cards)** — Waiting on `deckfix-metrics` branch on GitHub (port `deck_stats` to master's `StartPool`).
+- [x] **Deck-fixing metrics at round start (rank/suit/card entropy, unreachable cards)** — **Done (`deck_bits`, `deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`; `start_deck_*` for pool starts):** per game, at its last round start, in every run's log and W&B; under 0.5% of env step time.
 
 ## 3. Speed benchmarks
 
@@ -60,7 +60,7 @@
 - [x] **Less blind reward (0.5 vs 1.0)** — **No clear change (+0.8 greedy, borderline):** 33.0% greedy / 27.6% sampled (slightly confounded by KL controller drifting LR to 1.6e-5 late).
 - [x] **Sweep start-pool share (0, 0.1, 0.2, 0.4 at fixed 2e-5)** — **Likely gain at 0–0.1 (~+1 greedy, 1 run each):** 0.1 = **33.4%** (+1.2), 0 = **33.0%** (+0.8, sampled 27.9%), 0.2 = 32.0–32.4%, 0.4 = **31.3%** (-0.9). Late training only; needs 1,000-update check.
 - [ ] **Add Baron states to start pool** — Blocked (no human recordings with Baron).
-- [ ] **Deck fixing as a second objective (potential-based shaping or auxiliary entropy head)** — Blocked on `deckfix-metrics` logging above.
+- [ ] **Deck fixing as a second objective (potential-based shaping or auxiliary entropy head)** — `reward_deckfix` (paid per bit of new-low card entropy at round starts) is in; az_0101 runs it at 1.0 with `best_score`. No result yet.
 
 ## 7. Next fresh run
 

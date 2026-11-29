@@ -6,16 +6,13 @@ requires-python = ">=3.12"
 dependencies = [
     "antezero-sim",
     "numpy>=2.0",
+    "pyyaml>=6.0",
     "torch>=2.9",
+    "wandb>=0.19",
 ]
-
-[project.optional-dependencies]
-# Playing the real game (`antezero_agent.play_real`); needs Python >= 3.14.
-game = ["antezero-bridge"]
 
 [project.scripts]
 az-train = "antezero_agent.train:main"
-az-eval = "antezero_agent.eval:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
@@ -26,7 +23,6 @@ dev = ["pytest>=9.0"]
 
 [tool.uv.sources]
 antezero-sim = { workspace = true }
-antezero-bridge = { workspace = true }
 # PyPI's Windows torch is CPU-only; cu130 needs an NVIDIA driver reporting CUDA >= 13.0 (runs on CPU-only machines too).
 torch = { index = "pytorch-cu130", marker = "sys_platform == 'win32'" }
 

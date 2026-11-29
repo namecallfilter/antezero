@@ -3,10 +3,10 @@
 # Vast's per-instance key may read and start but not stop instances (401), so the stop can
 # fail; then a monitor on another machine must stop it, unless `vastai set api-key` was run
 # on the instance with a key allowed to stop it.
-# Start it detached:  nohup bash agent/vast/train.sh --preset base --name run1 > train.out 2>&1 &
+# Start it detached:  nohup bash agent/vast/train.sh configs/baseline_1024x64.yaml name=run1 > train.out 2>&1 &
 # To restart training without stopping the instance, kill this script before az-train.
 set -u
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."   # agent/: the trainer's paths (configs/, pools/, data/, runs/) are relative to it
 # Late-game states are longer, so batch shapes vary; this avoids fragmentation OOMs.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # SSH sessions don't inherit Vast's variables; the instance's onstart command

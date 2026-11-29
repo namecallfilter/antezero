@@ -20,6 +20,12 @@ Windows (Steam) with
 [Rust](https://www.rust-lang.org/tools/install), and the trained model from the
 releases page. An NVIDIA (CUDA) GPU is recommended.
 
+The bot and the released model are the
+[v0.2.0 release](https://github.com/namecallfilter/antezero/releases/tag/v0.2.0).
+The trainer on `master` is a newer one, with a different observation and
+action layout, and the bot does not play its models yet. In a checkout of
+`v0.2.0`:
+
 ```
 uv sync
 uv run python -m antezero_agent.bot --install antezero-v0.2.0.pt
@@ -35,11 +41,12 @@ want bot runs to count for wins, stats, unlocks, and achievements, turn on
 "Bot runs count" under Mods > AnteZero > Config (where you can also adjust bot
 speed and lookahead search).
 
-## Train and evaluate
+## Train
+
+From `agent/` (see `agent/README.md` and `agent/configs/README.md`):
 
 ```
-uv run az-train --preset base --name run1 --device cuda
-uv run az-eval agent/runs/run1/last.pt --episodes 1024 --device cuda
+uv run az-train configs/baseline_1024x64.yaml name=run1
 ```
 
 ## Test

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_PLAY_HAND, ACT_SELECT_BLIND, BalConfig, BalEnv, HS_CTX, N_ACTIONS,
-	N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, StartPoint, sel_verb_index,
+	N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, StartPoint, deck_metrics, sel_verb_index,
 };
 use sim::data::{Back, BlindKind, HandType, Joker, Rank, Seal, Suit};
 use sim::hand_eval::{self, EvalFlags};
@@ -382,4 +382,124 @@ fn a_step_reports_debt_as_negative_dollars() {
 	let mut env = env_at(game, BalConfig::default());
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
 	assert_eq!((info.illegal, info.dollars), (0, -3));
+}
+
+/// The offset of the observation group `name`.
+fn group_offset(name: &str) -> usize {
+	OBS_GROUPS
+		.iter()
+		.take_while(|(n, ..)| *n != name)
+		.map(|(_, rows, cols)| rows * cols)
+		.sum()
+}
+
+/// The last hand's score over the blind's chips that the round context
+/// shows, for a game whose last hand scored `score`.
+fn blind_share_seen(score: f64) -> (f32, f64) {
+	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	game.history.last_hand_played = Some(HandType::Pair);
+	game.run.last_hand_score = score;
+	let chips = game.blind.chips;
+	let mut env = env_at(game, BalConfig::default());
+	(see(&mut env).obs[group_offset("round_ctx") + 3], chips)
+}
+
+#[test]
+fn a_huge_last_hand_shows_a_finite_log_share_of_the_blind() {
+	let (seen, chips) = blind_share_seen(1e300);
+	assert!(seen.is_finite(), "{seen}");
+	let want = num::feat(1e300_f64.ln() - chips.ln());
+	assert!((seen - want).abs() < 1e-3, "{seen} vs {want}");
+}
+
+#[test]
+fn an_infinite_last_hand_shows_finite_round_features() {
+	let (seen, chips) = blind_share_seen(f64::INFINITY);
+	let want = num::feat(f64::MAX.ln() - chips.ln());
+	assert!((seen - want).abs() < 1e-3, "{seen} vs {want}");
+	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	game.history.last_hand_played = Some(HandType::Pair);
+	game.run.last_hand_score = f64::INFINITY;
+	game.run.last_hand_chips = f64::INFINITY;
+	game.run.last_hand_mult = f64::NAN;
+	let mut env = env_at(game, BalConfig::default());
+	let off = group_offset("round_ctx");
+	let obs = see(&mut env).obs;
+	assert!(
+		obs[off..off + 4].iter().all(|x| x.is_finite()),
+		"{:?}",
+		&obs[off..off + 4]
+	);
+	assert_eq!(obs[off + 2], 0.0);
+}
+
+#[test]
+fn a_hand_below_the_blind_shows_a_negative_log_share() {
+	let (seen, chips) = blind_share_seen(10.0);
+	assert!(seen < 0.0, "{seen}");
+	assert!((f64::from(seen) - (11.0_f64.ln() - chips.ln())).abs() < 1e-5);
+}
+
+#[test]
+fn a_standard_deck_has_full_entropy_and_unreachable_cards_past_its_turns() {
+	let mut game = Game::new_run("DECKFIX", Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	let m = deck_metrics(&game);
+	assert!((m.rank_entropy - 13f64.log2()).abs() < 1e-12);
+	assert!((m.suit_entropy - 2.0).abs() < 1e-12);
+	assert!((m.idol_entropy - 52f64.log2()).abs() < 1e-12);
+	// Red at White stake: 8 cards in hand, 4 hands and 4 discards
+	assert_eq!((m.cards, m.unreachable), (52, 52.0 - 8.0 - 5.0 * 7.0));
+}
+
+#[test]
+fn ten_copies_of_one_card_have_no_entropy() {
+	let mut game = Game::new_run("DECKFIX", Back::Red, Stake::White);
+	let deck = &mut game.areas.deck;
+	deck.truncate(10);
+	for card in deck.iter_mut() {
+		(card.rank, card.suit) = (Rank::Ace, Suit::Hearts);
+	}
+	let m = deck_metrics(&game);
+	assert_eq!(
+		(m.rank_entropy, m.suit_entropy, m.idol_entropy),
+		(0.0, 0.0, 0.0)
+	);
+}
+
+#[test]
+fn a_round_start_reports_the_deck_and_pays_nothing_for_the_start_deck() {
+	let mut game = Game::new_run("DECKFIX", Back::Red, Stake::White);
+	for card in game.areas.deck.iter_mut().take(20) {
+		(card.rank, card.suit) = (Rank::Ace, Suit::Hearts);
+	}
+	let mut env = env_at(game, BalConfig::default());
+	env.set_reward_deckfix(1.0).expect("a positive reward");
+	let (now, low) = env.deck_entropy();
+	assert!(now < 52f64.log2() && now == low, "{now} {low}");
+	let info = env.step_select(num::id(ACT_SELECT_BLIND), &[]);
+	assert_eq!(
+		(info.round_start, info.deck_drop, info.reward),
+		(1, 0.0, 0.0)
+	);
+	let m = deck_metrics(env.game());
+	assert_eq!(info.deck_metrics[2], num::feat(m.idol_entropy));
+	assert_eq!(info.deck_metrics[3], num::feat(m.unreachable));
+	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
+	assert_eq!(
+		info.round_start, 0,
+		"only the round's first step is its start"
+	);
+}
+
+#[test]
+fn a_negative_deckfix_reward_is_refused() {
+	let mut env = BalEnv::new(BalConfig::default());
+	assert!(env.set_reward_deckfix(-1.0).is_err());
+	assert!(env.set_reward_deckfix(f32::NAN).is_err());
 }

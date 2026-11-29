@@ -1,0 +1,67 @@
+"""The optimizer: Muon for the hidden matrices + Adam for the rest (or Adam alone), stepped as one."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from .. import speed as SP
+
+
+class Optimizers:
+    """Several optimizers stepped as one (param_groups, state_dict, step, zero_grad)."""
+
+    def __init__(self, *opts):
+        self.opts = opts
+
+    @property
+    def param_groups(self):
+        return [g for o in self.opts for g in o.param_groups]
+
+    def step(self):
+        for o in self.opts:
+            o.step()
+
+    def zero_grad(self, set_to_none=True):
+        for o in self.opts:
+            o.zero_grad(set_to_none=set_to_none)
+
+    def state_dict(self):
+        return [o.state_dict() for o in self.opts]
+
+    def load_state_dict(self, d):
+        """State saved for a weight that has since gained input columns (Policy.load_state_dict) gets zero columns
+        too."""
+        for o, s in zip(self.opts, d):
+            o.load_state_dict(s)
+            for p, st in o.state.items():
+                if p.ndim != 2:
+                    continue
+                for k, v in st.items():
+                    if torch.is_tensor(v) and v.ndim == 2 and v.shape[0] == p.shape[0] and v.shape[1] < p.shape[1]:
+                        st[k] = F.pad(v, (0, p.shape[1] - v.shape[1]))
+
+
+def muon_params(model, cfg, emb_params=()):
+    """The parameters Muon optimizes: the 2-D hidden matrices."""
+    emb_ids = {id(q) for q in emb_params}
+    table_ids = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
+    heads = ("verb_head.", "glob_head.", "v.")
+    return [p for n, p in model.named_parameters()
+            if p.ndim == 2 and not n.startswith(heads) and "emb" not in n and id(p) not in emb_ids
+            and not (cfg.embed_adam and id(p) in table_ids)]
+
+
+def build_optimizer(model, cfg, dev, emb_params=()):
+    """Muon for the hidden matrices + Adam for the rest (optimizer=muon), or Adam alone."""
+    emb_ids = {id(q) for q in emb_params}
+    fast = {"fused": True} if cfg.fast_opt and dev.type == "cuda" else {"foreach": True} if cfg.fast_opt else {}
+    hidden = muon_params(model, cfg, emb_params) if cfg.optimizer == "muon" else []
+    h_ids = {id(p) for p in hidden}
+    groups = [{"params": [p for p in model.parameters() if id(p) not in emb_ids and id(p) not in h_ids]}]
+    if emb_params:
+        groups.append({"params": list(emb_params)})
+    adam = torch.optim.Adam(groups, lr=cfg.lr, eps=1e-5, **fast)
+    if not hidden:
+        return Optimizers(adam), emb_ids
+    muon = (SP.BatchedMuon if cfg.fast_opt else torch.optim.Muon)(
+        hidden, lr=cfg.lr, weight_decay=cfg.muon_wd, adjust_lr_fn="match_rms_adamw")
+    return Optimizers(muon, adam), emb_ids

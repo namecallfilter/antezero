@@ -1,0 +1,80 @@
+# New from-scratch baseline: the config of W&B run balatro-az_run95_d384_l8 (rlbalatro project),
+# with only the changes marked "CHANGED" below. See README.md.
+
+# ---- run ----
+total_steps: 1310720000        # 20,000 updates of 65,536 steps
+save_every: 100
+keep_ckpt_every: 500
+seed: 0
+wandb: rlbalatro
+
+# ---- environment ----
+num_envs: 1024                 # CHANGED from 512 (1,024 x 64 read +1.2 / +1.7 greedy)
+num_steps: 64                  # CHANGED from 128 (same 65,536 steps per update)
+env_threads: 32
+max_steps: 3000
+max_free_actions: 10
+endless_ante: 16
+disable_softlocks: true
+obs_hide_face_down: true
+
+# ---- reward ----
+reward_mode: blinds
+win_log: true
+reward_skip_deferred: true
+money_per_reward: 15.0
+
+# ---- deck / stake ----
+all_stakes: true
+stake_only: 8
+challenge: none
+# CHANGED: the weight of every (deck, stake) for fresh games; stakes 1..8 left to right.
+# Gold only, with Black and Plasma 2x. Replaces stake_only (ignored when set).
+combo_weights:
+  default:  [0, 0, 0, 0, 0, 0, 0, 1]
+  b_black:  [0, 0, 0, 0, 0, 0, 0, 2]
+  b_plasma: [0, 0, 0, 0, 0, 0, 0, 2]
+
+# ---- start pool ----
+start_pool: pools/human_gold_v2_ante6
+start_frac: 0.2
+# CHANGED: anneal start_frac 0.2 -> 0 over 20k updates
+start_frac_end: 0.0
+start_frac_anneal_updates: 20000
+start_reseed: true
+
+# ---- model ----
+d_model: 256                   # CHANGED from 384 (d256 x 6 for the recipe search; d384 x 8 at the end)
+layers: 6                      # CHANGED from 8
+heads: 8                       # CHANGED from 12 (keeps 32 dims per head)
+embed_from: data/text_embeddings_256_v2.pt   # CHANGED from the 384_v2 table, to match d_model
+
+# ---- PPO and optimizer ----
+lr: 6.0e-4
+lr_schedule: exp
+lr_floor: 5.0e-5
+lr_decay_updates: 800
+optimizer: muon
+muon_wd: 0.05
+embed_adam: true
+target_kl: 0.0012
+kl_start: 2000
+kl_high: 1.25
+kl_low: 0.75
+kl_step: 0.03
+kl_max_factor: 2.0
+kl_ema: 0.1
+gamma: 1.0
+gae_lambda: 0.95
+clip: 0.2
+epochs: 1
+minibatch_size: 4096
+microbatch_size: 4096
+ent_coef: 0.01
+vf_coef: 0.5
+max_grad_norm: 0.5
+
+# ---- speed ----
+bf16: true
+compile: true
+len_buckets: 4                 # CHANGED from 2 (+19% on a 4090)
