@@ -83,21 +83,20 @@ pub(crate) enum Trigger {
 pub(super) enum Wake {
 	/// Not before `TOTAL` reaches this (`'after'`, `'before'`, `'ease'`).
 	At(f64),
-	/// Around this `TOTAL`: [`Trigger::Until`] tests `TOTAL - start >
-	/// delay`, which can round to either side of `start + delay`.
-	Near(f64),
-	/// On any frame: the event polls.
-	Polls,
+	/// On every frame from about this `TOTAL` on: [`Trigger::Until`] tests
+	/// `TOTAL - start > delay`, which can round to either side of `start +
+	/// delay`, and an immediate or [`Trigger::Frames`] event polls.
+	Polls(f64),
 }
 
 impl Trigger {
-	/// When an event first handled at `time` and still waiting can next
-	/// progress.
-	pub(super) fn wake(self, time: f64) -> Wake {
+	/// When an event first handled at `time` and still waiting at `now` can
+	/// next progress.
+	pub(super) fn wake(self, time: f64, now: f64) -> Wake {
 		match self {
 			Trigger::After(d) | Trigger::Before(d) | Trigger::Ease(d) => Wake::At(time + d),
-			Trigger::Until { start, delay } => Wake::Near(start + delay),
-			Trigger::Immediate | Trigger::Frames(_) => Wake::Polls,
+			Trigger::Until { start, delay } => Wake::Polls(start + delay),
+			Trigger::Immediate | Trigger::Frames(_) => Wake::Polls(now),
 		}
 	}
 }
@@ -140,9 +139,10 @@ pub(crate) enum EditionTiming {
 pub(super) const QUEUE_ROOM: usize = 64;
 
 /// The queued events in order: a buffer whose first `head` entries are
-/// spent. Removing an event moves the events before it, like
-/// `VecDeque::remove` near the front, without wrapping every index; the
-/// buffer starts over whenever the queue empties (by every decision point).
+/// spent. Removing an event moves the events on its shorter side, like
+/// `VecDeque::remove`, without wrapping every index. The buffer starts over
+/// whenever the queue empties, and `reserve` drops the spent entries at the
+/// start of each action.
 #[derive(Debug)]
 pub(super) struct Fifo {
 	items: Vec<Queued>,
@@ -169,7 +169,9 @@ impl Fifo {
 
 	#[inline]
 	fn push_back(&mut self, q: Queued) {
-		if self.items.len() == self.items.capacity() && self.head > 0 {
+		// Reclaiming the spent entries only once they are at least as many as
+		// the live ones moves no more entries than it frees.
+		if self.items.len() == self.items.capacity() && self.head >= self.len() {
 			self.items.drain(..self.head);
 			self.head = 0;
 		}
@@ -177,15 +179,25 @@ impl Fifo {
 	}
 
 	/// Removes the `i`-th event.
+	///
+	/// # Panics
+	///
+	/// Panics if there is no `i`-th event.
 	#[inline]
 	pub(super) fn remove(&mut self, i: usize) {
-		if i > 0 {
-			self.items
-				.copy_within(self.head..self.head + i, self.head + 1);
-		}
-		self.head += 1;
-		if self.head == self.items.len() {
-			self.clear();
+		let len = self.len();
+		assert!(i < len, "no event {i} in a queue of {len}");
+		if 2 * i < len {
+			if i > 0 {
+				self.items
+					.copy_within(self.head..self.head + i, self.head + 1);
+			}
+			self.head += 1;
+			if self.head == self.items.len() {
+				self.clear();
+			}
+		} else {
+			self.items.remove(self.head + i);
 		}
 	}
 
@@ -194,7 +206,10 @@ impl Fifo {
 		self.head = 0;
 	}
 
+	/// Drops the spent entries and makes room for `n` more events.
 	pub(super) fn reserve(&mut self, n: usize) {
+		self.items.drain(..self.head);
+		self.head = 0;
 		self.items.reserve(n);
 	}
 
@@ -457,5 +472,23 @@ impl Clone for EventQueue {
 		*on_table = source.on_table;
 		*acc = source.acc;
 		*acc_state = source.acc_state;
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_queue_that_never_empties_keeps_its_buffer_bounded() {
+		let mut events = EventQueue::new();
+		events.push(Event::Wait);
+		for _ in 0..10_000 {
+			events.queue.reserve(QUEUE_ROOM);
+			events.push(Event::Wait);
+			events.queue.remove(0);
+		}
+		assert_eq!(events.queue.len(), 1);
+		assert!(events.queue.items.capacity() <= 4 * QUEUE_ROOM);
 	}
 }

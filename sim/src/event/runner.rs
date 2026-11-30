@@ -217,13 +217,12 @@ fn pass(g: &mut Game) -> Pass {
 				// Its function ran and asks to be run again.
 				settled = false;
 			}
-			match trigger.wake(time) {
+			match trigger.wake(time, g.events.total) {
 				Wake::At(at) => due = due.min(at),
-				Wake::Near(at) => {
+				Wake::Polls(at) => {
 					due = due.min(at);
 					settled = false;
 				}
-				Wake::Polls => settled = false,
 			}
 			i += 1;
 		}
@@ -279,27 +278,8 @@ fn skip_until(state: State, rng: &mut PseudoRandom, events: &mut EventQueue, due
 			while n < t.len() && t[n] < due {
 				n += 1;
 			}
-			// In a speed-up state `G.ACC` grows every frame, but the speed
-			// factor stays exactly 1 while it is at most 2.
-			let acc = if matches!(state, State::HandPlayed | State::NewRound) {
-				let start = if state == events.acc_state {
-					events.acc
-				} else {
-					0.0
-				};
-				let a = accs();
-				// The table is evenly spaced up to rounding: `start`'s index
-				// is `start / step`, give or take one.
-				let m = num::trunc(start / a[1] + 0.5);
-				[m.saturating_sub(1), m, m + 1]
-					.into_iter()
-					.find(|&i| a.get(i) == Some(&start))
-					.and_then(|m| a.get(m + (n - cur)).copied())
-			} else {
-				Some(0.0)
-			};
 			if n < t.len()
-				&& let Some(acc) = acc
+				&& let Some(acc) = acc_after(state, events, n - cur)
 			{
 				events.frames = num::index32(n);
 				events.total = t[n];
@@ -313,6 +293,29 @@ fn skip_until(state: State, rng: &mut PseudoRandom, events: &mut EventQueue, due
 	while events.total < due {
 		advance_time(state, rng, events);
 	}
+}
+
+/// `G.ACC` after `frames` more frames in `state`, if the speed factor stays
+/// exactly 1 throughout.
+fn acc_after(state: State, events: &EventQueue, frames: usize) -> Option<f64> {
+	if !matches!(state, State::HandPlayed | State::NewRound) {
+		return Some(0.0);
+	}
+	// In a speed-up state `G.ACC` grows every frame, but the speed factor
+	// stays exactly 1 while it is at most 2.
+	let start = if state == events.acc_state {
+		events.acc
+	} else {
+		0.0
+	};
+	let a = accs();
+	// The table is evenly spaced up to rounding: `start`'s index is
+	// `start / step`, give or take one.
+	let m = num::trunc(start / a[1] + 0.5);
+	[m.saturating_sub(1), m, m + 1]
+		.into_iter()
+		.find(|&i| a.get(i) == Some(&start))
+		.and_then(|m| a.get(m + frames).copied())
 }
 
 /// Passes of the event loop after which an action must be stuck (a
@@ -497,6 +500,10 @@ fn run_event(g: &mut Game, e: Event) -> Status {
 }
 
 /// `Game:update`'s state dispatch (after each event-queue pass).
+///
+/// `run_frames` skips the frames after a pass that left the state,
+/// `state_complete` and the queue length as they were, so a handler must not
+/// read the timers and must change one of those whenever it does anything.
 fn tick_state(g: &mut Game) {
 	// A handler can move to another state; keep dispatching until stable
 	// (no transition chain is longer than a few states).
