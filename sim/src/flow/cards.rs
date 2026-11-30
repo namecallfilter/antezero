@@ -12,10 +12,21 @@ use crate::run::{History, Run};
 use crate::{card, num, round};
 
 /// `CardArea:shuffle(seed)`: sort by `sort_id`, then Fisher–Yates.
-pub(crate) fn shuffle_area<C: CardLike>(cards: &mut [C], rng: &mut PseudoRandom, key: &Key) {
-	cards.sort_unstable_by_key(|c| c.core().id);
-	let seed = rng.seed_for(key);
-	shuffle(cards, seed);
+pub(crate) fn shuffle_area<C: CardLike + Clone>(
+	cards: &mut Vec<C>, rng: &mut PseudoRandom, key: &Key,
+) {
+	// Fisher–Yates draws depend only on the length, so sorting and shuffling
+	// `id << 32 | position` keys gives the same order, and each card then
+	// moves once.
+	let mut order: Vec<u64> = cards
+		.iter()
+		.enumerate()
+		.map(|(i, c)| u64::from(c.core().id) << 32 | u64::from(num::index32(i)))
+		.collect();
+	order.sort_unstable();
+	shuffle(&mut order, rng.seed_for(key));
+	let position = |k: u64| num::index(u32::try_from(k & 0xffff_ffff).expect("masked to 32 bits"));
+	*cards = order.iter().map(|&k| cards[position(k)].clone()).collect();
 }
 
 #[inline]

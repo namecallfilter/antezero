@@ -124,8 +124,20 @@ impl Hand {
 	/// `G.hand:sort()`.
 	pub(crate) fn sort(&mut self) {
 		let order = self.order;
-		self.cards
-			.sort_by(|a, b| b.nominal(order).total_cmp(&a.nominal(order)));
+		// A stable insertion sort on each card's key, worked out once: a drawn
+		// card joins a sorted hand, so this is a single pass.
+		let mut keys: Vec<f64> = self.cards.iter().map(|c| c.nominal(order)).collect();
+		for i in 1..keys.len() {
+			let key = keys[i];
+			let at = keys[..i]
+				.iter()
+				.rposition(|k| k.total_cmp(&key).is_ge())
+				.map_or(0, |p| p + 1);
+			if at < i {
+				keys[at..=i].rotate_right(1);
+				self.cards[at..=i].rotate_right(1);
+			}
+		}
 	}
 
 	/// The game's highlight list after cards left it: the held cards close
