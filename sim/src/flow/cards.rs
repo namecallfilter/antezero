@@ -13,9 +13,61 @@ use crate::{card, num, round};
 
 /// `CardArea:shuffle(seed)`: sort by `sort_id`, then Fisher–Yates.
 pub(crate) fn shuffle_area<C: CardLike>(cards: &mut [C], rng: &mut PseudoRandom, key: &Key) {
-	cards.sort_unstable_by_key(|c| c.core().id);
-	let seed = rng.seed_for(key);
-	shuffle(cards, seed);
+	if !worth_sorting_keys(cards) {
+		cards.sort_unstable_by_key(|c| c.core().id);
+		shuffle(cards, rng.seed_for(key));
+		return;
+	}
+	// Fisher–Yates draws depend only on the length, so sorting and shuffling
+	// `id << 32 | position` keys gives the order. Slot `i` then takes the card
+	// at `order[i]`'s position, one cycle of that permutation at a time,
+	// marking slots done as they fill.
+	let mut order: Vec<u64> = cards
+		.iter()
+		.enumerate()
+		.map(|(i, c)| u64::from(c.core().id) << 32 | num::index64(i))
+		.collect();
+	order.sort_unstable();
+	shuffle(&mut order, rng.seed_for(key));
+	for start in 0..order.len() {
+		let mut at = start;
+		loop {
+			let from =
+				num::index(u32::try_from(order[at] & 0xffff_ffff).expect("masked to 32 bits"));
+			order[at] = num::index64(at);
+			if from == start {
+				break;
+			}
+			cards.swap(at, from);
+			at = from;
+		}
+	}
+}
+
+/// Ids are told apart modulo this many by [`worth_sorting_keys`].
+const ID_FILTER: usize = 4096;
+
+/// Whether the cards are out of id order and their ids are surely unique:
+/// then sorting keys instead of cards gives the same order for less work.
+/// Cards that may share an id (a game resumed from a save restarts its id
+/// counter) keep the tie order of sorting the cards themselves. Ids are told
+/// apart modulo [`ID_FILTER`], so a larger area always counts as repeating.
+fn worth_sorting_keys(cards: &[impl CardLike]) -> bool {
+	let mut seen = [0u64; ID_FILTER / 64];
+	let mut sorted = true;
+	let mut last = 0;
+	for c in cards {
+		let id = c.core().id;
+		let bit = num::index(id) % ID_FILTER;
+		let mask = 1 << (bit % 64);
+		if seen[bit / 64] & mask != 0 {
+			return false;
+		}
+		seen[bit / 64] |= mask;
+		sorted &= id >= last;
+		last = id;
+	}
+	!sorted
 }
 
 #[inline]
@@ -239,5 +291,40 @@ pub(crate) fn refresh_playing_debuffs(areas: &mut Areas, blind: &Blind) {
 	let debuff = CardDebuff::new(blind, &areas.jokers);
 	for c in areas.playing_cards_mut() {
 		debuff.apply(c);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::data::{Rank, Suit};
+
+	#[test]
+	fn shuffling_matches_sorting_the_cards_by_id_then_fisher_yates() {
+		let key = Key::from("nr1");
+		// Ids out of order or in order, unique or repeated as in a game resumed
+		// from a save, in areas up to past the id filter's size.
+		for (step, repeat) in [(37, 1), (1, 1), (37, 3)] {
+			for len in [0, 1, 2, 21, 52, 130, 5000] {
+				let cards: Vec<PlayingCard> = (0..len)
+					.map(|i| {
+						let id = u32::try_from(i * step % len / repeat).expect("small");
+						PlayingCard::new(id, Suit::ALL[i % 4], Rank::ALL[i % 13])
+					})
+					.collect();
+				let (mut rng_want, mut rng_got) =
+					(PseudoRandom::new("SHUF"), PseudoRandom::new("SHUF"));
+				let mut want = cards.clone();
+				want.sort_unstable_by_key(|c| c.core.id);
+				shuffle(&mut want, rng_want.seed_for(&key));
+				let mut got = cards;
+				shuffle_area(&mut got, &mut rng_got, &key);
+				assert_eq!(got, want, "{len} cards, id step {step}, repeated {repeat}x");
+				assert_eq!(
+					rng_got.seed_for(&key).to_bits(),
+					rng_want.seed_for(&key).to_bits()
+				);
+			}
+		}
 	}
 }
