@@ -25,14 +25,26 @@ def test_tiny_run_trains_saves_and_resumes(tmp_path):
     run = tmp_path / "t"
     assert [r["update"] for r in rows(run)] == ["1", "2"]
     assert [float(r["start_frac"]) for r in rows(run)] == [0.5, 0.25]
+    # every column from the first row on, whether or not a game has finished yet
+    head = set(rows(run)[0])
+    assert {"win", "ante", "deck_cards", "start_win", "start_share", "win_unweighted", "ante_unweighted", "timeouts",
+            "post_win_share", "kl_last", "clip_frac", "ev", "grad_norm", "grad_pg", "grad_v", "grad_cos",
+            "t_rollout", "t_learn"} <= head
+    assert [r["grad_pg"] == "nan" for r in rows(run)] == [False, True]   # measured at updates 1, 11, 21...
     for f in ("config.json", "ckpt.pt", "last.pt", "model.pt", "hands.csv", "jokers.csv", "combos.csv"):
         assert (run / f).exists(), f
     cfg = json.load(open(run / "config.json"))
     assert cfg["start_frac_end"] == 0 and "code" in cfg
     ck = torch.load(run / "ckpt.pt", weights_only=False)
     assert ck["state"]["update"] == 2 and ck["config"]["arch"] == "policy"
+    with open(run / "log.csv", newline="") as f:
+        old = list(csv.reader(f))
+    k = old[0].index("kl_last")
+    with open(run / "log.csv", "w", newline="") as f:   # a log.csv from code that did not log kl_last
+        csv.writer(f).writerows([r[:k] + r[k + 1:] for r in old])
     main([*args, f"total_steps={3 * 8 * 16}"])   # resumes at update 2
     assert [r["update"] for r in rows(run)] == ["1", "2", "3"]
+    assert [r["kl_last"] == "nan" for r in rows(run)] == [True, True, False]
     # a crash after a logged update but before its checkpoint: that row is dropped and logged again on resume
     ck3 = torch.load(run / "ckpt.pt", weights_only=False)
     assert ck3["state"]["update"] == 3

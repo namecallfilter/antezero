@@ -72,6 +72,8 @@ class RunLogger:
         if self.cols is None:
             self.cols = list(row)
             self.log.writerow(self.cols)
+        elif extra := [k for k in row if k not in self.cols]:
+            self._add_columns(extra)
         self.log.writerow([_fmt(row.get(k, float("nan"))) for k in self.cols])
         self.logf.flush()
         if self.wb:
@@ -83,6 +85,20 @@ class RunLogger:
                         d[k] = math.sqrt(float(torch.stack([q.float().square().sum() for q in ps]).sum())
                                          / sum(q.numel() for q in ps))
             self.wb.log({**d, **(extra_wb or {})}, step=row["update"])
+
+    def _add_columns(self, extra):
+        """Add columns to a resumed log.csv that older code wrote without them (NaN in its rows)."""
+        self.logf.close()
+        path = self.run / "log.csv"
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", newline="") as f:
+            csv.writer(f).writerows([rows[0] + extra] + [r + ["nan"] * len(extra) for r in rows[1:]])
+        os.replace(tmp, path)
+        self.cols += extra
+        self.logf = open(path, "a", newline="")
+        self.log = csv.writer(self.logf)
 
     def _append(self, name, header, rows):
         new = not (self.run / name).exists()
@@ -113,8 +129,13 @@ class RunLogger:
                    "wins": {f"{d}/{s}": n for (d, s), n in combos.wins.items()}},
                   open(self.run / "curriculum.json", "w"), indent=1)
         if self.wb:
-            per = {f"combo/{d[2:] if d.startswith('b_') else d}_{s}": float(np.mean([w for w, _ in q]))
-                   for (d, s), q in combos.recent.items()}
+            # each (deck, stake): the win rate (combo/red_8) and mean final ante (combo_ante/red_8) of its last 500
+            # fresh games, as recent_win / recent_ante in combos.csv
+            per = {}
+            for (d, s), q in combos.recent.items():
+                k = f"{d[2:] if d.startswith('b_') else d}_{s}"
+                per[f"combo/{k}"] = float(np.mean([w for w, _ in q]))
+                per[f"combo_ante/{k}"] = float(np.mean([a for _, a in q]))
             for st in ("tarot", "planet", "spectral"):
                 per[f"consumables/{st}_used_per_game"] = sum(
                     v for (k, e), v in cc.items() if k[1] == st and e in ("used", "buy_use", "pack_pick")) / max(1, n_g)

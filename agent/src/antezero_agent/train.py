@@ -11,6 +11,8 @@ Each update: every env plays num_steps steps with the current policy (algorithms
 trains on the rollout (algorithms/, config `algo`). The network is models/ (config `model`); which game an env plays
 next (deck, stake, start-pool state) is curriculum/'s.
 """
+import time
+
 import numpy as np
 import torch
 
@@ -38,8 +40,9 @@ def main(argv=None):
     state, saved = run.resume(net, algo, env, dev)
     if saved is None and cfg.init_from:
         net.init_from(run.init_source(), env.groups, dev)
-    print(f"{cfg.name}: {sum(p.numel() for p in net.model.parameters()) / 1e6:.2f}M params on {dev}, {cfg.num_envs} "
-          f"envs x {cfg.num_steps} steps, reward {cfg.reward_mode}, algo {cfg.algo}", flush=True)
+    params = sum(p.numel() for p in net.model.parameters())
+    print(f"{cfg.name}: {params / 1e6:.2f}M params on {dev}, {cfg.num_envs} envs x {cfg.num_steps} steps, reward "
+          f"{cfg.reward_mode}, algo {cfg.algo}", flush=True)
 
     # ---- first games ------------------------------------------------------------------------------------------------
     plan = Curriculum(cfg, env, state.update, saved)
@@ -50,16 +53,19 @@ def main(argv=None):
     if cfg.compile:
         net.probe(first, collector.amp, algo.opt)
     algo.setup(first[0].shape[1], env.n_actions, collector.amp)
-    log = Logger(cfg, run.dir, algo.opt, plan, tally, state)
+    device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
+    log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     while state.steps < cfg.total_steps and not run.stopped:
         plan.set_update(state.update)
         algo.begin_update(state)
+        t0 = time.perf_counter()
         roll = collector.collect(algo.buffer, state)
+        t1 = time.perf_counter()
         state.advance(cfg.num_steps * cfg.num_envs, roll)
         metrics = algo.update(collector.last_x, state)
-        log.update(state, roll, metrics)
+        log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         last = run.should_stop() or state.steps >= cfg.total_steps
         if run.save_due(state.update, last):
             run.save(state, net, algo, env, plan, tally)

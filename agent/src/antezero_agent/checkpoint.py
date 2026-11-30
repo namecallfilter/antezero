@@ -75,7 +75,8 @@ class Run:
         self.cfg = cfg
         self.dir = Path(cfg.out_dir) / cfg.name
         self.dir.mkdir(parents=True, exist_ok=True)
-        json.dump({**as_dict(cfg), "code": code_version()}, open(self.dir / "config.json", "w"), indent=1)
+        self.code = code_version()
+        json.dump({**as_dict(cfg), "code": self.code}, open(self.dir / "config.json", "w"), indent=1)
         self._sigterm = []
         signal.signal(signal.SIGTERM, lambda *_: self._sigterm.append(1))
         self.stopped = False

@@ -490,6 +490,7 @@ fn a_round_start_reports_the_deck_and_pays_nothing_for_the_start_deck() {
 	let m = deck_metrics(env.game());
 	assert_eq!(info.deck_metrics[2], num::feat(m.idol_entropy));
 	assert_eq!(info.deck_metrics[3], num::feat(m.unreachable));
+	assert_eq!(info.deck_metrics[4], 52.0);
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
 	assert_eq!(
 		info.round_start, 0,
