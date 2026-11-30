@@ -22,9 +22,9 @@ def _mean(vals):
 
 
 class GameStats:
-    """Per-env totals of the game in progress, and the last 2000 finished games of each kind: new runs (`recent`) and
-    start-pool games (`recent_starts`, logged as start_*). start_share is the pool's share of the last 2000 finished
-    games; start_* is NaN once none of them started from the pool (the pool share annealed to 0).
+    """Per-env totals of the game in progress, the last 2000 new runs (`recent`), and the last 2000 finished games of
+    either kind (`last`: a start-pool game's totals, None for a new run). start_share is the pool's share of `last`
+    and start_* averages its pool games (NaN when it holds none, as after the pool share anneals to 0).
 
     Deck fixing, per game: deck_bits, the bits of card entropy the deck fell below its starting deck (reward_deckfix
     pays for them), and the deck's rank / suit / card ("idol") entropy, unreachable cards and size (deck_cards) at
@@ -33,7 +33,7 @@ class GameStats:
     def __init__(self, E):
         self.ret, self.blinds, self.money, self.best, self.deck_bits = (np.zeros(E) for _ in range(5))
         self.deck = np.full((E, len(DECK_METRICS)), np.nan)
-        self.recent, self.recent_starts, self.from_pool = (deque(maxlen=2000) for _ in range(3))
+        self.recent, self.last = deque(maxlen=2000), deque(maxlen=2000)
         self.best_score = 0.0
 
     def step(self, r, info):
@@ -48,12 +48,11 @@ class GameStats:
 
     def game_over(self, i, info, start_ante, endless_ante):
         won, ante, score = bool(info["won"][i]), int(info["ante"][i]), float(info["score"][i])
-        self.from_pool.append(start_ante is not None)
         if start_ante is not None:
-            self.recent_starts.append({"win": won, "blinds": self.blinds[i], "ante": ante,
-                                       "ante_gain": ante - start_ante, "return": self.ret[i],
-                                       "deck_bits": self.deck_bits[i], **self._deck(i)})
+            self.last.append({"win": won, "blinds": self.blinds[i], "ante": ante, "ante_gain": ante - start_ante,
+                              "return": self.ret[i], "deck_bits": self.deck_bits[i], **self._deck(i)})
         else:
+            self.last.append(None)
             self.recent.append({"return": self.ret[i], "ante": ante, "win": won, "blinds": self.blinds[i],
                                 "game_steps": info["steps"][i], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
                                 "win_endless": won and endless_ante > 8 and ante > endless_ante,
@@ -70,8 +69,8 @@ class GameStats:
     def row(self):
         """Every key on every row (NaN without games): log.csv takes its columns from the first row."""
         out = {k: _mean([g[k] for g in self.recent]) for k in FRESH_KEYS}
-        out["start_share"] = _mean(self.from_pool)
-        starts = self.recent_starts if any(self.from_pool) else ()
+        starts = [g for g in self.last if g is not None]
+        out["start_share"] = len(starts) / len(self.last) if self.last else float("nan")
         out.update({"start_" + k: _mean([g[k] for g in starts]) for k in START_KEYS})
         return out
 

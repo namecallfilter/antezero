@@ -49,7 +49,7 @@ class Trackers:
                 self.completion.won(combo[1], self.jok.last[i])
                 self.best.won(i, combo, info["score"][i], records, update)
             self.jok.game_over(i, won, int(info["ante"][i]))
-            self.hands.game_over(i, won)
+            self.hands.game_over(i, won, int(info["hand_played"][i]))
         else:
             self.jok.forget(i)
         self.games.game_over(i, info, start_ante, self.endless_ante)
@@ -84,7 +84,9 @@ class Logger:
         times: the seconds of the update's parts).
 
         win / ante average the last 2000 new runs as sampled, so combo_weights tilt them; win_unweighted /
-        ante_unweighted weight every combo's last 500 new runs alike (the mean of the combo/* charts)."""
+        ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
+        charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
+        win), new runs and start-pool games alike."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
@@ -104,7 +106,7 @@ class Logger:
         tr.acts.reset()
         if self.cfg.compile and state.update <= 2:
             print(f"update {state.update}: {SP.summary()}", flush=True)
-        f = lambda k, spec: format(row[k], spec) if k in row else "nan"   # noqa: E731
+        f = lambda k, spec: format(row[k], spec)   # noqa: E731
         print(f"update {state.update:5d}  steps {state.steps:>12,}  games {state.games:>9,}  {sps:6.0f} sps  "
               f"return {f('return', '.3f')}  ante {f('ante', '.2f')}  win {f('win', '.2%')}  blinds/g "
               f"{f('blinds', '.2f')}  money ${f('money', '.2f')}  best hand 10^{f('best_hand', '.3f')}  "

@@ -37,8 +37,14 @@ def test_tiny_run_trains_saves_and_resumes(tmp_path):
     assert cfg["start_frac_end"] == 0 and "code" in cfg
     ck = torch.load(run / "ckpt.pt", weights_only=False)
     assert ck["state"]["update"] == 2 and ck["config"]["arch"] == "policy"
+    with open(run / "log.csv", newline="") as f:
+        old = list(csv.reader(f))
+    k = old[0].index("kl_last")
+    with open(run / "log.csv", "w", newline="") as f:   # a log.csv from code that did not log kl_last
+        csv.writer(f).writerows([r[:k] + r[k + 1:] for r in old])
     main([*args, f"total_steps={3 * 8 * 16}"])   # resumes at update 2
     assert [r["update"] for r in rows(run)] == ["1", "2", "3"]
+    assert [r["kl_last"] == "nan" for r in rows(run)] == [True, True, False]
     # a crash after a logged update but before its checkpoint: that row is dropped and logged again on resume
     ck3 = torch.load(run / "ckpt.pt", weights_only=False)
     assert ck3["state"]["update"] == 3

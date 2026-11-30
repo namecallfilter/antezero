@@ -72,6 +72,8 @@ class RunLogger:
         if self.cols is None:
             self.cols = list(row)
             self.log.writerow(self.cols)
+        elif extra := [k for k in row if k not in self.cols]:
+            self._add_columns(extra)
         self.log.writerow([_fmt(row.get(k, float("nan"))) for k in self.cols])
         self.logf.flush()
         if self.wb:
@@ -83,6 +85,20 @@ class RunLogger:
                         d[k] = math.sqrt(float(torch.stack([q.float().square().sum() for q in ps]).sum())
                                          / sum(q.numel() for q in ps))
             self.wb.log({**d, **(extra_wb or {})}, step=row["update"])
+
+    def _add_columns(self, extra):
+        """Add columns to a resumed log.csv that older code wrote without them (NaN in its rows)."""
+        self.logf.close()
+        path = self.run / "log.csv"
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", newline="") as f:
+            csv.writer(f).writerows([rows[0] + extra] + [r + ["nan"] * len(extra) for r in rows[1:]])
+        os.replace(tmp, path)
+        self.cols += extra
+        self.logf = open(path, "a", newline="")
+        self.log = csv.writer(self.logf)
 
     def _append(self, name, header, rows):
         new = not (self.run / name).exists()

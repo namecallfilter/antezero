@@ -19,7 +19,7 @@ class Collector:
             self.obs_pin = torch.zeros(env.obs_buffer.shape, dtype=torch.float32, pin_memory=True)
             env._obs = self.obs_pin.numpy()
         self.records = None
-        self.prev_round = np.zeros(env.n, np.int32)
+        self.prev_round, self.prev_ante = np.zeros(env.n, np.int32), np.zeros(env.n, np.int32)
 
     def reset(self, state):
         """Start every env's first game; returns the first policy inputs."""
@@ -85,12 +85,12 @@ class Collector:
             ok = ~info["illegal"].astype(bool)
             tr.after_step(r, info, ok, fresh)
             roll["illegal"] += int((~ok).sum())
-            roll["post_win"] += int((info["ante"] > 8).sum())
+            roll["post_win"] += int((self.prev_ante > 8).sum())
             roll["timeouts"] += int(trunc.sum())
             roll["dead_ends"] += int(info["dead_end"].sum())
             roll["softlocks_avoided"] += int(info["softlocks_avoided"].sum())
             roll["blinds"] += int(np.maximum(0, info["round"] - self.prev_round).sum())
-            self.prev_round = np.where(done, 0, info["round"])
+            self.prev_round, self.prev_ante = np.where(done, 0, info["round"]), np.where(done, 0, info["ante"])
             for i in np.flatnonzero(done):
                 won, combo = bool(info["won"][i]), plan.combos.cur[i]
                 start_ante = plan.game_over(i, won, info["ante"][i])

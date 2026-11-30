@@ -68,20 +68,21 @@ class PPO:
 
     def optimize(self, last_x, ent_coef, split=False):
         """One PPO update on the full buffer. Returns the means over its minibatches of the policy loss (pg), value
-        loss (vl), entropy (ent), approx KL before each step (kl, the KL controller's input) and share of clipped
-        ratios (clip_frac), and:
-        - kl_last: the approx KL before the last step, how far the update moved the policy;
+        loss (vl), entropy (ent) and approx KL before each step (kl, the KL controller's input), and:
+        - kl_last: the approx KL of the last minibatch before its step, after all the update's other steps;
+        - clip_frac: the share of rows whose probability ratio the clip changed;
         - grad_norm: the mean gradient norm before clipping (max_grad_norm);
-        - ev: the explained variance of the returns by the rollout's values;
+        - ev: the explained variance of the returns by the rollout's values (NaN if the returns do not vary);
         - grad_pg / grad_v / grad_cos: with `split`, the gradient norms of the policy part (with the entropy bonus)
-          and the value part of one microbatch's loss after the update, and their cosine; NaN without."""
+          and the value part of the first microbatch's loss before the first step, and their cosine; NaN without."""
         c = self.cfg
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
             _, last_v = self.model(last_x)
         b = self.buffer.gae(last_v.float(), c.gamma, c.gae_lambda)
         n = self.buffer.T * self.buffer.E
         self.model.train()
-        stats, norms = [], []
+        nan = float("nan")
+        stats, norms, split_m = [], [], {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         for _ in range(c.epochs):
             perm = torch.randperm(n, device=self.dev)
             for i in range(0, n, c.minibatch_size):
@@ -89,10 +90,13 @@ class PPO:
                 a_mb = b.adv[jb]
                 a_mb = (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
                 while True:
-                    # Out of GPU memory: use less (out_of_memory) and redo this minibatch. The microbatch only splits
-                    # the gradient accumulation (losses are summed / the minibatch size), so the update is the same.
+                    # Out of GPU memory: use less (out_of_memory) and redo this minibatch (and the split). The
+                    # microbatch only splits the gradient accumulation (losses are summed / the minibatch size), so
+                    # the update is the same.
                     cs = c.microbatch_size or len(jb)
                     try:
+                        if split and not stats:
+                            split_m = self._grad_split(b, jb[:cs], a_mb[:cs], ent_coef)
                         acc = self._minibatch(jb, a_mb, b, ent_coef)
                         break
                     except torch.OutOfMemoryError:
@@ -107,12 +111,12 @@ class PPO:
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
                 stats.append(acc)
-        pg, vl, ent, kl, clip_frac = torch.stack(stats).mean(0).cpu().tolist()
-        nan = float("nan")
-        split_m = self._grad_split(b, perm[:c.microbatch_size or c.minibatch_size], ent_coef) if split else {
-            "grad_pg": nan, "grad_v": nan, "grad_cos": nan}
-        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(stats[-1][3]), "clip_frac": clip_frac,
-                "grad_norm": float(torch.stack(norms).mean()), "ev": float(1 - b.adv.var() / b.ret.var()), **split_m}
+        s = torch.stack(stats)
+        pg, vl, ent, kl = s[:, :4].mean(0).tolist()
+        ret_var = float(b.ret.var())
+        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
+                "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
+                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, **split_m}
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:
@@ -153,7 +157,7 @@ class PPO:
 
     def _minibatch(self, jb, a_mb, b, ent_coef):
         """Gradients of one minibatch (rows jb of the batch b), accumulated over microbatches; returns the summed
-        (pg, vl, ent, kl, clipped share)."""
+        (pg, vl, ent, kl, clipped rows)."""
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
@@ -163,22 +167,21 @@ class PPO:
             loss = pg + c.vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
-                kl = (d.exp() - 1 - d).sum() / nb
-                clipped = ((d.exp() - 1).abs() > c.clip).float().sum() / nb
+                ratio = d.exp()
+                kl = (ratio - 1 - d).sum() / nb
+                clipped = (ratio != ratio.clamp(1 - c.clip, 1 + c.clip)).sum()
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
         return acc
 
-    def _grad_split(self, b, j, ent_coef):
-        """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss, and their
-        cosine. Each part has its own forward and backward, since a compiled graph's backward runs once."""
-        a_ = b.adv[j]
-        a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
+    def _grad_split(self, b, j, a_, ent_coef):
+        """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss (a_: their
+        normalised advantages), and their cosine. Each part has its own forward and backward, since a compiled
+        graph's backward runs once."""
         ps, gs = list(self.model.parameters()), []
         for value in (False, True):
             self.opt.zero_grad()
             pg, vl, ent, _ = self._losses(b, j, a_, len(j))
             (self.cfg.vf_coef * vl if value else pg - ent_coef * ent).backward()
             gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
-        self.opt.zero_grad()
         n_pg, n_v = gs[0].norm(), gs[1].norm()
-        return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v + 1e-12))}
+        return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v))}

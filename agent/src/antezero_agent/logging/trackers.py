@@ -118,8 +118,11 @@ class HandTracker:
     def observe(self, o):
         np.copyto(self.last, o["hand_levels"][..., 3])
 
-    def game_over(self, i, won):
+    def game_over(self, i, won, final_hand):
+        """final_hand: the hand the game's last step played (-1: none), which no observation of the game shows."""
         v = self.last[i].astype(np.int64)
+        if final_hand >= 0:
+            v[final_hand] += 1
         self.stats[:, 0] += v
         if won:
             self.stats[:, 1] += v
@@ -187,7 +190,7 @@ class ActionShares:
         self.counts += np.bincount(self.kind[a], minlength=len(self.names))
 
     def wandb(self):
-        n = max(1, int(self.counts.sum()))
+        n = int(self.counts.sum())
         return {f"act/{nm.lower()}": int(c) / n for nm, c in zip(self.names, self.counts)}
 
 
