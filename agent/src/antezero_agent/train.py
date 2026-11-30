@@ -22,6 +22,7 @@ from .checkpoint import Run
 from .config import parse
 from .curriculum import Curriculum
 from .env import make_vec_env
+from .evaluation import GreedyEval
 from .logging import Logger, Trackers
 
 
@@ -51,10 +52,11 @@ def main(argv=None):
     collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
     first = collector.reset(state)
     if cfg.compile:
-        net.probe(first, collector.amp, algo.opt)
+        net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
     algo.setup(first[0].shape[1], env.n_actions, collector.amp)
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
+    evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     while state.steps < cfg.total_steps and not run.stopped:
@@ -70,6 +72,8 @@ def main(argv=None):
         if run.save_due(state.update, last):
             run.save(state, net, algo, env, plan, tally)
             log.tables(state)
+        if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
+            log.eval(state, evaluator.run(net, plan.combos.played(), collector.amp))
     log.finish(stopped=run.stopped)
     run.finish(net)
 

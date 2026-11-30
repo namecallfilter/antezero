@@ -13,6 +13,7 @@ agent/
     config.py            Config dataclass, YAML + key=value overrides, presets
     env.py               BalatroEnv / BalatroVecEnv, StartPool, observation/action layout, ids.json
     checkpoint.py        run directory, ckpt.pt / model.pt, resume, SIGTERM / STOP handling
+    evaluation.py        greedy evaluation on a fixed set of games (every eval_every updates)
     speed.py             torch.compile wrappers, length bucketing, PinnedGather
     algorithms/          PPO, RolloutBuffer, Collector, Muon+Adam optimizer, LR/KL/entropy schedules
     models/              Policy transformer, FastEncoder layers, card-pick masking
@@ -34,8 +35,12 @@ uv run --with pytest pytest tests -q
 
 A run lives in `runs/<name>`: `config.json`, `log.csv` (one row per update;
 the same values go to W&B with `wandb=PROJECT`), `ckpt.pt` with kept copies
-in `ckpts/`, `model.pt` at the end, the best won game per deck in `best/`
-and the interval tables. Running the same command again resumes from
+in `ckpts/`, `model.pt` at the end, the best won game per deck in `best/`,
+the interval tables and `eval.csv`: every `eval_every` updates (1000) the
+policy plays `eval_games` fixed games (8,010, cycling over the trained deck /
+stake combos: each deck 534 times at Gold) taking its most likely action and
+card picks, to the ante-8 win or the loss (W&B `eval/greedy_win`,
+`eval_combo/*`; a curriculum's unlocks change the set). Running the same command again resumes from
 `ckpt.pt` (`resume=0` starts over in the same directory). A `STOP` file in
 the run directory, or SIGTERM, ends the run after the current update with a
 checkpoint. Config errors (an unknown key, a wrong type, a path that does

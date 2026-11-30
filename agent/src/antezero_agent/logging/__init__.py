@@ -115,6 +115,16 @@ class Logger:
               + (f"  starts: win {f('start_win', '.2%')} ante +{f('start_ante_gain', '.2f')}" if self.starts.on else ""),
               flush=True)
 
+    def eval(self, state, res):
+        """A greedy evaluation's results (evaluation.GreedyEval.run): eval.csv, W&B and the console. Its seconds are
+        left out of the next row's sps."""
+        self.out.eval_table(state.update, state.steps, res)
+        self.last_time += res["seconds"]
+        print(f"eval at update {state.update}: greedy win {res['wins'] / res['games']:.2%} of {res['games']:,} games, "
+              f"ante {res['ante']:.2f}, {res['steps_per_game']:.0f} steps/game, {res['timeouts']} timeouts, "
+              f"{res['illegal']} refused actions, "
+              f"{res['seconds']:.0f} s", flush=True)
+
     def tables(self, state):
         """The interval tables (hands, jokers, consumables, combos, completion), written with each checkpoint."""
         tr = self.tr

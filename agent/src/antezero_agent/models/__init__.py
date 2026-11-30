@@ -72,13 +72,16 @@ class Net:
                 m.weight.zero_()
         print(f"initialized from {src}", flush=True)
 
-    def probe(self, inputs, amp, opt):
-        """Run every compiled site once on the first observations (the RNG state is kept)."""
+    def probe(self, inputs, amp, opt, greedy):
+        """Run every compiled site once on the first observations (the RNG state is kept); greedy: also the greedy
+        card picks (evaluation.py), so that compiling them happens, or fails, here and not mid-run."""
         model, (x, mask, spec_t, hctx_t, hctx_np) = self.model, inputs
         rng = torch.get_rng_state(), (torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
         t0 = time.time()
         try:
             a, _, _, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll)
+            if greedy:
+                model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll, greedy=True)
             model(x)
             model.train()
             lp, v, ent = model.evaluate_actions(x, mask, a, sp, pk, pm, amp=amp, pick_fn=self.pick_train)

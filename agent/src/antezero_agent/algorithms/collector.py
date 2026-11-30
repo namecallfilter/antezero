@@ -8,16 +8,30 @@ import torch
 from ..logging.games import GameRecords
 
 
+def obs_tensor(env, dev):
+    """The envs' observation buffer as a tensor, which each step refills in place. On CUDA it is pinned memory that
+    the envs write into, so it reaches the GPU in one copy."""
+    if dev.type != "cuda":
+        return torch.from_numpy(env.obs_buffer)
+    obs = torch.zeros(env.obs_buffer.shape, dtype=torch.float32, pin_memory=True)
+    env._obs = obs.numpy()
+    return obs
+
+
+def policy_inputs(obs, o, info, dev):
+    """The policy's inputs after a step: (observation + selection features, action mask, card-pick specs, hand
+    context) on dev, and the hand context on the host. obs: obs_tensor of the envs."""
+    return (torch.cat([obs.to(dev), torch.from_numpy(o["selection"]).to(dev)], 1),
+            torch.from_numpy(info["action_mask"]).to(dev), torch.from_numpy(info["sel_spec"]).to(dev).long(),
+            torch.from_numpy(info["hand_ctx"]).to(dev), info["hand_ctx"])
+
+
 class Collector:
     def __init__(self, cfg, env, net, dev, plan, tally, run_dir):
         """plan: the Curriculum; tally: the Trackers; run_dir: where non-finite observations are dumped."""
         self.cfg, self.env, self.net, self.dev, self.plan, self.tr, self.run = cfg, env, net, dev, plan, tally, run_dir
         self.amp = dev.type == "cuda" and cfg.bf16
-        self.obs_pin = None
-        if dev.type == "cuda":
-            # observations are written by the envs straight into pinned memory, then copied to the GPU in one go
-            self.obs_pin = torch.zeros(env.obs_buffer.shape, dtype=torch.float32, pin_memory=True)
-            env._obs = self.obs_pin.numpy()
+        self.obs = obs_tensor(env, dev)
         self.records = None
         self.prev_round, self.prev_ante = np.zeros(env.n, np.int32), np.zeros(env.n, np.int32)
 
@@ -58,11 +72,7 @@ class Collector:
 
     def _inputs(self, o, info, state):
         self._check_obs(o["selection"], state)
-        dev, env = self.dev, self.env
-        b = (self.obs_pin if self.obs_pin is not None else torch.from_numpy(env.obs_buffer)).to(dev)
-        return (torch.cat([b, torch.from_numpy(o["selection"]).to(dev)], 1), torch.from_numpy(info["action_mask"]).to(dev),
-                torch.from_numpy(info["sel_spec"]).to(dev).long(), torch.from_numpy(info["hand_ctx"]).to(dev),
-                info["hand_ctx"])
+        return policy_inputs(self.obs, o, info, self.dev)
 
     def collect(self, buffer, state):
         """num_steps steps of every env into `buffer` (state: the RunState, read only); returns the rollout's counts."""
