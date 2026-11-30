@@ -30,7 +30,7 @@ class Config:
     init_from: str = ""               # start from these weights (a model .pt, or a run name), with a fresh optimizer
     save_every: int = 100             # updates between ckpt.pt saves
     keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
-    eval_every: int = 500             # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
+    eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
     eval_games: int = 8010            # games per greedy evaluation
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     wandb: str = ""                   # Weights & Biases project ("" = off)

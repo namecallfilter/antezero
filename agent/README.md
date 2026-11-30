@@ -36,7 +36,7 @@ uv run --with pytest pytest tests -q
 A run lives in `runs/<name>`: `config.json`, `log.csv` (one row per update;
 the same values go to W&B with `wandb=PROJECT`), `ckpt.pt` with kept copies
 in `ckpts/`, `model.pt` at the end, the best won game per deck in `best/`,
-the interval tables and `eval.csv`: every `eval_every` updates (500) the
+the interval tables and `eval.csv`: every `eval_every` updates (1000) the
 policy plays `eval_games` fixed games (8,010, cycling over the trained deck /
 stake combos: each deck 534 times at Gold) taking its most likely action and
 card picks, to the ante-8 win or the loss (W&B `eval/greedy_win`,
