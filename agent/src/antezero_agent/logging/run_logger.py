@@ -23,8 +23,8 @@ def _deck(d):
 
 
 def _drop_rows_after(path, update):
-    """Rewrite log.csv without its rows past `update`, and without a last row that a kill cut short (no line end,
-    or not a full row). Nothing to drop: the file is left as it is."""
+    """Rewrite a csv (log.csv, eval.csv) without its rows past `update`, and without a last row that a kill cut short
+    (no line end, or not a full row). Nothing to drop: the file is left as it is."""
     text = open(path, newline="").read()
     rows = list(csv.reader(text.splitlines()))
     i = rows[0].index("update")
@@ -42,7 +42,7 @@ def _drop_rows_after(path, update):
         with open(tmp, "w", newline="") as f:
             csv.writer(f).writerows(keep)
         os.replace(tmp, path)
-        print(f"log.csv: dropped {len(rows) - len(keep)} rows past update {update} or cut short (logged after the "
+        print(f"{path.name}: dropped {len(rows) - len(keep)} rows past update {update} or cut short (logged after the "
               f"last checkpoint)", flush=True)
 
 
@@ -61,6 +61,10 @@ class RunLogger:
         if not self.new:
             self.cols = open(run_dir / "log.csv").readline().strip().split(",")
             _drop_rows_after(run_dir / "log.csv", update)
+            if (run_dir / "eval.csv").exists():
+                _drop_rows_after(run_dir / "eval.csv", update)
+        else:
+            (run_dir / "eval.csv").unlink(missing_ok=True)
         self.logf = open(run_dir / "log.csv", "w" if self.new else "a", newline="")
         self.log = csv.writer(self.logf)
         self.wb = None

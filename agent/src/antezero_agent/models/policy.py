@@ -452,7 +452,7 @@ class Policy(nn.Module):
                 rec.append(HS.pack_allow(allow))
             lp_all = F.log_softmax(lg.masked_fill(~allow, -1e9), -1)
             probs = lp_all.exp()
-            c = probs.argmax(1) if greedy else torch.multinomial(probs, 1, True).squeeze(1)
+            c = lp_all.argmax(1) if greedy else torch.multinomial(probs, 1, True).squeeze(1)
             live = ~done
             n_live = n_live + live.float()
             lp_sum = lp_sum + lp_all.gather(1, c[:, None]).squeeze(1) * live

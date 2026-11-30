@@ -1,9 +1,9 @@
-"""Greedy evaluation: the policy plays a fixed set of games taking its most likely action and card picks. The games
-are the same at every evaluation, so its curve moves only with the policy.
+"""Greedy evaluation: the policy plays a fixed set of games taking its most likely action and card picks, so its curve
+moves only with the policy (while the trained combos stay the same: a curriculum's unlocks change the set).
 
 Game k plays the k-th of the combos the run trains on (cycling over Combos.played) from seed 900,000,000 + k, to the
-ante-8 win or the loss. With the 15 decks at Gold stake and 8,010 games, these are the games of TODO.md's greedy
-numbers."""
+ante-8 win (final ante 9) or the loss. With the 15 decks at Gold stake and 8,010 games, these are the games of
+TODO.md's greedy numbers."""
 import time
 
 import numpy as np
@@ -42,6 +42,11 @@ class GreedyEval:
         left, queue, timeouts, illegal = G, 2 * E, 0, 0
         net.model.eval()
         while left:
+            ok = np.isfinite(env.obs_buffer).all(1) & np.isfinite(o["selection"]).all(1)
+            if not ok.all():
+                raise RuntimeError(f"non-finite observation features in the greedy evaluation: games "
+                                   f"{cur[~ok][:8].tolist()} (game k: seed {SEED0} + k, combo {combos} [k % "
+                                   f"{len(combos)}])")
             x, mask, spec_t, hctx_t, hctx_np = policy_inputs(self.obs, o, info, self.dev)
             a, _, _, pk, _, _ = net.model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=net.pick_roll,
                                               greedy=True)

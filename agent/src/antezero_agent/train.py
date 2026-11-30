@@ -52,7 +52,7 @@ def main(argv=None):
     collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
     first = collector.reset(state)
     if cfg.compile:
-        net.probe(first, collector.amp, algo.opt)
+        net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
     algo.setup(first[0].shape[1], env.n_actions, collector.amp)
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
@@ -68,12 +68,12 @@ def main(argv=None):
         state.advance(cfg.num_steps * cfg.num_envs, roll)
         metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
-        if evaluator and state.update % cfg.eval_every == 0:
-            log.eval(state, evaluator.run(net, plan.combos.played(), collector.amp))
         last = run.should_stop() or state.steps >= cfg.total_steps
         if run.save_due(state.update, last):
             run.save(state, net, algo, env, plan, tally)
             log.tables(state)
+        if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
+            log.eval(state, evaluator.run(net, plan.combos.played(), collector.amp))
     log.finish(stopped=run.stopped)
     run.finish(net)
 

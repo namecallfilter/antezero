@@ -1,12 +1,15 @@
-"""Greedy evaluation (evaluation.py): the most likely action and picks, the same games played the same way each
-time, and training unchanged by it."""
+"""Greedy evaluation (evaluation.py): the most likely action and picks, the intended games, the same result each
+time, training unchanged by it, and eval.csv across resumes, new runs and stops."""
 import csv
 
+import numpy as np
+import pytest
 import torch
 
 from antezero_agent import models
 from antezero_agent.algorithms.collector import obs_tensor, policy_inputs
-from antezero_agent.config import parse
+from antezero_agent.config import as_dict, parse
+from antezero_agent.env import BalatroVecEnv, env_kwargs
 from antezero_agent.evaluation import GreedyEval
 from antezero_agent.train import main
 from test_rl_train import TINY
@@ -14,29 +17,65 @@ from test_rl_train import TINY
 CPU = torch.device("cpu")
 
 
-def test_greedy_play_takes_the_most_likely_action_and_picks():
-    cfg = parse([*TINY, "embed_from=", "eval_games=4", "num_envs=4"])
-    ev = GreedyEval(cfg, CPU)
-    model = models.build(cfg, ev.env.groups, CPU).model.eval()
-    o, info = ev.env.reset(seeds=torch.arange(4).numpy())
-    x, mask, spec_t, hctx_t, hctx_np = policy_inputs(obs_tensor(ev.env, CPU), o, info, CPU)
-    a, _, _, pk, _, _ = model.act(x, mask, spec_t, hctx_t, hctx_np, greedy=True)
-    a2, _, _, pk2, _, _ = model.act(x, mask, spec_t, hctx_t, hctx_np, greedy=True)
-    with torch.no_grad():
-        out = model(x, extra=True)
-        lp_a, _ = model.action_dist(out[0], out[3], mask)
-    assert torch.equal(a, lp_a.argmax(1)) and torch.equal(a, a2) and torch.equal(pk, pk2)
+def rows(path):
+    return list(csv.DictReader(open(path)))
 
 
-def test_the_evaluation_plays_the_same_games_the_same_way():
-    cfg = parse([*TINY, "embed_from=", "eval_games=6", "num_envs=4"])   # (more games than envs)
+def tiny(*args):
+    cfg = parse([*TINY, "embed_from=", *args])
     ev = GreedyEval(cfg, CPU)
-    net = models.build(cfg, ev.env.groups, CPU)
+    return cfg, ev, models.build(cfg, ev.env.groups, CPU)
+
+
+def test_greedy_play_takes_the_most_likely_action_and_each_most_likely_pick(monkeypatch):
+    cfg, ev, net = tiny("eval_games=8", "num_envs=8")
+    model, env, obs = net.model.eval(), ev.env, ev.obs
+    o, info = env.reset(seeds=np.arange(8))
+    picks = 0
+    for _ in range(12):
+        inputs = policy_inputs(obs, o, info, CPU)
+        a, _, _, pk, _, _ = model.act(*inputs, greedy=True)
+        with monkeypatch.context() as m:   # the sampling path with every draw replaced by the most likely item
+            m.setattr(torch, "multinomial", lambda p, n, replacement=False: p.argmax(-1, keepdim=True))
+            a_ref, _, _, pk_ref, _, _ = model.act(*inputs)
+        assert torch.equal(a, a_ref) and torch.equal(pk, pk_ref)
+        picks += int((pk >= 0).sum())
+        o, _, _, _, info = env.step(a.numpy(), np.ascontiguousarray(pk.numpy(), dtype=np.int32))
+    assert picks > 0
+
+
+def test_the_evaluation_plays_game_k_on_combo_k_from_seed_k():
+    cfg, ev, net = tiny("eval_games=5", "num_envs=4")   # (more games than envs: the hand-off to the next game)
     combos = [("b_red", 8), ("b_blue", 8)]
-    first, second = ev.run(net, combos, False), ev.run(net, combos, False)
-    del first["seconds"], second["seconds"]
-    assert first == second
-    assert first["games"] == 6 and [n for n, _, _ in first["combos"].values()] == [3, 3]
+    one = BalatroVecEnv(1, threads=2, **env_kwargs({**as_dict(cfg), "endless_ante": 8}))
+    obs, ref = obs_tensor(one, CPU), []
+    for k in range(5):   # each game alone
+        one.set_deck(0, *combos[k % 2])
+        o, info = one.reset(seeds=[900_000_000 + k])   # (TODO.md's greedy games)
+        while True:
+            a, _, _, pk, _, _ = net.model.act(*policy_inputs(obs, o, info, CPU), greedy=True)
+            o, _, term, trunc, info = one.step(a.numpy(), np.ascontiguousarray(pk.numpy(), dtype=np.int32))
+            if term[0] or trunc[0]:
+                ref.append((bool(info["won"][0]), int(info["ante"][0]), int(info["steps"][0])))
+                break
+    res = ev.run(net, combos, False)
+    assert res["steps_per_game"] == np.mean([s for _, _, s in ref]) and res["wins"] == sum(w for w, _, _ in ref)
+    assert res["combos"] == {c: (len(g), sum(w for w, _, _ in g), np.mean([a for _, a, _ in g]))
+                             for c, g in ((c, ref[j::2]) for j, c in enumerate(combos))}
+    assert ev.run(net, combos, False)["steps_per_game"] == res["steps_per_game"]   # and the same the next time
+
+
+def test_a_non_finite_observation_stops_the_evaluation():
+    cfg, ev, net = tiny("eval_games=2", "num_envs=4")
+    reset = ev.env.reset
+
+    def bad_reset(seeds):
+        o, info = reset(seeds=seeds)
+        o["selection"][1, 0] = float("nan")
+        return o, info
+    ev.env.reset = bad_reset
+    with pytest.raises(RuntimeError, match="non-finite observation features in the greedy evaluation: games \\[1\\]"):
+        ev.run(net, [("b_red", 8)], False)
 
 
 def test_training_is_the_same_with_the_evaluation_on(tmp_path):
@@ -46,7 +85,34 @@ def test_training_is_the_same_with_the_evaluation_on(tmp_path):
     off, on = (torch.load(tmp_path / n / "ckpt.pt", weights_only=False) for n in ("off", "on"))
     assert all(torch.equal(off["model"][k], on["model"][k]) for k in off["model"])
     assert off["state"] == on["state"] and off["combos"] == on["combos"]
-    rows = list(csv.DictReader(open(tmp_path / "on" / "eval.csv")))
-    assert [(r["update"], r["deck"], r["stake"]) for r in rows] == [
+    assert [(r["update"], r["deck"], r["stake"]) for r in rows(tmp_path / "on" / "eval.csv")] == [
         (u, d, "8") for u in ("1", "2") for d in ("b_red", "b_blue", "b_yellow", "b_green")]
     assert not (tmp_path / "off" / "eval.csv").exists()
+
+
+def test_eval_csv_follows_the_checkpoint_and_starts_over_with_a_new_run(tmp_path):
+    args = [f"out_dir={tmp_path}", "name=r", *TINY, "eval_every=1", "eval_games=2"]
+    main([*args, f"total_steps={2 * 8 * 16}"])
+    path = tmp_path / "r" / "eval.csv"
+    path.write_text(path.read_text() + "3,384,b_red,8,1,0,1.000\n")   # an evaluation after the last checkpoint
+    main([*args, f"total_steps={3 * 8 * 16}"])   # resumes at update 2
+    assert [r["update"] for r in rows(path)] == ["1", "1", "2", "2", "3", "3"]
+    main([*args, "resume=0", f"total_steps={8 * 16}"])
+    assert [r["update"] for r in rows(path)] == ["1", "1"]
+
+
+def test_a_stop_saves_without_evaluating(tmp_path):
+    run = tmp_path / "s"
+    run.mkdir()
+    (run / "STOP").touch()
+    with pytest.raises(SystemExit):
+        main([f"out_dir={tmp_path}", "name=s", *TINY, "eval_every=1", "eval_games=2", f"total_steps={10 * 8 * 16}"])
+    assert (run / "ckpt.pt").exists() and not (run / "eval.csv").exists()
+
+
+def test_a_fixed_deck_run_evaluates_the_configured_combo_after_a_resume(tmp_path):
+    args = [f"out_dir={tmp_path}", "name=f", *TINY, "all_stakes=0", "stake_only=0", "eval_every=1", "eval_games=1"]
+    main([*args, "deck=b_red", "stake=8", f"total_steps={2 * 8 * 16}"])
+    main([*args, "deck=b_blue", "stake=1", f"total_steps={3 * 8 * 16}"])
+    assert [(r["deck"], r["stake"]) for r in rows(tmp_path / "f" / "eval.csv")] == [
+        ("b_red", "8"), ("b_red", "8"), ("b_blue", "1")]

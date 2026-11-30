@@ -121,7 +121,8 @@ class Logger:
         self.out.eval_table(state.update, state.steps, res)
         self.last_time += res["seconds"]
         print(f"eval at update {state.update}: greedy win {res['wins'] / res['games']:.2%} of {res['games']:,} games, "
-              f"ante {res['ante']:.2f}, {res['timeouts']} timeouts, {res['illegal']} refused actions, "
+              f"ante {res['ante']:.2f}, {res['steps_per_game']:.0f} steps/game, {res['timeouts']} timeouts, "
+              f"{res['illegal']} refused actions, "
               f"{res['seconds']:.0f} s", flush=True)
 
     def tables(self, state):

@@ -84,7 +84,7 @@ class Combos:
                 "combo_wins": list(self.wins.items()), "combo_recent": [(k, list(v)) for k, v in self.recent.items()]}
 
     def load(self, st):
-        if not (self.cfg.all_stakes or self.cfg.all_white):
+        if self.cfg.curriculum:
             self.unlocked = set(map(tuple, st["unlocked"]))
         self.passed = set(map(tuple, st["passed"]))
         self.games = {tuple(k): v for k, v in st["combo_games"]}
