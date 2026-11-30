@@ -898,7 +898,7 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	let metrics: Vec<f32> = infos.iter().flat_map(|s| s.deck_metrics).collect();
 	d.set_item(
 		"deck_metrics",
-		PyArray1::from_vec(py, metrics).reshape([infos.len(), 4])?,
+		PyArray1::from_vec(py, metrics).reshape([infos.len(), 5])?,
 	)?;
 	Ok(d)
 }

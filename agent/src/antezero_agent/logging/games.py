@@ -8,20 +8,32 @@ import numpy as np
 from ..env import BalatroEnv, env_kwargs
 
 
-DECK_METRICS = ("deck_rank_ent", "deck_suit_ent", "deck_idol_ent", "deck_unreachable")
+DECK_METRICS = ("deck_rank_ent", "deck_suit_ent", "deck_idol_ent", "deck_unreachable", "deck_cards")
+FRESH_KEYS = ("return", "ante", "win", "blinds", "game_steps", "win_log10", "win_endless", "money", "best_hand",
+              "deck_bits", *DECK_METRICS)
+START_KEYS = ("win", "blinds", "ante", "ante_gain", "return", "deck_bits", *DECK_METRICS)
+
+
+def _mean(vals):
+    """The mean of the values that are not NaN (NaN if none)."""
+    v = np.asarray(vals, dtype=float)
+    v = v[~np.isnan(v)]
+    return float(v.mean()) if v.size else float("nan")
 
 
 class GameStats:
-    """Per-env totals of the game in progress, and the last 2000 finished games.
+    """Per-env totals of the game in progress, and the last 2000 finished games of each kind: new runs (`recent`) and
+    start-pool games (`recent_starts`, logged as start_*). start_share is the pool's share of the last 2000 finished
+    games; start_* is NaN once none of them started from the pool (the pool share annealed to 0).
 
     Deck fixing, per game: deck_bits, the bits of card entropy the deck fell below its starting deck (reward_deckfix
-    pays for them), and the deck's rank / suit / card ("idol") entropy and unreachable cards at the game's last
-    round start (NaN for a game that reached none)."""
+    pays for them), and the deck's rank / suit / card ("idol") entropy, unreachable cards and size (deck_cards) at
+    the game's last round start (NaN for a game that reached none)."""
 
     def __init__(self, E):
         self.ret, self.blinds, self.money, self.best, self.deck_bits = (np.zeros(E) for _ in range(5))
         self.deck = np.full((E, len(DECK_METRICS)), np.nan)
-        self.recent, self.recent_starts = deque(maxlen=2000), deque(maxlen=2000)
+        self.recent, self.recent_starts, self.from_pool = (deque(maxlen=2000) for _ in range(3))
         self.best_score = 0.0
 
     def step(self, r, info):
@@ -36,6 +48,7 @@ class GameStats:
 
     def game_over(self, i, info, start_ante, endless_ante):
         won, ante, score = bool(info["won"][i]), int(info["ante"][i]), float(info["score"][i])
+        self.from_pool.append(start_ante is not None)
         if start_ante is not None:
             self.recent_starts.append({"win": won, "blinds": self.blinds[i], "ante": ante,
                                        "ante_gain": ante - start_ante, "return": self.ret[i],
@@ -55,15 +68,11 @@ class GameStats:
         return {k: float(v) for k, v in zip(DECK_METRICS, self.deck[i])}
 
     def row(self):
-        def means(q, prefix=""):
-            keys = q[0].keys() if q else ()
-            return {prefix + k: float(np.nanmean([g[k] for g in q])) if any(not np.isnan(g[k]) for g in q) else np.nan
-                    for k in keys}
-        out = means(self.recent)
-        if self.recent_starts:
-            n = len(self.recent_starts)
-            out["start_share"] = n / (n + len(self.recent))
-            out.update(means(self.recent_starts, "start_"))
+        """Every key on every row (NaN without games): log.csv takes its columns from the first row."""
+        out = {k: _mean([g[k] for g in self.recent]) for k in FRESH_KEYS}
+        out["start_share"] = _mean(self.from_pool)
+        starts = self.recent_starts if any(self.from_pool) else ()
+        out.update({"start_" + k: _mean([g[k] for g in starts]) for k in START_KEYS})
         return out
 
 

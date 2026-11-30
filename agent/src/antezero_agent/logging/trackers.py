@@ -1,5 +1,7 @@
-"""Counters of what the policy does: jokers owned and won with, hands played, consumables, plays, completion."""
+"""Counters of what the policy does: jokers owned and won with, hands played, consumables, plays, actions,
+completion."""
 import csv
+import re
 
 import numpy as np
 
@@ -46,6 +48,10 @@ class JokerTracker:
                 st[3] += ante
                 if c in end:
                     st[1 if won else 2] += 1
+        self.forget(i)
+
+    def forget(self, i):
+        """Env i's game ended uncounted."""
         self.held[i] = False
 
     def blinds_beaten(self, n):
@@ -143,11 +149,12 @@ class ConsTracker:
         self.counts = {}
         self.pending = []
 
-    def before(self, o, a):
+    def before(self, o, a, counted):
+        """counted: the envs whose actions count."""
         self.pending = []
         for ev, (first, n, grp) in self.kinds.items():
             k = a - first
-            hit = np.nonzero((k >= 0) & (k < n))[0]
+            hit = np.nonzero((k >= 0) & (k < n) & counted)[0]
             if len(hit):
                 self.pending.append((ev, hit, o[grp][hit, k[hit], 1].astype(int)))
 
@@ -161,6 +168,27 @@ class ConsTracker:
     def flush(self):
         c, self.counts = self.counts, {}
         return c
+
+
+class ActionShares:
+    """Per update: the share of rollout steps that took each kind of action (act/play, act/buy, act/joker_right...;
+    every declared-hand play is act/play)."""
+
+    def __init__(self, actions):
+        kinds = ["PLAY" if a.startswith("PLAY") else re.sub(r"_\d+$", "", a) for a in actions]
+        self.names = sorted(set(kinds))
+        self.kind = np.array([self.names.index(k) for k in kinds])
+        self.reset()
+
+    def reset(self):
+        self.counts = np.zeros(len(self.names), np.int64)
+
+    def add(self, a):
+        self.counts += np.bincount(self.kind[a], minlength=len(self.names))
+
+    def wandb(self):
+        n = max(1, int(self.counts.sum()))
+        return {f"act/{nm.lower()}": int(c) / n for nm, c in zip(self.names, self.counts)}
 
 
 class PlayStats:

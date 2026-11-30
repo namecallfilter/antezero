@@ -361,9 +361,9 @@ pub struct BalStepInfo {
 	/// A round started this step (its first hand was drawn), and
 	/// `deck_metrics` holds the deck at that point.
 	pub round_start: u8,
-	/// At a round start, the deck's rank, suit and card entropy and its
-	/// unreachable cards ([`DeckMetrics`]); 0 on any other step.
-	pub deck_metrics: [f32; 4],
+	/// At a round start, the deck's rank, suit and card entropy, its
+	/// unreachable cards and its size ([`DeckMetrics`]); 0 on any other step.
+	pub deck_metrics: [f32; 5],
 }
 
 /// One environment: a game, and the rewards and the episode around it.
@@ -643,6 +643,7 @@ impl BalEnv {
 			num::feat(m.suit_entropy),
 			num::feat(m.idol_entropy),
 			num::feat(m.unreachable),
+			num::feat(num::float(m.cards)),
 		];
 		if m.idol_entropy < self.deck_ent_min - 1e-9 {
 			let drop = num::feat(self.deck_ent_min - m.idol_entropy);

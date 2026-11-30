@@ -1,6 +1,7 @@
 """PPO update: running out of GPU memory halves the microbatch and redoes the minibatch, with the same result."""
 
 import copy
+import math
 from types import SimpleNamespace
 
 import torch
@@ -63,7 +64,23 @@ def test_out_of_memory_halves_the_microbatch_and_gives_the_same_update():
     assert oom.ooms == 2 and t_oom.cfg.microbatch_size == 4   # 16 -> 8 -> 4, then it stays at 4
     for p, q in zip(ref.parameters(), oom.parameters()):
         assert torch.allclose(p, q, atol=1e-6)
-    assert all(abs(a - b) < 1e-6 for a, b in zip(s_ref, s_oom))
+    assert all(abs(s_ref[k] - s_oom[k]) < 1e-6 for k in ("pg", "vl", "ent", "kl", "kl_last", "clip_frac", "ev"))
+
+
+def test_the_gradient_split_measures_without_changing_the_update():
+    base = Tiny()
+    plain, split = copy.deepcopy(base), copy.deepcopy(base)
+    t_plain, t_split = trainer(plain, 4), trainer(split, 4)
+    x = torch.randn(4, OBS, generator=torch.Generator().manual_seed(2))
+    torch.manual_seed(0)
+    s_plain = t_plain.optimize(x, 0.01)
+    torch.manual_seed(0)
+    s_split = t_split.optimize(x, 0.01, split=True)
+    for p, q in zip(plain.parameters(), split.parameters()):
+        assert torch.equal(p, q)
+    assert all(math.isnan(s_plain[k]) for k in ("grad_pg", "grad_v", "grad_cos"))
+    assert s_split["grad_pg"] > 0 and s_split["grad_v"] > 0 and -1 <= s_split["grad_cos"] <= 1
+    assert 0 <= s_split["clip_frac"] <= 1 and s_split["kl_last"] >= 0
 
 
 def test_at_microbatch_512_the_buffer_moves_to_the_cpu_first():

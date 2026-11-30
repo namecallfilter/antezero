@@ -16,6 +16,8 @@ from .optim import build_optimizer
 from .rollout import RolloutBuffer
 from .schedules import compute_lr, update_ent_controller, update_kl_controller
 
+GRAD_SPLIT_EVERY = 10   # updates between measurements of the policy / value gradient split (two extra passes each)
+
 
 class PPO:
     def __init__(self, cfg, net, dev, opt=None):
@@ -59,21 +61,27 @@ class PPO:
     def update(self, last_x, state):
         """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
         ent_coef = self.state["ent_ctl"]["coef"]   # the coefficient this update uses
-        pg, vl, ent, kl = self.optimize(last_x, ent_coef)
-        update_kl_controller(self.cfg, state.update, kl, self.state["kl_ctl"])
-        update_ent_controller(self.cfg, state.update, ent, self.state["ent_ctl"])
-        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"],
-                "ent_coef": ent_coef}
+        m = self.optimize(last_x, ent_coef, split=state.update % GRAD_SPLIT_EVERY == 1)
+        update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
+        update_ent_controller(self.cfg, state.update, m["ent"], self.state["ent_ctl"])
+        return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
 
-    def optimize(self, last_x, ent_coef):
-        """One PPO update on the full buffer. Returns the mean (policy loss, value loss, entropy, approx KL)."""
+    def optimize(self, last_x, ent_coef, split=False):
+        """One PPO update on the full buffer. Returns the means over its minibatches of the policy loss (pg), value
+        loss (vl), entropy (ent), approx KL before each step (kl, the KL controller's input) and share of clipped
+        ratios (clip_frac), and:
+        - kl_last: the approx KL before the last step, how far the update moved the policy;
+        - grad_norm: the mean gradient norm before clipping (max_grad_norm);
+        - ev: the explained variance of the returns by the rollout's values;
+        - grad_pg / grad_v / grad_cos: with `split`, the gradient norms of the policy part (with the entropy bonus)
+          and the value part of one microbatch's loss after the update, and their cosine; NaN without."""
         c = self.cfg
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
             _, last_v = self.model(last_x)
         b = self.buffer.gae(last_v.float(), c.gamma, c.gae_lambda)
         n = self.buffer.T * self.buffer.E
         self.model.train()
-        stats = []
+        stats, norms = [], []
         for _ in range(c.epochs):
             perm = torch.randperm(n, device=self.dev)
             for i in range(0, n, c.minibatch_size):
@@ -96,10 +104,15 @@ class PPO:
                         torch.cuda.empty_cache()
                     self.out_of_memory(cs)
                     b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
-                nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm)
+                norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
                 stats.append(acc)
-        return torch.stack(stats).mean(0).cpu().tolist() if stats else [float("nan")] * 4
+        pg, vl, ent, kl, clip_frac = torch.stack(stats).mean(0).cpu().tolist()
+        nan = float("nan")
+        split_m = self._grad_split(b, perm[:c.microbatch_size or c.minibatch_size], ent_coef) if split else {
+            "grad_pg": nan, "grad_v": nan, "grad_cos": nan}
+        return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(stats[-1][3]), "clip_frac": clip_frac,
+                "grad_norm": float(torch.stack(norms).mean()), "ev": float(1 - b.adv.var() / b.ret.var()), **split_m}
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:
@@ -120,30 +133,52 @@ class PPO:
             torch.cuda.empty_cache()
         print(f"out of GPU memory at microbatch {cs}: rollout buffer moved to the CPU", flush=True)
 
+    def _losses(self, b, j, a_, nb):
+        """Rows j of the batch b (a_: their normalised advantages): the policy loss, value loss and entropy, each
+        summed over the rows / nb, and the rows' log-prob change since the rollout."""
+        c = self.cfg
+        if self.buf_dev.type == self.dev.type:
+            xb = b.x[j]
+        elif self.pgather is not None:
+            xb = self.pgather(b.x, j)
+        else:
+            xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
+        lp, v, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
+                                                     b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
+        d = lp - b.logp[j]
+        ratio = d.exp()
+        pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
+        vl = 0.5 * ((v - b.ret[j]) ** 2).sum() / nb
+        return pg, vl, ent_sum / nb, d
+
     def _minibatch(self, jb, a_mb, b, ent_coef):
         """Gradients of one minibatch (rows jb of the batch b), accumulated over microbatches; returns the summed
-        (pg, vl, ent, kl)."""
+        (pg, vl, ent, kl, clipped share)."""
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
-        acc = torch.zeros(4, device=self.dev)
+        acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
-            j, a_ = jb[c0:c0 + cs], a_mb[c0:c0 + cs]
-            if self.buf_dev.type == self.dev.type:
-                xb = b.x[j]
-            elif self.pgather is not None:
-                xb = self.pgather(b.x, j)
-            else:
-                xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
-            lp, v, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
-                                                         b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
-            ent = ent_sum / nb
-            ratio = (lp - b.logp[j]).exp()
-            pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
-            vl = 0.5 * ((v - b.ret[j]) ** 2).sum() / nb
+            pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
             loss = pg + c.vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
-                kl = ((ratio - 1) - (lp - b.logp[j])).sum() / nb
-                acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl])
+                kl = (d.exp() - 1 - d).sum() / nb
+                clipped = ((d.exp() - 1).abs() > c.clip).float().sum() / nb
+                acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
         return acc
+
+    def _grad_split(self, b, j, ent_coef):
+        """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss, and their
+        cosine. Each part has its own forward and backward, since a compiled graph's backward runs once."""
+        a_ = b.adv[j]
+        a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
+        ps, gs = list(self.model.parameters()), []
+        for value in (False, True):
+            self.opt.zero_grad()
+            pg, vl, ent, _ = self._losses(b, j, a_, len(j))
+            (self.cfg.vf_coef * vl if value else pg - ent_coef * ent).backward()
+            gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
+        self.opt.zero_grad()
+        n_pg, n_v = gs[0].norm(), gs[1].norm()
+        return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v + 1e-12))}

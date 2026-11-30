@@ -31,6 +31,10 @@ class Curriculum:
     def set_update(self, update):
         self.starts.set_update(update)
 
+    def fresh(self):
+        """Which envs play a new run (not a start-pool game)."""
+        return self.starts.cur < 0
+
     def game_over(self, i, won, ante):
         """Env i's game ended: pick its next one. Returns the ante its game started at from the pool (None: a new
         run)."""

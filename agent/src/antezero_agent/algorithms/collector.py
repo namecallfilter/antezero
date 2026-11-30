@@ -70,19 +70,23 @@ class Collector:
         x, mask, spec_t, hctx_t, hctx_np = self.inputs
         o = self.o
         model.eval()
-        roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0}
+        roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
+                "timeouts": 0}
         for t in range(cfg.num_steps):
             a, lp, v, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=self.amp, pick_fn=self.net.pick_roll)
             buffer.store_step(t, x, mask, a, lp, v, pk, sp, pm)
             apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
             a_np, pk_np = apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32)
             records.step(a_np, pk_np)
-            tr.before_step(o, a_np)
+            fresh = plan.fresh()
+            tr.before_step(o, a_np, fresh)
             o, r, term, trunc, info = env.step(a_np, pk_np)
             done = term | trunc
             ok = ~info["illegal"].astype(bool)
-            tr.after_step(r, info, ok)
+            tr.after_step(r, info, ok, fresh)
             roll["illegal"] += int((~ok).sum())
+            roll["post_win"] += int((info["ante"] > 8).sum())
+            roll["timeouts"] += int(trunc.sum())
             roll["dead_ends"] += int(info["dead_end"].sum())
             roll["softlocks_avoided"] += int(info["softlocks_avoided"].sum())
             roll["blinds"] += int(np.maximum(0, info["round"] - self.prev_round).sum())
