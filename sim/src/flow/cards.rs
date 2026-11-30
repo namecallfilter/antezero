@@ -12,21 +12,39 @@ use crate::run::{History, Run};
 use crate::{card, num, round};
 
 /// `CardArea:shuffle(seed)`: sort by `sort_id`, then Fisher–Yates.
-pub(crate) fn shuffle_area<C: CardLike + Clone>(
-	cards: &mut Vec<C>, rng: &mut PseudoRandom, key: &Key,
-) {
-	// Fisher–Yates draws depend only on the length, so sorting and shuffling
-	// `id << 32 | position` keys gives the same order, and each card then
-	// moves once.
+pub(crate) fn shuffle_area<C: CardLike>(cards: &mut [C], rng: &mut PseudoRandom, key: &Key) {
+	// Fisher–Yates draws depend only on the length, so the order is worked
+	// out on `id << 32 | position` keys and then applied to the cards.
+	let slot = |i: usize| u64::from(num::index32(i));
 	let mut order: Vec<u64> = cards
 		.iter()
 		.enumerate()
-		.map(|(i, c)| u64::from(c.core().id) << 32 | u64::from(num::index32(i)))
+		.map(|(i, c)| u64::from(c.core().id) << 32 | slot(i))
 		.collect();
 	order.sort_unstable();
+	// Repeated ids (a game resumed from a save restarts its id counter) keep
+	// the tie order of sorting the cards themselves.
+	if order.windows(2).any(|w| w[0] >> 32 == w[1] >> 32) {
+		cards.sort_unstable_by_key(|c| c.core().id);
+		shuffle(cards, rng.seed_for(key));
+		return;
+	}
 	shuffle(&mut order, rng.seed_for(key));
-	let position = |k: u64| num::index(u32::try_from(k & 0xffff_ffff).expect("masked to 32 bits"));
-	*cards = order.iter().map(|&k| cards[position(k)].clone()).collect();
+	// Slot `i` takes the card at `order[i]`'s position: walk each cycle of
+	// that permutation, marking slots done as they fill.
+	for start in 0..order.len() {
+		let mut at = start;
+		loop {
+			let from =
+				num::index(u32::try_from(order[at] & 0xffff_ffff).expect("masked to 32 bits"));
+			order[at] = slot(at);
+			if from == start {
+				break;
+			}
+			cards.swap(at, from);
+			at = from;
+		}
+	}
 }
 
 #[inline]
@@ -250,5 +268,39 @@ pub(crate) fn refresh_playing_debuffs(areas: &mut Areas, blind: &Blind) {
 	let debuff = CardDebuff::new(blind, &areas.jokers);
 	for c in areas.playing_cards_mut() {
 		debuff.apply(c);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::data::{Rank, Suit};
+
+	#[test]
+	fn shuffling_matches_sorting_the_cards_by_id_then_fisher_yates() {
+		let key = Key::from("nr1");
+		// Unique ids, and ids repeated as in a game resumed from a save.
+		for repeat in [1, 3] {
+			for len in [0, 1, 2, 21, 52, 130] {
+				let cards: Vec<PlayingCard> = (0..len)
+					.map(|i| {
+						let id = u32::try_from(i * 37 % len.max(1) / repeat).expect("small");
+						PlayingCard::new(id, Suit::ALL[i % 4], Rank::ALL[i % 13])
+					})
+					.collect();
+				let (mut rng_want, mut rng_got) =
+					(PseudoRandom::new("SHUF"), PseudoRandom::new("SHUF"));
+				let mut want = cards.clone();
+				want.sort_unstable_by_key(|c| c.core.id);
+				shuffle(&mut want, rng_want.seed_for(&key));
+				let mut got = cards;
+				shuffle_area(&mut got, &mut rng_got, &key);
+				assert_eq!(got, want, "{len} cards, ids repeated {repeat}x");
+				assert_eq!(
+					rng_got.seed_for(&key).to_bits(),
+					rng_want.seed_for(&key).to_bits()
+				);
+			}
+		}
 	}
 }

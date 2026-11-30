@@ -123,20 +123,21 @@ impl Hand {
 
 	/// `G.hand:sort()`.
 	pub(crate) fn sort(&mut self) {
+		if self.cards.len() < 2 {
+			return;
+		}
 		let order = self.order;
-		// A stable insertion sort on each card's key, worked out once: a drawn
-		// card joins a sorted hand, so this is a single pass.
-		let mut keys: Vec<f64> = self.cards.iter().map(|c| c.nominal(order)).collect();
-		for i in 1..keys.len() {
-			let key = keys[i];
-			let at = keys[..i]
-				.iter()
-				.rposition(|k| k.total_cmp(&key).is_ge())
-				.map_or(0, |p| p + 1);
-			if at < i {
-				keys[at..=i].rotate_right(1);
-				self.cards[at..=i].rotate_right(1);
-			}
+		let keys: Vec<f64> = self.cards.iter().map(|c| c.nominal(order)).collect();
+		// A card drawn into a sorted hand only needs inserting; anything else
+		// (a new sort order, a card that changed rank or suit) is sorted in full.
+		if let Some((&last, held)) = keys.split_last()
+			&& held.is_sorted_by(|a, b| a.total_cmp(b).is_ge())
+		{
+			let at = held.partition_point(|k| k.total_cmp(&last).is_ge());
+			self.cards[at..].rotate_right(1);
+		} else {
+			self.cards
+				.sort_by(|a, b| b.nominal(order).total_cmp(&a.nominal(order)));
 		}
 	}
 
@@ -662,4 +663,52 @@ pub(crate) fn pick_card<C: CardLike>(
 	}
 	candidates.sort_by_key(|&i| cards[i].core().id);
 	Some(candidates[rng.element_str(key, candidates.len())])
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::data::{Rank, Suit};
+
+	fn sorted(mut cards: Vec<PlayingCard>, order: HandSort) -> Vec<PlayingCard> {
+		cards.sort_by(|a, b| b.nominal(order).total_cmp(&a.nominal(order)));
+		cards
+	}
+
+	#[test]
+	fn hand_sort_is_stable_and_highest_first() {
+		for order in [HandSort::Rank, HandSort::Suit] {
+			for len in [0, 1, 2, 8, 52] {
+				// Cards `i` and `i + 7` have the same key; `perma_bonus` tells
+				// them apart.
+				let cards: Vec<PlayingCard> = (0..len)
+					.map(|i| {
+						let k = i % 7;
+						let mut c = PlayingCard::new(
+							u32::try_from(k).expect("small"),
+							Suit::ALL[k % 4],
+							Rank::ALL[k],
+						);
+						c.perma_bonus = f64::from(u32::try_from(i).expect("small"));
+						c
+					})
+					.collect();
+				let mut drawn_into_sorted = sorted(cards.clone(), order);
+				if len > 1 {
+					let c = drawn_into_sorted.remove(len / 2);
+					drawn_into_sorted.push(c);
+				}
+				for start in [cards, drawn_into_sorted] {
+					let want = sorted(start.clone(), order);
+					let mut hand = Hand {
+						cards: start,
+						limit: Limit::new(8.0),
+						order,
+					};
+					hand.sort();
+					assert_eq!(hand.cards, want, "{len} cards, {order:?}");
+				}
+			}
+		}
+	}
 }
