@@ -2,7 +2,9 @@
 //! dispatch.
 
 use super::kind::{Draw, Event};
-use super::queue::{Blocks, DT, EventQueue, GAMESPEED, QUEUE_ROOM, Queued, Trigger, totals};
+use super::queue::{
+	Blocks, DT, EventQueue, QUEUE_ROOM, Queued, Trigger, Wake, accs, next_acc, speed_factor, totals,
+};
 use crate::areas::Pile;
 use crate::data::HandType;
 use crate::game::{Flow, Game, Hand, HandLevels, State};
@@ -58,43 +60,44 @@ impl Handled {
 	}
 }
 
-/// `Event:handle`: runs the event's `func` if its trigger allows; `time` is
-/// when the event was first handled.
+/// `Event:handle` for the `i`-th queued event: runs its `func` if its
+/// trigger allows; `time` is when the event was first handled.
 #[inline]
-fn handle(g: &mut Game, q: &Queued, time: f64) -> Handled {
+fn handle(g: &mut Game, i: usize, time: f64) -> Handled {
 	let waiting = Handled {
 		status: Status::Pending,
 		time_done: false,
 		changed: false,
 	};
-	match q.trigger {
-		Trigger::Immediate => Handled::ran(run_event(g, q.event)),
+	let Queued { trigger, done, .. } = g.events.queue[i];
+	let run = |g: &mut Game| {
+		let e = g.events.queue[i].event;
+		run_event(g, e)
+	};
+	match trigger {
+		Trigger::Immediate => Handled::ran(run(g)),
 		Trigger::After(d) => {
 			if time + d <= g.events.total {
-				Handled::ran(run_event(g, q.event))
+				Handled::ran(run(g))
 			} else {
 				waiting
 			}
 		}
 		Trigger::Before(d) => Handled {
-			status: if q.done {
-				Status::Done
-			} else {
-				run_event(g, q.event)
-			},
+			status: if done { Status::Done } else { run(g) },
 			time_done: time + d <= g.events.total,
-			changed: !q.done,
+			changed: !done,
 		},
 		Trigger::Ease(d) => {
 			if time + d >= g.events.total {
 				waiting
 			} else {
-				Handled::ran(run_event(g, q.event))
+				Handled::ran(run(g))
 			}
 		}
 		Trigger::Until { start, delay: d } => {
 			if g.events.total - start > d {
-				Handled::ran(run_event(g, q.event))
+				Handled::ran(run(g))
 			} else {
 				Handled {
 					time_done: true,
@@ -104,7 +107,7 @@ fn handle(g: &mut Game, q: &Queued, time: f64) -> Handled {
 		}
 		Trigger::Frames(n) => {
 			if f64::from(g.events.frames) - time >= f64::from(n) {
-				Handled::ran(run_event(g, q.event))
+				Handled::ran(run(g))
 			} else {
 				Handled {
 					time_done: true,
@@ -116,17 +119,41 @@ fn handle(g: &mut Game, q: &Queued, time: f64) -> Handled {
 	}
 }
 
+/// What one pass of the event loop did.
+#[derive(Clone, Copy, Debug)]
+enum Pass {
+	/// Something happened that the next frame can build on.
+	Changed,
+	/// Events only started or ran in place: the next frame does nothing
+	/// unless `TOTAL` has reached the earliest timer by then.
+	Settled { due: f64 },
+	/// Nothing happened: nothing can before `TOTAL` reaches the earliest
+	/// timer.
+	Idle { due: f64 },
+}
+
 /// One frame of `Game:update` after the timers advanced:
-/// `G.E_MANAGER:update`, then the state handlers. Returns whether
-/// anything happened.
-fn pass(g: &mut Game) -> bool {
-	let mut changed = false;
+/// `G.E_MANAGER:update`, then the state handlers.
+fn pass(g: &mut Game) -> Pass {
+	let mut active = false;
+	// Nothing happened that the next frame could build on except timers:
+	// no event left the queue (which can unblock the next one), none polls
+	// on every frame, and none waits before `TOTAL` reaches `due`.
+	let mut settled = true;
+	// The earliest `TOTAL` at which a waiting event can progress.
+	let mut due = f64::INFINITY;
 	let mut blocked = false;
 	let mut seen_unblockable = 0u32;
 	let mut i = 0;
 	while i < g.events.queue.len() {
-		let q = g.events.queue[i];
-		if blocked && q.blockable {
+		let Queued {
+			trigger,
+			blocking,
+			blockable,
+			time: stamp,
+			..
+		} = g.events.queue[i];
+		if blocked && blockable {
 			// Only non-blockable events can still run this frame.
 			if seen_unblockable == g.events.unblockable {
 				break;
@@ -134,14 +161,14 @@ fn pass(g: &mut Game) -> bool {
 			i += 1;
 			continue;
 		}
-		if !q.blockable {
+		if !blockable {
 			seen_unblockable += 1;
 		}
-		let time = if let Some(time) = q.time {
+		let time = if let Some(time) = stamp {
 			time
 		} else {
-			changed = true;
-			let now = if matches!(q.trigger, Trigger::Frames(_)) {
+			active = true;
+			let now = if matches!(trigger, Trigger::Frames(_)) {
 				f64::from(g.events.frames)
 			} else {
 				g.events.total
@@ -149,20 +176,21 @@ fn pass(g: &mut Game) -> bool {
 			g.events.queue[i].time = Some(now);
 			now
 		};
-		let handled = handle(g, &q, time);
-		changed |= handled.changed;
+		let handled = handle(g, i, time);
+		active |= handled.changed;
 		let completed = handled.status != Status::Pending;
 		let time_done = handled.time_done;
-		if q.blocking {
+		if blocking {
 			blocked = true;
 		}
 		if handled.status == Status::DoneAndPaused {
 			if time_done {
 				g.events.queue.remove(i);
-				if !q.blockable {
+				if !blockable {
 					g.events.unblockable -= 1;
 				}
 			}
+			settled = false;
 			break;
 		}
 		if completed && time_done {
@@ -170,27 +198,47 @@ fn pass(g: &mut Game) -> bool {
 			g.rng.trace.log_event(format_args!(
 				"{} {:?} {:?}{}{}",
 				g.events.frames,
-				q.event,
-				q.trigger,
-				if q.blocking { "" } else { " nb" },
-				if q.blockable { "" } else { " nbl" }
+				g.events.queue[i].event,
+				trigger,
+				if blocking { "" } else { " nb" },
+				if blockable { "" } else { " nbl" }
 			));
 			g.events.queue.remove(i);
-			if !q.blockable {
+			if !blockable {
 				g.events.unblockable -= 1;
 				seen_unblockable -= 1;
 			}
-			changed = true;
+			active = true;
+			settled = false;
 		} else {
 			if completed {
 				g.events.queue[i].done = true;
+			} else if handled.changed {
+				// Its function ran and asks to be run again.
+				settled = false;
+			}
+			match trigger.wake(time) {
+				Wake::At(at) => due = due.min(at),
+				Wake::Near(at) => {
+					due = due.min(at);
+					settled = false;
+				}
+				Wake::Polls => settled = false,
 			}
 			i += 1;
 		}
 	}
 	let before = (g.flow.state, g.flow.state_complete, g.events.queue.len());
 	tick_state(g);
-	changed || before != (g.flow.state, g.flow.state_complete, g.events.queue.len())
+	if before != (g.flow.state, g.flow.state_complete, g.events.queue.len()) {
+		Pass::Changed
+	} else if !active {
+		Pass::Idle { due }
+	} else if settled {
+		Pass::Settled { due }
+	} else {
+		Pass::Changed
+	}
 }
 
 /// `G.TIMERS.TOTAL` advance (with the `G.ACC` speed-up of long hands).
@@ -203,11 +251,11 @@ fn advance_time(state: State, rng: &mut PseudoRandom, events: &mut EventQueue) {
 	}
 	events.acc_state = state;
 	if matches!(state, State::HandPlayed | State::NewRound) {
-		events.acc = (events.acc + DT * 0.2 * GAMESPEED).min(16.0);
+		events.acc = next_acc(events.acc);
 	} else {
 		events.acc = 0.0;
 	}
-	let sf = GAMESPEED + (events.acc.abs() - 2.0).max(0.0);
+	let sf = speed_factor(events.acc);
 	if sf != 1.0 {
 		events.on_table = false;
 	}
@@ -219,7 +267,7 @@ fn advance_time(state: State, rng: &mut PseudoRandom, events: &mut EventQueue) {
 /// after `n` frames is `totals()[n]`, so the skip is a table lookup with
 /// bit-identical results.
 fn skip_until(state: State, rng: &mut PseudoRandom, events: &mut EventQueue, due: f64) {
-	if events.on_table && !matches!(state, State::HandPlayed | State::NewRound) {
+	if events.on_table {
 		let t = totals();
 		let cur = num::index(events.frames);
 		if cur < t.len() && events.total == t[cur] {
@@ -231,10 +279,31 @@ fn skip_until(state: State, rng: &mut PseudoRandom, events: &mut EventQueue, due
 			while n < t.len() && t[n] < due {
 				n += 1;
 			}
-			if n < t.len() {
+			// In a speed-up state `G.ACC` grows every frame, but the speed
+			// factor stays exactly 1 while it is at most 2.
+			let acc = if matches!(state, State::HandPlayed | State::NewRound) {
+				let start = if state == events.acc_state {
+					events.acc
+				} else {
+					0.0
+				};
+				let a = accs();
+				// The table is evenly spaced up to rounding: `start`'s index
+				// is `start / step`, give or take one.
+				let m = num::trunc(start / a[1] + 0.5);
+				[m.saturating_sub(1), m, m + 1]
+					.into_iter()
+					.find(|&i| a.get(i) == Some(&start))
+					.and_then(|m| a.get(m + (n - cur)).copied())
+			} else {
+				Some(0.0)
+			};
+			if n < t.len()
+				&& let Some(acc) = acc
+			{
 				events.frames = num::index32(n);
 				events.total = t[n];
-				events.acc = 0.0;
+				events.acc = acc;
 				events.acc_state = state;
 				rng.trace.set_frame(events.frames);
 				return;
@@ -270,18 +339,29 @@ pub(crate) fn begin_action(rng: &mut PseudoRandom, events: &mut EventQueue) {
 /// bug).
 fn run_frames(g: &mut Game, done: impl Fn(&Flow) -> bool) -> bool {
 	let mut guard = 0u32;
+	// After a settled pass: the `TOTAL` before which frames stay idle.
+	let mut quiet_until = None;
 	loop {
 		advance_time(g.flow.state, &mut g.rng, &mut g.events);
-		if !pass(g) && !done(&g.flow) {
-			if g.events.queue.is_empty() {
-				return false;
+		let outcome = match quiet_until.take() {
+			Some(due) if g.events.total < due => Pass::Idle { due },
+			_ => pass(g),
+		};
+		match outcome {
+			Pass::Changed => {}
+			Pass::Settled { due } => quiet_until = Some(due),
+			Pass::Idle { due } => {
+				if !done(&g.flow) {
+					if g.events.queue.is_empty() {
+						return false;
+					}
+					// Nothing can happen before a timer expires: skip idle
+					// frames (their passes and state handlers are no-ops).
+					assert!(due.is_finite(), "event queue stalled");
+					skip_until(g.flow.state, &mut g.rng, &mut g.events, due);
+					pass(g);
+				}
 			}
-			// Nothing can happen before a timer expires: skip idle
-			// frames (their passes and state handlers are no-ops).
-			let due = g.events.next_due();
-			assert!(due.is_finite(), "event queue stalled");
-			skip_until(g.flow.state, &mut g.rng, &mut g.events, due);
-			pass(g);
 		}
 		if done(&g.flow) {
 			return true;

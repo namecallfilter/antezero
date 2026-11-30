@@ -1,6 +1,6 @@
 //! `G.E_MANAGER`'s base FIFO queue, trigger/blocking flags, and frame timers.
 
-use std::collections::VecDeque;
+use std::ops::{Index, IndexMut};
 use std::sync::OnceLock;
 
 use super::kind::{Draw, Event};
@@ -33,6 +33,33 @@ pub(super) fn totals() -> &'static [f64] {
 	})
 }
 
+/// `G.ACC` one frame later in a speed-up state (`HAND_PLAYED`, `NEW_ROUND`).
+#[inline]
+pub(super) fn next_acc(acc: f64) -> f64 {
+	(acc + DT * 0.2 * GAMESPEED).min(16.0)
+}
+
+/// The factor `G.ACC` speeds a frame's `TOTAL` advance up by.
+#[inline]
+pub(super) fn speed_factor(acc: f64) -> f64 {
+	GAMESPEED + (acc.abs() - 2.0).max(0.0)
+}
+
+/// `G.ACC` after `n` frames of a speed-up state, accumulated frame by frame
+/// exactly like the game does, for as long as the speed factor is exactly 1.
+pub(super) fn accs() -> &'static [f64] {
+	static A: OnceLock<Box<[f64]>> = OnceLock::new();
+	A.get_or_init(|| {
+		let mut v = Vec::new();
+		let mut acc = 0.0f64;
+		while speed_factor(acc) == 1.0 {
+			v.push(acc);
+			acc = next_acc(acc);
+		}
+		v.into_boxed_slice()
+	})
+}
+
 /// An event's `trigger` and `delay` (in `G.TIMERS.TOTAL` seconds).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Trigger {
@@ -49,6 +76,30 @@ pub(crate) enum Trigger {
 	/// An immediate event polling a UI condition that holds `n` frames
 	/// after its first call (measured; UI motion is not simulated).
 	Frames(u32),
+}
+
+/// When a waiting event can next progress.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Wake {
+	/// Not before `TOTAL` reaches this (`'after'`, `'before'`, `'ease'`).
+	At(f64),
+	/// Around this `TOTAL`: [`Trigger::Until`] tests `TOTAL - start >
+	/// delay`, which can round to either side of `start + delay`.
+	Near(f64),
+	/// On any frame: the event polls.
+	Polls,
+}
+
+impl Trigger {
+	/// When an event first handled at `time` and still waiting can next
+	/// progress.
+	pub(super) fn wake(self, time: f64) -> Wake {
+		match self {
+			Trigger::After(d) | Trigger::Before(d) | Trigger::Ease(d) => Wake::At(time + d),
+			Trigger::Until { start, delay } => Wake::Near(start + delay),
+			Trigger::Immediate | Trigger::Frames(_) => Wake::Polls,
+		}
+	}
 }
 
 /// An event's `blocking` and `blockable` flags.
@@ -88,10 +139,105 @@ pub(crate) enum EditionTiming {
 /// Room for the events one action queues at a time.
 pub(super) const QUEUE_ROOM: usize = 64;
 
+/// The queued events in order: a buffer whose first `head` entries are
+/// spent. Removing an event moves the events before it, like
+/// `VecDeque::remove` near the front, without wrapping every index; the
+/// buffer starts over whenever the queue empties (by every decision point).
+#[derive(Debug)]
+pub(super) struct Fifo {
+	items: Vec<Queued>,
+	head: usize,
+}
+
+impl Fifo {
+	fn with_capacity(n: usize) -> Fifo {
+		Fifo {
+			items: Vec::with_capacity(n),
+			head: 0,
+		}
+	}
+
+	#[inline]
+	pub(super) fn len(&self) -> usize {
+		self.items.len() - self.head
+	}
+
+	#[inline]
+	pub(super) fn is_empty(&self) -> bool {
+		self.items.len() == self.head
+	}
+
+	#[inline]
+	fn push_back(&mut self, q: Queued) {
+		if self.items.len() == self.items.capacity() && self.head > 0 {
+			self.items.drain(..self.head);
+			self.head = 0;
+		}
+		self.items.push(q);
+	}
+
+	/// Removes the `i`-th event.
+	#[inline]
+	pub(super) fn remove(&mut self, i: usize) {
+		if i > 0 {
+			self.items
+				.copy_within(self.head..self.head + i, self.head + 1);
+		}
+		self.head += 1;
+		if self.head == self.items.len() {
+			self.clear();
+		}
+	}
+
+	fn clear(&mut self) {
+		self.items.clear();
+		self.head = 0;
+	}
+
+	pub(super) fn reserve(&mut self, n: usize) {
+		self.items.reserve(n);
+	}
+
+	fn live(&self) -> &[Queued] {
+		&self.items[self.head..]
+	}
+}
+
+impl Index<usize> for Fifo {
+	type Output = Queued;
+
+	#[inline]
+	fn index(&self, i: usize) -> &Queued {
+		&self.items[self.head + i]
+	}
+}
+
+impl IndexMut<usize> for Fifo {
+	#[inline]
+	fn index_mut(&mut self, i: usize) -> &mut Queued {
+		&mut self.items[self.head + i]
+	}
+}
+
+impl Clone for Fifo {
+	fn clone(&self) -> Fifo {
+		Fifo {
+			items: self.live().to_vec(),
+			head: 0,
+		}
+	}
+
+	fn clone_from(&mut self, source: &Fifo) {
+		self.items.clear();
+		self.items.extend_from_slice(source.live());
+		self.head = 0;
+	}
+}
+
 /// `G.E_MANAGER`'s base queue and the timers it runs on.
 #[derive(Debug)]
 pub(crate) struct EventQueue {
-	pub(super) queue: VecDeque<Queued>,
+	pub(super) queue: Fifo,
 	/// Number of non-blockable events in `queue`.
 	pub(super) unblockable: u32,
 	/// `G.TIMERS.TOTAL`.
@@ -108,7 +254,7 @@ pub(crate) struct EventQueue {
 impl EventQueue {
 	pub(crate) fn new() -> EventQueue {
 		EventQueue {
-			queue: VecDeque::with_capacity(QUEUE_ROOM),
+			queue: Fifo::with_capacity(QUEUE_ROOM),
 			unblockable: 0,
 			total: 0.0,
 			frames: 0,
@@ -125,7 +271,9 @@ impl EventQueue {
 
 	pub(crate) fn take_pending(&mut self) -> Vec<Event> {
 		self.unblockable = 0;
-		self.queue.drain(..).map(|q| q.event).collect()
+		let events = self.queue.live().iter().map(|q| q.event).collect();
+		self.queue.clear();
+		events
 	}
 
 	/// `G.E_MANAGER:add_event(Event({func = ...}))` (immediate, blocking).
@@ -281,22 +429,6 @@ impl EventQueue {
 		self.barrier(Trigger::After(0.5 * dt));
 		self.barrier(Trigger::Ease(dt));
 		self.barrier(Trigger::After(1.05 * dt));
-	}
-
-	/// Earliest `TOTAL` at which a waiting event can progress.
-	pub(super) fn next_due(&self) -> f64 {
-		let mut due = f64::INFINITY;
-		for q in &self.queue {
-			let Some(time) = q.time else { continue };
-			let t = match q.trigger {
-				Trigger::Immediate => continue,
-				Trigger::After(d) | Trigger::Before(d) | Trigger::Ease(d) => time + d,
-				Trigger::Until { start, delay } => start + delay,
-				Trigger::Frames(_) => self.total,
-			};
-			due = due.min(t);
-		}
-		due
 	}
 }
 
