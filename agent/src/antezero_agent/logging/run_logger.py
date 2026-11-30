@@ -17,6 +17,11 @@ def _fmt(v):
     return v
 
 
+def _deck(d):
+    """A deck's name in W&B keys (b_red -> red)."""
+    return d[2:] if d.startswith("b_") else d
+
+
 def _drop_rows_after(path, update):
     """Rewrite log.csv without its rows past `update`, and without a last row that a kill cut short (no line end,
     or not a full row). Nothing to drop: the file is left as it is."""
@@ -133,7 +138,7 @@ class RunLogger:
             # fresh games, as recent_win / recent_ante in combos.csv
             per = {}
             for (d, s), q in combos.recent.items():
-                k = f"{d[2:] if d.startswith('b_') else d}_{s}"
+                k = f"{_deck(d)}_{s}"
                 per[f"combo/{k}"] = float(np.mean([w for w, _ in q]))
                 per[f"combo_ante/{k}"] = float(np.mean([a for _, a in q]))
             for st in ("tarot", "planet", "spectral"):
@@ -151,11 +156,23 @@ class RunLogger:
             for k, nm in enumerate(HANDS):
                 per[f"hands/{nm.lower().replace(' ', '_')}_per_game"] = hs[k][0] / max(1, n_g)
             for deck, b in best.items():
-                per[f"best/{deck[2:] if deck.startswith('b_') else deck}_stake"] = b["stake"]
+                per[f"best/{_deck(deck)}_stake"] = b["stake"]
             for st in completion.wins:
                 for k in (1, 10, 100, 1000):
                     per[f"completion/stake{st}_ge{k}"] = completion.coverage(st, k)
             self.wb.log(per, step=update)
+
+    def eval_table(self, update, steps, res):
+        """A greedy evaluation (evaluation.GreedyEval.run): eval.csv rows per combo, W&B eval/* and
+        eval_combo/<deck>_<stake> (its win rate)."""
+        self._append("eval.csv", ["update", "steps", "deck", "stake", "games", "wins", "ante"],
+                     [[update, steps, d, s, n, w, f"{a:.3f}"] for (d, s), (n, w, a) in res["combos"].items()])
+        if self.wb:
+            self.wb.log({"eval/greedy_win": res["wins"] / res["games"], "eval/greedy_ante": res["ante"],
+                         "eval/steps_per_game": res["steps_per_game"], "eval/timeouts": res["timeouts"],
+                         "eval/illegal": res["illegal"], "eval/seconds": res["seconds"],
+                         **{f"eval_combo/{_deck(d)}_{s}": w / n for (d, s), (n, w, _) in res["combos"].items()}},
+                        step=update)
 
     def finish(self, stopped=False):
         if self.wb:

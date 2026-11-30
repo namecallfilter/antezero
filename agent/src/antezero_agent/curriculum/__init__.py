@@ -75,6 +75,10 @@ class Combos:
         self.cur = [(cfg.deck, cfg.stake)] * E
         self.nxt = [(cfg.deck, cfg.stake)] * E
 
+    def played(self):
+        """The combos games are played on now, in all_combos order (deck, then stake)."""
+        return [c for c in self.all_combos if c in self.unlocked]
+
     def state(self):
         return {"unlocked": sorted(self.unlocked), "passed": sorted(self.passed), "combo_games": list(self.games.items()),
                 "combo_wins": list(self.wins.items()), "combo_recent": [(k, list(v)) for k, v in self.recent.items()]}
