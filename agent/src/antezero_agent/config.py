@@ -134,6 +134,22 @@ class Config:
     ent_coef_max: float = 0.05
     vf_coef: float = 0.5              # value loss weight
     max_grad_norm: float = 0.5        # gradient norm clip
+    # Gradient-share controller (off by default): sets vf_coef and ent_coef from the trunk (Muon matrices) gradient
+    # norms of the policy loss, the unscaled value loss and the unscaled entropy, measured on the first minibatch of
+    # every share_every-th update, so that |vf_coef * grad vl| ~ share_vf_target * |grad pg| and
+    # |ent_coef * grad ent| ~ share_ent_target * |grad pg| (EMAs of the log norms, weight share_ema). The first
+    # measurement sets the coefficients; later ones move each by at most a factor 1 +- share_max_step. vf_coef stays
+    # in [share_vf_min, share_vf_max], ent_coef in [ent_coef_min, ent_coef_max]; vf_coef / ent_coef above are the
+    # start values, and the entropy controller (ent_target) is bypassed. Three extra forward / backward passes of a
+    # minibatch per measurement (~5% at share_every 4 and 16 minibatches per update).
+    share_ctl: bool = False
+    share_vf_target: float = 0.5
+    share_ent_target: float = 0.018
+    share_every: int = 4
+    share_ema: float = 0.1
+    share_max_step: float = 0.05
+    share_vf_min: float = 0.005
+    share_vf_max: float = 2.0
 
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU
@@ -172,6 +188,11 @@ class Config:
             bad("minibatch_size leaves a last minibatch of one row, whose advantages cannot be normalised")
         if self.microbatch_size < 0:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
+        if self.share_ctl:
+            if self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_max_step < 1):
+                bad("share_ctl: share_every >= 1, share_ema in (0, 1], share_max_step in [0, 1)")
+            if min(self.share_vf_target, self.share_ent_target) <= 0 or not 0 < self.share_vf_min <= self.share_vf_max:
+                bad("share_ctl: positive targets, 0 < share_vf_min <= share_vf_max")
         if not (0 <= self.start_frac <= 1):
             bad("start_frac: a share in [0, 1]")
         if self.combo_weights:

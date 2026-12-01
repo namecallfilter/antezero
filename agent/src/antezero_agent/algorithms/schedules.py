@@ -1,5 +1,6 @@
 """The learning-rate schedule and the controllers that adapt the step: the KL controller (a factor on the learning
-rate) and the entropy controller (the entropy coefficient)."""
+rate), the entropy controller (the entropy coefficient) and the gradient-share controller (the value and entropy
+coefficients)."""
 import math
 
 import numpy as np
@@ -35,3 +36,27 @@ def update_kl_controller(cfg, update, kl, kl_ctl):
                 kl_ctl["m"] *= 1 - cfg.kl_step
             elif kl_ctl["ema"] < cfg.kl_low * cfg.target_kl:
                 kl_ctl["m"] = min(cfg.kl_max_factor, kl_ctl["m"] * (1 + cfg.kl_step))
+
+
+def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl):
+    """One measurement of the gradient-share controller: trunk gradient norms of the policy loss (n_pg) and of the
+    unscaled entropy (n_ent) and value loss (n_vl) on a minibatch. EMAs of their logs (share_ema) give the
+    coefficients that put |vf_coef * grad vl| at share_vf_target * |grad pg| and |ent_coef * grad ent| at
+    share_ent_target * |grad pg|; the first measurement sets the coefficients there, later ones move them toward
+    there by at most a factor 1 +- share_max_step. vf_coef stays within [share_vf_min, share_vf_max], ent_coef within
+    [ent_coef_min, ent_coef_max]. A measurement with a zero or non-finite norm is skipped."""
+    if not all(math.isfinite(v) and v > 0 for v in (n_pg, n_ent, n_vl)):
+        return
+    logs = {"ema_pg": math.log(n_pg), "ema_ent": math.log(n_ent), "ema_vl": math.log(n_vl)}
+    first = ctl["n"] == 0
+    for k, v in logs.items():
+        ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
+    want_vf = cfg.share_vf_target * math.exp(ctl["ema_pg"] - ctl["ema_vl"])
+    want_ent = cfg.share_ent_target * math.exp(ctl["ema_pg"] - ctl["ema_ent"])
+    if not first:
+        lo, hi = 1 - cfg.share_max_step, 1 + cfg.share_max_step
+        want_vf = ctl["vf"] * float(np.clip(want_vf / ctl["vf"], lo, hi))
+        want_ent = ctl["ent"] * float(np.clip(want_ent / ctl["ent"], lo, hi))
+    ctl["vf"] = float(np.clip(want_vf, cfg.share_vf_min, cfg.share_vf_max))
+    ctl["ent"] = float(np.clip(want_ent, cfg.ent_coef_min, cfg.ent_coef_max))
+    ctl["n"] += 1
