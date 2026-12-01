@@ -270,6 +270,12 @@ def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
     return [(None if c["key"] == "m_stone" else c["card"], c["key"], c["edition"], c["seal"]) for c in state["hand"]]
 
 
+def _hand_is(state: dict[str, Any], screen: Screen) -> bool:
+    """Whether the screen shows the whole hand of a game's state: as many cards, each one read (not "?") one of the hand's."""
+    faces = screen.faces(state["pack_cards"] is not None)
+    return len(faces) == len(state["hand"]) and not Counter(face for face in faces if face[0] != "?") - Counter(hand_faces(state))
+
+
 def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[str]:
     """The clicks the detector missed, if they turn `game` into a game with `money` and the cards on `screen` (`holds`).
 
@@ -292,7 +298,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
             state = look(at)
             owned = {area: Counter(c["key"] for c in state[area]) for area in held}
             # No other of these clicks changes the hand, so a use on hand cards is followed only if it leaves the screen's.
-            if aimed(codes[-1:]) and Counter(hand_faces(state)) != Counter(screen.faces(state["pack_cards"] is not None)):
+            if aimed(codes[-1:]) and not _hand_is(state, screen):
                 continue
             if state["dollars"] == money and holds(state, screen):
                 found.setdefault(at.state_json(), (codes, state))

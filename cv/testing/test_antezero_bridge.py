@@ -559,6 +559,18 @@ class TestMissedClicks(unittest.TestCase):
             self.assertEqual(reconcile.holds(state, screen), held, bar)
         self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "?"]), [])
 
+    def test_a_use_on_hand_cards_is_told_by_the_hand_with_a_card_not_read(self) -> None:
+        from antezero_bridge import reconcile
+
+        codes = [*CASE8_SHOP, "inject_cons 0 11 0", "end_shop", "select"]  # Strength
+        game, used = played(CASE8[0], codes), played(CASE8[0], [*codes, "use 0 3"])
+        screen = SimScreen.of(used)
+        self.assertEqual(reconcile.missed_clicks(game, used.dollars, screen), ["use 0 3"])
+        screen.hand = [*screen.hand[:4], ("?", "c_base", None, None), *screen.hand[5:]]
+        self.assertEqual(reconcile.missed_clicks(game, used.dollars, screen), ["use 0 3"])
+        screen.hand = screen.hand[1:]
+        self.assertEqual(reconcile.missed_clicks(game, used.dollars, screen), [], "a hand of fewer cards than the game's")
+
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
