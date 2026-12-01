@@ -467,7 +467,7 @@ def hand_shown(state: dict[str, Any], screen: Screen) -> bool:
 
 
 def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[antezero_sim.Game, list[str]], str | None],
-            before: Screen, screen: Screen, following: tuple[str, ...]) -> Iterator[Fit]:
+            before: Screen, screen: Screen, following: tuple[str, ...], search: bool = True) -> Iterator[Fit]:
     """Every way a click of one of `buttons` in `game` leads to `screen`, the likeliest first.
 
     `before` is the screen before the click, `read(game, legal)` the classifiers' read of the
@@ -476,7 +476,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
 
     A way is: the hand dragged into an order on `before` (`hand_moves`), one of the legal actions or nothing
     (the click did nothing), the clicks missed after it (`missed_clicks` and `missed_hands`, if no
-    way fits without any), the missed clicks without which the next click's button is not legal (`reaching`), the
+    way fits without any and `search`), the missed clicks without which the next click's button is not legal (`reaching`), the
     jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
     number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`).
 
@@ -544,5 +544,5 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     for fit in fitting(False):
         found = True
         yield fit
-    if not found:
+    if not found and search:
         yield from fitting(True)

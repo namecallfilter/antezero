@@ -294,15 +294,15 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         return
     walk.hud_reads += len(hud)
 
-    def results(game: antezero_sim.Game, at: int, target: int, screen: Any,
-                absent: tuple[str, ...] = ()) -> Iterator[tuple[antezero_sim.Game, Any]]:
+    def results(game: antezero_sim.Game, at: int, target: int, screen: Any, absent: tuple[str, ...] = (),
+                search: bool = True) -> Iterator[tuple[antezero_sim.Game, Any]]:
         """The games after the click at `at`, by a screen before the click at `target`, which shows the click's result.
 
         Without those in which a button of `absent` is legal, or was clicked unseen.
         """
         click = clicks[at]
         for fit in reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
-                                     screens.at(click), screen, BUTTONS[clicks[target].action_type]):
+                                     screens.at(click), screen, BUTTONS[clicks[target].action_type], search):
             unseen = [code for code, outcome in fit.steps if outcome in ("inferred", "bridged")]
             if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code in unseen):
                 continue
@@ -317,15 +317,16 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         (`moved_huds`). Then those on the screen before the click after the next, for a next click
         that is none. The detector takes a button that is greyed out for one pressed: after a
         click without a result, the next is none if its button is not legal, and so are the
-        clicks of that button right after it. And it takes the
+        clicks of that button right after it; as they did nothing, no click was missed among
+        them (`reconcile.results`' search, which is costly so far from the click). And it takes the
         button beside the one just clicked, a frame or two later: the screen before that click
         is too early to show the result of the one before it, which it shows as none.
         """
         following, found = clicks[at + 1], False
 
-        def points(target: int, screen: Any, *notes: str, absent: tuple[str, ...] = ()) -> Iterator[_Point]:
+        def points(target: int, screen: Any, *notes: str, absent: tuple[str, ...] = (), search: bool = True) -> Iterator[_Point]:
             nonlocal found
-            for after, steps in results(game, at, target, screen, absent):
+            for after, steps in results(game, at, target, screen, absent, search):
                 found = True
                 state = (target, after.state_json())
                 if state not in been:
@@ -351,7 +352,7 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
                 yield from points(after, screens.at(clicks[after]),
                                   none + f"{following.action_type.value} is not legal there"
                                   + (f", nor at the {after - at - 2} more clicks of it" if after > at + 2 else ""),
-                                  absent=BUTTONS[following.action_type])
+                                  absent=BUTTONS[following.action_type], search=after == at + 2)
 
     def reaches(path: list[_Point], goal: int) -> bool:
         """Walks on from the end of `path`, the likeliest way each time, until past the click at `goal`; False at a click without a result."""
