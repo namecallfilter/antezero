@@ -452,21 +452,32 @@ def hand_moves(game: antezero_sim.Game, faces: list[tuple[Any, ...]]) -> list[li
 DEALT = 3
 
 
-def hand_shown(state: dict[str, Any], screen: Screen) -> bool:
+# The hand detector takes a face card for another of its suit at times: the King of Hearts for the Queen
+# (youtube.com/watch?v=0WTg0SvyPhI, frame 31618), the Queen of Clubs for the Jack (z-5FwSX3KkM, frame 59672).
+FACES = {"J": "F", "Q": "F", "K": "F"}
+
+
+def _alike(card: Any) -> Any:
+    """A card ("S_Q") with the face cards of its suit under one name (`FACES`)."""
+    return f"{card[:-1]}{FACES.get(card[-1], card[-1])}" if isinstance(card, str) else card
+
+
+def hand_shown(state: dict[str, Any], screen: Screen, alike: bool = False) -> bool:
     """Whether the hand cards read on the screen are of the hand of a game's state.
 
-    Every card read must be in the hand. The screen can show fewer (a hand is dealt card by
-    card, and a card face down is not read) but not none, and a pack that deals no hand shows
-    no hand (`DEALT`).
+    Every card read must be in the hand; with `alike`, a face card as any face card of its suit
+    (`FACES`). The screen can show fewer (a hand is dealt card by card, and a card face down is
+    not read) but not none, and a pack that deals no hand shows no hand (`DEALT`).
     """
     in_pack = state["pack_cards"] is not None
     if not state["hand"] and not in_pack:
         return True
+    name = _alike if alike else (lambda card: card)
     seen = screen.faces(in_pack)
-    read = Counter(face[0] for face in seen if face[0] != "?")
+    read = Counter(name(face[0]) for face in seen if face[0] != "?")
     if not state["hand"]:
         return sum(read.values()) < DEALT
-    return bool(seen) and not read - Counter(face[0] for face in hand_faces(state))
+    return bool(seen) and not read - Counter(name(face[0]) for face in hand_faces(state))
 
 
 def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[antezero_sim.Game, list[str]], str | None],
@@ -481,7 +492,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     (the click did nothing), the clicks missed after it (`missed_clicks` and `missed_hands`, if no
     way fits without any and `search`), the missed clicks without which the next click's button is not legal (`reaching`), the
     jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
-    number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`).
+    number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`); where no
+    way fits so, a face card read in the hand as any face card of its suit (`FACES`).
 
     The read comes first, then the actions by how near the read they are, then nothing; and
     the ways whose next click needs no missed click come before the others. They are found as
@@ -502,7 +514,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
             moved = [code for button in buttons for code in candidates(start, button)]
         starts.append((dragged, start, moved, moved[0] if len(moved) == 1 else read(start, moved)))
 
-    def fitting(search: bool) -> Iterator[Fit]:
+    def fitting(search: bool, alike: bool = False) -> Iterator[Fit]:
         bridged = []
         for dragged, start, legal, guess in starts:
             for option in [*sorted(legal, key=lambda code: distance(guess, code) if guess else 0), None]:
@@ -524,7 +536,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
                     missed += hands
                 for end, bridge in reaching(after, following):
                     state = look(end)
-                    if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
+                    if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen, alike):
                         continue
                     moves = joker_moves(state, screen.held()["jokers"])
                     if moves:
@@ -547,5 +559,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     for fit in fitting(False):
         found = True
         yield fit
-    if not found and search:
-        yield from fitting(True)
+    for fit in fitting(True) if not found and search else []:
+        found = True
+        yield fit
+    if not found:
+        yield from fitting(False, alike=True)

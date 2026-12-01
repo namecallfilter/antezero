@@ -263,6 +263,20 @@ class TestResults(unittest.TestCase):
         screen.hand = []
         self.assertEqual(results(self.game, ("play",), pair, screen, ("play",)), [], "a hand that was not read")
 
+    def test_a_face_card_read_as_another_of_its_suit_is_that_card(self) -> None:
+        from antezero_bridge import reconcile
+
+        state, screen = self.game.seen(), SimScreen.of(self.game)
+        cards = [face[0] for face in screen.hand]
+        at = next(i for i, card in enumerate(cards) if card[-1] in "JQK")
+        suit, rank = cards[at][0], cards[at][-1]
+        other = next(s for s in "SHDC" if not any(card[0] == s and card[-1] in "JQK" for card in cards))
+        plain = next(r for r in "23456789TA" if f"{suit}_{r}" not in cards)
+        for read, shown in ((f"{suit}_{'Q' if rank != 'Q' else 'J'}", True), (f"{other}_{rank}", False), (f"{suit}_{plain}", False)):
+            screen.hand = [*screen.hand[:at], (read, *screen.hand[at][1:]), *screen.hand[at + 1:]]
+            self.assertEqual(reconcile.hand_shown(state, screen, alike=True), shown, read)
+            self.assertFalse(reconcile.hand_shown(state, screen), read)
+
     def test_a_click_that_did_nothing_is_told_by_the_next_click(self) -> None:
         shop = played(CASE8[0], CASE8_SHOP)
         left = played(CASE8[0], [*CASE8_SHOP, "end_shop"])
