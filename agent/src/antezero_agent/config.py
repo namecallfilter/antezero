@@ -150,6 +150,10 @@ class Config:
     share_max_step: float = 0.05
     share_vf_min: float = 0.005
     share_vf_max: float = 2.0
+    share_ent_ctl: bool = True        # False: the controller sets only vf_coef; ent_coef stays fixed at ent_coef
+    share_start: int = 0              # before this update the controller only measures (its EMAs warm up) and
+                                      # vf_coef / ent_coef stay at the config values; the first move after it is
+                                      # step-limited like any other (no jump)
 
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU

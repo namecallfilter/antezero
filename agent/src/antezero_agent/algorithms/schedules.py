@@ -38,7 +38,7 @@ def update_kl_controller(cfg, update, kl, kl_ctl):
                 kl_ctl["m"] = min(cfg.kl_max_factor, kl_ctl["m"] * (1 + cfg.kl_step))
 
 
-def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl):
+def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
     """One measurement of the gradient-share controller: trunk gradient norms of the policy loss (n_pg) and of the
     unscaled entropy (n_ent) and value loss (n_vl) on a minibatch. EMAs of their logs (share_ema) give the
     coefficients that put |vf_coef * grad vl| at share_vf_target * |grad pg| and |ent_coef * grad ent| at
@@ -51,6 +51,10 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl):
     first = ctl["n"] == 0
     for k, v in logs.items():
         ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
+    if not active:   # before share_start: EMAs only; the coefficients stay at the config's values
+        ctl["n"] += 1
+        return
+    first = first and cfg.share_start <= 0   # after a warm-up the first move is step-limited too
     want_vf = cfg.share_vf_target * math.exp(ctl["ema_pg"] - ctl["ema_vl"])
     want_ent = cfg.share_ent_target * math.exp(ctl["ema_pg"] - ctl["ema_ent"])
     if not first:
@@ -58,5 +62,6 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl):
         want_vf = ctl["vf"] * float(np.clip(want_vf / ctl["vf"], lo, hi))
         want_ent = ctl["ent"] * float(np.clip(want_ent / ctl["ent"], lo, hi))
     ctl["vf"] = float(np.clip(want_vf, cfg.share_vf_min, cfg.share_vf_max))
-    ctl["ent"] = float(np.clip(want_ent, cfg.ent_coef_min, cfg.ent_coef_max))
+    if getattr(cfg, "share_ent_ctl", True):
+        ctl["ent"] = float(np.clip(want_ent, cfg.ent_coef_min, cfg.ent_coef_max))
     ctl["n"] += 1

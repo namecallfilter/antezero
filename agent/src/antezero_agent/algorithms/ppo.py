@@ -34,6 +34,7 @@ class PPO:
         self.pick_train = net.pick_train or net.model.pick_cards
         self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
         self.share = bool(getattr(cfg, "share_ctl", False))
+        self._share_active = True   # step() sets it each update (False before share_start)
         if self.share:
             # the trunk (Muon's matrices, whether or not Muon is the optimizer), where the shares are measured
             self.trunk = muon_params(net.model, cfg, net.emb_params)
@@ -73,6 +74,7 @@ class PPO:
         """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
         split = state.update % GRAD_SPLIT_EVERY == 1
         if self.share:   # the gradient-share controller sets both coefficients (the entropy controller is bypassed)
+            self._share_active = state.update >= self.cfg.share_start
             m = self.optimize(last_x, None, split=split, share=(state.update - 1) % self.cfg.share_every == 0)
             update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
             return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"]}
@@ -234,7 +236,7 @@ class PPO:
         self.opt.zero_grad(set_to_none=True)
         n_pg, n_ent, n_vl = norms
         vf, ent = ctl["vf"], ctl["ent"]
-        update_share_controller(c, ctl, n_pg, n_ent, n_vl)
+        update_share_controller(c, ctl, n_pg, n_ent, n_vl, active=self._share_active)
         return {"share_pg": n_pg, "share_ent": n_ent, "share_vl": n_vl,
                 "share_vf_ratio": vf * n_vl / n_pg if n_pg > 0 else float("nan"),
                 "share_ent_ratio": ent * n_ent / n_pg if n_pg > 0 else float("nan")}
