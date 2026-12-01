@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from itertools import permutations
 import json
 import math
 import re
@@ -178,12 +179,14 @@ def _reads(value: float, number: float) -> bool:
 
     Under boss blinds, which colour the HUD, the OCR loses the last digit of a number ("1,468"
     read as "146", $51 as "5", round 21 as "2"), reads it twice (round 24 as "244"), or loses
-    the first digit of a number of three or more ("8,557" read as "557"): such a read is the
-    number's too.
+    any digit of a number of three or more ("8,557" read as "557", 480 as "40"): such a read is
+    the number's too.
     """
     if value in _displays(number) or not 10 <= number < E_SWITCH_POINT:
         return value in _displays(number)
-    return value in (number // 10, number * 10 + number % 10) or (number >= 100 and value == int(str(int(number))[1:]))
+    digits = str(int(number))
+    lost = {int(rest) for at in range(len(digits) if number >= 100 else 0) if not (rest := digits[:at] + digits[at + 1:]).startswith("0")}
+    return value in (number // 10, number * 10 + number % 10) or value in lost
 
 
 def agreement(expected: dict[str, Any], hud: dict[str, Any]) -> int:
@@ -219,6 +222,9 @@ def reaching(game: antezero_sim.Game, buttons: tuple[str, ...]) -> list[tuple[an
 
 # A Wee Joker is the Joker's picture, smaller. The item detector names either one the other: both go by one name.
 ALIKE = {"j_wee": "j_joker"}
+# Cards that wear other art in the channel's videos, which the item detector names as some other card: Showman
+# is a man at a microphone (youtube.com/watch?v=JlRFOtTFWM0, frame 13198).
+UNNAMED = {"j_ring_master"}
 
 
 def look(game: antezero_sim.Game) -> dict[str, Any]:
@@ -238,11 +244,11 @@ def wares(state: dict[str, Any]) -> list[str]:
 def _same(cards: list[dict[str, Any]], keys: list[str]) -> bool:
     """Whether cards of a game's state are the ones read on the screen (`Screen.held`), in any order.
 
-    A card that lies face down (Amber Acorn turns the jokers over) is any card on the screen.
-    A card the screen does not name ("?") is any card of the state, and lies among cards so
-    close that the screen can show fewer than there are.
+    A card that lies face down (Amber Acorn turns the jokers over), or that wears other art
+    (`UNNAMED`), is any card on the screen. A card the screen does not name ("?") is any card
+    of the state, and lies among cards so close that the screen can show fewer than there are.
     """
-    front = Counter(c["key"] for c in cards if c["facing"] == "front")
+    front = Counter(c["key"] for c in cards if c["facing"] == "front" and c["key"] not in UNNAMED)
     named = Counter(key for key in keys if key != "?")
     unnamed = len(keys) - named.total()
     return ((len(keys) == len(cards) or 0 < unnamed and len(keys) < len(cards))
@@ -254,8 +260,9 @@ def holds(state: dict[str, Any], screen: Screen) -> bool:
 
     (A shop that slides back in after a pack shows none of its cards yet: the screen can have fewer for sale.)
     """
+    other = sum(key in UNNAMED for key in wares(state))
     return (all(_same(state[area], keys) for area, keys in screen.held().items())
-            and (state["state"] != "SHOP" or not Counter(screen.shop()) - Counter(wares(state))))
+            and (state["state"] != "SHOP" or (Counter(screen.shop()) - Counter(wares(state))).total() <= other))
 
 
 def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
@@ -388,7 +395,7 @@ def _moves(verb: str, have: list[Any], want: list[Any]) -> list[str]:
 
 def joker_moves(state: dict[str, Any], bar: list[str]) -> list[str]:
     """The moves that put the jokers of a game's state, which are the ones on `bar`, in the bar's order; none while the bar does not tell them all."""
-    if any(c["facing"] == "back" for c in state["jokers"]) or "?" in bar:
+    if any(c["facing"] == "back" or c["key"] in UNNAMED for c in state["jokers"]) or "?" in bar:
         return []
     return _moves("move_joker", [c["key"] for c in state["jokers"]], bar)
 
@@ -398,19 +405,27 @@ def aimed(legal: list[str]) -> bool:
     return any(code.split()[-1] != "0" for code in legal if verb(code) in ("play", "discard", "use", "pick", "buy_use"))
 
 
-def hand_moves(game: antezero_sim.Game, faces: list[tuple[Any, ...]]) -> list[str]:
-    """The moves that put the game's hand in the order of `faces`, the hand cards on screen from the left.
+# How many hand cards the screen may not tell (`hand_moves`): each order of them is followed.
+MAX_UNREAD = 3
 
-    A face is the card ("S_A"; None for a Stone Card), then its enhancement, edition and seal as
-    the game's state has them. Cards of one rank and suit are told apart by those three, as far
-    as they were read right. No moves if the faces are not the game's hand by rank and suit, or
-    if it has a card face down.
+
+def hand_moves(game: antezero_sim.Game, faces: list[tuple[Any, ...]]) -> list[list[str]]:
+    """The moves that put the game's hand in the order of `faces`, the hand cards on screen from the left: one list for each order they allow.
+
+    A face is the card ("S_A"; None for a Stone Card, "?" for one not read), then its
+    enhancement, edition and seal as the game's state has them. Cards of one rank and suit are
+    told apart by those three, as far as they were read right. The cards not read, those face
+    down among them, are the hand's others, in any order (`MAX_UNREAD` of them at most). Which
+    cards lie face down is not compared: The Wheel turns another card over in the simulator than
+    in a video at times (youtube.com/watch?v=IvdbSVW3hDI, frame 86072), and it changes no score.
+    None if the faces read are not cards of the game's hand.
     """
     state = game.seen()
     hand, mine = state["hand"], hand_faces(state)
-    if len(faces) != len(hand) or any(c["facing"] != "front" for c in hand):
+    if len(faces) != len(hand):
         return []
-    if Counter(face[0] for face in faces) != Counter(face[0] for face in mine):
+    unread = [at for at, face in enumerate(faces) if face[0] == "?"]
+    if len(unread) > MAX_UNREAD or Counter(face[0] for face in faces if face[0] != "?") - Counter(face[0] for face in mine):
         return []
     pairs = sorted((-sum(a == b for a, b in zip(face, card)), at, own)
                    for at, face in enumerate(faces) for own, card in enumerate(mine) if face[0] == card[0])
@@ -418,7 +433,15 @@ def hand_moves(game: antezero_sim.Game, faces: list[tuple[Any, ...]]) -> list[st
     for _, at, own in pairs:
         if at not in order and own not in order.values():
             order[at] = own
-    return _moves("move_hand", list(range(len(hand))), [order[at] for at in range(len(hand))])
+    left = [own for own in range(len(hand)) if own not in order.values()]
+    orders, seen = [], set()
+    for owns in permutations(left):
+        order.update(zip(unread, owns))
+        shown = tuple(mine[order[at]] for at in range(len(hand)))
+        if shown not in seen:
+            seen.add(shown)
+            orders.append(_moves("move_hand", list(range(len(hand))), [order[at] for at in range(len(hand))]))
+    return orders
 
 
 # A pack that deals no hand shows fewer cards than this where the hand would be: the detector finds
@@ -451,7 +474,7 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     click among the buttons' legal actions (None if they read nothing), `screen` the screen
     before the next click and `following` the buttons that click may be of.
 
-    A way is: the hand dragged into the order on `before`, one of the legal actions or nothing
+    A way is: the hand dragged into an order on `before` (`hand_moves`), one of the legal actions or nothing
     (the click did nothing), the clicks missed after it (`missed_clicks` and `missed_hands`, if no
     way fits without any), the missed clicks without which the next click's button is not legal (`reaching`), the
     jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
@@ -465,52 +488,55 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     legal = [code for button in buttons for code in candidates(game, button)]
     if len(hud) < MIN_AGREEMENT or not legal:
         return
-    dragged = hand_moves(game, before.faces(game.seen()["pack_cards"] is not None)) if aimed(legal) else []
-    if dragged:
-        game = game.clone()
-        for code in dragged:
-            game.step(code)
-        # Cerulean Bell forces one card into every play: which plays are legal goes by where the cards lie.
-        legal = [code for button in buttons for code in candidates(game, button)]
-    guess = legal[0] if len(legal) == 1 else read(game, legal)
+    starts = []
+    for dragged in (hand_moves(game, before.faces(game.seen()["pack_cards"] is not None)) if aimed(legal) else []) or [[]]:
+        start, moved = game, legal
+        if dragged:
+            start = game.clone()
+            for code in dragged:
+                start.step(code)
+            # Cerulean Bell forces one card into every play: which plays are legal goes by where the cards lie.
+            moved = [code for button in buttons for code in candidates(start, button)]
+        starts.append((dragged, start, moved, moved[0] if len(moved) == 1 else read(start, moved)))
 
     def fitting(search: bool) -> Iterator[Fit]:
         bridged = []
-        for option in [*sorted(legal, key=lambda code: distance(guess, code) if guess else 0), None]:
-            after = game.clone()
-            if option is not None:
-                after.step(option)
-            # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
-            if "chips" in hud and after.phase != "round_eval" and not _reads(hud["chips"], after.chips):
-                # Unless more hands were played than this one (`missed_hands`): the HUD then has fewer left.
-                if not (search and hud.get("hands_left", math.inf) < after.seen()["hands_left"]):
-                    continue
-            missed = missed_clicks(after, hud.get("dollars"), screen) if search else []
-            for code in missed:
-                after.step(code)
-            if search:
-                hands = missed_hands(after, screen)
-                for code in hands:
+        for dragged, start, legal, guess in starts:
+            for option in [*sorted(legal, key=lambda code: distance(guess, code) if guess else 0), None]:
+                after = start.clone()
+                if option is not None:
+                    after.step(option)
+                # Told before the game's state is read, for speed: only a Cash Out changes the score without a click seen.
+                if "chips" in hud and after.phase != "round_eval" and not _reads(hud["chips"], after.chips):
+                    # Unless more hands were played than this one (`missed_hands`): the HUD then has fewer left.
+                    if not (search and hud.get("hands_left", math.inf) < after.seen()["hands_left"]):
+                        continue
+                missed = missed_clicks(after, hud.get("dollars"), screen) if search else []
+                for code in missed:
                     after.step(code)
-                missed += hands
-            for end, bridge in reaching(after, following):
-                state = look(end)
-                if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
-                    continue
-                moves = joker_moves(state, screen.held()["jokers"])
-                if moves:
-                    end = end.clone()
-                    for code in moves:
-                        end.step(code)
-                outcome = "forced" if len(legal) == 1 else "read" if option == guess else "repaired"
-                steps = [*((code, "moved") for code in dragged), *((code, outcome) for code in (option,) if code is not None),
-                         *((code, "inferred") for code in missed), *((code, "bridged") for code in bridge),
-                         *((code, "moved") for code in moves)]
-                fit = Fit(end, tuple(steps), option is None)
-                if bridge:
-                    bridged.append(fit)
-                else:
-                    yield fit
+                if search:
+                    hands = missed_hands(after, screen)
+                    for code in hands:
+                        after.step(code)
+                    missed += hands
+                for end, bridge in reaching(after, following):
+                    state = look(end)
+                    if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen):
+                        continue
+                    moves = joker_moves(state, screen.held()["jokers"])
+                    if moves:
+                        end = end.clone()
+                        for code in moves:
+                            end.step(code)
+                    outcome = "forced" if len(legal) == 1 else "read" if option == guess else "repaired"
+                    steps = [*((code, "moved") for code in dragged), *((code, outcome) for code in (option,) if code is not None),
+                             *((code, "inferred") for code in missed), *((code, "bridged") for code in bridge),
+                             *((code, "moved") for code in moves)]
+                    fit = Fit(end, tuple(steps), option is None)
+                    if bridge:
+                        bridged.append(fit)
+                    else:
+                        yield fit
         yield from bridged
 
     # Missed clicks are looked for only where no result is on the screen without them.

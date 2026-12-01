@@ -27,6 +27,7 @@ import time
 from typing import Any
 
 import antezero_sim
+import numpy as np
 
 from antezero_bridge import bal, reconcile
 from classifiers.common.video_utils import extract_video_frames
@@ -116,6 +117,12 @@ class Screen:
         self._shelves: dict[str, list[Any]] = {}
         self._hands: dict[str, list[Any]] = {}
 
+    def with_hud(self, hud: dict[str, Any]) -> "Screen":
+        """This screen with its HUD numbers read otherwise; the detectors' reads are this screen's."""
+        screen = Screen(self.frame, hud, self.walk, self.device)
+        screen._shelves, screen._hands = self._shelves, self._hands
+        return screen
+
     def shelf(self, name: str) -> list[Any]:
         """The items the detector sees on one shelf, from the left, without those it takes for no card ("unknown")."""
         if name not in self._shelves:
@@ -192,6 +199,17 @@ class Screen:
 # How many frames before a click the walk looks again if the frame at the click shows no result of
 # the click before: a joker that is being dragged hides the one beside it.
 EARLIER = 30
+# The HUD OCR reads a number otherwise when the frame lies a few pixels off: "28,565" as "256" where it is, and as
+# itself 3 pixels lower (youtube.com/watch?v=lREwKHzOfCk, frame 82490). On 60 frames of that video every offset up to
+# 3 pixels read the numbers of 57 to 60 right, none offset at all 58: a misread is a frame's, not the video's. (dy, dx).
+SHIFTS = ((3, 0), (-3, 0), (0, 3), (0, -3))
+
+
+def moved_huds(frame: tuple[Any, int, float], device: str) -> list[dict[str, Any]]:
+    """The HUD numbers of a frame read again with the frame moved by each of `SHIFTS`."""
+    image, index, seconds = frame
+    shots = [(np.roll(image, shift, axis=(0, 1)), index, seconds) for shift in SHIFTS]
+    return [hud_numbers(out) for out in batch_recognize_hud(shots, fields=tuple(OCR_FIELDS.values()), device=device)]
 
 
 class Screens:
@@ -200,6 +218,7 @@ class Screens:
     def __init__(self, video: Path, clicks: list[Any], walk: Walk, device: str) -> None:
         self.video, self.walk, self.device = video, walk, device
         self.again: dict[int, Screen] = {}
+        self.shifted: dict[int, list[Screen]] = {}
         start = time.perf_counter()
         images = extract_video_frames(video, [click.target_frame for click in clicks])
         walk.seconds["frame extraction"] = time.perf_counter() - start
@@ -220,6 +239,19 @@ class Screens:
             hud = batch_recognize_hud([shot], fields=tuple(OCR_FIELDS.values()), device=self.device)[0]
             self.again[frame] = Screen(shot, hud_numbers(hud), self.walk, self.device)
         return self.again[frame]
+
+    def moved(self, click: Any) -> list[Screen]:
+        """The screen of `at`, its HUD read again in the frame moved a little (`moved_huds`), as far as that reads otherwise."""
+        if click.target_frame not in self.shifted:
+            screen = self.at(click)
+            start = time.perf_counter()
+            huds = [screen.hud]
+            for hud in moved_huds(screen.frame, self.device):
+                if hud not in huds:
+                    huds.append(hud)
+            self.walk.seconds["HUD OCR"] += time.perf_counter() - start
+            self.shifted[click.target_frame] = [screen.with_hud(hud) for hud in huds[1:]]
+        return self.shifted[click.target_frame]
 
     def read(self, game: antezero_sim.Game, click: Any, legal: list[str]) -> str | None:
         return self.at(click).read(game, click, legal)
@@ -281,9 +313,11 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         """The ways on from the click at `at`, the likeliest first, without the games the walk has been in before that click already.
 
         Its results on the screen before the next click; if there are none, those on the screen a
-        little earlier. Then those on the screen before the click after the next, for a next click
+        little earlier, and those on the first screen with its HUD read again moved a little
+        (`moved_huds`). Then those on the screen before the click after the next, for a next click
         that is none. The detector takes a button that is greyed out for one pressed: after a
-        click without a result, the next is none if its button is not legal. And it takes the
+        click without a result, the next is none if its button is not legal, and so are the
+        clicks of that button right after it. And it takes the
         button beside the one just clicked, a frame or two later: the screen before that click
         is too early to show the result of the one before it, which it shows as none.
         """
@@ -302,12 +336,21 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         if not found:
             yield from points(at + 1, screens.earlier(following),
                               f"frame {following.frame_id}: the screen {EARLIER} frames earlier shows the result, the one at the click none")
+        for moved in screens.moved(following) if not found else []:
+            yield from points(at + 1, moved, f"frame {following.frame_id}: the HUD read again in the frame moved a little shows the result")
+            if found:
+                break
         if at + 2 < len(clicks):
             none = f"frame {following.frame_id}: no click: "
             if found:
                 yield from points(at + 2, screens.at(clicks[at + 2]), none + "the next screen shows what the click before it did")
             else:
-                yield from points(at + 2, screens.at(clicks[at + 2]), none + f"{following.action_type.value} is not legal there",
+                after = at + 2
+                while after + 1 < len(clicks) and clicks[after].action_type == following.action_type:
+                    after += 1
+                yield from points(after, screens.at(clicks[after]),
+                                  none + f"{following.action_type.value} is not legal there"
+                                  + (f", nor at the {after - at - 2} more clicks of it" if after > at + 2 else ""),
                                   absent=BUTTONS[following.action_type])
 
     def reaches(path: list[_Point], goal: int) -> bool:

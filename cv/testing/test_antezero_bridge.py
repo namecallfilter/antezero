@@ -331,6 +331,32 @@ class TestResults(unittest.TestCase):
         fits = reconcile.results(self.game, ("play",), lambda base, legal: "play 3", before, SimScreen.of(played(CASE8[0], ["select", "play 129"])), ("play",))
         self.assertEqual([fit.steps for fit in fits], [(("move_hand 7 0", "moved"), ("play 3", "read"))])
 
+        # the card dragged is not read: it is the one card of the hand that the others leave
+        before.hand[0] = ("?", "c_base", None, None)
+        fits = reconcile.results(self.game, ("play",), lambda base, legal: "play 3", before, SimScreen.of(played(CASE8[0], ["select", "play 129"])), ("play",))
+        self.assertEqual([fit.steps for fit in fits], [(("move_hand 7 0", "moved"), ("play 3", "read"))])
+
+    def test_hand_cards_not_read_are_the_hands_other_cards_in_each_order(self) -> None:
+        from antezero_bridge import reconcile
+
+        faces = SimScreen.of(self.game).hand
+        dragged = [faces[-1], *faces[:-1]]
+        unread = ("?", "c_base", None, None)
+        self.assertEqual(reconcile.hand_moves(self.game, dragged), [["move_hand 7 0"]])
+        self.assertEqual(reconcile.hand_moves(self.game, [unread, *dragged[1:]]), [["move_hand 7 0"]])
+        self.assertEqual(reconcile.hand_moves(self.game, [unread, unread, *dragged[2:]]), [["move_hand 7 1"], ["move_hand 7 0"]])
+        self.assertEqual(reconcile.hand_moves(self.game, [("X_X", "c_base", None, None), *dragged[1:]]), [], "a card that is not in the hand")
+        self.assertEqual(reconcile.hand_moves(self.game, [unread] * (reconcile.MAX_UNREAD + 1) + dragged[reconcile.MAX_UNREAD + 1:]), [])
+
+        # The House deals cards face down: the screen reads none of them. The Wheel can turn another card over in a video
+        # than in the simulator: the screen reads one that the game has face down.
+        state = json.loads(self.game.state_json())
+        state["hand"][-1]["facing"] = "back"
+        down = self.game.clone()
+        down.load_state(json.dumps(state))
+        self.assertEqual(reconcile.hand_moves(down, [unread, *dragged[1:]]), [["move_hand 7 0"]])
+        self.assertEqual(reconcile.hand_moves(down, dragged), [["move_hand 7 0"]])
+
     def test_a_screen_is_the_simulators_only_in_every_number_read(self) -> None:
         from antezero_bridge import reconcile
 
@@ -351,14 +377,16 @@ class TestResults(unittest.TestCase):
         self.assertEqual(reconcile.agreement({"chips": 899_400_000_000}, {"chips": 9.00e11}), 0)
         self.assertEqual(reconcile.agreement({"chips": 99_999_999_999}, {"chips": 1e11}), 0)
 
-    def test_a_number_read_without_its_last_digit_or_with_it_twice_is_the_number(self) -> None:
+    def test_a_number_read_without_a_digit_or_with_its_last_twice_is_the_number(self) -> None:
         from antezero_bridge import reconcile
 
         self.assertEqual([reconcile.agreement({"chips": 1468}, {"chips": read}) for read in (1468, 146, 14, 147)], [1, 1, 0, 0])
         self.assertEqual([reconcile.agreement({"round": 24}, {"round": read}) for read in (24, 244, 2, 25, 42, 4)], [1, 1, 1, 0, 0, 0])
         self.assertEqual([reconcile.agreement({"dollars": 51}, {"dollars": read}) for read in (51, 5, 1, 50)], [1, 1, 0, 0])
         self.assertEqual([reconcile.agreement({"chips": 7}, {"chips": read}) for read in (7, 0)], [1, 0])
-        self.assertEqual([reconcile.agreement({"chips": 8557}, {"chips": read}) for read in (557, 57, 8)], [1, 0, 0])
+        self.assertEqual([reconcile.agreement({"chips": 8557}, {"chips": read}) for read in (557, 857, 855, 57, 8)], [1, 1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"chips": 480}, {"chips": read}) for read in (40, 80, 48, 4, 408)], [1, 1, 1, 0, 0])
+        self.assertEqual([reconcile.agreement({"chips": 308}, {"chips": read}) for read in (38, 30, 8)], [1, 1, 0])
         self.assertEqual([reconcile.agreement({"chips": 30}, {"chips": read}) for read in (0, 3)], [0, 1])
 
 
@@ -480,6 +508,25 @@ class TestMissedClicks(unittest.TestCase):
             self.assertEqual(reconcile.holds(state, screen), held, bar)
         self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "j_certificate"]), [])
 
+    def test_a_card_that_wears_other_art_is_any_card_on_the_screen(self) -> None:
+        from antezero_bridge import reconcile
+
+        game = played(CASE8[0], [*CASE8_SHOP, JOKER[0], CAVENDISH[0]])
+        state, screen = game.seen(), SimScreen.of(game)
+        state["jokers"][0]["key"] = "j_ring_master"
+        for bar, held in ((["j_smiley", "j_cavendish"], True), (["c_moon", "j_cavendish"], True), (["j_smiley", "j_blueprint"], False)):
+            screen.cards = {**screen.cards, "jokers": bar}
+            self.assertEqual(reconcile.holds(state, screen), held, bar)
+        self.assertEqual(reconcile.joker_moves(state, ["j_cavendish", "j_smiley"]), [])
+
+        state["jokers"][0]["key"] = "j_joker"
+        state["shop_jokers"][0]["key"] = "j_ring_master"
+        screen.cards = {**screen.cards, "jokers": ["j_joker", "j_cavendish"]}
+        screen.wares = ["j_smiley", *reconcile.wares(state)[1:]]
+        self.assertTrue(reconcile.holds(state, screen))
+        screen.wares = ["j_smiley", "j_blueprint", *reconcile.wares(state)[2:]]
+        self.assertFalse(reconcile.holds(state, screen))
+
     def test_a_card_the_screen_does_not_name_is_any_card_of_the_game_and_the_screen_can_show_fewer(self) -> None:
         from antezero_bridge import reconcile
 
@@ -543,6 +590,8 @@ class SimScreens:
         self.misreads: dict[int, str | None] = {}
         # The screens a little before those of `screens`, where a test has them differ.
         self.befores: dict[int, SimScreen] = {}
+        # The screens of `screens` with their HUD read again in the frame moved a little, where a test has them.
+        self.moves: dict[int, list[SimScreen]] = {}
 
     def clicks(self) -> list[SimpleNamespace]:
         from antezero_bridge import video
@@ -558,6 +607,9 @@ class SimScreens:
 
     def earlier(self, click: SimpleNamespace) -> SimScreen:
         return self.befores.get(click.target_frame, self.at(click))
+
+    def moved(self, click: SimpleNamespace) -> list[SimScreen]:
+        return self.moves.get(click.target_frame, [])
 
     def read(self, game: "antezero_sim.Game", click: SimpleNamespace, legal: list[str]) -> str | None:
         return self.misreads.get(click.target_frame, self.truth[click.target_frame])
@@ -632,6 +684,18 @@ class TestWalk(unittest.TestCase):
         del screens.befores[5]
         self.assertIn("frame 4: Buy Card", self.walk(CASE8[0], screens).stopped)
 
+    def test_a_screen_with_its_score_misread_is_read_again_in_the_frame_moved_a_little(self) -> None:
+        seed, straight, _ = CASE8
+        screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
+        right = screens.screens[2]
+        screens.screens[2] = SimScreen({**right.hud, "chips": 9}, right.cards, right.hand, right.wares)
+        self.assertIn("frame 1: Play Hand", self.walk(seed, screens).stopped)
+
+        screens.moves[2] = [SimScreen({**right.hud, "chips": 7}, right.cards, right.hand, right.wares), right]
+        walk = self.walk(seed, screens)
+        self.assertEqual((walk.codes, walk.stopped), (["select", straight, "cash_out"], None))
+        self.assertTrue(any("moved a little" in note for note in walk.notes), walk.notes)
+
     def test_the_walk_stops_at_a_screen_that_is_not_the_simulators(self) -> None:
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop", "select"])
@@ -658,7 +722,7 @@ class TestWalk(unittest.TestCase):
             self.assertEqual(walk.codes, [])
             self.assertIn("frame 0", walk.stopped)
 
-    def test_a_click_on_a_button_that_is_not_legal_after_a_click_on_the_same_button_is_none(self) -> None:
+    def test_clicks_on_a_button_that_is_not_legal_after_a_click_on_the_same_button_are_none(self) -> None:
         from game.balatro_models import ActionType
 
         truth = ["select", *["discard 1"] * 4, "play 1", "play 1"]
@@ -669,6 +733,11 @@ class TestWalk(unittest.TestCase):
         walk = self.walk(CASE8[0], screens, clicks)
         self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
         self.assertTrue(any("Discard is not legal there" in note for note in walk.notes), walk.notes)
+
+        for _ in range(2):
+            clicks.insert(5, SimpleNamespace(action_type=ActionType.DISCARD, target_frame=5, frame_id=5))
+            walk = self.walk(CASE8[0], screens, clicks)
+            self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
 
     def test_plays_and_a_discard_the_detector_missed_are_found_by_the_cards_gone_from_the_hand(self) -> None:
         truth = ["select", "play 1", "play 3", "discard 6", "play 16", "discard 1", "discard 1"]
