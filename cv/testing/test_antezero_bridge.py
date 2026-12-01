@@ -479,6 +479,13 @@ class TestMissedClicks(unittest.TestCase):
         screen.opened = [card["key"] for card in played(seed, [*codes, "open 1"]).seen()["pack_cards"]][:2]
         self.assertEqual(reconcile.missed_clicks(game, game.dollars - 4, screen), ["open 1"], "the screen shows the pack's cards")
 
+    def test_a_joker_new_on_the_bar_was_picked_from_a_pack_that_was_paid_for(self) -> None:
+        seed, codes = PACKS
+        shop = played(seed, codes)
+        pick = next(code for code in played(seed, [*codes, "open 0"]).legal_codes() if code.startswith("pick"))
+        after = played(seed, [*codes, "open 0", pick])
+        self.assertEqual(self.missed(shop, after.dollars, [c["key"] for c in after.seen()["jokers"]], []), ["open 0", pick])
+
     def test_a_shop_that_sells_other_cards_was_rerolled(self) -> None:
         game = played(CASE8[0], CASE8_SHOP)
         after = played(CASE8[0], [*CASE8_SHOP, "reroll"])

@@ -275,7 +275,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
 
     They are sales and uses of cards that are gone, purchases of cards that are new or gone from
     the shop (bought, or bought and used), a Reroll of a shop that sells other cards, a pack
-    opened and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
+    opened, picks of its cards that are new, and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
     leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
     clicks lead to more than one game (but for two that differ in which of two equal cards was
     used on: then the one with the hand in the screen's order; and for two packs: the one with
@@ -316,6 +316,9 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
             if restocked:
                 clicks.append("reroll")
             clicks += [code for code in legal if code.startswith("open ")]
+            for i, c in enumerate(state["pack_cards"] or []):
+                if new[c["key"]]:
+                    clicks += [code for code in legal if code.startswith(f"pick {i} ")]
             # A Cash Out counts its money up for seconds: the screen before a click made meanwhile does not show it
             # yet, and the click then counts as one that did nothing.
             clicks.append("cash_out")
