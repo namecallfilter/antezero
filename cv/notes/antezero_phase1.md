@@ -189,8 +189,13 @@ Stage 1 stays as it is. Stage 2 becomes a walk over the clicks with the simulato
 the game. Steps 3 to 5 below are the walk of 2026-11-27, which was measured on ten minutes;
 a whole video needed more, and "Whole videos" further down says what replaced them.
 
-1. **Start** `Game(seed, deck, stake)` with the Steamodded rules on (`--rules steamodded`).
-   The description gives all three before any frame is decoded.
+1. **Start** `Game(seed, deck, stake)` under vanilla rules (`--rules vanilla`). The
+   description gives all three before any frame is decoded. Doc's mod list includes
+   Steamodded, but his games multiply the vanilla way: two videos show a score that only
+   vanilla's `mult * x` gives (FpKb00LsNcc frame 30942: 10,898, where Steamodded's
+   `mult + mult * (x - 1)` gives 10,899; tIu3nyD178A frame 67142), and no recording shows a
+   difference of Steamodded's rules (each replays under vanilla to the same game on every
+   screen, The Soul's legendaries included).
 2. **For each click**, ask the simulator for the legal actions of that button.
    - One legal action (Cash Out, Next Round, Select Blind, Reroll, Skip Pack, a shop with one
      card): take it. No classifier runs. 33 of 90 clicks in the test clip.
@@ -559,7 +564,7 @@ $PY main.py --input-video assets/local/wInI1W_EaEw_0-600.mp4 --full-video \
     --skip-post-processing --match-device cuda \
     --actions-out output/vod_actions/clip.json --deck magic --stake gold --seed LNDW2KK8
 PYTHONPATH=. $PY antezero_bridge/video.py assets/local/wInI1W_EaEw_0-600.mp4 \
-    output/vod_actions/clip.json --seed LNDW2KK8 --deck b_magic --stake 8 --rules steamodded \
+    output/vod_actions/clip.json --seed LNDW2KK8 --deck b_magic --stake 8 --rules vanilla \
     --out output/clip.bal
 ```
 
