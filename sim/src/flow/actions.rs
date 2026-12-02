@@ -2,7 +2,7 @@
 //! `reroll_boss`, `new_round`, `play`, `discard`).
 
 use super::lifecycle::shatter_or_dissolve;
-use crate::areas::{self, Pile};
+use crate::areas::Pile;
 use crate::card::{CardMask, Forced, Kind, PlayingCard};
 use crate::data::{BlindKind, Joker, Seal, TagKind};
 use crate::event::{Draw, Event, EventQueue, Trigger};
@@ -195,19 +195,18 @@ pub(crate) fn do_play(
 }
 
 pub(super) fn hook_discard(g: &mut Game) {
-	let cards = &g.areas.hand.cards;
-	let Some(first) = areas::pick_card(&mut g.rng, "hook", cards, |_, _| true) else {
-		return;
-	};
-	let mut chosen = [first, 0];
-	let n = match areas::pick_card(&mut g.rng, "hook", cards, |i, _| i != first) {
-		Some(second) => {
-			chosen[1] = second;
-			2
-		}
-		None => 1,
-	};
-	do_discard(g, &mut chosen[..n], /* hook= */ true);
+	let hand = &g.areas.hand.cards;
+	// The game draws each pick from the cards left, in `sort_id` order.
+	let mut positions: Vec<usize> = (0..hand.len()).collect();
+	positions.sort_by_key(|&i| hand[i].core.id);
+	let mut chosen = [0; 2];
+	let n = positions.len().min(chosen.len());
+	for slot in &mut chosen[..n] {
+		*slot = positions.remove(g.rng.element_str("hook", positions.len()));
+	}
+	if n > 0 {
+		do_discard(g, &mut chosen[..n], /* hook= */ true);
+	}
 }
 
 /// `G.discard.config.card_limit`.
