@@ -467,7 +467,11 @@ def detect_video_actions(
             else:
                 blind_deck_tab_streak = 0
             _reset_open_pack_watch()
-            if screen_tracker.state == CoarseScreenState.SHOP:
+            # A pick may have closed a single-choice pack, so the shop's idle fallback applies after it too.
+            if screen_tracker.state == CoarseScreenState.SHOP or (
+                screen_tracker.state == CoarseScreenState.PACK_OR_SHOP
+                and clicked_name in ("Use In Pack", "Select Card")
+            ):
                 shop_last_activity_frame = frame_idx
             else:
                 shop_last_activity_frame = None
@@ -533,9 +537,11 @@ def detect_video_actions(
                         screen_tracker.on_pack_possibly_opened()
                         _reset_open_pack_watch()
                         shop_last_activity_frame = None
+            else:
+                _reset_open_pack_watch()
+            if screen_tracker.state in (CoarseScreenState.SHOP, CoarseScreenState.PACK_OR_SHOP):
                 if (
-                    screen_tracker.state == CoarseScreenState.SHOP
-                    and shop_last_activity_frame is not None
+                    shop_last_activity_frame is not None
                     and (frame_idx - shop_last_activity_frame)
                     >= shop_pack_fallback_frames
                 ):
@@ -543,7 +549,6 @@ def detect_video_actions(
                     _reset_open_pack_watch()
                     shop_last_activity_frame = None
             else:
-                _reset_open_pack_watch()
                 shop_last_activity_frame = None
 
         cur_state = (

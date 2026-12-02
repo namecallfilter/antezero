@@ -340,6 +340,46 @@ class TestScreenStateTracker(unittest.TestCase):
             self.assertIn(name, allowed)
         self.assertEqual(tracker.on_template_clicked("Select Blind"), CoarseScreenState.BLIND)
 
+    def test_a_round_started_soon_after_a_pack_pick_is_detected(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import cv2
+        import numpy as np
+
+        from config import Config
+
+        # Next Round goes unseen (ffd-rsLEo_w frame 28966): only the idle fallback can let Select Blind through.
+        script = {
+            2: "Select Blind", 4: "Play Hand", 6: "Play Hand", 8: "Cash Out", 10: "Open Pack", 12: "Select Card",
+            80: "Select Blind", 90: "Play Hand", 92: "Play Hand",
+        }
+
+        def process_frame(vf, templates, template_key, config, logger, ready=None):
+            name = script.get(vf.index)
+            if name not in {t.name for t in templates}:
+                name = None
+            clicked = {"action": template_key[name], "box": [0, 0, 1, 1]} if name else None
+            return vf.index, [], {"grayscale_time": 0.0, "eval_time": 0.0}, clicked, name
+
+        with tempfile.TemporaryDirectory() as tmp:
+            video = str(Path(tmp) / "clip.mp4")
+            writer = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 60.0, (1920, 1080))
+            for _ in range(100):
+                writer.write(np.zeros((1080, 1920, 3), np.uint8))
+            writer.release()
+            templates = [SimpleNamespace(name=name) for name in sorted(set(script.values()))]
+            with patch.object(main_module, "_process_frame", side_effect=process_frame):
+                payload, _ = main_module.detect_video_actions(
+                    Config(input_video_path=video, output_dir=tmp, run_benchmark=False),
+                    write_output=False,
+                    templates=templates,
+                )
+        names = {i: t.name for i, t in enumerate(templates)}
+        clicks = {int(f): names[entry["action"]] for f, entry in payload["frames"].items()}
+        self.assertEqual(clicks.get(80), "Select Blind")
+        self.assertEqual(clicks.get(90), "Play Hand")
+
     def test_cash_out_cooldown_after_held_item_click_and_reset(self):
         tracker = ScreenStateTracker(state=CoarseScreenState.BLIND)
         self.assertIn("Cash Out", tracker.allowed_template_names(frame_idx=100))
