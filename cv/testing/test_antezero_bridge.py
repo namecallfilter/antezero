@@ -593,9 +593,12 @@ class TestMissedClicks(unittest.TestCase):
         self.assertTrue(reconcile.used_shown(right, [used], False))
         self.assertFalse(reconcile.used_shown(wrong, [used], False))
         self.assertTrue(reconcile.used_shown(right, [before, used], False), "the last screen counts, not one before the use")
+        missed = SimScreen.of(game)
+        missed.hand = used.hand[:-1]
+        self.assertFalse(reconcile.used_shown(wrong, [missed], False), "a card at the end not read")
         leaving = SimScreen.of(game)
-        leaving.hand = used.hand[1:]
-        self.assertTrue(reconcile.used_shown(right, [used, leaving], False), "a hand not shown whole is passed over")
+        leaving.hand = used.hand[2:]
+        self.assertTrue(reconcile.used_shown(right, [used, leaving], False), "a hand on its way out is passed over")
         unread = SimScreen.of(game)
         unread.hand = [*used.hand[:reconcile.DEALT - 1], *[("?", "c_base", None, None)] * (len(used.hand) - reconcile.DEALT + 1)]
         self.assertIsNone(reconcile.used_shown(right, [unread, leaving], False), "no screen tells")

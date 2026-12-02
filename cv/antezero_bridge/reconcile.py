@@ -286,14 +286,15 @@ def used_hand(game: antezero_sim.Game, code: str) -> list[tuple[Any, ...]]:
 
 
 def used_shown(hand: list[tuple[Any, ...]], screens: list[Screen], in_pack: bool) -> bool | None:
-    """Whether the last of `screens` that shows as many hand cards as `hand` (`used_hand`), `DEALT` of them read at
-    least, shows `hand`: each card read one of it with its enhancement. None if no screen shows so many. The last: a
-    card used on several turns them one by one, and a screen between two fits a use on fewer (5zf23GgGYyY); a hand on
-    its way out shows some cards only, and they can fit a wrong use as well (0WTg0SvyPhI frame 31710)."""
+    """Whether the last of `screens` that shows as many hand cards as `hand` (`used_hand`) or one fewer, `DEALT` of them
+    read at least, shows `hand`: each card read one of it with its enhancement. None if no screen shows so many. The
+    last: a card used on several turns them one by one, and a screen between two fits a use on fewer (5zf23GgGYyY); a
+    hand on its way out shows some cards only, and they can fit a wrong use as well (0WTg0SvyPhI frame 31710). One
+    fewer: the detector misses the card at the end of a long hand at times (l8LgWa6I-PA frame 22960, 11 of 12)."""
     for screen in reversed(screens):
         faces = screen.faces(in_pack)
         read = Counter(face[:2] for face in faces if face[0] != "?")
-        if len(faces) == len(hand) and sum(read.values()) >= DEALT:
+        if len(hand) - 1 <= len(faces) <= len(hand) and sum(read.values()) >= DEALT:
             return not read - Counter(face[:2] for face in hand)
     return None
 
