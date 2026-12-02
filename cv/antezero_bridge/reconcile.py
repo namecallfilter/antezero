@@ -283,7 +283,7 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
     """The clicks the detector missed, if they turn `game` into a game with `money` and the cards on `screen` (`holds`).
 
     They are sales and uses of cards that are gone (Death's after a drag), purchases of cards that are new or gone from
-    the shop (bought, or bought and used), a Reroll of a shop that sells other cards, a pack
+    the shop (bought, or bought and used) and of playing cards for sale, a Reroll of a shop that sells other cards, a pack
     opened, picks of its cards that are new, and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
     leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
     clicks lead to more than one game (but for two that differ in which of two equal cards was
@@ -320,7 +320,8 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
                 sold = Counter(wares(state)) - Counter(screen.shop())
                 restocked = bool(Counter(screen.shop()) - Counter(wares(state)))
             for i, c in enumerate(state["shop_jokers"]):
-                if new[c["key"]] or sold[c["key"]]:
+                # The item detector names no playing card for sale: only the money tells that one was bought.
+                if new[c["key"]] or sold[c["key"]] or "card" in c:
                     clicks += [f"buy {i}", f"buy_use {i} 0"]
             if restocked:
                 clicks.append("reroll")
