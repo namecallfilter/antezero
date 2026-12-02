@@ -90,6 +90,7 @@ class Net:
         rng = torch.get_rng_state(), (torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
         t0 = time.time()
         try:
+            model.eval()
             a, _, _, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll)
             model(x)
             model.train()
@@ -116,9 +117,10 @@ def _compile(model, cfg, dev):
         print(f"WARNING: compile=1: {SP.toolchain_problem()}; trying anyway", flush=True)
     SP.COMPILE_MODE["mode"] = cfg.compile_mode
     SP.configure()
-    _hand_tables(dev), HS._const(dev)
+    _hand_tables(dev), HS._const(dev), HS._spec(dev)
     model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
-    return SP.CompiledSite("pick_roll", model.pick_cards), SP.CompiledSite("pick_train", model.pick_cards)
+    model.act_post_fn = SP.CompiledSite("act_post", model._act_post)
+    return None, SP.CompiledSite("pick_train", model.pick_cards)
 
 
 def build(cfg, groups, dev):

@@ -107,10 +107,18 @@ def _spec(dev):
     return t
 
 
+def straight_modes(ctx_host):
+    """Distinct (Four Fingers * 2 + Shortcut) modes present in host hand_ctx, or all 4 when ctx_host is None."""
+    if ctx_host is None:
+        return (0, 1, 2, 3)
+    fl = np.asarray(ctx_host)[:, 25]
+    return tuple(np.unique((fl & 1) * 2 + ((fl >> 1) & 1)).tolist())
+
+
 class HandMasker:
     """Per-pick legality masks of declared-hand verbs for a batch (rows without a declared hand are not used)."""
 
-    def __init__(self, ctx, target, boss, ctx_host=None):
+    def __init__(self, ctx, target, boss, ctx_host=None, straight_tab=None):
         dev = ctx.device
         C = _const(dev)
         c = ctx.long()
@@ -154,9 +162,9 @@ class HandMasker:
         self.apen, self.bpen = pen((tot >= self.ka) & g_on), pen((tot >= self.kb) & g_on)
         self.spen = pen((self.stot >= self.need) & (f == 2)[:, None])
         self.anypen = pen(self.any_on)
-        fl = None if ctx_host is None else np.asarray(ctx_host)[:, 25]
-        modes = (0, 1, 2, 3) if fl is None else np.unique((fl & 1) * 2 + ((fl >> 1) & 1)).tolist()
-        mt, mvalid, self.mbits, self.mbT = straight_table(dev, modes)
+        if straight_tab is None:
+            straight_tab = straight_table(dev, straight_modes(ctx_host))
+        mt, mvalid, self.mbits, self.mbT = straight_tab
         have = ((self.tot > 0).long() * C["p2"]).sum(-1)
         mfeas = ((mt & ~have[..., None]) == 0) & mvalid[ff * 2 + sc][:, None, :]
         flush_too = (f == 3) & suited

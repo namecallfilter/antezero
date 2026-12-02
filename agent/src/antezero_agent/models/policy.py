@@ -127,6 +127,7 @@ class Policy(nn.Module):
         self.n_sel = len(SEL_FEATURES)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
+        self.act_post_fn = None
         self.center = nn.Embedding(N_CENTER + 1, d)
         self.rank = nn.Embedding(16, d)
         self.suit = nn.Embedding(6, d)
@@ -600,9 +601,29 @@ class Policy(nn.Module):
             return torch.stack(outs, 1), lp_sum, ent_sum / n_live.clamp(min=1), torch.stack(rec, 1)
         return torch.stack(outs, 1), lp_sum, ent_sum / n_live.clamp(min=1)
 
+    def _act_post(self, logits, v, hand_h, sel_h, hf, mods, joker_h, mask, spec_t, hctx_t, mt, mvalid, mbits, mbT):
+        """Post-encoder rollout sampling: action_dist + multinomial + HandMasker + pick_cards in one compilable graph."""
+        lp_a, _ = self.action_dist(logits, sel_h, mask)
+        a = torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
+        lp = lp_a.gather(1, a[:, None]).squeeze(1)
+        vi = self.sel_vmap[a]
+        lo_, hi_, el_ = spec_t.gather(1, vi.clamp(min=0)[:, None, None].expand(-1, 1, 3)).squeeze(1).unbind(1)
+        hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
+        tgt = torch.where((vi >= 0) & (hi_ >= 0), self.sel_ht[vi.clamp(min=0)], -1)
+        msk = HS.HandMasker(hctx_t, tgt, boss=True, straight_tab=(mt, mvalid, mbits, mbT))
+        pk, lp_pk, _, pm_ = self.pick_cards(hand_h.float(), sel_h.float(), vi, lo_, hi_, el_, hand_info=(hf, mods),
+                                            masker=msk, record=True, joker_h=joker_h.float())
+        return a, lp + lp_pk, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
+
     @torch.no_grad()
     def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None):
         """Sample an action and its card picks."""
+        if self.act_post_fn is not None and pick_fn is None:
+            with torch.autocast("cuda", torch.bfloat16, enabled=amp):
+                out = self(x, extra=True)
+                st_tab = HS.straight_table(x.device, HS.straight_modes(hctx_np))
+                return self.act_post_fn(out[0], out[1], out[2], out[3], out[4][0], out[4][1], out[5],
+                                        mask, spec_t, hctx_t, *st_tab)
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(x, extra=True)

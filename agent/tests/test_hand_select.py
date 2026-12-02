@@ -88,3 +88,45 @@ def test_a_four_fingers_straight_flush_the_env_offers_can_be_picked():
         chosen[0, picks[-1]] = True
     _, _, _, _, info = env.step((play, picks))
     assert not info["illegal"] and info["hs_declared"] == STRAIGHT_FLUSH
+
+
+def test_hand_masker_straight_tab_and_act_post_match_eager():
+    """Pre-fetched straight_tab and fused Policy._act_post produce identical outputs to the eager path."""
+    from antezero_agent.env import BalatroVecEnv
+    from antezero_agent.models.policy import Policy
+
+    env = BalatroVecEnv(4, threads=1)
+    o, info = env.reset()
+    x = torch.cat([torch.from_numpy(env.obs_buffer), torch.from_numpy(o["selection"])], 1)
+    mask = torch.from_numpy(info["action_mask"]).bool()
+    spec_t = torch.from_numpy(info["sel_spec"]).long()
+    hctx_np = info["hand_ctx"]
+    hctx_t = torch.from_numpy(hctx_np)
+
+    # 1. HandMasker with pre-fetched straight_tab matches ctx_host path
+    tgt = torch.tensor([0, 3, 12, -1], dtype=torch.long)
+    chosen = torch.zeros(4, HS.MAX_HAND, dtype=torch.bool)
+    m_ref = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
+    st_tab = HS.straight_table(hctx_t.device, HS.straight_modes(hctx_np))
+    m_tab = HS.HandMasker(hctx_t, tgt, boss=True, straight_tab=st_tab)
+    c0, s0 = m_ref.card_stop(chosen)
+    c1, s1 = m_tab.card_stop(chosen)
+    assert torch.equal(c0, c1) and torch.equal(s0, s1)
+
+    # 2. Policy.act with act_post_fn matches eager path bitwise under identical RNG seed
+    model = Policy(env.groups, d=32, layers=1, heads=2).eval()
+    torch.manual_seed(42)
+    out_eager = model.act(x, mask, spec_t, hctx_t, hctx_np)
+    model.act_post_fn = model._act_post
+    torch.manual_seed(42)
+    out_fused = model.act(x, mask, spec_t, hctx_t, hctx_np)
+    for a, b in zip(out_eager, out_fused):
+        assert torch.equal(a, b)
+
+    # 3. Explicit custom pick_fn bypasses act_post_fn
+    called = []
+    def custom_pick(*args, **kwargs):
+        called.append(True)
+        return model.pick_cards(*args, **kwargs)
+    model.act(x, mask, spec_t, hctx_t, hctx_np, pick_fn=custom_pick)
+    assert called == [True]
