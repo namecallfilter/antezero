@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from .. import speed as SP
 from ..env import ACTIONS, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
-from .layers import FastEncoder, FastEncoderLayer, ZeroLinear, pad_inputs, symlog
+from .layers import FastEncoder, FastEncoderLayer, JokerLoRA, ZeroLinear, pad_inputs, symlog
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -16,6 +16,10 @@ PLANET_HANDS = {"c_eris": 0, "c_ceres": 1, "c_planet_x": 2, "c_neptune": 3, "c_m
                 "c_saturn": 7, "c_venus": 8, "c_uranus": 9, "c_mercury": 10, "c_pluto": 11}
 C_BASE = CENTER["c_base"] + 1
 N_CENTER, N_BLIND, N_TAG = 300, 31, 25
+_JOKER_IDS = sorted(v for k, v in CENTER.items() if k.startswith("j_"))
+J_FIRST, N_JOKER = _JOKER_IDS[0] + 1, len(_JOKER_IDS)   # joker center features: J_FIRST .. J_FIRST + N_JOKER - 1
+assert _JOKER_IDS == list(range(_JOKER_IDS[0], _JOKER_IDS[0] + N_JOKER))
+JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")   # card groups whose joker cards are routed to their joker's experts
 _HAND_TABLES = {}
 
 
@@ -65,6 +69,26 @@ VERBS = [("BUY_USE_", "shop"), ("BUY_", "shop"), ("REDEEM_", "vouchers"), ("OPEN
 JOKER_MOVES = ("JOKER_RIGHT_", "JOKER_FRONT_", "JOKER_BACK_")
 
 
+def target_offset(groups):
+    """The observation offset of the target joker's id (the env's last width-1 group named target / target_joker /
+    target_id: a joker center feature, as in card column 1; 0: no target), or None if the layout has none (the
+    target is then 0). RLBalatro's 153-wide `target` group (always 0 here) is not it."""
+    for name, off, r, c in reversed(list(groups)):
+        if name in ("target", "target_joker", "target_id") and r * c == 1:
+            return off
+    return None
+
+
+def expert_layers(spec, n_layers):
+    """joker_expert_layers: "all", or a comma list of layer indices (negative: from the end)."""
+    if spec in ("", "all"):
+        return list(range(n_layers))
+    out = sorted({int(t) % n_layers for t in str(spec).split(",") if t.strip()})
+    if not out:
+        raise ValueError(f"joker_expert_layers {spec!r}: no layers")
+    return out
+
+
 def action_table(actions=ACTIONS):
     """Per action: a card-slot verb `(verb index >= 0, slot)`, scored from that card's token, or a global action
     `(-1, global head index)`, scored from the readout token. Returns (verb, slot, global action names)."""
@@ -81,9 +105,18 @@ def action_table(actions=ACTIONS):
 
 
 class Policy(nn.Module):
-    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake)."""
+    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False):
+    Joker conditioning (both off by default, and then the model is exactly the one without them):
+    - target_token: one more token, the target joker (target_offset): its center embedding (the table the joker
+      cards use) + a learned type vector target_type, or a learned target_null with no target. It is appended after
+      the packed tokens (attention has no positions, so where does not matter) and attends like every other token.
+    - joker_experts "lora": JokerLoRA adapters on the MLPs of joker_expert_layers, routed by joker id: every card
+      token of a joker in the jokers / shop / pack groups (JOKER_TOKEN_GROUPS) and the target token go through
+      the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only."""
+
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, target_token=False, joker_experts="none",
+                 joker_lora_rank=16, joker_expert_layers="all", joker_expert_cap=16):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -173,6 +206,20 @@ class Policy(nn.Module):
                                                                                     "j_smeared")]), persistent=False)
         self.n_ctx = self.g["round_ctx"][2]
         self.glob_ctx = ZeroLinear(self.n_ctx, 2 * d)
+        # (joker conditioning: created last, so the parameters above get the same random draws with it on or off)
+        self.target_token = bool(target_token)
+        self.tgt_off = target_offset(groups)
+        if self.target_token:
+            self.target_type = nn.Parameter(torch.randn(d))
+            self.target_null = nn.Parameter(torch.randn(d))
+        if joker_experts not in ("none", "lora"):
+            raise ValueError(f"joker_experts {joker_experts!r}: none or lora")
+        self.jexp = None
+        if joker_experts == "lora":
+            self.jexp = JokerLoRA(d, layers, expert_layers(joker_expert_layers, layers), N_JOKER, joker_lora_rank,
+                                  joker_expert_cap)
+            self.register_buffer("jcand", torch.tensor([self.tok_off[g] - 4 + i for g in JOKER_TOKEN_GROUPS
+                                                        for i in range(self.g[g][1])]), persistent=False)
 
     def load_state_dict(self, state_dict, *args, **kwargs):
         """Weights saved when the round context had fewer columns load too: glob_ctx's new input columns start at
@@ -297,7 +344,10 @@ class Policy(nn.Module):
         tt = self.tag(tg.gather(1, t_idx).clamp(0, N_TAG)) + self.group.weight[len(CARD_GROUPS) + 1]
         ct = torch.where(is_tag[..., None], tt, ct)
         seq = torch.cat([self.readout.expand(Bn, -1)[:, None], glob[:, None], blind[:, None], deck[:, None], ct], 1)
-        h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
+        if not self.target_token and self.jexp is None:
+            h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
+        else:
+            h = self._joker_encode(x, seq, keep, inv, all_cards)
         ro = h[:, 0]
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
@@ -316,6 +366,59 @@ class Policy(nn.Module):
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
         return logits, self.v(ro).squeeze(-1), hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+
+    def target_ids(self, x):
+        """(B,) the target joker's center feature (0: none, also when the layout has no target group)."""
+        if self.tgt_off is None:
+            return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
+        return x[:, self.tgt_off].long().clamp(0, N_CENTER)
+
+    def _joker_encode(self, x, seq, keep, inv, all_cards):
+        """The encoder with the target token (appended last; dropped from the output) and / or the joker experts."""
+        Bn = x.shape[0]
+        n = seq.shape[1]
+        if self.target_token:
+            tid = self.target_ids(x)
+            te = torch.where((tid > 0)[:, None], self.center(tid) + self.target_type, self.target_null)
+            seq = torch.cat([seq, te[:, None].to(seq.dtype)], 1)
+            keep = torch.cat([keep, torch.ones(Bn, 1, dtype=torch.bool, device=x.device)], 1)
+        route = None
+        if self.jexp is not None:
+            L = seq.shape[1]
+            cc = all_cards[:, self.jcand]
+            jid = cc[..., 1].long() - J_FIRST
+            eid = torch.where((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER), jid, -1)
+            pos = inv[:, 4 + self.jcand]
+            if self.target_token:
+                jt = tid - J_FIRST
+                eid = torch.cat([eid, torch.where((jt >= 0) & (jt < N_JOKER), jt, -1)[:, None]], 1)
+                pos = torch.cat([pos, torch.full((Bn, 1), L - 1, dtype=pos.dtype, device=x.device)], 1)
+            tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
+            route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn)
+        h = self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route)
+        return self.norm(h[:, :n])
+
+    @torch.no_grad()
+    def joker_stats(self, x):
+        """Joker conditioning metrics on observations x: the share of rows with a target, routed tokens per row (mean,
+        max and fraction of real tokens; compare mean/max with joker_expert_cap) and each adapted layer's adapter norm."""
+        m = {}
+        tid = self.target_ids(x)
+        if self.target_token or self.jexp is not None:
+            m["jt_target_frac"] = float((tid > 0).float().mean())
+        if self.jexp is not None:
+            Bn = x.shape[0]
+            f = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
+            cc = f[:, self.jcand]
+            jid = cc[..., 1].long() - J_FIRST
+            n = ((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER)).sum(1)
+            if self.target_token:
+                n = n + ((tid >= J_FIRST) & (tid < J_FIRST + N_JOKER)).long()
+            tot = self.row_lens(x) + (1 if self.target_token else 0)
+            m["jexp_routed_mean"], m["jexp_routed_max"] = float(n.float().mean()), int(n.max())
+            m["jexp_routed_frac"] = float(n.sum() / tot.sum().clamp(min=1))
+            m.update(self.jexp.norms())
+        return m
 
     def action_dist(self, logits, ro, mask):
         """Action log-probs (B, A) and entropy (B,) under the legality mask."""

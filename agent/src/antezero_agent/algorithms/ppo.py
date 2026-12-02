@@ -146,9 +146,10 @@ class PPO:
         ret_var = float(b.ret.var())
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
+        joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
-                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, **split_m}
+                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, **split_m, **joker_m}
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:

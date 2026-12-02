@@ -1,0 +1,301 @@
+"""Tests for d192 support, target_token, and joker_experts=lora (models/policy.py, models/layers.py, config.py)."""
+import csv
+from pathlib import Path
+
+import pytest
+import torch
+
+from antezero_agent import models
+from antezero_agent.algorithms.optim import build_optimizer, muon_params
+from antezero_agent.config import parse
+from antezero_agent.env import SEL_FEATURES, _layout, make_vec_env
+from antezero_agent.models.layers import JokerLoRA
+from antezero_agent.models.policy import J_FIRST, N_JOKER, Policy, expert_layers, target_offset
+from antezero_agent.train import main
+
+TINY = ["num_envs=8", "num_steps=16", "minibatch_size=64", "microbatch_size=32", "d_model=32", "layers=2", "heads=2",
+        "embed_from=", "compile=0", "bf16=0", "env_threads=2", "keep_ckpt_every=0", "save_every=2", "seed=1"]
+
+
+def _sample_obs(n=4, with_target_col=False):
+    """Real observations from make_vec_env (optionally with an appended width-1 target group as in jt-env)."""
+    groups, obs_dim = _layout()
+    env = make_vec_env(parse([f"num_envs={n}", "minibatch_size=4", "embed_from=", "start_frac=0",
+                              "env_threads=1", "seed=1"]))
+    env.reset()
+    obs_t = torch.from_numpy(env._obs.copy())
+    sel_t = torch.from_numpy(env._sel.copy())
+    if with_target_col:
+        x = torch.cat([obs_t, torch.zeros(n, 1), sel_t], dim=1)
+        groups = list(groups) + [("target", obs_dim, 1, 1)]
+    else:
+        x = torch.cat([obs_t, sel_t], dim=1)
+    return groups, x
+
+
+def test_d192_config_and_embeddings():
+    cfg = parse(["d_model=192", "layers=6", "heads=6"])
+    assert (cfg.d_model, cfg.layers, cfg.heads) == (192, 6, 6)
+    assert Path(cfg.embed_from).name == "text_embeddings_192_v2.pt"
+    assert Path(cfg.embed_from).exists()
+
+    groups, _ = _layout()
+    m = Policy(groups, d=192, layers=6, heads=6)
+    emb = models.copy_text_embeddings(m, cfg.embed_from, "cpu")
+    assert len(emb) == 7
+    for p in emb:
+        assert p.shape[1] == 192
+        assert torch.isfinite(p).all()
+    # Non-zero rows have norm sqrt(192); row 0 of center is zero padding.
+    norms = m.center.weight.norm(dim=-1)
+    assert norms[0].item() == 0.0
+    assert torch.allclose(norms[1:], torch.full((300,), 192 ** 0.5), atol=1e-3)
+
+
+def test_defaults_bitwise_identical_and_old_ckpt_compat(tmp_path):
+    cfg = parse([])
+    assert cfg.target_token is False
+    assert cfg.joker_experts == "none"
+    assert cfg.joker_lora_rank == 16
+    assert cfg.joker_expert_layers == "all"
+    assert cfg.joker_expert_cap == 16
+    mc = models.model_config(cfg)
+    assert set(mc) == {"arch", "d_model", "layers", "heads", "deck_emb"}
+
+    groups, x = _sample_obs(4)
+    torch.manual_seed(0)
+    m1 = Policy(groups, d=32, layers=2, heads=2)
+    torch.manual_seed(0)
+    m2 = Policy(groups, d=32, layers=2, heads=2, target_token=False, joker_experts="none")
+    assert list(m1.state_dict()) == list(m2.state_dict())
+    for k in m1.state_dict():
+        assert torch.equal(m1.state_dict()[k], m2.state_dict()[k])
+    assert m1.joker_stats(x) == {}
+
+    with torch.no_grad():
+        l1, v1 = m1(x)
+        l2, v2 = m2(x)
+    assert torch.equal(l1, l2) and torch.equal(v1, v2)
+
+    # Save an old-format checkpoint (no joker keys) and load into both default and joker-enabled models.
+    ckpt = tmp_path / "old.pt"
+    old_mc = {"arch": "policy", "d_model": 32, "layers": 2, "heads": 2, "deck_emb": False}
+    torch.save({"model": m1.state_dict(), "config": old_mc}, ckpt)
+    loaded, _ = models.load(ckpt, groups, "cpu")
+    with torch.no_grad():
+        l3, v3 = loaded(x)
+    assert torch.equal(l1, l3) and torch.equal(v1, v3)
+
+    m_jt = Policy(groups, d=32, layers=2, heads=2, target_token=True, joker_experts="lora", joker_lora_rank=4)
+    net = models.Net(m_jt, m_jt.pick_cards, m_jt.pick_cards)
+    net.init_from(ckpt, groups, "cpu")
+    assert m_jt.jexp.B1.abs().max().item() == 0.0
+    assert m_jt.jexp.B2.abs().max().item() == 0.0
+
+
+def test_target_token_reads_obs_group_and_handles_missing():
+    # Without width-1 target group (old layout has 153-wide 'target', which must be ignored).
+    groups_old, x_old = _sample_obs(4, with_target_col=False)
+    assert target_offset(groups_old) is None
+    m_old = Policy(groups_old, d=32, layers=2, heads=2, target_token=True)
+    assert (m_old.target_ids(x_old) == 0).all()
+    logits_old, v_old = m_old(x_old)
+    assert torch.isfinite(logits_old).all() and torch.isfinite(v_old).all()
+
+    # With width-1 target group appended last (jt-env contract).
+    groups_new, x_new = _sample_obs(4, with_target_col=True)
+    off = target_offset(groups_new)
+    assert off == groups_new[-1][1]
+    m_new = Policy(groups_new, d=32, layers=2, heads=2, target_token=True)
+    x_tgt = x_new.clone()
+    x_tgt[0, off] = 0
+    x_tgt[1, off] = J_FIRST + 0
+    x_tgt[2, off] = J_FIRST + 5
+    x_tgt[3, off] = J_FIRST + 10
+    assert m_new.target_ids(x_tgt).tolist() == [0, J_FIRST, J_FIRST + 5, J_FIRST + 10]
+
+    l_null, v_null = m_new(x_new)
+    l_tgt, v_tgt = m_new(x_tgt)
+    assert torch.equal(v_null[0], v_tgt[0])          # row 0 still has target=0
+    assert not torch.allclose(v_null[1:], v_tgt[1:])  # targeted rows differ (policy heads are zero-init)
+
+    (l_tgt.sum() + v_tgt.sum()).backward()
+    assert m_new.target_type.grad is not None and m_new.target_type.grad.norm() > 0
+    assert m_new.target_null.grad is not None and m_new.target_null.grad.norm() > 0
+    assert m_new.center.weight.grad[J_FIRST + 5].norm() > 0
+
+
+@pytest.mark.parametrize("target_token", [False, True])
+def test_joker_lora_zero_init_equivalence(target_token):
+    groups, x = _sample_obs(4, with_target_col=True)
+    off = target_offset(groups)
+    # Put jokers in jokers/shop/pack slots and set target ids so routing is active.
+    j_off, _, cf = dict((n, (o, r, c)) for n, o, r, c in groups)["jokers"]
+    x[:, j_off] = 1.0
+    x[:, j_off + 1] = float(J_FIRST + 3)
+    x[:, off] = torch.tensor([0.0, float(J_FIRST), float(J_FIRST + 7), float(J_FIRST + 12)])
+
+    torch.manual_seed(42)
+    base = Policy(groups, d=32, layers=2, heads=2, target_token=target_token, joker_experts="none")
+    torch.manual_seed(42)
+    lora = Policy(groups, d=32, layers=2, heads=2, target_token=target_token, joker_experts="lora",
+                  joker_lora_rank=4, joker_expert_layers="all")
+
+    with torch.no_grad():
+        lb, vb = base(x)
+        ll, vl = lora(x)
+        eb = base(x, extra=True)
+        el = lora(x, extra=True)
+    assert torch.allclose(lb, ll, atol=1e-6)
+    assert torch.allclose(vb, vl, atol=1e-6)
+    assert torch.allclose(eb[2], el[2], atol=1e-6)
+
+
+def test_joker_lora_routing_matches_reference_and_sparse_grads():
+    torch.manual_seed(7)
+    d, rank, E = 16, 4, 8
+    lora = JokerLoRA(d=d, n_layers=2, layers=[0, 1], n_experts=E, rank=rank, cap=0)
+    with torch.no_grad():
+        lora.B1.normal_(0, 0.2)
+        lora.B2.normal_(0, 0.2)
+
+    # Batch with >TILE tokens on expert 2 to exercise multi-tile packing, plus empty experts and -1 non-routed tokens.
+    B, L = 12, 10
+    x = torch.randn(B, L, d, requires_grad=True)
+    y0 = torch.randn(B, L, 4 * d)
+    toks, eids = [], []
+    # Assign experts to specific (row, pos) pairs: expert 2 gets 40 tokens (> TILE=32), expert 5 gets 3, rest -1.
+    assigned = {}
+    for b in range(B):
+        for p in range(4):
+            flat = b * L + p
+            if b * 4 + p < 40:
+                e = 2
+            elif b * 4 + p < 43:
+                e = 5
+            else:
+                e = -1
+            toks.append(flat)
+            eids.append(e)
+            if e >= 0:
+                assigned[flat] = e
+
+    tok_t = torch.tensor(toks, dtype=torch.long)
+    eid_t = torch.tensor(eids, dtype=torch.long)
+    route = lora.route(tok_t, eid_t, B)
+    assert route[3].item() == 0   # 0 dropped
+    out = lora.add(y0.clone(), x, layer=0, which=0, route=route)
+
+    # Naive per-token reference.
+    ref = y0.clone().reshape(B * L, 4 * d)
+    xf = x.reshape(B * L, d)
+    for flat, e in assigned.items():
+        ref[flat] = ref[flat] + (xf[flat] @ lora.A1[0, e]) @ lora.B1[0, e]
+    ref = ref.view(B, L, 4 * d)
+    assert torch.allclose(out, ref, atol=1e-5)
+
+    # Unrouted tokens are untouched.
+    for flat in range(B * L):
+        if flat not in assigned:
+            assert torch.equal(out.reshape(B * L, -1)[flat], y0.reshape(B * L, -1)[flat])
+
+    # Gradients flow only to experts 2 and 5 on layer 0.
+    out.sum().backward()
+    for e in range(E):
+        g_norm = lora.B1.grad[0, e].norm().item()
+        if e in (2, 5):
+            assert g_norm > 0
+        else:
+            assert g_norm == 0.0
+    assert lora.B1.grad[1].abs().max().item() == 0.0
+
+
+def test_expert_layers_spec():
+    assert expert_layers("all", 6) == [0, 1, 2, 3, 4, 5]
+    assert expert_layers("3,4,5", 6) == [3, 4, 5]
+    assert expert_layers("-2,-1", 6) == [4, 5]
+    with pytest.raises(ValueError):
+        expert_layers(" , ", 6)
+
+
+def test_optimizer_puts_joker_params_in_adam_not_muon():
+    groups, _ = _layout()
+    cfg = parse(["d_model=32", "layers=2", "heads=2", "embed_from=", "target_token=1", "joker_experts=lora",
+                 "joker_lora_rank=4"])
+    m = Policy(groups, d=32, layers=2, heads=2, target_token=True, joker_experts="lora", joker_lora_rank=4)
+    opt, _ = build_optimizer(m, cfg, torch.device("cpu"))
+    muon_ids = {id(p) for p in muon_params(m, cfg)}
+    joker_params = [m.target_type, m.target_null, m.jexp.A1, m.jexp.B1, m.jexp.A2, m.jexp.B2]
+    for p in joker_params:
+        assert id(p) not in muon_ids
+    # Optimizer has Muon (opts[0]) and Adam (opts[1]).
+    assert len(opt.opts) == 2
+    adam_ids = {id(p) for g in opt.opts[1].param_groups for p in g["params"]}
+    for p in joker_params:
+        assert id(p) in adam_ids
+
+
+def test_joker_stats_logging():
+    groups, x = _sample_obs(4, with_target_col=True)
+    off = target_offset(groups)
+    j_off = dict((n, o) for n, o, _, _ in groups)["jokers"]
+    x[:, j_off] = 1.0
+    x[:, j_off + 1] = float(J_FIRST + 1)
+    x[0, off] = float(J_FIRST + 2)
+    x[1, off] = float(J_FIRST + 3)
+
+    m = Policy(groups, d=32, layers=3, heads=2, target_token=True, joker_experts="lora",
+               joker_lora_rank=4, joker_expert_layers="1,2")
+    st = m.joker_stats(x)
+    assert st["jt_target_frac"] == pytest.approx(0.5)
+    assert st["jexp_routed_mean"] == pytest.approx(1.5)
+    assert st["jexp_routed_max"] == 2
+    assert 0.0 < st["jexp_routed_frac"] < 1.0
+    assert st["jexp_b_norm_l1"] == 0.0 and st["jexp_b_norm_l2"] == 0.0
+    assert "jexp_b_norm_l0" not in st
+
+    with torch.no_grad():
+        m.jexp.B1[0].fill_(1.0)
+    assert m.joker_stats(x)["jexp_b_norm_l1"] > 0.0
+
+
+def test_torch_compile_joker_lora():
+    from antezero_agent import speed as SP
+    groups, x = _sample_obs(4, with_target_col=True)
+    off = target_offset(groups)
+    j_off = dict((n, o) for n, o, _, _ in groups)["jokers"]
+    x[:, j_off] = 1.0
+    x[:, j_off + 1] = float(J_FIRST + 4)
+    x[:, off] = float(J_FIRST + 1)
+
+    m = Policy(groups, d=32, layers=2, heads=2, target_token=True, joker_experts="lora", joker_lora_rank=4)
+    with torch.no_grad():
+        m.jexp.B1.normal_(0, 0.05)
+        m.jexp.B2.normal_(0, 0.05)
+
+    L = int(m.row_lens(x).max())
+    eager_l, eager_v = m._rows(x, False, L)
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    compiled = torch.compile(m._rows, backend=backend, fullgraph=True)
+    comp_l, comp_v = compiled(x, False, L)
+    assert torch.allclose(eager_l, comp_l, atol=1e-5)
+    assert torch.allclose(eager_v, comp_v, atol=1e-5)
+    (comp_l.sum() + comp_v.sum()).backward()
+    assert m.jexp.B1.grad is not None and torch.isfinite(m.jexp.B1.grad).all()
+
+
+def test_ppo_smoke_joker_lora_and_resume(tmp_path):
+    args = [f"out_dir={tmp_path}", "name=999", *TINY, "start_frac=0",
+            "target_token=1", "joker_experts=lora", "joker_lora_rank=4"]
+    main([*args, f"total_steps={2 * 8 * 16}"])
+    run = tmp_path / "999"
+    rows = list(csv.DictReader(open(run / "log.csv")))
+    assert [r["update"] for r in rows] == ["1", "2"]
+    for col in ("jt_target_frac", "jexp_routed_mean", "jexp_routed_max", "jexp_routed_frac",
+                "jexp_b_norm_l0", "jexp_b_norm_l1"):
+        assert col in rows[0]
+        assert rows[-1][col] != "nan"
+    # Resume works with joker keys in checkpoint config.
+    main([*args, f"total_steps={3 * 8 * 16}"])
+    rows2 = list(csv.DictReader(open(run / "log.csv")))
+    assert [r["update"] for r in rows2] == ["1", "2", "3"]
