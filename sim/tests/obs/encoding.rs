@@ -274,8 +274,8 @@ fn resample_hidden_ignores_the_hidden_arrangement() {
 			a.resample_hidden(&format!("W{k}"));
 			b.resample_hidden(&format!("W{k}"));
 			assert_eq!(
-				canon::from_sim(&mut a),
-				canon::from_sim(&mut b),
+				canon::from_sim(&a),
+				canon::from_sim(&b),
 				"world depends on the hidden arrangement ({s}/{k}, {phase:?})"
 			);
 			n += 1;

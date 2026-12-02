@@ -83,7 +83,7 @@ fn a_dump_keeps_the_order_the_held_cards_were_highlighted_in() {
 
 #[test]
 fn a_highlighted_card_without_the_forced_flag_is_not_held() {
-	let mut g = round_with_a_held_card_and_a_copy();
+	let g = round_with_a_held_card_and_a_copy();
 	let mut dump = g.to_dump();
 	hand_card(&mut dump, 2).insert("highlighted".into(), Value::from(2));
 	let back = Game::from_dump(&dump).expect("the dump reads");

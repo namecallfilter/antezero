@@ -11,8 +11,8 @@ use super::read_cards::{any_cards, cards, playing_cards};
 use crate::areas::{Hand, Limit, Limits};
 use crate::card::{HandSort, Kind};
 use crate::data::{
-	Back, BlindKind, CenterSet, Enhancement, HandSet, HandType, PackKind, Planet, PlanetSet, Rank,
-	Suit, TagKind, TagSet, Voucher, VoucherSet,
+	Back, BlindKind, CenterSet, Enhancement, HandSet, HandType, Planet, PlanetSet, Rank, Suit,
+	TagKind, TagSet, Voucher, VoucherSet,
 };
 use crate::event::EventQueue;
 use crate::game::{
@@ -34,27 +34,21 @@ use crate::{MAX_SEED_LEN, canon, num};
 /// rules, or a state that is not a decision point.
 pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 	let state = named(j, "state", state_of_name)?;
-	if matches!(
+	let phase = state
+		.phase()
+		.ok_or_else(|| DumpError(format!("{} is not a decision point", state.name())))?;
+	let flow = Flow {
 		state,
-		State::HandPlayed | State::DrawToHand | State::NewRound | State::PlayTarot
-	) {
-		return Err(DumpError(format!(
-			"{} is not a decision point",
-			state.name()
-		)));
-	}
-	let mut flow = Flow {
-		state,
+		phase,
 		state_complete: true,
 		..Flow::default()
 	};
-	flow.sync_phase();
 	let run = read_run(j, state)?;
 	let blind_select = read_blind_select(j)?;
 	let mut shop = read_shop(j)?;
 	shop.voucher_seen = voucher_seen(state, run.round, blind_select.states[BlindSlot::Boss]);
 	let mut g = Game {
-		rng: read_rng(object(j, "rng")?)?,
+		rng: read_rng(at(j, "rng")?)?,
 		events: EventQueue::new(),
 		setup: read_setup(j)?,
 		flow,
@@ -108,15 +102,16 @@ fn read_setup(j: &Value) -> Result<Setup, DumpError> {
 	// Steamodded's card limits (vanilla has none) as the simulator's.
 	let p = object(j, "starting_params")?;
 	let sp = &setup.starting_params;
-	let mut limits = Vec::new();
-	for key in ["play_limit", "discard_limit"] {
-		limits.extend(opt_number(p, key)?);
-	}
+	let limits = [
+		opt_number(p, "play_limit")?,
+		opt_number(p, "discard_limit")?,
+	];
 	if number(p, "ante_scaling")? != sp.ante_scaling
 		|| flag(p, "no_faces")? != sp.no_faces
 		|| flag(p, "erratic_suits_and_ranks")? != sp.erratic_suits_and_ranks
 		|| limits
 			.into_iter()
+			.flatten()
 			.any(|n| n != num::float(Hand::HIGHLIGHT_LIMIT))
 	{
 		return Err(bad("starting_params", p));
@@ -147,6 +142,7 @@ fn read_setup(j: &Value) -> Result<Setup, DumpError> {
 fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 	use crate::json::ValueExt;
 
+	let streams = j.as_object().ok_or_else(|| bad("rng", j))?;
 	let seed = text(j, "seed")?;
 	if seed.len() > MAX_SEED_LEN {
 		return Err(bad("seed", &j["seed"]));
@@ -155,7 +151,6 @@ fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 	if number(j, "hashed_seed")? != rng.hashed_seed() {
 		return Err(bad("hashed_seed", &j["hashed_seed"]));
 	}
-	let streams = j.as_object().ok_or_else(|| bad("rng", j))?;
 	for (k, v) in streams {
 		if k == "seed" || k == "hashed_seed" {
 			continue;
@@ -211,14 +206,14 @@ fn read_history(j: &Value) -> Result<History, DumpError> {
 	use crate::json::ValueExt;
 
 	let mut used_jokers = CenterSet::default();
-	for k in list(j, "used_jokers")? {
-		let k = k.as_str().ok_or_else(|| bad("used_jokers", k))?;
+	for v in list(j, "used_jokers")? {
+		let k = v.as_str().ok_or_else(|| bad("used_jokers", v))?;
 		// The game also marks centers that are in no pool: the playing
 		// cards' (`c_base`, the enhancements) and its placeholders.
 		if k == "c_base" || Enhancement::from_key(k).is_some() || canon::placeholder_center(k) {
 			continue;
 		}
-		let kind = kind_of(k).ok_or_else(|| bad("used_jokers", &Value::String(k.into())))?;
+		let kind = kind_of(k).ok_or_else(|| bad("used_jokers", v))?;
 		used_jokers.insert(kind.center());
 	}
 	let mut used_vouchers = VoucherSet::default();
@@ -421,20 +416,12 @@ fn read_shop(j: &Value) -> Result<Shop, DumpError> {
 
 fn read_pack(j: &Value, state: State) -> Result<PackState, DumpError> {
 	at(j, "pack_interrupt")?;
-	let open = if state.is_pack() {
-		let kind = match state {
-			State::TarotPack => PackKind::Arcana,
-			State::PlanetPack => PackKind::Celestial,
-			State::SpectralPack => PackKind::Spectral,
-			State::StandardPack => PackKind::Standard,
-			_ => PackKind::Buffoon,
-		};
-		Some(OpenPack {
+	let open = match state.pack_kind() {
+		Some(kind) => Some(OpenPack {
 			kind,
 			interrupted: named(j, "pack_interrupt", state_of_name)?,
-		})
-	} else {
-		None
+		}),
+		None => None,
 	};
 	Ok(PackState {
 		open,
@@ -512,11 +499,9 @@ fn read_areas(j: &Value) -> Result<Areas, DumpError> {
 			real: opt_number(j, real)?.unwrap_or(limit),
 		})
 	};
-	let order = match text(j, "sort_mode")? {
-		"desc" => HandSort::Rank,
-		"suit desc" => HandSort::Suit,
-		_ => return Err(bad("sort_mode", &j["sort_mode"])),
-	};
+	let order = named(j, "sort_mode", |s| {
+		by_name(&HandSort::ALL, HandSort::name, s)
+	})?;
 	Ok(Areas {
 		deck: playing_cards(j, "deck")?,
 		hand: Hand {
@@ -720,7 +705,7 @@ mod tests {
 				Value::Array(vec![Value::String("tag_rare".into())]),
 			);
 		});
-		let mut g = read(&dump).expect("another mod's locked card is in no pool anyway");
+		let g = read(&dump).expect("another mod's locked card is in no pool anyway");
 		assert!(g.history.locked.contains(Center::Joker(Joker::Blueprint)));
 		assert!(g.history.locked_tags.contains(TagKind::Rare));
 		let back = read(&g.to_dump()).expect("written back");

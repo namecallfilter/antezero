@@ -329,7 +329,7 @@ impl PyStartPool {
 		usize::try_from(id)
 			.ok()
 			.and_then(|i| self.pts.get(i))
-			.map_or(String::new(), |p| p.game.clone().to_dump().to_string())
+			.map_or(String::new(), |p| p.game.to_dump().to_string())
 	}
 }
 

@@ -58,7 +58,7 @@ fn endless_runs_are_the_game() {
 		let mut policy = Policy::new(n.wrapping_mul(7919), 0.0);
 		let mut history = Vec::new();
 		for step in 0..STEPS {
-			let d = canon::diff(&canon::from_sim(&mut g), &canon::from_lua(&j));
+			let d = canon::diff(&canon::from_sim(&g), &canon::from_lua(&j));
 			assert!(
 				d.is_empty(),
 				"{seed} from ante {ante}, step {step}: {}\nafter the commands {:?}",

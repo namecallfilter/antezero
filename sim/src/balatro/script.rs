@@ -473,10 +473,7 @@ mod tests {
 
 		let mut replayed = stuck.clone();
 		assert!(Step::parse("dbg_skip_pack").is_some_and(|step| step.apply(&mut replayed)));
-		assert_eq!(
-			canon::from_sim(&mut replayed),
-			canon::from_sim(&mut env.game().clone())
-		);
+		assert_eq!(canon::from_sim(&replayed), canon::from_sim(env.game()));
 		assert_ne!(replayed.flow.state, stuck.flow.state, "the pack is left");
 	}
 
@@ -486,9 +483,9 @@ mod tests {
 		assert!(!Step::Act(Action::SkipPack).apply(&mut stuck));
 
 		let mut open = spectral_pack();
-		let before = canon::from_sim(&mut open.clone());
+		let before = canon::from_sim(&open);
 		assert!(!Step::ForcedSkip.apply(&mut open));
-		assert_eq!(canon::from_sim(&mut open), before);
+		assert_eq!(canon::from_sim(&open), before);
 		assert!(Step::Act(Action::SkipPack).apply(&mut open));
 	}
 }

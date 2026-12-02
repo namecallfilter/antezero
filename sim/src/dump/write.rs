@@ -2,16 +2,17 @@
 
 use serde_json::{Map, Value};
 
-use crate::canon::JokerField;
+use crate::canon::{self, JokerField, JokerValue, sorted_keys};
 use crate::card::{AnyCard, Card, CardCore, Forced, Kind, PlayingCard, Sticker};
 use crate::data::{
 	ALL_BLINDS, ALL_PLANETS, ALL_TAGS, ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement,
-	HandType, Rank, Seal, TagKind, Voucher,
+	HandType, Planet, Rank, Seal, TagKind, Voucher,
 };
 use crate::game::{
-	Blind, BlindSelect, BlindSlot, Game, HandLevels, HandSort, PackSlot, Round, Shop, Tags,
+	Areas, Blind, BlindSelect, BlindSlot, Game, HandLevels, PackSlot, Round, Shop, State, Tags,
 };
 use crate::json;
+use crate::rng::PseudoRandom;
 use crate::round::BlindScaling;
 use crate::run::{History, Modifiers, Run, StartingParams};
 
@@ -40,7 +41,7 @@ pub(crate) fn write(g: &Game) -> Value {
 		("vouchers_in_shop", Value::Null),
 		("boosters_in_shop", Value::Null),
 		("starting_params", starting_params(&g.setup.starting_params)),
-		("rng", rng(g)),
+		("rng", rng(&g.rng)),
 		("blind", blind(&g.blind)),
 		("hands", hands(&g.hands)),
 		(
@@ -50,7 +51,7 @@ pub(crate) fn write(g: &Game) -> Value {
 		("pack_size", json::number(f64::from(g.pack.size))),
 		("pack_choices", json::number(g.pack.choices.map(f64::from))),
 	];
-	areas(g, &mut fields);
+	areas(&g.derived_areas(), g.flow.state, &mut fields);
 	run(&g.run, &mut fields);
 	history(&g.history, &mut fields);
 	round(&g.round, &mut fields);
@@ -63,7 +64,7 @@ pub(crate) fn write(g: &Game) -> Value {
 /// What of `G.GAME.starting_params` holds after the run's start, as the
 /// dump writes it (without Steamodded's play and discard limits).
 fn starting_params(p: &StartingParams) -> Value {
-	object(vec![
+	object([
 		("ante_scaling", json::number(p.ante_scaling)),
 		("no_faces", p.no_faces.into()),
 		("erratic_suits_and_ranks", p.erratic_suits_and_ranks.into()),
@@ -107,14 +108,13 @@ pub(super) fn modifiers(m: &Modifiers) -> Map<String, Value> {
 	out
 }
 
-fn rng(g: &Game) -> Value {
-	let mut streams: Map<String, Value> = g
-		.rng
+fn rng(rng: &PseudoRandom) -> Value {
+	let mut streams: Map<String, Value> = rng
 		.named_streams()
 		.map(|(k, v)| (k, json::number(v)))
 		.collect();
-	streams.insert("hashed_seed".into(), json::number(g.rng.hashed_seed()));
-	streams.insert("seed".into(), g.rng.seed().into());
+	streams.insert("hashed_seed".into(), json::number(rng.hashed_seed()));
+	streams.insert("seed".into(), rng.seed().into());
 	Value::Object(streams)
 }
 
@@ -155,9 +155,8 @@ fn hands(levels: &HandLevels) -> Value {
 	}))
 }
 
-fn areas(g: &Game, out: &mut Vec<(&str, Value)>) {
-	let a = &g.areas;
-	let pack_cards = if g.flow.state.is_pack() {
+fn areas(a: &Areas, state: State, out: &mut Vec<(&str, Value)>) {
+	let pack_cards = if state.is_pack() {
 		array(a.pack_cards.iter().map(any_card))
 	} else {
 		Value::Null
@@ -181,14 +180,7 @@ fn areas(g: &Game, out: &mut Vec<(&str, Value)>) {
 			"consumable_real_limit",
 			json::number(a.limits.consumables.real),
 		),
-		(
-			"sort_mode",
-			match a.hand.order {
-				HandSort::Rank => "desc",
-				HandSort::Suit => "suit desc",
-			}
-			.into(),
-		),
+		("sort_mode", a.hand.order.name().into()),
 		("joker_buffer", json::number(a.joker_buffer)),
 		("consumeable_buffer", json::number(a.consumable_buffer)),
 		("sort_id", json::number(f64::from(a.last_id))),
@@ -218,55 +210,46 @@ fn run(r: &Run, out: &mut Vec<(&str, Value)>) {
 }
 
 fn history(h: &History, out: &mut Vec<(&str, Value)>) {
-	let mut used_jokers: Vec<&str> = Center::all_cards()
-		.filter(|&c| h.used_jokers.contains(c))
-		.map(Center::key)
-		.collect();
-	used_jokers.sort_unstable();
-	let mut used_vouchers: Vec<&str> = ALL_VOUCHERS
-		.iter()
-		.copied()
-		.filter(|&v| h.used_vouchers.contains(v))
-		.map(Voucher::key)
-		.collect();
-	used_vouchers.sort_unstable();
-	let mut planets: Vec<&str> = ALL_PLANETS
-		.iter()
-		.filter(|&&p| h.planets_used.contains(p))
-		.map(|p| p.key())
-		.collect();
-	planets.sort_unstable();
-	let mut locked: Vec<&str> = Center::all_cards()
-		.filter(|&c| h.locked.contains(c))
-		.map(Center::key)
-		.collect();
-	locked.sort_unstable();
-	let mut tags_locked: Vec<&str> = ALL_TAGS
-		.iter()
-		.filter(|&&t| h.locked_tags.contains(t))
-		.map(|t| t.key())
-		.collect();
-	tags_locked.sort_unstable();
+	let used_jokers = sorted_keys(
+		Center::all_cards().filter(|&c| h.used_jokers.contains(c)),
+		Center::key,
+	);
+	let used_vouchers = sorted_keys(
+		ALL_VOUCHERS
+			.iter()
+			.copied()
+			.filter(|&v| h.used_vouchers.contains(v)),
+		Voucher::key,
+	);
+	let planets = sorted_keys(
+		ALL_PLANETS
+			.iter()
+			.copied()
+			.filter(|&p| h.planets_used.contains(p)),
+		Planet::key,
+	);
+	let locked = sorted_keys(
+		Center::all_cards().filter(|&c| h.locked.contains(c)),
+		Center::key,
+	);
+	let tags_locked = sorted_keys(
+		ALL_TAGS
+			.iter()
+			.copied()
+			.filter(|&t| h.locked_tags.contains(t)),
+		TagKind::key,
+	);
 	let usage = object([
 		("tarot", json::number(h.consumable_usage_tarot)),
 		("planet", json::number(h.consumable_usage_planet)),
 		("spectral", json::number(h.consumable_usage_spectral)),
 	]);
 	out.extend([
-		(
-			"used_jokers",
-			array(used_jokers.into_iter().map(Value::from)),
-		),
-		(
-			"used_vouchers",
-			array(used_vouchers.into_iter().map(Value::from)),
-		),
-		("planets_used", array(planets.into_iter().map(Value::from))),
-		("locked", array(locked.into_iter().map(Value::from))),
-		(
-			"tags_locked",
-			array(tags_locked.into_iter().map(Value::from)),
-		),
+		("used_jokers", Value::from(used_jokers)),
+		("used_vouchers", Value::from(used_vouchers)),
+		("planets_used", Value::from(planets)),
+		("locked", Value::from(locked)),
+		("tags_locked", Value::from(tags_locked)),
 		("consumeable_usage_total", usage),
 		("gros_michel_extinct", h.gros_michel_extinct.into()),
 		(
@@ -433,10 +416,7 @@ fn core(
 		("sort_id", json::number(f64::from(c.id))),
 		("edition", c.edition.map(Edition::name).into()),
 		("debuff", c.debuff.into()),
-		(
-			"facing",
-			(if c.face_down { "back" } else { "front" }).into(),
-		),
+		("facing", canon::facing(c.face_down).into()),
 		("base_cost", json::number(c.base_cost)),
 		("extra_cost", json::number(c.extra_cost)),
 		("cost", json::number(c.cost)),
@@ -506,11 +486,8 @@ fn card(c: &Card) -> Value {
 		Kind::Joker(j) => {
 			let mut extra = Vec::new();
 			// `core` writes `couponed`, a field of every card.
-			let fields = JokerField::COMMON
-				.iter()
-				.chain(JokerField::of(j))
-				.filter(|&&f| f != JokerField::Couponed);
-			for &field in fields {
+			let fields = JokerField::all_of(j).filter(|&f| f != JokerField::Couponed);
+			for field in fields {
 				let v = joker_field(field, c);
 				match field.path().strip_prefix("extra.") {
 					Some(key) => extra.push((key, v)),
@@ -548,25 +525,9 @@ fn any_card(c: &AnyCard) -> Value {
 
 /// The value of `field` of the joker `c` in its `ability` table.
 fn joker_field(field: JokerField, c: &Card) -> Value {
-	let a = &c.ability;
-	match field {
-		JokerField::Mult => json::number(a.mult),
-		JokerField::XMult => json::number(a.x_mult),
-		JokerField::ExtraValue => json::number(a.extra_value),
-		JokerField::Eternal => a.eternal().into(),
-		JokerField::Rental => a.rental.into(),
-		JokerField::Couponed => c.core.couponed.into(),
-		JokerField::ExtraChips => json::number(a.chips),
-		JokerField::ExtraDollars => json::number(a.dollars),
-		JokerField::Extra | JokerField::ExtraHandSize => json::number(a.extra),
-		JokerField::InvisRounds => json::number(a.invis_rounds),
-		JokerField::YorickDiscards => json::number(a.yorick_discards),
-		JokerField::CainoXmult => json::number(a.caino_xmult),
-		JokerField::LoyaltyRemaining => json::number(a.loyalty_remaining),
-		JokerField::ToDoPokerHand => a.to_do.map(HandType::name).into(),
-		JokerField::SteelTally => json::number(a.steel_tally),
-		JokerField::StoneTally => json::number(a.stone_tally),
-		JokerField::DriverTally => json::number(a.driver_tally),
-		JokerField::NineTally => json::number(a.nine_tally),
+	match field.get(c) {
+		JokerValue::Number(x) => json::number(x),
+		JokerValue::Flag(b) => b.into(),
+		JokerValue::Hand(h) => h.map(HandType::name).into(),
 	}
 }

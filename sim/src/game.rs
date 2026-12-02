@@ -180,11 +180,10 @@ impl Game {
 	}
 
 	/// The state dump the game would give in this state, a decision point
-	/// (see [`crate::dump`]); refreshes the per-frame derived joker values
-	/// first, like the game does every frame.
+	/// (see [`crate::dump`]), with the per-frame derived joker values
+	/// refreshed, as the game refreshes them every frame.
 	#[must_use]
-	pub fn to_dump(&mut self) -> Value {
-		self.update_derived();
+	pub fn to_dump(&self) -> Value {
 		dump::write(self)
 	}
 
@@ -250,6 +249,14 @@ impl Game {
 	/// Observers call it before reading a state.
 	pub fn update_derived(&mut self) {
 		joker::update_derived(&mut self.areas, self.run.skips);
+	}
+
+	/// A copy of the areas with the values [`Game::update_derived`]
+	/// refreshes brought up to date, for observers that only read.
+	pub(crate) fn derived_areas(&self) -> Areas {
+		let mut areas = self.areas.clone();
+		joker::update_derived(&mut areas, self.run.skips);
+		areas
 	}
 
 	/// Replaces everything a player cannot know with a fresh sample, keeping

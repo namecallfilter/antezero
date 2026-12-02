@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use super::parse::{
 	DumpError, at, bad, by_name, flag, int, kind_of, list, named, number, opt_named, raw_flag,
-	raw_named, text, whole,
+	raw_named, whole,
 };
-use crate::canon::JokerField;
+use crate::canon::{self, JokerField};
 use crate::card::{AnyCard, Card, CardCore, Forced, Kind, PlayingCard, Sticker};
 use crate::data::{Edition, Enhancement, HandType, Rank, Seal, Suit};
 
@@ -41,11 +41,7 @@ fn core(c: &Value) -> Result<CardCore, DumpError> {
 		id: int(c, "sort_id")?,
 		edition: opt_named(c, "edition", |s| by_name(&Edition::ALL, Edition::name, s))?,
 		debuff: flag(c, "debuff")?,
-		face_down: match text(c, "facing")? {
-			"front" => false,
-			"back" => true,
-			_ => return Err(bad("facing", &c["facing"])),
-		},
+		face_down: named(c, "facing", |s| by_name(&[false, true], canon::facing, s))?,
 		base_cost: number(c, "base_cost")?,
 		extra_cost: number(c, "extra_cost")?,
 		cost: number(c, "cost")?,
@@ -119,7 +115,7 @@ fn card(c: &Value) -> Result<Card, DumpError> {
 	card.queue_negative_removal = raw_flag(ab, "queue_negative_removal")?;
 	match kind {
 		Kind::Joker(j) => {
-			for &field in JokerField::COMMON.iter().chain(JokerField::of(j)) {
+			for field in JokerField::all_of(j) {
 				set_joker_field(&mut card, field, ab)?;
 			}
 			if raw_flag(ab, "perishable")? {

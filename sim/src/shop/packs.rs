@@ -117,13 +117,7 @@ pub(super) fn open_booster(
 ) {
 	let d = b.def();
 	flow.state_complete = false;
-	flow.state = match d.kind {
-		PackKind::Arcana => State::TarotPack,
-		PackKind::Celestial => State::PlanetPack,
-		PackKind::Spectral => State::SpectralPack,
-		PackKind::Standard => State::StandardPack,
-		PackKind::Buffoon => State::BuffoonPack,
-	};
+	flow.state = State::of_pack(d.kind);
 	pack.size = d.extra;
 	pack.choices = Some(d.choose);
 	pack.open = Some(OpenPack {

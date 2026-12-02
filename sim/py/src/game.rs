@@ -383,7 +383,7 @@ impl Game {
 	/// Flat `key -> value` view of the full state (incl. RNG streams), the
 	/// same shape the oracle and the real-game bridge produce.
 	fn canonical<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-		let c = canon::from_sim(&mut self.g);
+		let c = canon::from_sim(&self.g);
 		let d = PyDict::new(py);
 		for (k, v) in c {
 			d.set_item(k, v)?;

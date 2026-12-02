@@ -11,6 +11,20 @@ pub enum HandSort {
 	Suit,
 }
 
+impl HandSort {
+	/// Both orders.
+	pub const ALL: [HandSort; 2] = [HandSort::Rank, HandSort::Suit];
+
+	/// The game's name for the order (`G.hand.config.sort`).
+	#[must_use]
+	pub fn name(self) -> &'static str {
+		match self {
+			HandSort::Rank => "desc",
+			HandSort::Suit => "suit desc",
+		}
+	}
+}
+
 /// Which of `Card:is_suit`'s rule sets applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SuitTest {

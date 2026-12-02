@@ -108,8 +108,8 @@ fn play(env: &mut BalEnv, rng: &mut Xorshift, turns: usize) -> Vec<(usize, Game)
 
 /// Panics with the first difference between the two games.
 fn assert_same_game(replayed: &Game, live: &Game, what: &str) {
-	let replayed_state = canon::from_sim(&mut replayed.clone());
-	let live_state = canon::from_sim(&mut live.clone());
+	let replayed_state = canon::from_sim(replayed);
+	let live_state = canon::from_sim(live);
 	for (key, value) in &live_state {
 		assert_eq!(replayed_state.get(key), Some(value), "{what}: {key}");
 	}

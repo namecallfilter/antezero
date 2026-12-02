@@ -234,7 +234,7 @@ impl Check<'_> {
 		let answer = self.o.command(lua).map_err(|e| self.fail(step, &e))?;
 		let j: Value =
 			serde_json::from_str(&answer).map_err(|e| self.fail(step, &e.to_string()))?;
-		let d = canon::diff(&canon::from_sim(&mut self.g), &canon::from_lua(&j));
+		let d = canon::diff(&canon::from_sim(&self.g), &canon::from_lua(&j));
 		if !d.is_empty() {
 			return Err(self.fail(step, &format!("lockstep diverged: {}", shown(&d))));
 		}
@@ -286,7 +286,7 @@ impl Check<'_> {
 		}
 		let mut imp = Game::from_dump(j).map_err(|e| self.fail(step, &e.to_string()))?;
 		imp.flow.rearranges = self.g.flow.rearranges;
-		let d = canon::diff(&canon::from_sim(&mut imp), &canon::from_lua(j));
+		let d = canon::diff(&canon::from_sim(&imp), &canon::from_lua(j));
 		if !d.is_empty() {
 			return Err(self.fail(
 				step,

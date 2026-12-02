@@ -5,7 +5,7 @@ use super::actions::{FlowEvent, hook_discard, new_round};
 use super::cards::{draw_from_deck_to_hand, shuffle_area};
 use crate::areas::Pile;
 use crate::card::PlayingCard;
-use crate::data::BlindKind;
+use crate::data::{BlindKind, PackKind};
 use crate::event::{Blocks, Draw, Event, EventQueue, Trigger};
 use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game};
 use crate::joker::LifecycleCtx;
@@ -92,14 +92,56 @@ impl State {
 	/// Whether a booster pack is open (one of the `*_PACK` states).
 	#[must_use]
 	pub fn is_pack(self) -> bool {
-		matches!(
-			self,
+		self.pack_kind().is_some()
+	}
+
+	/// The kind of the open booster pack, in one of the `*_PACK` states.
+	pub(crate) fn pack_kind(self) -> Option<PackKind> {
+		match self {
+			State::TarotPack => Some(PackKind::Arcana),
+			State::PlanetPack => Some(PackKind::Celestial),
+			State::SpectralPack => Some(PackKind::Spectral),
+			State::StandardPack => Some(PackKind::Standard),
+			State::BuffoonPack => Some(PackKind::Buffoon),
+			State::SelectingHand
+			| State::HandPlayed
+			| State::DrawToHand
+			| State::GameOver
+			| State::Shop
+			| State::PlayTarot
+			| State::BlindSelect
+			| State::RoundEval
+			| State::NewRound => None,
+		}
+	}
+
+	/// The state while a booster pack of `kind` is open.
+	pub(crate) fn of_pack(kind: PackKind) -> State {
+		match kind {
+			PackKind::Arcana => State::TarotPack,
+			PackKind::Celestial => State::PlanetPack,
+			PackKind::Spectral => State::SpectralPack,
+			PackKind::Standard => State::StandardPack,
+			PackKind::Buffoon => State::BuffoonPack,
+		}
+	}
+
+	/// The decision point the state is, or `None` for a state the game only
+	/// passes through.
+	pub(crate) fn phase(self) -> Option<Phase> {
+		match self {
+			State::SelectingHand => Some(Phase::Round),
+			State::Shop => Some(Phase::Shop),
+			State::BlindSelect => Some(Phase::BlindSelect),
+			State::RoundEval => Some(Phase::RoundEval),
+			State::GameOver => Some(Phase::GameOver),
 			State::TarotPack
-				| State::PlanetPack
-				| State::SpectralPack
-				| State::StandardPack
-				| State::BuffoonPack
-		)
+			| State::PlanetPack
+			| State::SpectralPack
+			| State::StandardPack
+			| State::BuffoonPack => Some(Phase::Pack),
+			State::HandPlayed | State::DrawToHand | State::NewRound | State::PlayTarot => None,
+		}
 	}
 
 	/// The state's key in `G.STATES`, as dumps and the bindings spell it.
@@ -166,24 +208,10 @@ impl Flow {
 	/// Panics if the state is one the game only passes through (a simulator
 	/// bug).
 	pub(crate) fn sync_phase(&mut self) {
-		self.phase = match self.state {
-			State::SelectingHand => Phase::Round,
-			State::Shop => Phase::Shop,
-			State::BlindSelect => Phase::BlindSelect,
-			State::RoundEval => Phase::RoundEval,
-			State::GameOver => Phase::GameOver,
-			State::TarotPack
-			| State::PlanetPack
-			| State::SpectralPack
-			| State::StandardPack
-			| State::BuffoonPack => Phase::Pack,
-			transient @ (State::HandPlayed
-			| State::DrawToHand
-			| State::NewRound
-			| State::PlayTarot) => {
-				panic!("queue drained in transient state {transient:?}")
-			}
-		};
+		self.phase = self
+			.state
+			.phase()
+			.unwrap_or_else(|| panic!("queue drained in transient state {:?}", self.state));
 	}
 }
 
