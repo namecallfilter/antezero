@@ -6,8 +6,9 @@ use std::mem;
 use std::sync::Arc;
 
 use sim::balatro::{
-	ACT_DISCARD, ACT_PLAY, ACT_PLAY_HAND, ACT_SELECT_BLIND, BalConfig, BalEnv, HS_CTX, N_ACTIONS,
-	N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, SelSpec, StartPoint, deck_metrics, sel_verb_index,
+	ACT_DISCARD, ACT_PLAY, ACT_PLAY_HAND, ACT_SELECT_BLIND, BalConfig, BalEnv, HCTX_FORCED, HS_CTX,
+	N_ACTIONS, N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, SPEC_WIDTH, SelSpec, StartPoint,
+	deck_metrics, sel_verb_index,
 };
 use sim::data::{Back, BlindKind, HandType, Joker, Rank, Seal, Suit};
 use sim::hand_eval::{self, EvalFlags};
@@ -34,7 +35,7 @@ struct Seen {
 	obs: Vec<f32>,
 	sel: [f32; SEL_F],
 	mask: [u8; N_ACTIONS],
-	specs: [i32; N_SEL_VERBS * 3],
+	specs: [i32; N_SEL_VERBS * SPEC_WIDTH],
 	hctx: [i32; HS_CTX],
 }
 
@@ -43,7 +44,7 @@ fn see(env: &mut BalEnv) -> Seen {
 		obs: vec![0.0; OBS_SIZE],
 		sel: [0.0; SEL_F],
 		mask: [0; N_ACTIONS],
-		specs: [0; N_SEL_VERBS * 3],
+		specs: [0; N_SEL_VERBS * SPEC_WIDTH],
 		hctx: [0; HS_CTX],
 	};
 	env.write_all_obs(
@@ -54,6 +55,22 @@ fn see(env: &mut BalEnv) -> Seen {
 		&mut seen.hctx,
 	);
 	seen
+}
+
+fn shown(game: &Game, hide_face_down: bool) -> Seen {
+	let cfg = BalConfig {
+		hide_face_down,
+		..BalConfig::default()
+	};
+	see(&mut env_at(game.clone(), cfg))
+}
+
+/// A new run of the seed, at the start of its first round.
+fn first_round(seed: &str) -> Game {
+	let mut game = Game::new_run(seed, Back::Red, Stake::White);
+	game.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	game
 }
 
 /// A game in its first round, holding `jokers` and exactly the hand `cards`.
@@ -186,14 +203,15 @@ fn the_picks_of_a_declared_straight_flush_are_the_ones_the_scorer_completes() {
 			narrowed += u32::from(allowed != 0 && allowed.count_ones() + picked.count_ones() < 8);
 		}
 	}
-	assert!(stops > 100 && narrowed > 100, "{stops} {narrowed}");
+	assert!(
+		stops > 100 && narrowed > 100,
+		"{stops} stop states and {narrowed} narrowed states, need over 100 each"
+	);
 }
 
 #[test]
 fn hiding_face_down_cards_shows_the_same_whichever_unseen_card_is_in_the_hand() {
-	let mut game = Game::new_run("HIDDEN", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("HIDDEN");
 	let dealt = &mut game.areas.hand.cards[2];
 	(dealt.core.face_down, dealt.wheel_flipped) = (true, true);
 	let (rank, suit) = (dealt.rank, dealt.suit);
@@ -207,13 +225,6 @@ fn hiding_face_down_cards_shows_the_same_whichever_unseen_card_is_in_the_hand() 
 	mem::swap(&mut in_hand.core.face_down, &mut in_deck.core.face_down);
 	mem::swap(&mut in_hand.wheel_flipped, &mut in_deck.wheel_flipped);
 
-	let shown = |game: &Game, hide_face_down: bool| {
-		let cfg = BalConfig {
-			hide_face_down,
-			..BalConfig::default()
-		};
-		see(&mut env_at(game.clone(), cfg))
-	};
 	assert!(
 		shown(&game, false) != shown(&swapped, false),
 		"the two games show different cards"
@@ -227,8 +238,7 @@ fn hiding_face_down_cards_shows_the_same_whichever_unseen_card_is_in_the_hand() 
 /// Where the observation's rows of the hand cards start, how many they are
 /// and how long each is.
 fn hand_rows() -> (usize, usize, usize) {
-	let before = OBS_GROUPS.iter().take_while(|group| group.name != "hand");
-	let start = before.map(|group| group.rows * group.columns).sum();
+	let start = group_offset("hand");
 	let hand = OBS_GROUPS
 		.iter()
 		.find(|group| group.name == "hand")
@@ -249,14 +259,6 @@ fn face_down_joker_and_plain(joker: Joker) -> (Game, Game) {
 	let mut plain = game.clone();
 	plain.areas.jokers[0].kind = Kind::Joker(Joker::Joker);
 	(game, plain)
-}
-
-fn shown(game: &Game, hide_face_down: bool) -> Seen {
-	let cfg = BalConfig {
-		hide_face_down,
-		..BalConfig::default()
-	};
-	see(&mut env_at(game.clone(), cfg))
 }
 
 #[test]
@@ -298,9 +300,7 @@ fn a_face_down_joker_the_deck_view_counts_with_shows_unless_it_is_debuffed() {
 #[test]
 fn a_forced_card_past_the_observed_hand_is_part_of_every_selection() {
 	let (_, rows, _) = hand_rows();
-	let mut game = Game::new_run("FORCED", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("FORCED");
 	let areas = &mut game.areas;
 	areas.hand.cards.extend(areas.deck.drain(..20));
 	let held = areas.hand.cards.len();
@@ -315,9 +315,11 @@ fn a_forced_card_past_the_observed_hand_is_part_of_every_selection() {
 		let at = hand.iter().position(|card| card.core.id == forced);
 		let at = at.expect("the forced card is in the hand");
 		assert!(at < rows, "the forced card has a row");
-		assert_eq!(seen.hctx[at] >> 9 & 1, 1, "and is shown as forced");
+		assert_ne!(seen.hctx[at] & HCTX_FORCED, 0, "and is shown as forced");
 		let verb = sel_verb_index(action).expect("a selection verb");
-		let pick = seen.specs[verb * 3 + 2].trailing_zeros().cast_signed();
+		let pick = seen.specs[verb * SPEC_WIDTH + 2]
+			.trailing_zeros()
+			.cast_signed();
 		let info = env.step_select(num::id(action), &[pick]);
 		assert!(!info.illegal, "action {action} takes the forced card");
 		let hand = &env.game().areas.hand.cards;
@@ -332,9 +334,7 @@ fn a_forced_card_past_the_observed_hand_is_part_of_every_selection() {
 #[test]
 fn a_card_forced_during_a_step_is_moved_into_the_observed_hand() {
 	let (_, rows, _) = hand_rows();
-	let mut game = Game::new_run("BELL", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("BELL");
 	game.blind.kind = Some(BlindKind::FinalBell);
 	game.round.discards_left = 8.0;
 	let areas = &mut game.areas;
@@ -348,7 +348,7 @@ fn a_card_forced_during_a_step_is_moved_into_the_observed_hand() {
 
 	let verb = sel_verb_index(ACT_DISCARD).expect("a selection verb");
 	for _ in 0..8 {
-		let pick = see(&mut env).specs[verb * 3 + 2]
+		let pick = see(&mut env).specs[verb * SPEC_WIDTH + 2]
 			.trailing_zeros()
 			.cast_signed();
 		let info = env.step_select(num::id(ACT_DISCARD), &[pick]);
@@ -384,9 +384,7 @@ fn a_round_that_starts_without_discards_is_not_a_dead_end() {
 
 #[test]
 fn a_step_reports_debt_as_negative_dollars() {
-	let mut game = Game::new_run("DEBT", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("DEBT");
 	game.run.dollars = -3.0;
 	let mut env = env_at(game, BalConfig::default());
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
@@ -405,9 +403,7 @@ fn group_offset(name: &str) -> usize {
 /// The last hand's score over the blind's chips that the round context
 /// shows, for a game whose last hand scored `score`.
 fn blind_share_seen(score: f64) -> (f32, f64) {
-	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("SHARE");
 	game.history.last_hand_played = Some(HandType::Pair);
 	game.run.last_hand_score = score;
 	let chips = game.blind.chips;
@@ -428,9 +424,7 @@ fn an_infinite_last_hand_shows_finite_round_features() {
 	let (seen, chips) = blind_share_seen(f64::INFINITY);
 	let want = num::feat(f64::MAX.ln() - chips.ln());
 	assert!((seen - want).abs() < 1e-3, "{seen} vs {want}");
-	let mut game = Game::new_run("SHARE", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let mut game = first_round("SHARE");
 	game.history.last_hand_played = Some(HandType::Pair);
 	game.run.last_hand_score = f64::INFINITY;
 	game.run.last_hand_chips = f64::INFINITY;
@@ -450,18 +444,29 @@ fn an_infinite_last_hand_shows_finite_round_features() {
 fn a_hand_below_the_blind_shows_a_negative_log_share() {
 	let (seen, chips) = blind_share_seen(10.0);
 	assert!(seen < 0.0, "{seen}");
-	assert!((f64::from(seen) - (11.0_f64.ln() - chips.ln())).abs() < 1e-5);
+	let want = 11.0_f64.ln() - chips.ln();
+	assert!((f64::from(seen) - want).abs() < 1e-5, "{seen} vs {want}");
 }
 
 #[test]
 fn a_standard_deck_has_full_entropy_and_unreachable_cards_past_its_turns() {
-	let mut game = Game::new_run("DECKFIX", Back::Red, Stake::White);
-	game.step(Action::SelectBlind)
-		.expect("the first blind can be played");
+	let game = first_round("DECKFIX");
 	let m = deck_metrics(&game);
-	assert!((m.rank_entropy - 13f64.log2()).abs() < 1e-12);
-	assert!((m.suit_entropy - 2.0).abs() < 1e-12);
-	assert!((m.idol_entropy - 52f64.log2()).abs() < 1e-12);
+	assert!(
+		(m.rank_entropy - 13f64.log2()).abs() < 1e-12,
+		"rank entropy {}",
+		m.rank_entropy
+	);
+	assert!(
+		(m.suit_entropy - 2.0).abs() < 1e-12,
+		"suit entropy {}",
+		m.suit_entropy
+	);
+	assert!(
+		(m.idol_entropy - 52f64.log2()).abs() < 1e-12,
+		"idol entropy {}",
+		m.idol_entropy
+	);
 	// Red at White stake: 8 cards in hand, 4 hands and 4 discards
 	assert_eq!((m.cards, m.unreachable), (52, 52.0 - 8.0 - 5.0 * 7.0));
 }

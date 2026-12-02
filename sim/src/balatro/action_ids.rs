@@ -13,6 +13,9 @@ pub const N_ACTIONS: usize = 152;
 /// The number of selection verbs, the actions that take cards (see
 /// [`sel_verb_index`]).
 pub const N_SEL_VERBS: usize = 32;
+/// The ints in a verb's row of the selection specs: the fewest and the most
+/// cards to pick, and the cards that can be picked first as a bit set.
+pub const SPEC_WIDTH: usize = 3;
 /// The most cards an action takes.
 pub const MAX_PICKS: usize = 5;
 

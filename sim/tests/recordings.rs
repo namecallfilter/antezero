@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
-	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, ScriptError, SelSpec,
-	load_starts, sel_verb_index,
+	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH, ScriptError,
+	SelSpec, load_starts, sel_verb_index,
 };
 use sim::data::Back;
 use sim::game::HandSort;
@@ -27,13 +27,14 @@ fn recording_env() -> BalEnv {
 /// environment allows next, until it allows stopping.
 fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i32> {
 	let mut picked = Vec::new();
-	let Ok(hi) = usize::try_from(specs[verb * 3 + 1]) else {
+	let Ok(hi) = usize::try_from(specs[verb * SPEC_WIDTH + 1]) else {
 		return picked;
 	};
 	let spec = SelSpec {
-		lo: usize::try_from(specs[verb * 3]).expect("the fewest cards to pick is not negative"),
+		lo: usize::try_from(specs[verb * SPEC_WIDTH])
+			.expect("the fewest cards to pick is not negative"),
 		hi,
-		eligible: specs[verb * 3 + 2].cast_unsigned(),
+		eligible: specs[verb * SPEC_WIDTH + 2].cast_unsigned(),
 	};
 	let mut chosen = 0u32;
 	if sel_verb_index(ACT_REORDER_JOKERS) != Some(verb) {
@@ -62,7 +63,7 @@ fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i3
 fn play(env: &mut BalEnv, rng: &mut Xorshift, turns: usize) -> Vec<(usize, Game)> {
 	let mut obs = vec![0.0; OBS_SIZE];
 	let (mut sel, mut hctx) = ([0.0; SEL_F], [0; HS_CTX]);
-	let (mut mask, mut specs) = ([0; N_ACTIONS], [0; N_SEL_VERBS * 3]);
+	let (mut mask, mut specs) = ([0; N_ACTIONS], [0; N_SEL_VERBS * SPEC_WIDTH]);
 	let mut live = Vec::new();
 	for _ in 0..turns {
 		env.write_all_obs(&mut obs, &mut sel, &mut mask, &mut specs, &mut hctx);
@@ -188,12 +189,30 @@ fn a_recorded_game_replays_to_the_live_game_at_every_step() {
 		scripts.push(env.script().to_string());
 	}
 	assert!(highlighted > 0, "no card was used with a card highlighted");
-	assert!(lines_with(&scripts, "play", |n| n == 1) > 0);
-	assert!(lines_with(&scripts, "play", |n| n > 1) > 0);
-	assert!(lines_with(&scripts, "discard", |n| n > 0) > 0);
-	assert!(lines_with(&scripts, "use", |n| n > 0) > 0);
-	assert!(lines_with(&scripts, "pick", |n| n > 0) > 0);
-	assert!(lines_with(&scripts, "pick", |n| n == 0) > 0);
+	assert!(
+		lines_with(&scripts, "play", |n| n == 1) > 0,
+		"no one-card play line"
+	);
+	assert!(
+		lines_with(&scripts, "play", |n| n > 1) > 0,
+		"no multi-card play line"
+	);
+	assert!(
+		lines_with(&scripts, "discard", |n| n > 0) > 0,
+		"no discard line with cards"
+	);
+	assert!(
+		lines_with(&scripts, "use", |n| n > 0) > 0,
+		"no use line with cards"
+	);
+	assert!(
+		lines_with(&scripts, "pick", |n| n > 0) > 0,
+		"no pick line with cards"
+	);
+	assert!(
+		lines_with(&scripts, "pick", |n| n == 0) > 0,
+		"no pick line without cards"
+	);
 	for verb in ["move_hand", "buy", "open", "sell_joker", "sell_cons"] {
 		assert!(lines_with(&scripts, verb, |_| true) > 0, "no {verb} line");
 	}

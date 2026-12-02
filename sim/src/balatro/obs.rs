@@ -21,6 +21,10 @@ use crate::round::blind_amount;
 pub(super) const MAX_JOKERS: usize = 20;
 pub(super) const MAX_CONS: usize = 10;
 pub(super) const MAX_SHOP: usize = 8;
+/// The bit of a hand-context entry that marks a card the selection must
+/// include.
+pub const HCTX_FORCED: i32 = 1 << 9;
+
 pub(super) const MAX_VOUCH: usize = 4;
 pub(super) const MAX_BOOST: usize = 4;
 pub(super) const MAX_PACK: usize = 8;
@@ -700,8 +704,12 @@ pub(super) fn write_hand_ctx(core: Option<&CoreCtx>, out: &mut [i32]) {
 			0
 		};
 		let stone = i32::from(core.rank[i] < 0);
-		let forced = i32::from((core.forced >> i) & 1 != 0);
-		*slot = rank | (i32::from(core.suit[i]) << 4) | (stone << 8) | (forced << 9) | (1 << 10);
+		let forced = if (core.forced >> i) & 1 != 0 {
+			HCTX_FORCED
+		} else {
+			0
+		};
+		*slot = rank | (i32::from(core.suit[i]) << 4) | (stone << 8) | forced | (1 << 10);
 	}
 	out[24] = num::id(core.nh);
 	out[25] = i32::from(core.jokers.four_fingers) | (i32::from(core.jokers.shortcut) << 1);

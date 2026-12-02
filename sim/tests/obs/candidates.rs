@@ -1,13 +1,12 @@
-use std::mem;
-
 use sim::data::{Back, BlindKind, Joker, Rank, Suit};
 use sim::game::{Game, Hand, Phase, Scratch};
 use sim::inject::Inject;
-use sim::obs::{self, ObsBuf};
 use sim::rng::PseudoRandom;
-use sim::{Action, Stake};
+use sim::{Action, Stake, obs};
 
-use crate::{best_candidate, best_legal_play, encode_with_deck, hand_of, walk};
+use crate::{
+	best_candidate, best_legal_play, first_round, hand_of, ops_with, swap_hand_deck, walk,
+};
 
 #[test]
 fn preview_matches_full_step() {
@@ -69,16 +68,13 @@ fn face_down_jokers_get_candidates_that_ignore_their_hidden_order() {
 #[test]
 fn face_down_candidates_do_not_reveal_identity() {
 	for seed in ["FDC1", "FDC2", "FDC3", "FDC4"] {
-		let mut g = Game::new_run(seed, Back::Red, Stake::White);
-		g.step(Action::SelectBlind).unwrap();
+		let mut g = first_round(seed);
 		g.areas.hand.cards[0].core.face_down = true;
 		g.areas.hand.cards[3].core.face_down = true;
 		let a = obs::top_plays(&g, 8);
 		assert!(!a.is_empty(), "no candidates with face-down cards ({seed})");
 		let k = g.areas.deck.len() / 2;
-		mem::swap(&mut g.areas.hand.cards[0], &mut g.areas.deck[k]);
-		g.areas.hand.cards[0].core.face_down = true;
-		g.areas.deck[k].core.face_down = false;
+		swap_hand_deck(&mut g, 0, k);
 		g.areas.deck.reverse();
 		let b = obs::top_plays(&g, 8);
 		assert_eq!(a, b, "candidates reveal a face-down card ({seed})");
@@ -114,29 +110,15 @@ fn candidates_are_consistent() {
 
 #[test]
 fn candidates_never_crowd_out_other_ops() {
-	let mut g = Game::new_run("ROOM", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
-	let mut buf = ObsBuf::new();
-	let lay = encode_with_deck(&g, &mut buf);
-	let (mut few, mut many) = (Vec::new(), Vec::new());
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			candidates: 0,
-			..Default::default()
-		},
-		&mut few,
-	);
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			candidates: obs::MAX_OPS,
-			..Default::default()
-		},
-		&mut many,
-	);
+	let g = first_round("ROOM");
+	let few = ops_with(&g, obs::OpOptions {
+		candidates: 0,
+		..Default::default()
+	});
+	let many = ops_with(&g, obs::OpOptions {
+		candidates: obs::MAX_OPS,
+		..Default::default()
+	});
 	assert!(
 		many.len() <= obs::MAX_OPS,
 		"{} ops, over MAX_OPS",
@@ -233,8 +215,7 @@ fn candidates_carry_the_kickers_blackboard_and_raised_fist_need() {
 fn candidates_follow_psychic_and_splash() {
 	// No pair: every scoring core is a single card. The Psychic scores only
 	// five-card plays; Splash scores every played card (kickers included).
-	let mut g = Game::new_run("PSYCHIC", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("PSYCHIC");
 	g.areas.hand.cards = hand_of(&[
 		(Rank::Ace, Suit::Spades),
 		(Rank::King, Suit::Hearts),

@@ -5,7 +5,7 @@ use super::action_ids::{
 	ACT_BUY, ACT_BUY_USE, ACT_CASH_OUT, ACT_DISCARD, ACT_END_SHOP, ACT_OPEN, ACT_PICK, ACT_PLAY,
 	ACT_PLAY_HAND, ACT_REDEEM, ACT_REORDER_JOKERS, ACT_REROLL, ACT_REROLL_BOSS, ACT_SELECT_BLIND,
 	ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_SKIP_PACK, ACT_USE_CONS, MAX_PICKS,
-	N_ACTIONS, N_SEL_VERBS, SEL_VERB_PICK, SEL_VERB_REORDER_JOKERS, SEL_VERB_USE_CONS,
+	N_ACTIONS, N_SEL_VERBS, SEL_VERB_PICK, SEL_VERB_REORDER_JOKERS, SEL_VERB_USE_CONS, SPEC_WIDTH,
 	hand_verb_target, sel_verb_action, verb_card,
 };
 use super::bal_config::BalConfig;
@@ -274,7 +274,7 @@ impl Legal<'_> {
 				],
 				None => [0, -1, 0],
 			};
-			out[v * 3..v * 3 + 3].copy_from_slice(&row);
+			out[v * SPEC_WIDTH..(v + 1) * SPEC_WIDTH].copy_from_slice(&row);
 		}
 	}
 

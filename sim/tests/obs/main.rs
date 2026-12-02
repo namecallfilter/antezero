@@ -7,13 +7,13 @@ mod order;
 mod preview_cache;
 mod previews;
 
-use std::fmt;
+use std::{fmt, mem};
 
-use sim::data::{Back, Rank, Suit};
+use sim::data::{Back, Planet, Rank, Suit};
 use sim::game::{Game, Phase};
 use sim::obs::{self, ObsBuf, TokInts};
 use sim::rng::Xorshift;
-use sim::{Action, PlayingCard, Stake, num};
+use sim::{Action, AnyCard, Card, Kind, PlayingCard, Stake, num};
 
 /// The seed of the walks' random choices.
 const WALK_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -54,11 +54,37 @@ fn encode_with_deck(g: &Game, buf: &mut ObsBuf) -> obs::Layout {
 	obs::encode_opts(g, &mut buf.as_mut(), /* deck_tokens= */ true)
 }
 
+/// The ops of `g` under `options`, with the layout of its observation.
+fn ops_with(g: &Game, options: obs::OpOptions) -> Vec<obs::Op> {
+	let lay = encode_with_deck(g, &mut ObsBuf::new());
+	let mut ops = Vec::new();
+	obs::ops(g, &lay, options, &mut ops);
+	ops
+}
+
+/// A new run of the seed, at the start of its first round.
+fn first_round(seed: &str) -> Game {
+	let mut g = Game::new_run(seed, Back::Red, Stake::White);
+	g.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	g
+}
+
 /// The observation of `g` (see [`encode_with_deck`]).
 fn observe(g: &Game) -> ObsBuf {
 	let mut b = ObsBuf::new();
 	encode_with_deck(g, &mut b);
 	b
+}
+
+/// Swaps a hand card with a deck card and leaves the face-down flags in their
+/// slots, so the hand slot keeps looking the way it did.
+fn swap_hand_deck(g: &mut Game, hand: usize, deck: usize) {
+	let areas = &mut g.areas;
+	let (in_hand, in_deck) = (&mut areas.hand.cards[hand], &mut areas.deck[deck]);
+	mem::swap(in_hand, in_deck);
+	mem::swap(&mut in_hand.core.face_down, &mut in_deck.core.face_down);
+	mem::swap(&mut in_hand.wheel_flipped, &mut in_deck.wheel_flipped);
 }
 
 /// Plays `g` for up to `steps` decisions or until the run ends, taking the
@@ -90,7 +116,7 @@ fn walk(seed: &str, steps: usize, mut f: impl FnMut(&Game)) {
 		if g.flow.phase == Phase::Round && !x.is_multiple_of(4) && !plays.is_empty() {
 			plays[num::pick(x >> 8, plays.len())]
 		} else {
-			acts[num::pick(x >> 8, acts.len())]
+			random_action(g, x, &mut acts)
 		}
 	});
 }
@@ -132,20 +158,12 @@ fn tok(b: &ObsBuf, i: usize) -> TokInts {
 /// Observation and ops of `g` (with 4 candidates, the build preview and the
 /// joker-order gains).
 fn obs_and_ops(g: &Game) -> (ObsBuf, Vec<obs::Op>) {
-	let mut b = ObsBuf::new();
-	let lay = encode_with_deck(g, &mut b);
-	let mut ops = Vec::new();
-	obs::ops(
-		g,
-		&lay,
-		obs::OpOptions {
-			candidates: 4,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let mut ops = ops_with(g, obs::OpOptions {
+		candidates: 4,
+		..Default::default()
+	});
 	obs::order_gain(g, &mut ops);
-	(b, ops)
+	(observe(g), ops)
 }
 
 fn hand_of(cards: &[(Rank, Suit)]) -> Vec<PlayingCard> {
@@ -154,6 +172,24 @@ fn hand_of(cards: &[(Rank, Suit)]) -> Vec<PlayingCard> {
 		.enumerate()
 		.map(|(i, &(rank, suit))| PlayingCard::new(100 + num::index32(i), suit, rank))
 		.collect()
+}
+
+/// The preview of the item at `zone` and `index` of the shop `g`, with the
+/// build's capacity against the boss.
+fn item_preview(g: &Game, zone: obs::ItemZone, index: usize) -> (obs::ItemPreview, obs::Capacity) {
+	let mut cache = Vec::new();
+	let preview = obs::build_preview(g, &mut cache).expect("a shop has a build preview");
+	let item = preview
+		.item_feats(g, zone, index)
+		.expect("the item has a preview");
+	(item, preview.cap_boss)
+}
+
+/// A Pluto for sale at `cost`.
+fn pluto_for_sale(cost: f64) -> AnyCard {
+	let mut pluto = Card::new(999, Kind::Planet(Planet::Pluto));
+	(pluto.core.cost, pluto.core.base_cost) = (cost, cost);
+	pluto.into()
 }
 
 /// The best score of any legal play of at most `max_cards` cards (every
@@ -166,7 +202,7 @@ fn best_legal_play(g: &Game, max_cards: usize) -> f64 {
 		_ => None,
 	});
 	plays
-		.filter_map(|m| g.clone().preview_play(m).ok())
+		.map(|m| g.clone().preview_play(m).expect("a legal play previews"))
 		.fold(0.0, f64::max)
 }
 

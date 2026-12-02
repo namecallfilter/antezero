@@ -3,7 +3,7 @@
 use numpy::{PyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::prelude::*;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F};
+use sim::balatro::{BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH};
 
 use crate::rows::{borrow, slice};
 
@@ -34,7 +34,7 @@ impl<'py> Outputs<'py> {
 			obs: borrow(obs.as_unbound(), py, &shape(&[OBS_SIZE]))?,
 			sel: borrow(sel.as_unbound(), py, &shape(&[SEL_F]))?,
 			mask: borrow(mask.as_unbound(), py, &shape(&[N_ACTIONS]))?,
-			specs: borrow(specs.as_unbound(), py, &shape(&[N_SEL_VERBS, 3]))?,
+			specs: borrow(specs.as_unbound(), py, &shape(&[N_SEL_VERBS, SPEC_WIDTH]))?,
 			hctx: borrow(hctx.as_unbound(), py, &shape(&[HS_CTX]))?,
 		})
 	}
@@ -70,7 +70,7 @@ impl<'a> Buffers<'a> {
 			.par_chunks_mut(OBS_SIZE)
 			.zip(self.sel.par_chunks_mut(SEL_F))
 			.zip(self.mask.par_chunks_mut(N_ACTIONS))
-			.zip(self.specs.par_chunks_mut(N_SEL_VERBS * 3))
+			.zip(self.specs.par_chunks_mut(N_SEL_VERBS * SPEC_WIDTH))
 			.zip(self.hctx.par_chunks_mut(HS_CTX))
 			.map(|((((obs, sel), mask), specs), hctx)| Buffers {
 				obs,

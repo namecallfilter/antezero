@@ -1,19 +1,19 @@
 //! What the observation shows and hides, and the ops it offers.
 
-use std::mem;
-
 use sim::data::{Back, BlindKind, HandType, Joker};
 use sim::game::{BlindSlot, Game, HandSort, Phase};
 use sim::inject::Inject;
 use sim::obs::{self, ObsBuf};
 use sim::{Action, AnyCard, Card, CardMask, Kind, Stake, canon, num};
 
-use crate::{assert_same, encode_with_deck, first_shop, observe, tok, walk};
+use crate::{
+	assert_same, encode_with_deck, first_round, first_shop, observe, ops_with, swap_hand_deck, tok,
+	walk,
+};
 
 #[test]
 fn deck_order_is_not_observable() {
-	let mut g = Game::new_run("ORDER", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("ORDER");
 	let a = observe(&g);
 	g.areas.deck.reverse();
 	assert_same(&a, &observe(&g), "reversed deck");
@@ -21,21 +21,13 @@ fn deck_order_is_not_observable() {
 
 #[test]
 fn every_op_has_a_legal_completion() {
-	let mut ops = Vec::new();
-	let mut buf = ObsBuf::new();
 	let mut n = 0;
 	for s in 0..40 {
 		walk(&format!("OP{s}"), 300, |g| {
-			let lay = encode_with_deck(g, &mut buf);
-			obs::ops(
-				g,
-				&lay,
-				obs::OpOptions {
-					candidates: 4,
-					..Default::default()
-				},
-				&mut ops,
-			);
+			let ops = ops_with(g, obs::OpOptions {
+				candidates: 4,
+				..Default::default()
+			});
 			assert!(!ops.is_empty(), "no ops in {:?}", g.flow.phase);
 			for o in &ops {
 				let m = o.minimal_cards();
@@ -69,22 +61,14 @@ fn reorders_are_capped_until_another_action() {
 				| obs::OpKind::MoveJoker
 		)
 	};
-	let (mut buf, mut ops) = (ObsBuf::new(), Vec::new());
-	let mut offered = |g: &Game| {
-		let lay = encode_with_deck(g, &mut buf);
-		obs::ops(
-			g,
-			&lay,
-			obs::OpOptions {
-				candidates: 4,
-				..Default::default()
-			},
-			&mut ops,
-		);
-		ops.iter().any(reorder)
+	let offered = |g: &Game| {
+		let options = obs::OpOptions {
+			candidates: 4,
+			..Default::default()
+		};
+		ops_with(g, options).iter().any(reorder)
 	};
-	let mut g = Game::new_run("STALL", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("STALL");
 	assert_eq!(g.flow.phase, Phase::Round);
 	for i in 0..obs::MAX_REARRANGES {
 		assert!(
@@ -101,37 +85,24 @@ fn reorders_are_capped_until_another_action() {
 
 #[test]
 fn skipping_can_be_switched_off() {
-	let (mut buf, mut ops) = (ObsBuf::new(), Vec::new());
 	let g = Game::new_run("NOSKIP", Back::Red, Stake::White);
-	let lay = encode_with_deck(&g, &mut buf);
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			candidates: 4,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let ops = ops_with(&g, obs::OpOptions {
+		candidates: 4,
+		..Default::default()
+	});
 	assert!(ops.iter().any(|o| o.kind == obs::OpKind::SkipBlind));
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			candidates: 4,
-			allow_skip: false,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let ops = ops_with(&g, obs::OpOptions {
+		candidates: 4,
+		allow_skip: false,
+		..Default::default()
+	});
 	assert!(!ops.iter().any(|o| o.kind == obs::OpKind::SkipBlind));
 	assert!(ops.iter().any(|o| o.kind == obs::OpKind::SelectBlind));
 }
 
 #[test]
 fn face_down_cards_are_hidden() {
-	let mut g = Game::new_run("HIDE", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("HIDE");
 	for c in &mut g.areas.hand.cards {
 		c.core.face_down = true;
 	}
@@ -154,15 +125,12 @@ fn face_down_cards_are_hidden() {
 
 #[test]
 fn face_down_identity_is_not_observable() {
-	let mut g = Game::new_run("HIDE2", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("HIDE2");
 	g.areas.hand.cards[0].core.face_down = true;
 	let a = observe(&g);
 	// Swap the face-down card with an unseen deck card: same observation.
 	let k = g.areas.deck.len() / 2;
-	mem::swap(&mut g.areas.hand.cards[0], &mut g.areas.deck[k]);
-	g.areas.hand.cards[0].core.face_down = true;
-	g.areas.deck[k].core.face_down = false;
+	swap_hand_deck(&mut g, 0, k);
 	assert_same(&a, &observe(&g), "swapped face-down card");
 }
 
@@ -181,27 +149,16 @@ fn resample_hidden_keeps_the_observation() {
 			let mut resampled = g.clone();
 			resampled.resample_hidden(&format!("X{k}"));
 			let mut after = ObsBuf::new();
-			let lay = encode_with_deck(&resampled, &mut after);
+			encode_with_deck(&resampled, &mut after);
 			assert_same(&before, &after, &format!("resample in {:?}", g.flow.phase));
-			let (mut ops_before, mut ops_after) = (Vec::new(), Vec::new());
-			obs::ops(
-				&g,
-				&lay,
-				obs::OpOptions {
-					candidates: 4,
-					..Default::default()
-				},
-				&mut ops_before,
-			);
-			obs::ops(
-				&resampled,
-				&lay,
-				obs::OpOptions {
-					candidates: 4,
-					..Default::default()
-				},
-				&mut ops_after,
-			);
+			let mut ops_before = ops_with(&g, obs::OpOptions {
+				candidates: 4,
+				..Default::default()
+			});
+			let mut ops_after = ops_with(&resampled, obs::OpOptions {
+				candidates: 4,
+				..Default::default()
+			});
 			obs::order_gain(&g, &mut ops_before);
 			obs::order_gain(&resampled, &mut ops_after);
 			assert_eq!(
@@ -252,21 +209,7 @@ fn resample_hidden_ignores_the_hidden_arrangement() {
 				&& !h.areas.deck.is_empty()
 			{
 				let j = h.areas.deck.len() / 2;
-				mem::swap(&mut h.areas.hand.cards[i], &mut h.areas.deck[j]);
-				(
-					h.areas.hand.cards[i].core.face_down,
-					h.areas.hand.cards[i].wheel_flipped,
-				) = (
-					g.areas.hand.cards[i].core.face_down,
-					g.areas.hand.cards[i].wheel_flipped,
-				);
-				(
-					h.areas.deck[j].core.face_down,
-					h.areas.deck[j].wheel_flipped,
-				) = (
-					g.areas.deck[j].core.face_down,
-					g.areas.deck[j].wheel_flipped,
-				);
+				swap_hand_deck(&mut h, i, j);
 				swaps += 1;
 			}
 			let phase = g.flow.phase;
@@ -289,8 +232,7 @@ fn resample_hidden_ignores_the_hidden_arrangement() {
 
 #[test]
 fn deck_token_ties_do_not_leak_order() {
-	let mut g = Game::new_run("TIES", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("TIES");
 	// Two cards that agree on every categorical feature but not on a bonus.
 	let last = g.areas.deck.len() - 1;
 	let (suit, rank) = (g.areas.deck[0].suit, g.areas.deck[0].rank);
@@ -360,22 +302,14 @@ fn joker_targets_show_before_the_joker_is_owned() {
 
 #[test]
 fn hand_can_be_reordered_in_packs() {
-	let mut buf = ObsBuf::new();
-	let mut ops = Vec::new();
 	let mut packs = 0;
 	for s in 0..60 {
 		walk(&format!("PK{s}"), 300, |g| {
 			if g.flow.phase == Phase::Pack && g.areas.hand.cards.len() >= 2 {
-				let lay = encode_with_deck(g, &mut buf);
-				obs::ops(
-					g,
-					&lay,
-					obs::OpOptions {
-						candidates: 0,
-						..Default::default()
-					},
-					&mut ops,
-				);
+				let ops = ops_with(g, obs::OpOptions {
+					candidates: 0,
+					..Default::default()
+				});
 				for k in [
 					obs::OpKind::SortRank,
 					obs::OpKind::SortSuit,
@@ -395,20 +329,11 @@ fn hand_can_be_reordered_in_packs() {
 
 #[test]
 fn reorder_destinations_are_checked() {
-	let mut g = Game::new_run("DEST", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
-	let mut buf = ObsBuf::new();
-	let lay = encode_with_deck(&g, &mut buf);
-	let mut ops = Vec::new();
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			candidates: 0,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let g = first_round("DEST");
+	let ops = ops_with(&g, obs::OpOptions {
+		candidates: 0,
+		..Default::default()
+	});
 	let mv = ops
 		.iter()
 		.find(|o| o.kind == obs::OpKind::MoveHand)
@@ -423,18 +348,10 @@ fn reorder_destinations_are_checked() {
 
 /// The sorts offered in `g` with `null_sorts` off.
 fn sorts(g: &Game) -> Vec<obs::OpKind> {
-	let mut buf = ObsBuf::new();
-	let lay = encode_with_deck(g, &mut buf);
-	let mut ops = Vec::new();
-	obs::ops(
-		g,
-		&lay,
-		obs::OpOptions {
-			null_sorts: false,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let ops = ops_with(g, obs::OpOptions {
+		null_sorts: false,
+		..Default::default()
+	});
 	ops.iter()
 		.map(|o| o.kind)
 		.filter(|k| matches!(k, obs::OpKind::SortRank | obs::OpKind::SortSuit))
@@ -444,8 +361,7 @@ fn sorts(g: &Game) -> Vec<obs::OpKind> {
 #[test]
 fn a_sort_that_changes_nothing_can_be_left_out() {
 	use obs::OpKind::{SortRank, SortSuit};
-	let mut g = Game::new_run("NULLSORT", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("NULLSORT");
 	// A dealt hand is in rank order: only the other sort does anything.
 	assert_eq!(sorts(&g), [SortSuit]);
 	g.step(Action::SortHand(HandSort::Suit)).unwrap();
@@ -478,12 +394,11 @@ fn every_other_state(seed: &str, steps: usize) -> Vec<Game> {
 
 #[test]
 fn obs_v2_encodes_last_hand_and_preserves_v1_prefix() {
-	let mut g = Game::new_run("OBSV2", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("OBSV2");
 	g.step(Action::Play(CardMask::from_bits(1))).unwrap();
-	assert!(g.run.last_hand_score > 0.0);
-	assert!(g.run.last_hand_chips > 0.0);
-	assert!(g.run.last_hand_mult > 0.0);
+	assert!(g.run.last_hand_score > 0.0, "no last hand score");
+	assert!(g.run.last_hand_chips > 0.0, "no last hand chips");
+	assert!(g.run.last_hand_mult > 0.0, "no last hand mult");
 
 	let mut v1 = ObsBuf::new();
 	obs::encode(&g, &mut v1.as_mut());
@@ -493,16 +408,27 @@ fn obs_v2_encodes_last_hand_and_preserves_v1_prefix() {
 	assert_eq!(v1.glob_f.len(), obs::GLOB_FLOAT);
 	assert_eq!(v2.glob_f.len(), obs::GLOB_FLOAT_V2);
 	assert_eq!(&v2.glob_f[..obs::GLOB_FLOAT], &v1.glob_f[..]);
-	assert!(v2.glob_f[obs::GLOB_FLOAT] > 0.0);
-	assert!(v2.glob_f[obs::GLOB_FLOAT + 1] > 0.0);
-	assert!(v2.glob_f[obs::GLOB_FLOAT + 2] > 0.0);
-	assert!(v2.glob_f[obs::GLOB_FLOAT + 3] > 0.0);
+	assert!(
+		v2.glob_f[obs::GLOB_FLOAT] > 0.0,
+		"glob_f[GLOB_FLOAT + 0] is not positive"
+	);
+	assert!(
+		v2.glob_f[obs::GLOB_FLOAT + 1] > 0.0,
+		"glob_f[GLOB_FLOAT + 1] is not positive"
+	);
+	assert!(
+		v2.glob_f[obs::GLOB_FLOAT + 2] > 0.0,
+		"glob_f[GLOB_FLOAT + 2] is not positive"
+	);
+	assert!(
+		v2.glob_f[obs::GLOB_FLOAT + 3] > 0.0,
+		"glob_f[GLOB_FLOAT + 3] is not positive"
+	);
 }
 
 #[test]
 fn obs_v2_keeps_the_blind_share_of_the_hand_that_beat_the_blind() {
-	let mut g = Game::new_run("OBSV2", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
+	let mut g = first_round("OBSV2");
 	g.inject(Inject::Joker {
 		joker: Joker::Joker,
 		edition: None,
@@ -524,36 +450,22 @@ fn obs_v2_keeps_the_blind_share_of_the_hand_that_beat_the_blind() {
 
 #[test]
 fn max_rearranges_is_configurable_in_op_options() {
-	let mut g = Game::new_run("REARR", Back::Red, Stake::White);
-	g.step(Action::SelectBlind).unwrap();
-	let mut buf = ObsBuf::new();
-	let lay = encode_with_deck(&g, &mut buf);
-	let mut ops = Vec::new();
+	let mut g = first_round("REARR");
 	for _ in 0..3 {
 		g.step(Action::SortHand(HandSort::Rank)).unwrap();
 	}
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			max_rearranges: 2,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let ops = ops_with(&g, obs::OpOptions {
+		max_rearranges: 2,
+		..Default::default()
+	});
 	assert!(!ops.iter().any(|o| matches!(
 		o.kind,
 		obs::OpKind::SortRank | obs::OpKind::SortSuit | obs::OpKind::MoveHand
 	)));
-	obs::ops(
-		&g,
-		&lay,
-		obs::OpOptions {
-			max_rearranges: 5,
-			..Default::default()
-		},
-		&mut ops,
-	);
+	let ops = ops_with(&g, obs::OpOptions {
+		max_rearranges: 5,
+		..Default::default()
+	});
 	assert!(ops.iter().any(|o| matches!(
 		o.kind,
 		obs::OpKind::SortRank | obs::OpKind::SortSuit | obs::OpKind::MoveHand
