@@ -1,5 +1,7 @@
 """The native port of RLBalatro's environment: BalatroCoreEnv, BalatroCoreVecEnv and their start points."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -214,10 +216,15 @@ def test_a_start_id_the_pool_does_not_hold_is_refused():
         env.reset_into(1, None, *arrays)
         return env.episode_start()
 
+    assert json.loads(pool.state_json(0))["round"] == 1
     env.set_start(pool, 0, False)
     for bad in (1, 5, -2):
         with pytest.raises(ValueError, match="not in the pool"):
             env.set_start(pool, bad, True)
+        with pytest.raises(ValueError, match="not in the pool"):
+            pool.state_json(bad)
+        with pytest.raises(ValueError, match="not in the pool"):
+            pool.deck_stats(bad)
     assert started_from() == 0
     for no_start in [(pool, -1), (None, -1), (None, 0)]:
         env.set_start(pool, 0, False)

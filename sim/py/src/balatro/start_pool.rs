@@ -114,20 +114,15 @@ impl PyStartPool {
 	/// Point `id`'s deck and round counters (see `BalatroCoreEnv.deck_stats`).
 	/// Raises `ValueError` for an id the pool does not hold.
 	fn deck_stats<'py>(&self, py: Python<'py>, id: i32) -> PyResult<Bound<'py, PyDict>> {
-		let p =
-			point(self, id).ok_or_else(|| PyValueError::new_err(format!("no start point {id}")))?;
-		deck_stats_dict(py, &p.game)
+		deck_stats_dict(py, &point_of(self, id)?.game)
 	}
 
-	/// The point's state as the real game would dump it (JSON, the shape of the mod's `az_state`; "" for a bad id).
-	fn state_json(&self, id: i32) -> String {
-		point(self, id).map_or(String::new(), |p| p.game.to_dump().to_string())
+	/// The point's state as the real game would dump it (JSON, the shape of
+	/// the mod's `az_state`). Raises `ValueError` for an id the pool does not
+	/// hold.
+	fn state_json(&self, id: i32) -> PyResult<String> {
+		Ok(point_of(self, id)?.game.to_dump().to_string())
 	}
-}
-
-/// Point `id` of `pool`, if it holds one.
-fn point(pool: &PyStartPool, id: i32) -> Option<&Arc<StartPoint>> {
-	usize::try_from(id).ok().and_then(|i| pool.pts.get(i))
 }
 
 /// Point `id` of `pool`.
@@ -136,7 +131,8 @@ fn point(pool: &PyStartPool, id: i32) -> Option<&Arc<StartPoint>> {
 ///
 /// Returns a `ValueError` for an id the pool does not hold.
 fn point_of(pool: &PyStartPool, id: i32) -> PyResult<&Arc<StartPoint>> {
-	point(pool, id).ok_or_else(|| {
+	let point = usize::try_from(id).ok().and_then(|i| pool.pts.get(i));
+	point.ok_or_else(|| {
 		PyValueError::new_err(format!(
 			"start id {id} is not in the pool, which holds {} points",
 			pool.pts.len()
