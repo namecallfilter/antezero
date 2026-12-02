@@ -180,7 +180,7 @@ fn read_run(j: &Value, state: State) -> Result<Run, DumpError> {
 		ante: int(j, "ante")?,
 		round,
 		dollars: number(j, "dollars")?,
-		dollar_buffer: opt_number(j, "dollar_buffer")?.unwrap_or(0.0),
+		dollar_buffer: opt_number(j, "dollar_buffer")?,
 		interest_cap: number(j, "interest_cap")?,
 		interest_amount: number(j, "interest_amount")?,
 		bankrupt_at: number(j, "bankrupt_at")?,
@@ -359,6 +359,16 @@ fn read_blind(j: &Value) -> Result<Blind, DumpError> {
 	} else {
 		None
 	};
+	let discards_sub = opt_number(j, "discards_sub")?;
+	let hands_sub = opt_number(j, "hands_sub")?;
+	let taken = match kind {
+		Some(BlindKind::Water) => Some(("discards_sub", discards_sub)),
+		Some(BlindKind::Needle) => Some(("hands_sub", hands_sub)),
+		_ => None,
+	};
+	if let Some((key, None)) = taken {
+		return Err(bad(key, &j[key]));
+	}
 	Ok(Blind {
 		kind,
 		chips: number(j, "chips")?,
@@ -369,8 +379,8 @@ fn read_blind(j: &Value) -> Result<Blind, DumpError> {
 		prepped: flag(j, "prepped")?,
 		eye_hands,
 		only_hand,
-		discards_sub: opt_number(j, "discards_sub")?.unwrap_or(0.0),
-		hands_sub: opt_number(j, "hands_sub")?.unwrap_or(0.0),
+		discards_sub,
+		hands_sub,
 	})
 }
 
@@ -541,6 +551,7 @@ mod tests {
 	use crate::inject::Inject;
 	use crate::json::ValueExt;
 	use crate::rng::Key;
+	use crate::round;
 
 	/// A dump of a new run with `change` made to its top-level fields.
 	fn changed(change: impl FnOnce(&mut Map<String, Value>)) -> Value {
@@ -759,5 +770,35 @@ mod tests {
 		assert!(err.to_string().contains("eternal and perishable"), "{err}");
 		dump["jokers"][0]["ability"]["perishable"] = Value::Bool(false);
 		assert!(read(&dump).is_ok(), "an eternal joker alone reads");
+	}
+
+	#[test]
+	fn what_the_game_leaves_nil_is_written_null_and_read_back() {
+		let dump = changed(|_| {});
+		for v in [
+			&dump["dollar_buffer"],
+			&dump["blind"]["discards_sub"],
+			&dump["blind"]["hands_sub"],
+		] {
+			assert_eq!(*v, Value::Null);
+		}
+		let g = read(&dump).expect("a new run");
+		assert_eq!(g.run.dollar_buffer, None);
+		assert_eq!((g.blind.discards_sub, g.blind.hands_sub), (None, None));
+	}
+
+	#[test]
+	fn the_water_and_the_needle_are_refused_without_what_they_took() {
+		for (boss, key) in [
+			(BlindKind::Water, "discards_sub"),
+			(BlindKind::Needle, "hands_sub"),
+		] {
+			let mut g = Game::new_run("TESTSEED", Back::Red, Stake::White);
+			round::set_blind(&mut g, Some(boss));
+			let mut dump = g.to_dump();
+			assert!(read(&dump).is_ok(), "{boss:?}");
+			dump["blind"][key] = Value::Null;
+			assert!(read(&dump).is_err(), "{boss:?} without {key}");
+		}
 	}
 }

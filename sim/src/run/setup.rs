@@ -258,8 +258,9 @@ pub struct Run {
 	pub ante: i32,
 	pub round: i32,
 	pub dollars: f64,
-	/// Dollars a joker has earned but not paid yet (`G.GAME.dollar_buffer`).
-	pub dollar_buffer: f64,
+	/// Dollars a joker has earned but not paid yet (`G.GAME.dollar_buffer`);
+	/// `None`, the game's `nil`, until a joker first pays into it.
+	pub dollar_buffer: Option<f64>,
 	pub interest_cap: f64,
 	pub interest_amount: f64,
 	pub bankrupt_at: f64,
@@ -293,7 +294,7 @@ impl Default for Run {
 			ante: 1,
 			round: 0,
 			dollars: 0.0,
-			dollar_buffer: 0.0,
+			dollar_buffer: None,
 			interest_cap: 25.0,
 			interest_amount: 1.0,
 			bankrupt_at: 0.0,

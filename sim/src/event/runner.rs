@@ -431,7 +431,7 @@ fn run_event(g: &mut Game, e: Event) -> Status {
 		Event::EaseHands(d) => flow::ease_hands_played(&mut g.round, d),
 		Event::EaseRound => g.run.round += 1,
 		Event::EaseAnte(d) => g.run.ante += d,
-		Event::DollarBufferReset => g.run.dollar_buffer = 0.0,
+		Event::DollarBufferReset => g.run.dollar_buffer = Some(0.0),
 		Event::HandSize(d) => apply_hand_size(g.flow.state, &mut g.areas.hand, &mut g.events, d),
 		Event::SortHand => g.areas.hand.sort(),
 		Event::RefreshDebuffs => flow::refresh_playing_debuffs(&mut g.areas, &g.blind),

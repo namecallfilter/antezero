@@ -392,7 +392,7 @@ fn joker_main(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 /// [`joker_main`] leave to the joker itself.
 fn own_effect(g: &mut Game, j: Joker, ab: &Ability, sc: &Scoring) -> Option<Effect> {
 	use Joker as J;
-	let money = g.run.dollars + g.run.dollar_buffer;
+	let money = g.run.dollars + g.run.dollar_buffer.unwrap_or(0.0);
 	match j {
 		J::Half if g.areas.play.len() <= 3 => Some(Effect::mult_mod(20.0)),
 		J::Abstract => {

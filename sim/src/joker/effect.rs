@@ -240,7 +240,7 @@ pub(crate) fn queue_consumable(
 /// runs (`G.GAME.dollar_buffer`).
 #[inline]
 pub(crate) fn buffer_dollars(run: &mut Run, events: &mut EventQueue, d: f64) {
-	run.dollar_buffer += d;
+	run.dollar_buffer = Some(run.dollar_buffer.unwrap_or(0.0) + d);
 	events.push(Event::DollarBufferReset);
 }
 

@@ -35,11 +35,11 @@ pub struct Blind {
 	/// The Mouth: the only allowed hand.
 	pub only_hand: Option<HandType>,
 	/// The Water: the discards it took, given back if it is disabled
-	/// (`G.GAME.blind.discards_sub`).
-	pub discards_sub: f64,
+	/// (`G.GAME.blind.discards_sub`); `None` for any other blind.
+	pub discards_sub: Option<f64>,
 	/// The Needle: the hands it took, given back if it is disabled
-	/// (`G.GAME.blind.hands_sub`).
-	pub hands_sub: f64,
+	/// (`G.GAME.blind.hands_sub`); `None` for any other blind.
+	pub hands_sub: Option<f64>,
 }
 
 impl Default for Blind {
@@ -55,8 +55,8 @@ impl Default for Blind {
 			prepped: true,
 			eye_hands: HandSet::default(),
 			only_hand: None,
-			discards_sub: 0.0,
-			hands_sub: 0.0,
+			discards_sub: None,
+			hands_sub: None,
 		}
 	}
 }
@@ -154,12 +154,14 @@ pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 	match blind {
 		Some(BlindKind::Fish) => g.blind.prepped = false,
 		Some(BlindKind::Water) => {
-			g.blind.discards_sub = g.round.discards_left;
-			g.events.push(Event::EaseDiscard(-g.blind.discards_sub));
+			let taken = g.round.discards_left;
+			g.blind.discards_sub = Some(taken);
+			g.events.push(Event::EaseDiscard(-taken));
 		}
 		Some(BlindKind::Needle) => {
-			g.blind.hands_sub = g.round.base_hands - 1.0;
-			g.events.push(Event::EaseHands(-g.blind.hands_sub));
+			let taken = g.round.base_hands - 1.0;
+			g.blind.hands_sub = Some(taken);
+			g.events.push(Event::EaseHands(-taken));
 		}
 		Some(BlindKind::Manacle) => flow::change_hand_size(&mut g.events, -1.0),
 		Some(BlindKind::FinalAcorn) if !g.areas.jokers.is_empty() => {
@@ -197,7 +199,13 @@ pub(crate) fn disable_blind(g: &mut Game) {
 		c.core.face_down = false;
 	}
 	match g.blind.kind {
-		Some(BlindKind::Water) => g.events.push(Event::EaseDiscard(g.blind.discards_sub)),
+		Some(BlindKind::Water) => {
+			let taken = g
+				.blind
+				.discards_sub
+				.expect("setting The Water takes the discards, and a dump of it must say how many");
+			g.events.push(Event::EaseDiscard(taken));
+		}
 		Some(BlindKind::Wheel | BlindKind::House | BlindKind::Mark | BlindKind::Fish) => {
 			for c in &mut g.areas.hand.cards {
 				c.core.face_down = false;
@@ -206,7 +214,13 @@ pub(crate) fn disable_blind(g: &mut Game) {
 				c.wheel_flipped = false;
 			}
 		}
-		Some(BlindKind::Needle) => g.events.push(Event::EaseHands(g.blind.hands_sub)),
+		Some(BlindKind::Needle) => {
+			let taken = g
+				.blind
+				.hands_sub
+				.expect("setting The Needle takes the hands, and a dump of it must say how many");
+			g.events.push(Event::EaseHands(taken));
+		}
 		Some(BlindKind::Wall) => g.blind.chips /= 2.0,
 		Some(BlindKind::FinalBell) => {
 			for c in g.areas.playing_cards_mut() {
