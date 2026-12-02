@@ -18,17 +18,24 @@ TINY = ["num_envs=8", "num_steps=16", "minibatch_size=64", "microbatch_size=32",
 
 
 def _sample_obs(n=4, with_target_col=False):
-    """Real observations from make_vec_env (optionally with an appended width-1 target group as in jt-env)."""
+    """Real observations from make_vec_env (with or without the width-1 target group from jt-env)."""
     groups, obs_dim = _layout()
     env = make_vec_env(parse([f"num_envs={n}", "minibatch_size=4", "embed_from=", "start_frac=0",
                               "env_threads=1", "seed=1"]))
     env.reset()
     obs_t = torch.from_numpy(env._obs.copy())
     sel_t = torch.from_numpy(env._sel.copy())
+    off = target_offset(groups)
     if with_target_col:
-        x = torch.cat([obs_t, torch.zeros(n, 1), sel_t], dim=1)
-        groups = list(groups) + [("target", obs_dim, 1, 1)]
+        if off is None:
+            x = torch.cat([obs_t, torch.zeros(n, 1), sel_t], dim=1)
+            groups = list(groups) + [("target", obs_dim, 1, 1)]
+        else:
+            x = torch.cat([obs_t, sel_t], dim=1)
     else:
+        if off is not None:
+            groups = [g for g in groups if not (g[1] == off and g[2] * g[3] == 1)]
+            obs_t = obs_t[:, :off]
         x = torch.cat([obs_t, sel_t], dim=1)
     return groups, x
 
