@@ -399,8 +399,9 @@ def missed_hands(game: antezero_sim.Game, screen: Screen) -> list[str]:
 
     The HUD tells that there are any: fewer hands or discards are left than in `game`. Each
     took cards that are no longer in the hand on the screen (`MAX_GONE` at most, or nothing is
-    inferred). `MAX_HANDS` at most and no more than needed; of several ways to the screen's
-    game, the first found.
+    inferred); a Play that ended the round, which leaves no hand on the screen, is told by the
+    score. `MAX_HANDS` at most and no more than needed; of several ways to the screen's game,
+    the first found.
     """
     hud = screen.hud
     paths = [(game, [])]
@@ -411,26 +412,36 @@ def missed_hands(game: antezero_sim.Game, screen: Screen) -> list[str]:
                 continue
             state = look(at)
             verbs = [verb for verb, left in (("play", "hands_left"), ("discard", "discards_left")) if hud.get(left, state[left]) < state[left]]
-            shown = Counter(face[0] for face in screen.faces(False))
+            faces = screen.faces(False)
+            shown = Counter(face[0] for face in faces)
             gone = []
             for i, face in enumerate(hand_faces(state)):
                 if shown[face[0]]:
                     shown[face[0]] -= 1
                 else:
                     gone.append(i)
-            if not verbs or not 0 < len(gone) <= MAX_GONE:
+            if not verbs:
                 continue
             legal = set(at.legal_codes_of(verbs))
-            for mask in range(1, 1 << len(gone)):
-                cards = sum(1 << i for at_, i in enumerate(gone) if mask >> at_ & 1)
-                for verb in verbs:
-                    if f"{verb} {cards}" in legal:
-                        after = at.clone()
-                        after.step(f"{verb} {cards}")
-                        result = look(after)
-                        if agreement(result, hud) == len(hud) and holds(result, screen) and hand_shown(result, screen):
-                            return [*codes, f"{verb} {cards}"]
-                        ahead.append((after, [*codes, f"{verb} {cards}"]))
+            # A Play that ended the round leaves no hand on the screen to tell its cards by: the score does, and nothing
+            # came after it (youtube.com/watch?v=i02Znoxt8rA, frame 16592).
+            last = not faces and "chips" in hud
+            if last:
+                tries = sorted(code for code in legal if code.startswith("play "))
+            elif 0 < len(gone) <= MAX_GONE:
+                tries = [f"{verb} {sum(1 << i for at_, i in enumerate(gone) if mask >> at_ & 1)}"
+                         for mask in range(1, 1 << len(gone)) for verb in verbs]
+            else:
+                continue
+            for code in tries:
+                if code in legal:
+                    after = at.clone()
+                    after.step(code)
+                    result = look(after)
+                    if agreement(result, hud) == len(hud) and holds(result, screen) and hand_shown(result, screen):
+                        return [*codes, code]
+                    if not last:
+                        ahead.append((after, [*codes, code]))
         paths = ahead
     return []
 

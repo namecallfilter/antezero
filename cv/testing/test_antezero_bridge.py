@@ -808,6 +808,7 @@ class TestWalk(unittest.TestCase):
 
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
+        del screens.screens[2].hud["chips"]  # else the score tells the Play that the click is taken for none
         for at in (0, 1):
             clicks = screens.clicks()
             clicks[at].action_type = ActionType.NEXT_ROUND
@@ -842,6 +843,16 @@ class TestWalk(unittest.TestCase):
         self.assertEqual(walk.outcomes["inferred"], 2)
         after = played(CASE8[0], walk.codes).seen()
         self.assertEqual(after, played(CASE8[0], truth[:-1]).seen())
+
+    def test_a_missed_play_that_won_the_round_is_found_by_the_score(self) -> None:
+        """The round's end shows no hand to tell the Play's cards by (youtube.com/watch?v=i02Znoxt8rA, frame 16592)."""
+        seed, straight, _ = CASE8
+        screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])
+        clicks = screens.clicks()
+        del clicks[1]
+        walk = self.walk(seed, screens, clicks)
+        self.assertEqual(walk.codes, ["select", straight, "cash_out"])
+        self.assertEqual(walk.outcomes["inferred"], 1)
 
     def test_two_clicks_missed_on_end_before_a_button_that_needs_both_are_filled_in(self) -> None:
         seed, straight, _ = CASE8
