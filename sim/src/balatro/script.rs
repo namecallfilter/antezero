@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::str::SplitWhitespace;
 
-use crate::actions::{self, Action};
+use crate::actions::{self, Action, ActionError};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
 use crate::data::Back;
 use crate::game::{Areas, Game, State};
@@ -45,7 +45,11 @@ pub enum ScriptError {
 	Unparseable { line: usize, text: String },
 	/// Action line `line` is not legal in the game the lines before it lead
 	/// to.
-	Illegal { line: usize, text: String },
+	Illegal {
+		line: usize,
+		text: String,
+		cause: Refusal,
+	},
 	/// A requested step is past the script's last action line, which is
 	/// line `lines`.
 	TooShort { lines: usize },
@@ -69,7 +73,9 @@ impl fmt::Display for ScriptError {
 			ScriptError::Unparseable { line, text } => {
 				write!(f, "line {line} '{text}' unparseable")
 			}
-			ScriptError::Illegal { line, text } => write!(f, "line {line} '{text}' failed"),
+			ScriptError::Illegal { line, text, cause } => {
+				write!(f, "line {line} '{text}' failed: {cause}")
+			}
 			ScriptError::TooShort { lines } => write!(f, "script has only {lines} action lines"),
 			ScriptError::Over { line } => write!(f, "the run is over after line {line}"),
 		}
@@ -77,6 +83,31 @@ impl fmt::Display for ScriptError {
 }
 
 impl Error for ScriptError {}
+
+/// Why a script line does not apply to the game it is replayed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+	/// The game does not allow the action.
+	Action(ActionError),
+	/// `endless` away from the win screen of a run that is not endless yet.
+	NoWinScreen,
+	/// `dbg_skip_pack` where no open pack refuses its skip.
+	NoStuckPack,
+}
+
+impl fmt::Display for Refusal {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Refusal::Action(e) => e.fmt(f),
+			Refusal::NoWinScreen => {
+				f.write_str("not on the win screen of a run that is not endless yet")
+			}
+			Refusal::NoStuckPack => f.write_str("no open pack refuses its skip"),
+		}
+	}
+}
+
+impl Error for Refusal {}
 
 /// Whether a script header can hold the seed `seed`: 1 to
 /// [`MAX_SEED_LEN`] bytes, without whitespace or `#` (which starts a
@@ -284,27 +315,35 @@ impl<'a> Step<'a> {
 		Some(Step::Act(act))
 	}
 
-	/// Applies the line to `g`; `false`, and `g` unchanged, if the game does
-	/// not allow it.
-	pub(super) fn apply(self, g: &mut Game) -> bool {
+	/// Applies the line to `g`.
+	///
+	/// # Errors
+	///
+	/// Why the game does not allow the line; `g` is unchanged then.
+	pub(super) fn apply(self, g: &mut Game) -> Result<(), Refusal> {
 		match self {
-			Step::Act(act) => g.step(without_ignored_targets(&g.areas, act)).is_ok(),
+			Step::Act(act) => g
+				.step(without_ignored_targets(&g.areas, act))
+				.map_err(Refusal::Action),
 			Step::Endless => {
 				let on_win_screen =
 					g.run_won() && g.flow.state == State::RoundEval && !g.setup.endless;
-				g.setup.endless |= on_win_screen;
-				on_win_screen
+				if !on_win_screen {
+					return Err(Refusal::NoWinScreen);
+				}
+				g.setup.endless = true;
+				Ok(())
 			}
 			Step::Reseed(seed) => {
 				g.rng.reseed(seed);
-				true
+				Ok(())
 			}
 			Step::ForcedSkip => {
-				let refused = skip_refused(g);
-				if refused {
-					actions::run(g, Action::SkipPack);
+				if !skip_refused(g) {
+					return Err(Refusal::NoStuckPack);
 				}
-				refused
+				actions::run(g, Action::SkipPack);
+				Ok(())
 			}
 		}
 	}
@@ -453,12 +492,12 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 			line,
 			text: code.to_string(),
 		})?;
-		if !step.apply(&mut game) {
-			return Err(ScriptError::Illegal {
+		step.apply(&mut game)
+			.map_err(|cause| ScriptError::Illegal {
 				line,
 				text: code.to_string(),
-			});
-		}
+				cause,
+			})?;
 		text.push_str(code);
 		text.push('\n');
 	}
@@ -498,7 +537,7 @@ mod tests {
 	fn play(game: &mut Game, lines: &[&str]) {
 		for line in lines {
 			let step = Step::parse(line).expect("a line of the format");
-			assert!(step.apply(game), "{line} is legal");
+			assert_eq!(step.apply(game), Ok(()), "{line} is legal");
 		}
 	}
 
@@ -522,7 +561,8 @@ mod tests {
 		assert_eq!(env.script(), "dbg_skip_pack\n");
 
 		let mut replayed = stuck.clone();
-		assert!(Step::parse("dbg_skip_pack").is_some_and(|step| step.apply(&mut replayed)));
+		let skip = Step::parse("dbg_skip_pack").expect("a line of the format");
+		assert_eq!(skip.apply(&mut replayed), Ok(()));
 		assert_eq!(canon::from_sim(&replayed), canon::from_sim(env.game()));
 		assert_ne!(replayed.flow.state, stuck.flow.state, "the pack is left");
 	}
@@ -530,12 +570,13 @@ mod tests {
 	#[test]
 	fn a_forced_pack_skip_is_legal_only_where_the_game_refuses_the_skip() {
 		let mut stuck = stuck_pack();
-		assert!(!Step::Act(Action::SkipPack).apply(&mut stuck));
+		assert!(Step::Act(Action::SkipPack).apply(&mut stuck).is_err());
 
 		let mut open = spectral_pack();
 		let before = canon::from_sim(&open);
-		assert!(!Step::ForcedSkip.apply(&mut open));
+		assert_eq!(Step::ForcedSkip.apply(&mut open), Err(Refusal::NoStuckPack));
 		assert_eq!(canon::from_sim(&open), before);
-		assert!(Step::Act(Action::SkipPack).apply(&mut open));
+		assert_eq!(Step::Act(Action::SkipPack).apply(&mut open), Ok(()));
 	}
+
 }

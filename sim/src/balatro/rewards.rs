@@ -123,7 +123,7 @@ impl Rewards {
 		};
 		let base_sale = sold.map_or(0.0, |c| (c.core.sell_cost - c.ability.extra_value).max(0.0));
 		let before = g.run.earned;
-		let ok = step.apply(g);
+		let ok = step.apply(g).is_ok();
 		if ok && act == Action::SkipBlind {
 			self.skips_pending += 1;
 		}

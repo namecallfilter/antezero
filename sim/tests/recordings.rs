@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
-	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH, ScriptError,
-	SelSpec, load_starts, sel_verb_index,
+	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, Refusal, SEL_F, SPEC_WIDTH,
+	ScriptError, SelSpec, load_starts, sel_verb_index,
 };
 use sim::data::Back;
 use sim::game::HandSort;
 use sim::rng::Xorshift;
-use sim::{Action, Game, Stake, canon, num, obs};
+use sim::{Action, ActionError, Game, Stake, canon, num, obs};
 
 /// The seed of the walks' random choices.
 const WALK_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -274,21 +274,28 @@ fn a_script_lists_hand_cards_by_position() {
 
 #[test]
 fn a_line_that_does_not_replay_fails_the_whole_script() {
-	let illegal = |line, text: &str| {
+	let illegal = |line, text: &str, cause| {
 		Some(ScriptError::Illegal {
 			line,
 			text: text.to_string(),
+			cause,
 		})
 	};
 	let text = script(&["select", "cash_out"]);
-	assert_eq!(load_starts(&text, &[1, 2]).err(), illegal(2, "cash_out"));
+	assert_eq!(
+		load_starts(&text, &[1, 2]).err(),
+		illegal(2, "cash_out", Refusal::Action(ActionError::WrongPhase))
+	);
 	assert!(
 		load_starts(&text, &[1]).is_ok(),
 		"lines after the largest step are not read"
 	);
-	for directive in ["endless", "dbg_skip_pack"] {
+	for (directive, cause) in [
+		("endless", Refusal::NoWinScreen),
+		("dbg_skip_pack", Refusal::NoStuckPack),
+	] {
 		let text = script(&["select", directive]);
-		assert_eq!(load_starts(&text, &[2]).err(), illegal(2, directive));
+		assert_eq!(load_starts(&text, &[2]).err(), illegal(2, directive, cause));
 	}
 	let short = ScriptError::TooShort { lines: 1 };
 	assert_eq!(load_starts(&script(&["select"]), &[3]).err(), Some(short));
