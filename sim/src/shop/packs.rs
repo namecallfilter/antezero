@@ -1,8 +1,6 @@
 //! Booster packs: opening (`Card:open`), contents, picking and skipping
 //! (`G.FUNCS.skip_booster` / `end_consumeable`).
 
-use std::mem;
-
 use super::state::Shop;
 use crate::areas::Pile;
 use crate::card::{AnyCard, Kind, PlayingCard};
@@ -18,7 +16,7 @@ use crate::{flow, joker, pools, run};
 
 /// Booster packs: the open one, and `G.GAME.pack_size` / `pack_choices`,
 /// which keep the values of the last pack opened.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PackState {
 	pub open: Option<OpenPack>,
 	pub size: u8,
@@ -37,7 +35,7 @@ impl Default for PackState {
 }
 
 /// An open booster pack.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OpenPack {
 	pub kind: PackKind,
 	/// The state the pack was opened in, to return to.
@@ -103,10 +101,10 @@ pub(crate) fn run_event(g: &mut Game, e: PackEvent) {
 			g.events.push(Event::Wait);
 		}
 		PackEvent::Remove => {
-			let cards = mem::take(&mut g.areas.pack_cards);
-			for c in cards {
-				flow::unmark_used(&g.areas, &mut g.history, &c);
+			for c in &g.areas.pack_cards {
+				flow::unmark_used(&g.areas, &mut g.history, c);
 			}
+			g.areas.pack_cards.clear();
 		}
 	}
 }

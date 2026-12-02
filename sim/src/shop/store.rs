@@ -2,7 +2,7 @@
 //! card use dispatch (`G.FUNCS.use_card`), and [`ShopEvent`] execution.
 
 use super::packs;
-use super::state::{BOOSTER_SLOTS, PackSlot, Rate, Shop, ShopEvent};
+use super::state::{BOOSTER_SLOTS, PackSlot, Rate, Shop, ShopEvent, UsedCard};
 use super::voucher::redeem;
 use crate::card::{AnyCard, Card, CardLike, CardMask, Consumable, Kind};
 use crate::data::{BlindKind, Booster, Edition, Enhancement, Tarot, Voucher};
@@ -322,16 +322,14 @@ pub(crate) fn use_card(g: &mut Game, card: AnyCard, area: Option<Area>, highligh
 		g.flow.state = State::PlayTarot;
 	}
 	let id = card.core().id;
-	let mut dissolve = true;
-	let mut delay_factor = 1.0;
+	let mut used = UsedCard::Consumed;
 	match card {
 		AnyCard::Playing(mut c) => {
 			c.core.face_down = true;
 			joker::calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
 			flow::add_to_deck(g, &mut c);
 			g.areas.deck.insert(0, c);
-			dissolve = false;
-			delay_factor = 0.2;
+			used = UsedCard::Kept;
 		}
 		AnyCard::Card(card) => match card.kind {
 			Kind::Tarot(t) => use_consumable(g, card, Consumable::Tarot(t), prev, highlighted),
@@ -343,8 +341,7 @@ pub(crate) fn use_card(g: &mut Game, card: AnyCard, area: Option<Area>, highligh
 				let mut c = card;
 				flow::add_to_deck(g, &mut c);
 				g.areas.jokers.push(c);
-				dissolve = false;
-				delay_factor = 0.2;
+				used = UsedCard::Kept;
 			}
 			Kind::Booster(b) => {
 				g.events.delay(0.1);
@@ -386,8 +383,7 @@ pub(crate) fn use_card(g: &mut Game, card: AnyCard, area: Option<Area>, highligh
 			prev,
 			area,
 			card: id,
-			dissolve,
-			delay_factor,
+			used,
 		}),
 	);
 }
@@ -472,10 +468,9 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 			prev,
 			area,
 			card,
-			dissolve,
-			delay_factor,
+			used,
 		} => {
-			if dissolve {
+			if used == UsedCard::Consumed {
 				g.events.start_dissolve(card);
 			}
 			g.events.push_after(
@@ -483,7 +478,7 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 				Event::Shop(E::UseFinishInner {
 					prev,
 					area,
-					delay_factor,
+					delay_factor: used.delay_factor(),
 				}),
 			);
 		}

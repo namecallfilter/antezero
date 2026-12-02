@@ -12,26 +12,31 @@ use crate::round::Round;
 use crate::shop::Shop;
 use crate::{flow, pools, shop};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A held skip tag (tag.lua `Tag`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Tag {
 	pub kind: TagKind,
+	/// `Tag:apply_to_run` has fired; the tag waits for its removal.
 	pub triggered: bool,
+	/// The hand an Orbital Tag levels up (`ability.orbital_hand`).
 	pub orbital_hand: Option<HandType>,
+	/// Unique within the run.
 	pub id: u32,
 }
 
 /// The Orbital Tag hands rolled for an ante's three blinds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OrbitalChoices {
 	pub ante: i32,
 	pub hands: PerBlind<Option<HandType>>,
 }
 
 /// The tags the player holds (`G.GAME.tags`) and the Orbital Tag's hands.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Eq, Hash)]
 pub struct Tags {
 	pub held: Vec<Tag>,
-	pub next_id: u32,
+	/// The id of the last tag added (ids start at 1).
+	pub last_id: u32,
 	pub orbital_choices: Vec<OrbitalChoices>,
 }
 
@@ -39,7 +44,7 @@ impl Clone for Tags {
 	fn clone(&self) -> Tags {
 		Tags {
 			held: self.held.clone(),
-			next_id: self.next_id,
+			last_id: self.last_id,
 			orbital_choices: self.orbital_choices.clone(),
 		}
 	}
@@ -47,11 +52,11 @@ impl Clone for Tags {
 	fn clone_from(&mut self, source: &Tags) {
 		let Tags {
 			held,
-			next_id,
+			last_id,
 			orbital_choices,
 		} = self;
 		held.clone_from(&source.held);
-		*next_id = source.next_id;
+		*last_id = source.last_id;
 		orbital_choices.clone_from(&source.orbital_choices);
 	}
 }
@@ -244,12 +249,12 @@ pub(crate) fn add_tag(
 			}
 		}
 	}
-	tags.next_id += 1;
+	tags.last_id += 1;
 	tags.held.push(Tag {
 		kind,
 		triggered: false,
 		orbital_hand: orbital,
-		id: tags.next_id,
+		id: tags.last_id,
 	});
 }
 
@@ -481,9 +486,8 @@ pub(crate) fn run_event(g: &mut Game, e: TagEvent) {
 					let c = cards.at_mut(i);
 					flow::set_edition(c, Some(edition), Some(area), pricing, limits);
 					g.events.edition_fx(Some(edition), EditionTiming::Immediate);
-					let c = g.areas.card_at_mut(area, i);
-					if let Some(c) = c.as_card_mut() {
-						c.temp_edition = false;
+					if let Some(joker) = c.as_card_mut() {
+						joker.temp_edition = false;
 					}
 					make_free(pricing, c, area);
 				}

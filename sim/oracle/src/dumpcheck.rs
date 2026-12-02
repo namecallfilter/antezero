@@ -138,7 +138,7 @@ fn excused(g: &Game) -> Game {
 	for tag in &mut g.tags.held {
 		tag.id = 0;
 	}
-	g.tags.next_id = 0;
+	g.tags.last_id = 0;
 	g.tags.orbital_choices.sort_by_key(|c| c.ante);
 	g
 }

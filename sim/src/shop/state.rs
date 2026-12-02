@@ -108,8 +108,7 @@ pub(crate) enum ShopEvent {
 		prev: State,
 		area: Option<Area>,
 		card: u32,
-		dissolve: bool,
-		delay_factor: f64,
+		used: UsedCard,
 	},
 	UseFinishInner {
 		prev: State,
@@ -127,6 +126,24 @@ pub(crate) enum ShopEvent {
 	Discount(f64),
 	RerollDiscount(f64),
 	JokerSlot,
+}
+
+/// What becomes of a used card: consumed (it dissolves) or kept (a bought
+/// joker or playing card).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UsedCard {
+	Consumed,
+	Kept,
+}
+
+impl UsedCard {
+	/// `delay_fac` of `G.FUNCS.use_card`.
+	pub(super) fn delay_factor(self) -> f64 {
+		match self {
+			UsedCard::Consumed => 1.0,
+			UsedCard::Kept => 0.2,
+		}
+	}
 }
 
 /// A `G.GAME` rate a voucher sets.

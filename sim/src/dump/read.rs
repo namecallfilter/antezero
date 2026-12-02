@@ -498,7 +498,7 @@ fn read_tags(j: &Value) -> Result<Tags, DumpError> {
 		});
 	}
 	Ok(Tags {
-		next_id: num::index32(held.len()),
+		last_id: num::index32(held.len()),
 		held,
 		orbital_choices,
 	})
