@@ -119,6 +119,9 @@ fn card(c: &Value) -> Result<Card, DumpError> {
 				set_joker_field(&mut card, field, ab)?;
 			}
 			if raw_flag(ab, "perishable")? {
+				if card.ability.sticker.is_some() {
+					return Err(DumpError("a joker both eternal and perishable".into()));
+				}
 				card.ability.sticker = Some(Sticker::Perishable {
 					tally: number(ab, "perish_tally")?,
 				});

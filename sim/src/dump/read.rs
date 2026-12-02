@@ -167,13 +167,14 @@ fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 fn read_run(j: &Value, state: State) -> Result<Run, DumpError> {
 	let round = int(j, "round")?;
 	let skips = number(j, "skips")?;
+	let skipped: u32 = whole(j, "skips", skips)?;
 	// Blinds beaten or skipped: every round started was beaten but one being
 	// played or lost (none before the first).
 	let unfinished = u32::from(matches!(state, State::SelectingHand | State::GameOver));
 	let blinds_cleared = u32::try_from(round)
 		.ok()
 		.map(|r| r.saturating_sub(unfinished))
-		.and_then(|beaten| beaten.checked_add(whole(j, "skips", skips).ok()?))
+		.and_then(|beaten| beaten.checked_add(skipped))
 		.ok_or_else(|| bad("round", &j["round"]))?;
 	Ok(Run {
 		ante: int(j, "ante")?,
@@ -734,5 +735,29 @@ mod tests {
 			f.insert("round".into(), Value::from(-1.0));
 		});
 		assert!(read(&dump).is_err());
+	}
+
+	#[test]
+	fn a_bad_skip_count_is_named_in_the_error() {
+		let dump = changed(|f| {
+			f.insert("skips".into(), Value::from(1.5));
+		});
+		let err = read(&dump).expect_err("half a skip");
+		assert!(err.to_string().contains("bad skips"), "{err}");
+	}
+
+	#[test]
+	fn a_joker_both_eternal_and_perishable_is_refused() {
+		let mut g = Game::new_run("TESTSEED", Back::Red, Stake::White);
+		g.inject(Inject::joker(Joker::Joker));
+		let mut dump = g.to_dump();
+		let ability = &mut dump["jokers"][0]["ability"];
+		ability["eternal"] = Value::Bool(true);
+		ability["perishable"] = Value::Bool(true);
+		ability["perish_tally"] = Value::from(5.0);
+		let err = read(&dump).expect_err("the game never makes such a joker");
+		assert!(err.to_string().contains("eternal and perishable"), "{err}");
+		dump["jokers"][0]["ability"]["perishable"] = Value::Bool(false);
+		assert!(read(&dump).is_ok(), "an eternal joker alone reads");
 	}
 }
