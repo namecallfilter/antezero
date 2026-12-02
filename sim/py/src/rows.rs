@@ -174,8 +174,12 @@ pub(crate) fn borrow<'py, T: Element, D: Dimension>(
 pub(crate) fn slice<'a, T: Element, D: Dimension>(
 	a: &'a mut PyReadwriteArray<'_, T, D>,
 ) -> PyResult<&'a mut [T]> {
-	a.as_slice_mut()
-		.map_err(|e| PyValueError::new_err(format!("observation array is not contiguous: {e}")))
+	if !a.is_c_contiguous() {
+		return Err(PyValueError::new_err(
+			"observation array is not C-contiguous",
+		));
+	}
+	Ok(a.as_slice_mut().expect("a C-contiguous array is one slice"))
 }
 
 pub(crate) struct ObsGuards<'py> {

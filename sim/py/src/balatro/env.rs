@@ -164,7 +164,7 @@ impl PyBalatroEnv {
 	/// derived from. Raises `ValueError`, and starts nothing, for both or
 	/// neither, for a seed that a script header cannot hold (empty, longer
 	/// than 32 bytes, or with whitespace or `#`) or for an array of the wrong
-	/// shape.
+	/// shape or not C-contiguous.
 	#[expect(
 		clippy::too_many_arguments,
 		reason = "PyO3 method takes all 5 preallocated observation/mask arrays in one call"
@@ -221,7 +221,8 @@ impl PyBalatroEnv {
 	/// `played_scoring`, `blue_held` and `blue_played`.
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
-	/// `ValueError`, and takes no step, for an array of the wrong shape.
+	/// `ValueError`, and takes no step, for an array of the wrong shape or
+	/// not C-contiguous.
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,

@@ -22,7 +22,7 @@ use crate::args::{at, at_mut, parse_deck};
 /// # Errors
 ///
 /// Returns a `ValueError` if `a` does not have the shape `shape` or is not
-/// contiguous.
+/// C-contiguous.
 fn input<'a, T: Element, D: Dimension>(
 	a: &'a PyReadonlyArray<'_, T, D>, name: &str, shape: &[usize],
 ) -> PyResult<&'a [T]> {
@@ -32,8 +32,10 @@ fn input<'a, T: Element, D: Dimension>(
 			a.shape()
 		)));
 	}
-	a.as_slice()
-		.map_err(|e| PyValueError::new_err(format!("{name} is not contiguous: {e}")))
+	if !a.is_c_contiguous() {
+		return Err(PyValueError::new_err(format!("{name} is not C-contiguous")));
+	}
+	Ok(a.as_slice().expect("a C-contiguous array is one slice"))
 }
 
 /// `num_envs` games stepped together on `threads` threads, each as a
@@ -137,7 +139,7 @@ impl PyBalatroVecEnv {
 	/// Starts a game in every env and writes the five arrays. `seeds` is a
 	/// uint64 array `(num_envs,)` of seed indices, one for each env's new
 	/// run. Raises `ValueError`, and starts nothing, for an array of the
-	/// wrong shape.
+	/// wrong shape or not C-contiguous.
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,
@@ -183,7 +185,7 @@ impl PyBalatroVecEnv {
 	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///
 	/// Raises `ValueError`, and steps no env, for an array of the wrong
-	/// shape.
+	/// shape or not C-contiguous.
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,

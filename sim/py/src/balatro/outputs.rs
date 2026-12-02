@@ -41,7 +41,7 @@ impl<'py> Outputs<'py> {
 
 	/// # Errors
 	///
-	/// Returns a `ValueError` if an array is not contiguous.
+	/// Returns a `ValueError` if an array is not C-contiguous.
 	pub(super) fn buffers(&mut self) -> PyResult<Buffers<'_>> {
 		Ok(Buffers {
 			obs: slice(&mut self.obs)?,

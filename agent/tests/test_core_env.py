@@ -117,17 +117,22 @@ def test_a_declared_pair_is_played_with_the_cards_picked():
     assert all(card in left for k, card in enumerate(cards) if k not in (i, j))
 
 
-@pytest.mark.parametrize("output", ["strided", "short"])
+@pytest.mark.parametrize("output", ["strided", "short", "fortran"])
 def test_a_step_refused_for_an_output_array_is_not_taken(output):
     env = az.BalatroCoreEnv(record=True)
     arrays = core_env_arrays()
     env.reset_into(None, "REFUSED", *arrays)
     before = [a.copy() for a in arrays]
-    obs = np.zeros(2 * OBS_SIZE, dtype=np.float32)[::2] if output == "strided" else np.zeros(10, dtype=np.float32)
+    i, bad = {
+        "strided": (0, np.zeros(2 * OBS_SIZE, dtype=np.float32)[::2]),
+        "short": (0, np.zeros(10, dtype=np.float32)),
+        "fortran": (3, np.asfortranarray(np.zeros((32, 3), dtype=np.int32))),
+    }[output]
+    outputs = [*arrays[:i], bad, *arrays[i + 1 :]]
     with pytest.raises(ValueError):
-        env.step_into(SELECT_BLIND, [], obs, *arrays[1:])
+        env.step_into(SELECT_BLIND, [], *outputs)
     with pytest.raises(ValueError):
-        env.reset_into(None, "OTHER", obs, *arrays[1:])
+        env.reset_into(None, "OTHER", *outputs)
     assert env.script() == "seed REFUSED deck b_red stake 1\n"
     assert all(np.array_equal(a, b) for a, b in zip(arrays, before))
 
@@ -153,7 +158,7 @@ def test_a_reset_takes_exactly_one_seed(seeds):
     assert env.script() == "seed ONE deck b_red stake 1\n"
 
 
-def test_a_batch_call_with_an_array_of_the_wrong_shape_changes_no_env():
+def test_a_batch_call_with_an_array_of_the_wrong_shape_or_order_changes_no_env():
     n = 2
     env = az.BalatroCoreVecEnv(n, threads=2)
     arrays = vec_env_arrays(n)
@@ -167,11 +172,14 @@ def test_a_batch_call_with_an_array_of_the_wrong_shape_changes_no_env():
         (actions, picks[:1], seeds),
         (actions, picks[:, :3], seeds),
         (actions, picks, seeds[:1]),
+        (actions, np.asfortranarray(picks), seeds),
     ]:
         with pytest.raises(ValueError):
             env.step_all(*bad, *arrays)
     with pytest.raises(ValueError):
         env.step_all(actions, picks, seeds, arrays[0][:1], *arrays[1:])
+    with pytest.raises(ValueError, match="C-contiguous"):
+        env.step_all(actions, picks, seeds, *arrays[:3], np.asfortranarray(arrays[3]), arrays[4])
     with pytest.raises(ValueError):
         env.reset_all(seeds[:1], *arrays)
     with pytest.raises(ValueError):
