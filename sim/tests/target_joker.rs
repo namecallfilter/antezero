@@ -246,11 +246,17 @@ fn buffoon_pack_spawns_plain_target_forces_pick_and_penalizes_sale_once() {
 	env.reset_index(seed);
 	step_to_shop(&mut env);
 
-	// RNG stream separation: before opening the Buffoon pack, shop & state match untargeted identically
+	// RNG stream separation: before opening the Buffoon pack, shop & state match untargeted identically,
+	// while the targeted mask forces ONLY opening the Buffoon pack.
 	let s_off = see(&mut env_off);
 	let s_on = see(&mut env);
 	assert_eq!(s_off.obs[..OBS_SIZE - 1], s_on.obs[..OBS_SIZE - 1]);
-	assert_eq!(s_off.mask, s_on.mask);
+	assert_eq!(s_on.mask[ACT_OPEN + boost_slot], 1, "opening Buffoon pack must be legal");
+	assert_eq!(
+		s_on.mask.iter().filter(|&&x| x != 0).count(),
+		1,
+		"only opening the Buffoon pack may be legal when target is pending"
+	);
 
 	// Open the Buffoon pack: target spawns plain in slot 0, pack stays open,
 	// and mask forces ONLY pick 0 (no skip, no other pick, no sell/use).
@@ -306,7 +312,7 @@ fn buffoon_pack_spawns_plain_target_forces_pick_and_penalizes_sale_once() {
 			.any(|c| c.kind == Kind::Joker(target_j))
 	);
 
-	// Sell the target joker: incurs -1.0 penalty once
+	// Selling the target joker is blocked during the first 4 antes (ante <= 4).
 	let j_idx = env
 		.game()
 		.areas
@@ -314,6 +320,17 @@ fn buffoon_pack_spawns_plain_target_forces_pick_and_penalizes_sale_once() {
 		.iter()
 		.position(|c| c.kind == Kind::Joker(target_j))
 		.unwrap();
+	let s_after = see(&mut env);
+	assert_eq!(s_after.mask[ACT_SELL_JOKER + j_idx], 0, "selling target must be blocked in ante <= 4");
+	let blocked_sell = env.step_select((ACT_SELL_JOKER + j_idx) as i32, &[]);
+	assert_eq!(blocked_sell.illegal, 1);
+	assert_eq!(blocked_sell.target_sold, 0);
+	assert_eq!(blocked_sell.target_held, 1);
+
+	// From ante 5 onward, selling is allowed and incurs -1.0 penalty once.
+	env.game_mut().run.ante = 5;
+	let s_ante5 = see(&mut env);
+	assert_eq!(s_ante5.mask[ACT_SELL_JOKER + j_idx], 1, "selling target must be legal in ante 5");
 	let sell_info = env.step_select((ACT_SELL_JOKER + j_idx) as i32, &[]);
 	assert_eq!(sell_info.illegal, 0);
 	assert_eq!(sell_info.reward, -1.0, "selling target costs target_sold_penalty");

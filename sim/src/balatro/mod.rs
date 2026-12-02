@@ -30,7 +30,7 @@ pub use self::target::{default_target_jokers, parse_target_jokers};
 use self::target::{Target, draw, put_pack_joker, target_feature};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardLike, CardMask, Kind, PlayingCard};
-use crate::data::{Back, Edition, Joker, Seal, Spectral, Tarot};
+use crate::data::{Back, Edition, Joker, PackKind, Seal, Spectral, Tarot};
 use crate::game::{Area, BlindSlot, Game, Phase, State};
 use crate::{SEED_CHARS, Stake, consumables, num};
 
@@ -669,6 +669,12 @@ impl BalEnv {
 		&self.g
 	}
 
+	/// Mutable access to the game being played (for tests and tooling).
+	#[must_use]
+	pub fn game_mut(&mut self) -> &mut Game {
+		&mut self.g
+	}
+
 	/// At a round start (the first hand drawn), writes the deck's metrics to
 	/// `info` and pays [`BalConfig::reward_deckfix`] per bit its card entropy
 	/// fell below the episode's lowest, which then moves down.
@@ -761,7 +767,13 @@ impl BalEnv {
 		}
 		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
 		for i in 0..nj {
-			m[ACT_SELL_JOKER + i] = u8::from(self.g.check(Action::SellJoker(num::byte(i))).is_ok());
+			let blocked = self.g.run.ante <= 4
+				&& self
+					.target
+					.joker
+					.is_some_and(|j| self.g.areas.jokers[i].kind == Kind::Joker(j));
+			m[ACT_SELL_JOKER + i] =
+				u8::from(!blocked && self.g.check(Action::SellJoker(num::byte(i))).is_ok());
 		}
 		let can_reorder_state =
 			matches!(st, State::SelectingHand | State::Shop | State::BlindSelect) || st.is_pack();
@@ -781,6 +793,25 @@ impl BalEnv {
 					.is_ok()
 			};
 			m[ACT_USE_CONS + i] = u8::from(usable);
+		}
+		if self.target.pending
+			&& st == State::Shop
+			&& self.g.areas.joker_room()
+			&& let Some(i) = self
+				.g
+				.areas
+				.shop_boosters
+				.iter()
+				.take(MAX_BOOST)
+				.enumerate()
+				.find_map(|(i, c)| {
+					matches!(c.kind, Kind::Booster(b) if b.def().kind == PackKind::Buffoon)
+						.then_some(i)
+						.filter(|&i| m[ACT_OPEN + i] != 0)
+				})
+		{
+			m[..N_ACTIONS].fill(0);
+			m[ACT_OPEN + i] = 1;
 		}
 		if let Some(slot) = self.target.force
 			&& st == State::BuffoonPack
@@ -1692,11 +1723,20 @@ mod target_tests {
 		env.target.after_action(&env.g);
 		env.refresh_core();
 
+		// Blocked while ante <= 4
+		let blocked = env.step_select(ACT_SELL_JOKER as i32, &[]);
+		assert_eq!(blocked.illegal, 1);
+		assert_eq!(blocked.target_sold, 0);
+
+		// Allowed from ante 5 onward; penalty applies once
+		env.g.run.ante = 5;
 		let info1 = env.step_select(ACT_SELL_JOKER as i32, &[]);
+		assert_eq!(info1.illegal, 0);
 		assert_eq!(info1.reward, -1.0);
 		assert_eq!(info1.target_sold, 1);
 
 		let info2 = env.step_select(ACT_SELL_JOKER as i32, &[]);
+		assert_eq!(info2.illegal, 0);
 		assert_eq!(info2.reward, 0.0, "second sale must not penalize again");
 		assert_eq!(info2.target_sold, 1);
 	}
