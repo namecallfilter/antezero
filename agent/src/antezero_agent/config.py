@@ -95,8 +95,18 @@ class Config:
     layers: int = 6                   # Transformer layers
     heads: int = 8                    # attention heads
     embed_from: str = "data/text_embeddings_256_v2.pt"  # initial embedding tables (text embeddings of the cards;
-                                      # "": none). d_model=384 switches the default to the 384 file
+                                      # "": none). d_model=192 / 384 switch the default to that file
     embed_freeze_updates: int = 0     # keep those tables frozen for this many updates (-1: always; 0: trainable)
+    # Joker conditioning (models/policy.py; off by default). target_token: a token for the target joker (the obs
+    # group `target` of width 1; none in the layout = no target). joker_experts lora: per-joker rank-joker_lora_rank
+    # LoRA adapters on the MLPs of joker_expert_layers ("all" or e.g. "3,4,5"), routed by joker id (joker cards in
+    # jokers / shop / pack + the target token); at most joker_expert_cap routed tokens per row on average in a
+    # forward (0: no limit; extra tokens get only the shared MLP). Adapters are trained by Adam.
+    target_token: bool = False
+    joker_experts: str = "none"
+    joker_lora_rank: int = 16
+    joker_expert_layers: str = "all"
+    joker_expert_cap: int = 16
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -184,6 +194,10 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
+        if self.joker_experts not in ("none", "lora"):
+            bad("joker_experts: none or lora")
+        if self.joker_lora_rank < 1 or self.joker_expert_cap < 0:
+            bad("joker_lora_rank >= 1, joker_expert_cap >= 0")
         if self.epochs < 1:
             bad("epochs: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
@@ -283,6 +297,7 @@ _ALIASES = {
     "ppo.num_steps": "num_steps",
     "ppo.minibatch_size": "minibatch_size",
 }
+_EMBED_192 = "data/text_embeddings_192_v2.pt"
 _EMBED_256 = "data/text_embeddings_256_v2.pt"
 _EMBED_384 = "data/text_embeddings_384_v2.pt"
 
@@ -348,8 +363,8 @@ def parse(argv=None):
             i += 1
         else:
             raise SystemExit(f"config: expected key=value or a .yaml file, got {a!r}")
-    if cfg.d_model == 384 and cfg.embed_from == _EMBED_256:
-        cfg.embed_from = _EMBED_384
+    if cfg.embed_from == _EMBED_256 and cfg.d_model in (192, 384):
+        cfg.embed_from = {192: _EMBED_192, 384: _EMBED_384}[cfg.d_model]
     return cfg.check()
 
 

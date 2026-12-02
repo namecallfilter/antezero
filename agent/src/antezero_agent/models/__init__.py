@@ -21,12 +21,19 @@ MODELS = {"policy": Policy}
 
 def model_config(cfg):
     """What a checkpoint stores to rebuild its network (`load`)."""
-    return {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
-            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+    mc = {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
+          "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+    if cfg.target_token or cfg.joker_experts != "none":   # (joker conditioning; absent: off)
+        mc.update({k: getattr(cfg, k) for k in JOKER_KEYS})
+    return mc
+
+
+JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_expert_layers", "joker_expert_cap")
 
 
 def _make(mc, groups):
-    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"])
+    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
+                                            **{k: mc[k] for k in JOKER_KEYS if k in mc})
 
 
 def load(path, groups, dev="cpu"):
@@ -63,12 +70,13 @@ class Net:
     emb_params: list = field(default_factory=list)
 
     def init_from(self, src, groups, dev):
-        """Weights from another run or model file (deck / stake embeddings zeroed if that one had none)."""
+        """Weights from another run or model file (deck / stake embeddings zeroed if that one had none; joker
+        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero)."""
         init, _ = load(src, groups, dev)
         missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
-        assert all(k.startswith(("deck_emb", "stake_emb")) for k in missing), missing
+        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.")) for k in missing), missing
         with torch.no_grad():
-            for m in (self.model.deck_emb, self.model.stake_emb) if missing else ():
+            for m in (self.model.deck_emb, self.model.stake_emb) if any(k.startswith("deck_emb") for k in missing) else ():
                 m.weight.zero_()
         print(f"initialized from {src}", flush=True)
 

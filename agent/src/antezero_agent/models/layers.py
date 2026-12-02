@@ -65,9 +65,14 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad):
+    def forward(self, x, pad, lora=None):
         x = x + self.self_attn(self.norm1(x), pad)
-        return x + self.linear2(F.relu(self.linear1(self.norm2(x))))
+        if lora is None:
+            return x + self.linear2(F.relu(self.linear1(self.norm2(x))))
+        adapter, layer, route = lora   # (JokerLoRA, its layer index, JokerLoRA.route(...))
+        z = self.norm2(x)
+        hid = F.relu(adapter.add(self.linear1(z), z, layer, 0, route))
+        return x + adapter.add(self.linear2(hid), hid, layer, 1, route)
 
 
 class FastEncoder(nn.Module):
@@ -78,7 +83,75 @@ class FastEncoder(nn.Module):
         super().__init__()
         self.layers = nn.ModuleList([copy.deepcopy(layer) for _ in range(n)])
 
-    def forward(self, x, src_key_padding_mask):
-        for layer in self.layers:
-            x = layer(x, src_key_padding_mask)
+    def forward(self, x, src_key_padding_mask, lora=None, route=None):
+        """lora (a JokerLoRA) and route (its route(...)): joker-routed adapters on the MLPs of lora.layers."""
+        for i, layer in enumerate(self.layers):
+            j = -1 if lora is None else lora.slot[i]
+            x = layer(x, src_key_padding_mask) if j < 0 else layer(x, src_key_padding_mask, (lora, j, route))
         return x
+
+
+class JokerLoRA(nn.Module):
+    """Per-joker rank-r LoRA adapters on both MLP matrices of some encoder layers, routed by joker id (no learned
+    router): a token routed to expert e gets linear1(z) + (z A1[e]) B1[e] and linear2(h) + (h A2[e]) B2[e]; every
+    other token only the shared MLP. B starts at zero, so the model starts as the one without adapters.
+
+    The routed tokens of a batch (route) are sorted by expert into tiles of TILE rows, each tile one expert's (an
+    expert's last tile is padded with zero rows), so each matrix is one gather of the tile's expert weights + one
+    batched matmul over the tiles. Shapes are static given the batch (at most cap routed tokens per row on average;
+    tokens beyond the batch's cap * rows get no adapter, route() counts them; cap 0: no limit): no Python loop over jokers, no
+    host sync, so it compiles with fullgraph and runs under bf16 autocast.
+
+    Parameters (adapted layers x experts x ...): A1 (d, r), B1 (r, 4d), A2 (4d, r), B2 (r, d) per layer and expert,
+    10 d r per layer and expert. 3-D+ tensors: the optimizer puts them in Adam (Muon takes only 2-D matrices)."""
+    TILE = 32
+
+    def __init__(self, d, n_layers, layers, n_experts, rank, cap):
+        super().__init__()
+        self.layers, self.E, self.r, self.cap = list(layers), n_experts, rank, cap
+        self.slot = [self.layers.index(i) if i in self.layers else -1 for i in range(n_layers)]
+        nl, E = len(self.layers), n_experts
+
+        def a(n_in, n_out):   # LoRA A: nn.Linear's default init (kaiming_uniform a=sqrt(5): U(+-1/sqrt(n_in)))
+            return nn.Parameter((torch.rand(nl, E, n_in, n_out) * 2 - 1) / n_in ** 0.5)
+        self.A1, self.B1 = a(d, rank), nn.Parameter(torch.zeros(nl, E, rank, 4 * d))
+        self.A2, self.B2 = a(4 * d, rank), nn.Parameter(torch.zeros(nl, E, rank, d))
+
+    def route(self, tok, eid, n_rows):
+        """The routing of a batch: tok (N,) the routed candidates' flat token indices (row * L + position), eid (N,)
+        their expert (-1: not routed); n_rows: the batch's rows. Returns (row_tok, row_ok, tile_e, dropped)."""
+        E, T = self.E, self.TILE
+        dev = tok.device
+        C = min(tok.shape[0], n_rows * self.cap) if self.cap > 0 else tok.shape[0]
+        R = (C + E * (T - 1) + T - 1) // T * T
+        key = torch.where(eid >= 0, eid, E)
+        ks, order = torch.sort(key, stable=True)
+        ks, order = ks[:C], order[:C]
+        cnt = torch.zeros(E + 1, dtype=torch.long, device=dev).scatter_add_(0, ks, torch.ones_like(ks))[:E]
+        pc = (cnt + T - 1) // T * T
+        pend = pc.cumsum(0)
+        i = torch.arange(C, device=dev)
+        kc = ks.clamp(max=E - 1)
+        dest = torch.where(ks < E, pend[kc] - pc[kc] + i - (cnt.cumsum(0) - cnt)[kc], R)
+        row_tok = torch.zeros(R + 1, dtype=torch.long, device=dev).scatter_(0, dest, tok[order])[:R]
+        row_ok = torch.zeros(R + 1, dtype=torch.bool, device=dev).scatter_(0, dest, ks < E)[:R]
+        tile_e = torch.searchsorted(pend, torch.arange(0, R, T, device=dev), right=True).clamp(max=E - 1)
+        dropped = (eid >= 0).sum() - cnt.sum()
+        return row_tok, row_ok, tile_e, dropped
+
+    def add(self, y, x, layer, which, route):
+        """y (B, L, n_out) + the adapters' output of the routed tokens of x (B, L, n_in); which 0: (A1, B1), 1: (A2, B2)."""
+        row_tok, row_ok, tile_e, _ = route
+        A, Bm = (self.A1, self.B1) if which == 0 else (self.A2, self.B2)
+        Bn, L, n_in = x.shape
+        xr = (x.reshape(Bn * L, n_in).index_select(0, row_tok) * row_ok[:, None].to(x.dtype))
+        xr = xr.view(tile_e.shape[0], self.TILE, n_in)
+        u = torch.bmm(xr, A[layer].index_select(0, tile_e).to(x.dtype))
+        dy = torch.bmm(u, Bm[layer].index_select(0, tile_e).to(x.dtype)).view(-1, y.shape[-1])
+        return y.reshape(Bn * L, -1).index_add(0, row_tok, dy.to(y.dtype)).view(Bn, L, -1)
+
+    @torch.no_grad()
+    def norms(self):
+        """Per adapted layer: the Frobenius norm of its B1 and B2 over all experts (0 at init; grows as they learn)."""
+        return {f"jexp_b_norm_l{l}": float((self.B1[i].float().norm() ** 2 + self.B2[i].float().norm() ** 2).sqrt())
+                for i, l in enumerate(self.layers)}
