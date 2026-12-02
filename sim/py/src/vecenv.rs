@@ -61,7 +61,7 @@ type StepArrays<'py> = (
 /// joker-order labels of the last `step`'s actions. Do not resize the arrays
 /// or use them from other threads while a call is running.
 #[pyclass(module = "antezero_sim")]
-pub struct VecEnv {
+pub(crate) struct VecEnv {
 	slots: Vec<Slot>,
 	backs: Vec<Back>,
 	stakes: Vec<Stake>,
