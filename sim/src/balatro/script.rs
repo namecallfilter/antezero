@@ -78,6 +78,16 @@ impl fmt::Display for ScriptError {
 
 impl Error for ScriptError {}
 
+/// Whether a script header can hold the seed `seed`: 1 to
+/// [`MAX_SEED_LEN`] bytes, without whitespace or `#` (which starts a
+/// comment).
+#[must_use]
+pub fn is_script_seed(seed: &str) -> bool {
+	!seed.is_empty()
+		&& seed.len() <= MAX_SEED_LEN
+		&& !seed.contains(|c: char| c.is_whitespace() || c == '#')
+}
+
 /// The first line of a script: the run its action lines play.
 pub(super) struct Header<'a> {
 	pub(super) seed: &'a str,

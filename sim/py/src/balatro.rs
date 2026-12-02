@@ -14,67 +14,38 @@ use pyo3::types::PyDict;
 use rayon::prelude::*;
 use sim::balatro::{
 	self, BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_GROUPS,
-	OBS_SIZE, SEL_F, StartPoint, load_starts,
+	OBS_SIZE, SEL_F, StartPoint, is_script_seed, load_starts,
 };
-use sim::data::{Back, HandType};
+use sim::data::HandType;
 use sim::game::{Game, State};
-use sim::{Card, MAX_SEED_LEN, Stake, num};
+use sim::{Card, MAX_SEED_LEN, num};
 
-use crate::game::parse_back;
+use crate::args::{at, at_mut, parse_deck};
 use crate::rows::{borrow, slice};
 
-fn parse_deck(deck: &str, stake: u8) -> PyResult<(Back, Stake)> {
-	let back = parse_back(deck)?;
-	let stake = Stake::try_from(stake).map_err(|e| PyValueError::new_err(e.to_string()))?;
-	Ok((back, stake))
-}
+/// The width of a `deck_metrics` row.
+const DECK_METRICS: usize = 5;
 
-#[expect(
-	clippy::too_many_arguments,
-	clippy::fn_params_excessive_bools,
-	reason = "mirrors Python keyword options for BalatroEnv / BalatroVecEnv"
-)]
-fn make_config(
-	deck: &str, stake: u8, max_steps: i32, reward_blind: f32, reward_win: f32,
-	reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
-	reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
-	reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-	obs_hide_face_down: bool, record: bool,
-) -> PyResult<BalConfig> {
-	let (back, stake) = parse_deck(deck, stake)?;
-	if max_steps <= 0 {
+/// `cfg`, checked.
+///
+/// # Errors
+///
+/// Returns a `ValueError` for a `max_steps` below 1, then for `reward_money`
+/// with a `money_per_reward` that is not positive and finite.
+fn checked(cfg: BalConfig) -> PyResult<BalConfig> {
+	if cfg.max_steps <= 0 {
 		return Err(PyValueError::new_err(format!(
-			"max_steps must be positive, got {max_steps}"
+			"max_steps must be positive, got {}",
+			cfg.max_steps
 		)));
 	}
-	if reward_money && !(money_per_reward.is_finite() && money_per_reward > 0.0) {
+	if cfg.reward_money && !(cfg.money_per_reward.is_finite() && cfg.money_per_reward > 0.0) {
 		return Err(PyValueError::new_err(format!(
-			"reward_money needs a positive, finite money_per_reward, got {money_per_reward}"
+			"reward_money needs a positive, finite money_per_reward, got {}",
+			cfg.money_per_reward
 		)));
 	}
-	Ok(BalConfig {
-		back,
-		stake,
-		max_steps,
-		reward_blind,
-		reward_win,
-		reward_win_log,
-		endless_ante,
-		reward_lose,
-		reward_lose_partial,
-		reward_money,
-		money_per_reward,
-		reward_best_score: false,
-		reward_deckfix: 0.0,
-		reward_chips,
-		reward_blue_seal,
-		reward_skip_deferred,
-		step_cost,
-		toggle_cost,
-		disable_softlocks,
-		hide_face_down: obs_hide_face_down,
-		record,
-	})
+	Ok(cfg)
 }
 
 /// The values of the input array `a`, named `name` in errors.
@@ -187,8 +158,8 @@ fn hs_declared_id(s: &BalStepInfo) -> i32 {
 
 /// The deck's rank, suit and card entropy, its unreachable cards and its
 /// size at a round start; all 0 on any other step.
-fn deck_metrics_row(s: &BalStepInfo) -> [f32; 5] {
-	s.deck_metrics.map_or([0.0; 5], |m| {
+fn deck_metrics_row(s: &BalStepInfo) -> [f32; DECK_METRICS] {
+	s.deck_metrics.map_or([0.0; DECK_METRICS], |m| {
 		[
 			num::feat(m.rank_entropy),
 			num::feat(m.suit_entropy),
@@ -229,16 +200,7 @@ fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'p
 	Ok(d)
 }
 
-/// A game's playing cards and round counters, for deck-fixing metrics:
-///
-/// - `cards`, uint8 `(n, 3)`: (rank id 2..14, suit 0..3 in Spades, Hearts,
-///   Clubs, Diamonds order, enhancement id with 6 = Stone) of every card the
-///   run owns. The first `n_deck` rows are the draw pile, the next `n_hand`
-///   the hand in order, then the played and the discarded cards.
-/// - `hand_size`, `hands_left`, `discards_left`, `hands_played`,
-///   `discards_used`, `selecting_hand`, `ante`, `round`.
-/// - `consumables` and `jokers` (their kinds), `n_consumables`, `n_jokers`,
-///   `dollars`.
+/// The dict of `BalatroCoreEnv.deck_stats` for `g`.
 fn deck_stats_dict<'py>(py: Python<'py>, g: &Game) -> PyResult<Bound<'py, PyDict>> {
 	let a = &g.areas;
 	let rows: Vec<u8> = a
@@ -338,23 +300,23 @@ impl PyStartPool {
 		Ok(&point_of(self, id)?.script)
 	}
 
-	/// Point `id`'s deck and round counters (see `deck_stats_dict`).
+	/// Point `id`'s deck and round counters (see `BalatroCoreEnv.deck_stats`).
 	/// Raises `ValueError` for an id the pool does not hold.
 	fn deck_stats<'py>(&self, py: Python<'py>, id: i32) -> PyResult<Bound<'py, PyDict>> {
-		let p = usize::try_from(id)
-			.ok()
-			.and_then(|i| self.pts.get(i))
-			.ok_or_else(|| PyValueError::new_err(format!("no start point {id}")))?;
+		let p =
+			point(self, id).ok_or_else(|| PyValueError::new_err(format!("no start point {id}")))?;
 		deck_stats_dict(py, &p.game)
 	}
 
 	/// The point's state as the real game would dump it (JSON, the shape of the mod's `az_state`; "" for a bad id).
 	fn state_json(&self, id: i32) -> String {
-		usize::try_from(id)
-			.ok()
-			.and_then(|i| self.pts.get(i))
-			.map_or(String::new(), |p| p.game.to_dump().to_string())
+		point(self, id).map_or(String::new(), |p| p.game.to_dump().to_string())
 	}
+}
+
+/// Point `id` of `pool`, if it holds one.
+fn point(pool: &PyStartPool, id: i32) -> Option<&Arc<StartPoint>> {
+	usize::try_from(id).ok().and_then(|i| pool.pts.get(i))
 }
 
 /// Point `id` of `pool`.
@@ -363,15 +325,12 @@ impl PyStartPool {
 ///
 /// Returns a `ValueError` for an id the pool does not hold.
 fn point_of(pool: &PyStartPool, id: i32) -> PyResult<&Arc<StartPoint>> {
-	usize::try_from(id)
-		.ok()
-		.and_then(|i| pool.pts.get(i))
-		.ok_or_else(|| {
-			PyValueError::new_err(format!(
-				"start id {id} is not in the pool, which holds {} points",
-				pool.pts.len()
-			))
-		})
+	point(pool, id).ok_or_else(|| {
+		PyValueError::new_err(format!(
+			"start id {id} is not in the pool, which holds {} points",
+			pool.pts.len()
+		))
+	})
 }
 
 /// What `set_start(pool, id, ...)` asks for: no start point (a new run) for
@@ -473,7 +432,7 @@ impl PyBalatroEnv {
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::fn_params_excessive_bools,
-		reason = "Python keyword constructor mirrors RLBalatro's BalatroEnv options"
+		reason = "pyo3 maps each of the 19 Python keyword options (RLBalatro's BalatroEnv options) to one parameter"
 	)]
 	fn new(
 		deck: &str, stake: u8, max_steps: i32, reward_blind: f32, reward_win: f32,
@@ -482,8 +441,9 @@ impl PyBalatroEnv {
 		reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
 		obs_hide_face_down: bool, record: bool,
 	) -> PyResult<PyBalatroEnv> {
-		let cfg = make_config(
-			deck,
+		let (back, stake) = parse_deck(deck, stake)?;
+		let cfg = checked(BalConfig {
+			back,
 			stake,
 			max_steps,
 			reward_blind,
@@ -500,9 +460,10 @@ impl PyBalatroEnv {
 			step_cost,
 			toggle_cost,
 			disable_softlocks,
-			obs_hide_face_down,
+			hide_face_down: obs_hide_face_down,
 			record,
-		)?;
+			..BalConfig::default()
+		})?;
 		Ok(PyBalatroEnv {
 			env: BalEnv::new(cfg),
 		})
@@ -527,22 +488,18 @@ impl PyBalatroEnv {
 	) -> PyResult<()> {
 		let seed = match (seed_index, seed_str) {
 			(Some(index), None) => Seed::Index(index),
-			(None, Some(seed)) => Seed::Text(seed),
+			(None, Some(seed)) if is_script_seed(seed) => Seed::Text(seed),
+			(None, Some(_)) => {
+				return Err(PyValueError::new_err(format!(
+					"a seed is 1 to {MAX_SEED_LEN} bytes without whitespace or '#'"
+				)));
+			}
 			_ => {
 				return Err(PyValueError::new_err(
 					"exactly one of seed_index and seed_str must be given",
 				));
 			}
 		};
-		if let Seed::Text(seed) = seed
-			&& (seed.is_empty()
-				|| seed.len() > MAX_SEED_LEN
-				|| seed.contains(|c: char| c.is_whitespace() || c == '#'))
-		{
-			return Err(PyValueError::new_err(format!(
-				"a seed is 1 to {MAX_SEED_LEN} bytes without whitespace or '#'"
-			)));
-		}
 		let mut out = Outputs::borrow(py, &[], obs, sel, mask, specs, hctx)?;
 		let buffers = out.buffers()?;
 		match seed {
@@ -565,9 +522,13 @@ impl PyBalatroEnv {
 	/// debt), `steps`, `blinds` (beaten this step), `softlocks_avoided`,
 	/// `blue_seals` (in the deck) (int); `score` (on the last step, the
 	/// chips of the last round) and `earned` (dollars this step) (float);
-	/// and for a step that played a hand `hand_played` (the hand's position
-	/// in `balatro_hands()`, else `-1`), `hs_declared` (the hand declared,
-	/// 12 for action 0, else `-1`), `hand_score`, `played_cards`,
+	/// `deck_drop` (float: the bits of card entropy the deck fell below the
+	/// episode's lowest at a round start, else 0), `round_start` (bool) and
+	/// `deck_metrics` (5 floats: at a round start the deck's rank, suit and
+	/// card entropy, its unreachable cards and its size; else 0); and for a
+	/// step that played a hand `hand_played` (the hand's position in
+	/// `balatro_hands()`, else `-1`), `hs_declared` (the hand declared, 12
+	/// for action 0, else `-1`), `hand_score`, `played_cards`,
 	/// `played_scoring`, `blue_held` and `blue_played`.
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
@@ -575,7 +536,7 @@ impl PyBalatroEnv {
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,
-		reason = "PyO3 extracts picks Vec and all 5 preallocated observation arrays by value"
+		reason = "one Python call passes the action, its picks and the five output arrays, and pyo3 hands `picks` over as an owned Vec"
 	)]
 	fn step_into<'py>(
 		&mut self, py: Python<'py>, action: i32, picks: Vec<i32>,
@@ -598,8 +559,10 @@ impl PyBalatroEnv {
 		Ok(())
 	}
 
-	/// `BalConfig::reward_best_score`. Raises `ValueError` when turning it
-	/// on with `reward_money` set.
+	/// Turns on or off paying the episode's return as `log10` of its best
+	/// hand score (`floor(chips x mult)`) as it improves, in place of the
+	/// blind, win, loss partial credit and money rewards. Raises `ValueError`
+	/// when turning it on with `reward_money` set.
 	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
 		self.env
 			.set_reward_best_score(on)
@@ -632,13 +595,25 @@ impl PyBalatroEnv {
 		self.env.script()
 	}
 
-	/// The game's deck and round counters (see `deck_stats_dict`).
+	/// The game's playing cards and round counters, for deck-fixing metrics:
+	///
+	/// - `cards`, uint8 `(n, 3)`: (rank id 2..14, suit 0..3 in Spades,
+	///   Hearts, Clubs, Diamonds order, enhancement id with 6 = Stone) of
+	///   every card the run owns. The first `n_deck` rows are the draw pile,
+	///   the next `n_hand` the hand in order, then the played and the
+	///   discarded cards.
+	/// - `hand_size`, `hands_left`, `discards_left`, `hands_played`,
+	///   `discards_used`, `selecting_hand`, `ante`, `round`.
+	/// - `consumables` and `jokers` (their kinds), `n_consumables`,
+	///   `n_jokers`, `dollars`.
 	fn deck_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
 		deck_stats_dict(py, self.env.game())
 	}
 
-	/// `BalConfig::reward_deckfix`. Raises `ValueError` for a negative or
-	/// non-finite reward.
+	/// Sets the deck-fixing reward per bit, paid on top of the other rewards:
+	/// at each round start, the fall of the deck's card entropy below its
+	/// lowest this episode, times `per_bit`; 0 turns it off. Raises
+	/// `ValueError` for a negative or non-finite reward.
 	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
 		self.env
 			.set_reward_deckfix(per_bit)
@@ -699,7 +674,7 @@ impl PyBalatroVecEnv {
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::fn_params_excessive_bools,
-		reason = "Python keyword constructor mirrors RLBalatro's BalatroVecEnv options"
+		reason = "pyo3 maps each of the 21 Python keyword options (RLBalatro's BalatroVecEnv options) to one parameter"
 	)]
 	fn new(
 		num_envs: usize, threads: usize, deck: &str, stake: u8, max_steps: i32, reward_blind: f32,
@@ -711,8 +686,9 @@ impl PyBalatroVecEnv {
 		if num_envs == 0 {
 			return Err(PyValueError::new_err("num_envs must be > 0"));
 		}
-		let cfg = make_config(
-			deck,
+		let (back, stake) = parse_deck(deck, stake)?;
+		let cfg = checked(BalConfig {
+			back,
 			stake,
 			max_steps,
 			reward_blind,
@@ -729,9 +705,10 @@ impl PyBalatroVecEnv {
 			step_cost,
 			toggle_cost,
 			disable_softlocks,
-			obs_hide_face_down,
+			hide_face_down: obs_hide_face_down,
 			record,
-		)?;
+			..BalConfig::default()
+		})?;
 		if threads == 0 {
 			return Err(PyValueError::new_err("threads must be > 0"));
 		}
@@ -755,7 +732,7 @@ impl PyBalatroVecEnv {
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,
-		reason = "PyO3 extracts numpy array views by value"
+		reason = "one Python call passes the seeds and the five output arrays, and pyo3 extracts `seeds` as an owned read guard"
 	)]
 	fn reset_all<'py>(
 		&mut self, py: Python<'py>, seeds: PyReadonlyArray1<'py, u64>,
@@ -791,16 +768,17 @@ impl PyBalatroVecEnv {
 	/// starts if this step ends its game; its arrays then show the new game.
 	///
 	/// Returns a dict with the keys of `BalatroCoreEnv.step_into`, each an
-	/// array `(num_envs,)`: float32 `reward` and `earned`, float64 `score`
-	/// and `hand_score`, bool `terminated` and `truncated`, uint8 `won` and
-	/// `illegal`, and int32 for the others.
+	/// array with a row per env: float32 `reward`, `earned` and `deck_drop`,
+	/// float64 `score` and `hand_score`, bool `terminated` and `truncated`,
+	/// uint8 `won`, `illegal` and `round_start`, float32 `deck_metrics`
+	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///
 	/// Raises `ValueError`, and steps no env, for an array of the wrong
 	/// shape.
 	#[expect(
 		clippy::too_many_arguments,
 		clippy::needless_pass_by_value,
-		reason = "PyO3 extracts numpy array views by value"
+		reason = "one Python call passes actions, picks, reset seeds and the five output arrays, and pyo3 extracts the three inputs as owned read guards"
 	)]
 	fn step_all<'py>(
 		&mut self, py: Python<'py>, actions: PyReadonlyArray1<'py, i32>,
@@ -843,15 +821,15 @@ impl PyBalatroVecEnv {
 	/// unknown deck or stake or an `i` that is not an env.
 	fn set_deck(&mut self, i: usize, deck: &str, stake: u8) -> PyResult<()> {
 		let (back, stake) = parse_deck(deck, stake)?;
-		self.envs
-			.get_mut(i)
-			.ok_or_else(|| PyValueError::new_err("index out of range"))?
-			.set_deck(back, stake);
+		at_mut(&mut self.envs, i)?.set_deck(back, stake);
 		Ok(())
 	}
 
-	/// `BalConfig::reward_best_score` for every env. Raises `ValueError`
-	/// when turning it on with `reward_money` set (every env shares it).
+	/// Turns on or off, for every env, paying the episode's return as `log10`
+	/// of its best hand score (`floor(chips x mult)`) as it improves, in
+	/// place of the blind, win, loss partial credit and money rewards. Raises
+	/// `ValueError` when turning it on with `reward_money` set (every env
+	/// shares it).
 	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
 		for env in &mut self.envs {
 			env.set_reward_best_score(on)
@@ -860,8 +838,10 @@ impl PyBalatroVecEnv {
 		Ok(())
 	}
 
-	/// `BalConfig::reward_deckfix` for every env. Raises `ValueError` for a
-	/// negative or non-finite reward.
+	/// Sets the deck-fixing reward per bit of every env, paid on top of the
+	/// other rewards: at each round start, the fall of the deck's card
+	/// entropy below its lowest this episode, times `per_bit`; 0 turns it
+	/// off. Raises `ValueError` for a negative or non-finite reward.
 	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
 		for env in &mut self.envs {
 			env.set_reward_deckfix(per_bit)
@@ -876,20 +856,14 @@ impl PyBalatroVecEnv {
 		&mut self, i: usize, pool: Option<&PyStartPool>, id: i32, reseed: bool,
 	) -> PyResult<()> {
 		let start = start_point(pool, id)?;
-		self.envs
-			.get_mut(i)
-			.ok_or_else(|| PyValueError::new_err("index out of range"))?
-			.set_start(start, reseed);
+		at_mut(&mut self.envs, i)?.set_start(start, reseed);
 		Ok(())
 	}
 
 	/// The id of the start point the game of env `i` started from, `-1` for
 	/// a new run. Raises `ValueError` for an `i` that is not an env.
 	fn episode_start(&self, i: usize) -> PyResult<i32> {
-		self.envs
-			.get(i)
-			.map(|env| env.episode_start().unwrap_or(-1))
-			.ok_or_else(|| PyValueError::new_err("index out of range"))
+		at(&self.envs, i).map(|env| env.episode_start().unwrap_or(-1))
 	}
 }
 
@@ -931,7 +905,7 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	let metrics: Vec<f32> = infos.iter().flat_map(deck_metrics_row).collect();
 	d.set_item(
 		"deck_metrics",
-		PyArray1::from_vec(py, metrics).reshape([infos.len(), 5])?,
+		PyArray1::from_vec(py, metrics).reshape([infos.len(), DECK_METRICS])?,
 	)?;
 	Ok(d)
 }

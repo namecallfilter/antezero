@@ -8,22 +8,11 @@ use sim::game::Game as SimGame;
 use sim::inject::Inject;
 use sim::obs::{self, BuildPreview, Layout, Op, OpOptions};
 use sim::rng::Xorshift;
-use sim::{Action, CardMask, Stake, canon};
+use sim::{Action, CardMask, canon};
 
-use crate::rows::{
-	OPS_F_SHAPE, OPS_SHAPE, ObsOptions, ObsRow, TOK_F_SHAPE, TOK_I_SHAPE, op_options,
-};
-use crate::slot;
-
-pub(crate) fn parse_back(key: &str) -> PyResult<Back> {
-	match Back::from_key(key) {
-		Some(b) if b.is_simulated() => Ok(b),
-		Some(_) => Err(PyValueError::new_err(format!(
-			"{key} needs challenge rules, which are not simulated"
-		))),
-		None => Err(PyValueError::new_err(format!("unknown back {key:?}"))),
-	}
-}
+use crate::args::{op_options, parse_back, parse_stake};
+use crate::reward;
+use crate::rows::{OPS_F_SHAPE, OPS_SHAPE, ObsOptions, ObsRow, TOK_F_SHAPE, TOK_I_SHAPE};
 
 /// A seeded run. `clone()` is a full, cheap snapshot (all RNG streams
 /// included), suitable for lookahead and tree search.
@@ -36,12 +25,9 @@ pub(crate) struct Game {
 	ops: Vec<Op>,
 	/// This game's recent build previews (see `sim::obs::build_preview`), kept between `encode` calls.
 	previews: Vec<BuildPreview>,
-	/// Whether `encode` and the factored choices offer skipping blinds.
-	pub(crate) allow_skip: bool,
-	/// Whether they offer sorts that change nothing.
-	pub(crate) null_sorts: bool,
-	/// Maximum consecutive free reorders offered before another action is required.
-	pub(crate) max_rearranges: u8,
+	/// The op settings of `encode` and the factored choices (`candidates` is
+	/// given per call).
+	pub(crate) options: OpOptions,
 }
 
 impl From<SimGame> for Game {
@@ -52,21 +38,9 @@ impl From<SimGame> for Game {
 			buf: Vec::with_capacity(256),
 			ops: Vec::new(),
 			previews: Vec::new(),
-			allow_skip: true,
-			null_sorts: true,
-			max_rearranges: obs::MAX_REARRANGES,
+			options: OpOptions::default(),
 		}
 	}
-}
-
-/// The ops `game` offers, with `candidates` scored plays.
-fn options_of(game: &Game, candidates: usize) -> PyResult<OpOptions> {
-	op_options(OpOptions {
-		candidates,
-		allow_skip: game.allow_skip,
-		null_sorts: game.null_sorts,
-		max_rearranges: game.max_rearranges,
-	})
 }
 
 impl Clone for Game {
@@ -78,9 +52,7 @@ impl Clone for Game {
 			buf: Vec::new(),
 			ops: Vec::new(),
 			previews: self.previews.clone(),
-			allow_skip: self.allow_skip,
-			null_sorts: self.null_sorts,
-			max_rearranges: self.max_rearranges,
+			options: self.options,
 		}
 	}
 }
@@ -125,7 +97,7 @@ impl Game {
 				sim::MAX_SEED_LEN
 			)));
 		}
-		let stake = Stake::try_from(stake).map_err(|e| PyValueError::new_err(e.to_string()))?;
+		let stake = parse_stake(stake)?;
 		let mut g = Game::from(py.detach(|| SimGame::new_run(seed, b, stake)));
 		g.g.setup.endless = endless;
 		Ok(g)
@@ -150,7 +122,10 @@ impl Game {
 		build_previews: bool, order_gain: bool, obs_v2: bool,
 	) -> PyResult<Bound<'py, PyDict>> {
 		let options = ObsOptions {
-			ops: options_of(self, play_candidates)?,
+			ops: op_options(OpOptions {
+				candidates: play_candidates,
+				..self.options
+			})?,
 			deck_tokens,
 			previews: build_previews,
 			order_gain,
@@ -191,7 +166,10 @@ impl Game {
 	fn step_factored(
 		&mut self, py: Python<'_>, op: usize, cards: u32, dest: u32, play_candidates: usize,
 	) -> PyResult<()> {
-		let options = options_of(self, play_candidates)?;
+		let options = op_options(OpOptions {
+			candidates: play_candidates,
+			..self.options
+		})?;
 		py.detach(|| {
 			let a = decode_factored(&mut self.g, &mut self.ops, op, cards, dest, options)?
 				.ok_or_else(|| PyValueError::new_err("illegal factored action"))?;
@@ -206,13 +184,11 @@ impl Game {
 	/// made (see `rearranges`). `ValueError` if the dump is not one the
 	/// simulator can take.
 	fn load_state(&mut self, py: Python<'_>, state: &str) -> PyResult<()> {
-		let mut g = py
-			.detach(|| {
-				let dump: Value =
-					serde_json::from_str(state).map_err(|e| format!("state dump: {e}"))?;
-				SimGame::from_dump(&dump).map_err(|e| e.to_string())
-			})
-			.map_err(PyValueError::new_err)?;
+		let mut g = py.detach(|| {
+			let dump: Value = serde_json::from_str(state)
+				.map_err(|e| PyValueError::new_err(format!("state dump: {e}")))?;
+			SimGame::from_dump(&dump).map_err(|e| PyValueError::new_err(e.to_string()))
+		})?;
 		g.set_tracing(false);
 		g.setup.endless = self.g.setup.endless;
 		g.setup.steamodded = self.g.setup.steamodded;
@@ -222,7 +198,7 @@ impl Game {
 
 	/// The state dump the real game would give in this state (JSON, the
 	/// shape of the mod's `az_state`).
-	fn state_json(&mut self) -> String {
+	fn state_json(&self) -> String {
 		self.g.to_dump().to_string()
 	}
 
@@ -251,7 +227,10 @@ impl Game {
 	fn factored_to_code(
 		&mut self, py: Python<'_>, op: usize, cards: u32, dest: u32, play_candidates: usize,
 	) -> PyResult<Option<String>> {
-		let options = options_of(self, play_candidates)?;
+		let options = op_options(OpOptions {
+			candidates: play_candidates,
+			..self.options
+		})?;
 		let action =
 			py.detach(|| decode_factored(&mut self.g, &mut self.ops, op, cards, dest, options))?;
 		Ok(action.map(|a| a.to_string()))
@@ -275,7 +254,7 @@ impl Game {
 	/// `terminal_phi=False`).
 	#[pyo3(signature = (w_blind = 0.04, w_score = 0.02))]
 	fn potential(&self, w_blind: f32, w_score: f32) -> f32 {
-		slot::potential(&self.g, w_blind, w_score)
+		reward::potential(&self.g, w_blind, w_score)
 	}
 
 	#[getter]
@@ -294,12 +273,12 @@ impl Game {
 	/// it off.
 	#[getter]
 	fn allow_skip(&self) -> bool {
-		self.allow_skip
+		self.options.allow_skip
 	}
 
 	#[setter]
 	fn set_allow_skip(&mut self, v: bool) {
-		self.allow_skip = v;
+		self.options.allow_skip = v;
 	}
 
 	/// Whether `encode` and `step_factored` offer a sort that would move no
@@ -307,23 +286,23 @@ impl Game {
 	/// set a policy was trained on.
 	#[getter]
 	fn null_sorts(&self) -> bool {
-		self.null_sorts
+		self.options.null_sorts
 	}
 
 	#[setter]
 	fn set_null_sorts(&mut self, v: bool) {
-		self.null_sorts = v;
+		self.options.null_sorts = v;
 	}
 
 	/// Maximum consecutive free reorders offered by `encode` and `step_factored`.
 	#[getter]
 	fn max_rearranges(&self) -> u8 {
-		self.max_rearranges
+		self.options.max_rearranges
 	}
 
 	#[setter]
 	fn set_max_rearranges(&mut self, v: u8) {
-		self.max_rearranges = v;
+		self.options.max_rearranges = v;
 	}
 
 	/// Whether ×Mult is rounded like Steamodded (`mult + mult * (x - 1)`),
@@ -382,7 +361,7 @@ impl Game {
 
 	/// Flat `key -> value` view of the full state (incl. RNG streams), the
 	/// same shape the oracle and the real-game bridge produce.
-	fn canonical<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+	fn canonical<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
 		let c = canon::from_sim(&self.g);
 		let d = PyDict::new(py);
 		for (k, v) in c {

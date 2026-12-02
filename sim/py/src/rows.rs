@@ -16,8 +16,9 @@ use sim::num;
 use sim::obs::{self, BuildPreview, ObsBuf, ObsMut, Op, OpOptions};
 
 // The shape of one state's part of each two-dimensional observation array.
-// Each of the other arrays holds `obs::GLOB_INT` or `obs::GLOB_FLOAT` values
-// a state, or one value a state.
+// Each of the other arrays holds `obs::GLOB_INT` or `ObsOptions::glob_float`
+// (`GLOB_FLOAT`, or `GLOB_FLOAT_V2` with `obs_v2`) values a state, or one
+// value a state.
 pub(crate) const TOK_I_SHAPE: [usize; 2] = [obs::MAX_TOKENS, obs::TOK_INT];
 pub(crate) const TOK_F_SHAPE: [usize; 2] = [obs::MAX_TOKENS, obs::TOK_FLOAT];
 pub(crate) const OPS_SHAPE: [usize; 2] = [obs::MAX_OPS, obs::OP_INT];
@@ -37,23 +38,6 @@ pub(crate) struct Rows<'a> {
 	pub n_ops: &'a mut i32,
 	pub n_tokens: &'a mut i32,
 	pub n_hand: &'a mut i32,
-}
-
-/// `options`, checked.
-///
-/// # Errors
-///
-/// Returns a `ValueError` if `candidates` is more than
-/// `obs::MAX_CANDIDATES`.
-pub(crate) fn op_options(options: OpOptions) -> PyResult<OpOptions> {
-	if options.candidates > obs::MAX_CANDIDATES {
-		return Err(PyValueError::new_err(format!(
-			"play_candidates must be at most {}, got {}",
-			obs::MAX_CANDIDATES,
-			options.candidates
-		)));
-	}
-	Ok(options)
 }
 
 /// What an observation holds besides its fixed part.
@@ -100,12 +84,14 @@ impl Rows<'_> {
 		if options.order_gain {
 			obs::order_gain(g, op_list);
 		}
-		self.ops.fill(0);
-		self.ops_f.fill(0.0);
-		for (j, op) in op_list.iter().enumerate() {
-			self.ops[j * obs::OP_INT..(j + 1) * obs::OP_INT].copy_from_slice(&op.ints());
-			self.ops_f[j * obs::OP_FLOAT..(j + 1) * obs::OP_FLOAT].copy_from_slice(&op.feats);
+		let (int_rows, _) = self.ops.as_chunks_mut::<{ obs::OP_INT }>();
+		let (float_rows, _) = self.ops_f.as_chunks_mut::<{ obs::OP_FLOAT }>();
+		for ((ints, feats), op) in int_rows.iter_mut().zip(float_rows).zip(op_list.iter()) {
+			*ints = op.ints();
+			*feats = op.feats;
 		}
+		self.ops[op_list.len() * obs::OP_INT..].fill(0);
+		self.ops_f[op_list.len() * obs::OP_FLOAT..].fill(0.0);
 		*self.n_ops = num::id(op_list.len());
 		*self.n_tokens = num::id(lay.n_tokens);
 		*self.n_hand = num::id(lay.hand);
@@ -202,6 +188,8 @@ pub(crate) struct ObsGuards<'py> {
 	n_ops: PyReadwriteArray<'py, i32, numpy::Ix1>,
 	n_tokens: PyReadwriteArray<'py, i32, numpy::Ix1>,
 	n_hand: PyReadwriteArray<'py, i32, numpy::Ix1>,
+	/// The width of a `glob_f` row.
+	glob_float: usize,
 }
 
 impl ObsArrays {
@@ -232,6 +220,7 @@ impl ObsArrays {
 			n_ops: borrow(&self.n_ops, py, &[n])?,
 			n_tokens: borrow(&self.n_tokens, py, &[n])?,
 			n_hand: borrow(&self.n_hand, py, &[n])?,
+			glob_float,
 		})
 	}
 }
@@ -239,9 +228,8 @@ impl ObsArrays {
 impl ObsGuards<'_> {
 	/// The rows of every env (the shapes were checked, so there is one per
 	/// env).
-	pub(crate) fn rows(
-		&mut self, glob_float: usize,
-	) -> PyResult<impl IndexedParallelIterator<Item = Rows<'_>>> {
+	pub(crate) fn rows(&mut self) -> PyResult<impl IndexedParallelIterator<Item = Rows<'_>>> {
+		let glob_float = self.glob_float;
 		let rows = slice(&mut self.tok_i)?
 			.par_chunks_mut(row_len(TOK_I_SHAPE))
 			.zip(slice(&mut self.tok_f)?.par_chunks_mut(row_len(TOK_F_SHAPE)))
