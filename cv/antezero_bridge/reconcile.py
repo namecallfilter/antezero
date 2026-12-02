@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from itertools import permutations
+from itertools import combinations, permutations
 import json
 import math
 import re
@@ -282,7 +282,7 @@ def _hand_is(state: dict[str, Any], screen: Screen) -> bool:
 def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[str]:
     """The clicks the detector missed, if they turn `game` into a game with `money` and the cards on `screen` (`holds`).
 
-    They are sales and uses of cards that are gone, purchases of cards that are new or gone from
+    They are sales and uses of cards that are gone (Death's after a drag), purchases of cards that are new or gone from
     the shop (bought, or bought and used), a Reroll of a shop that sells other cards, a pack
     opened, picks of its cards that are new, and the Cash Out: `MAX_MISSED` at most and no more than needed. A use on hand cards counts only if it
     leaves the hand that `screen` shows. Nothing is inferred without the money read, or if such
@@ -336,6 +336,17 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
                     after = at.clone()
                     after.step(code)
                     ahead.append((after, [*codes, code]))
+            # Death turns the left of its two cards into the right one: for the right one to become the left, it
+            # was dragged before it, unseen like the use (youtube.com/watch?v=WEHAuBmXtek, frame 102032).
+            for i, c in enumerate(state["consumables"]):
+                if c["key"] == "c_death" and gone["consumables"][c["key"]]:
+                    for to, dragged in combinations(range(len(state["hand"])), 2):
+                        drag, use = f"move_hand {dragged} {to}", f"use {i} {3 << to}"
+                        after = at.clone()
+                        after.step(drag)
+                        if use in after.legal_codes():
+                            after.step(use)
+                            ahead.append((after, [*codes, drag, use]))
         if found or not ahead:
             break
         paths = ahead

@@ -571,6 +571,17 @@ class TestMissedClicks(unittest.TestCase):
         screen.hand = screen.hand[1:]
         self.assertEqual(reconcile.missed_clicks(game, used.dollars, screen), [], "a hand of fewer cards than the game's")
 
+    def test_a_missed_use_of_death_on_a_card_dragged_left_of_the_one_it_copies_is_found(self) -> None:
+        from antezero_bridge import reconcile
+
+        codes = [*CASE8_SHOP, "inject_cons 0 13 0", "end_shop", "select"]  # Death
+        game = played(CASE8[0], codes)
+        last = len(game.seen()["hand"]) - 1
+        unseen = [f"move_hand {last} 0", "use 0 3"]
+        used = played(CASE8[0], [*codes, *unseen])
+        self.assertNotEqual(reconcile.hand_faces(game.seen())[0], reconcile.hand_faces(game.seen())[last])
+        self.assertEqual(reconcile.missed_clicks(game, used.dollars, SimScreen.of(used)), unseen)
+
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
