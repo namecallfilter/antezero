@@ -1,7 +1,10 @@
 //! The random test policy that plays the differential games, the golden
 //! trajectories and the bridge's legal-action test.
 
-use sim::actions::{self, Action};
+use std::error::Error;
+use std::fmt;
+
+use sim::actions::{self, Action, ActionError};
 use sim::data::{
 	ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAROTS, ALL_VOUCHERS, Edition, Enhancement,
 	P_CARDS_SORTED, Seal, Voucher, VoucherSet,
@@ -16,6 +19,21 @@ use crate::command::Command;
 /// Spreads a numbered game of the CLIs into its policy seed
 /// ([`Policy::for_game`] mixes differently).
 pub const CLI_SEED_MIX: u64 = 7919;
+
+/// A command of the [`Policy`] that the simulator refused.
+#[derive(Debug)]
+pub struct Rejected {
+	pub command: Command,
+	pub error: ActionError,
+}
+
+impl fmt::Display for Rejected {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "{:?} rejected: {}", self.command, self.error)
+	}
+}
+
+impl Error for Rejected {}
 
 /// Plays a game with seeded random choices, and now and then a random
 /// scenario injection.
@@ -65,17 +83,21 @@ impl Policy {
 		self.choose(g).map(Command::Act)
 	}
 
-	/// Applies [`next`](Self::next) to `g` and returns the command it applied.
+	/// Applies [`next`](Self::next) to `g` and returns the command it applied,
+	/// or `None` once [`next`](Self::next) has none.
 	///
-	/// # Panics
+	/// # Errors
 	///
-	/// If the simulator rejects the command: the policy offers only legal ones.
-	pub fn advance(&mut self, g: &mut Game) -> Option<Command> {
-		let command = self.next(g)?;
-		command
-			.apply(g)
-			.unwrap_or_else(|e| panic!("the simulator rejected the policy's {command:?}: {e}"));
-		Some(command)
+	/// [`Rejected`] if the simulator refuses the command. The policy offers
+	/// only legal ones, so that is a simulator bug.
+	pub fn advance(&mut self, g: &mut Game) -> Result<Option<Command>, Rejected> {
+		let Some(command) = self.next(g) else {
+			return Ok(None);
+		};
+		match command.apply(g) {
+			Ok(()) => Ok(Some(command)),
+			Err(error) => Err(Rejected { command, error }),
+		}
 	}
 
 	fn choose(&mut self, g: &Game) -> Option<Action> {

@@ -121,7 +121,11 @@ fn a_written_dump_reads_back_as_the_same_game() {
 		let mut policy = Policy::for_game(n, 0.1);
 		check(&mut g, n, 0);
 		for step in 1..=STEPS {
-			if policy.advance(&mut g).is_none() {
+			if policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("game {n}: {e}"))
+				.is_none()
+			{
 				break;
 			}
 			check(&mut g, n, step);
@@ -245,7 +249,11 @@ fn a_dump_without_a_key_the_simulator_reads_is_refused() {
 				);
 				tried += n_paths;
 			}
-			if policy.advance(&mut g).is_none() {
+			if policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("game {n}: {e}"))
+				.is_none()
+			{
 				break;
 			}
 		}

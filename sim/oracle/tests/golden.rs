@@ -33,7 +33,10 @@ fn play(n: u64) -> Vec<Fingerprint> {
 	let mut policy = Policy::for_game(n, 0.1);
 	let mut out = vec![fingerprint(&mut g, "start")];
 	for _ in 0..STEPS {
-		let Some(command) = policy.advance(&mut g) else {
+		let Some(command) = policy
+			.advance(&mut g)
+			.unwrap_or_else(|e| panic!("game {n}: {e}"))
+		else {
 			break;
 		};
 		out.push(fingerprint(&mut g, &command.to_string()));

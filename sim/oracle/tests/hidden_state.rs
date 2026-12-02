@@ -223,7 +223,11 @@ fn the_observation_reads_no_hidden_state() {
 					"game {n} step {step}: resampling deals a world the player cannot tell apart otherwise"
 				);
 			}
-			if policy.advance(&mut g).is_none() {
+			if policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("game {n}: {e}"))
+				.is_none()
+			{
 				break;
 			}
 		}

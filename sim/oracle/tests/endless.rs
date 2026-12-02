@@ -65,7 +65,10 @@ fn endless_runs_are_the_game() {
 				buf.tok_f.iter().chain(&buf.glob_f).all(|x| x.is_finite()),
 				"{seed} from ante {ante}, step {step}: an observation that is not finite"
 			);
-			let Some(command) = policy.advance(&mut g) else {
+			let Some(command) = policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("{seed}: {e}"))
+			else {
 				break;
 			};
 			history.push(command.to_string());

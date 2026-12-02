@@ -119,7 +119,10 @@ fn bridge_legal_actions_match_the_sim() {
 			let recent = history[history.len().saturating_sub(8)..].join(" / ");
 			assert_same_codes(&g, &mut o, &recent);
 			checked += 1;
-			let Some(command) = policy.advance(&mut g) else {
+			let Some(command) = policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("{seed}: {e}"))
+			else {
 				break;
 			};
 			history.push(command.to_string());
