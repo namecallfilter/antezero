@@ -4,9 +4,9 @@
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use crate::card::{HandSort, SuitTest};
-use crate::data::{BlindKind, Joker, Suit};
-use crate::game::{Game, State};
+use crate::card::{CardMask, HandSort, SuitTest};
+use crate::data::{BlindKind, HandType, Joker, Suit};
+use crate::game::{Areas, Game, State};
 use crate::num;
 
 /// The hand cards an observation has rows for; cards past them cannot be
@@ -38,9 +38,15 @@ const CORE_INF: i32 = 64;
 
 /// The rank sets of one [`straight_lut`] mode: bit `r - 2` for rank id `r`.
 const RANK_SETS: usize = 1 << 13;
+/// The bit of a [`straight_lut`] entry that holds a straight.
+const STRAIGHT: u16 = 0x8000;
+/// The 13 rank bits of a [`straight_lut`] entry.
+const RANKS: u16 = 0x1fff;
+/// The number of [`straight_lut`] modes.
+const STRAIGHT_MODES: usize = 4;
 
 fn build_straight_lut() -> Vec<[u16; RANK_SETS]> {
-	let mut lut = vec![[0u16; RANK_SETS]; 4];
+	let mut lut = vec![[0u16; RANK_SETS]; STRAIGHT_MODES];
 	for (mode, table) in lut.iter_mut().enumerate() {
 		let need = if (mode & 2) != 0 { 4 } else { 5 };
 		let can_skip = (mode & 1) != 0;
@@ -71,7 +77,7 @@ fn build_straight_lut() -> Vec<[u16; RANK_SETS]> {
 					straight = true;
 				}
 			}
-			*cell = if straight { t | 0x8000 } else { 0 };
+			*cell = if straight { t | STRAIGHT } else { 0 };
 		}
 	}
 	lut
@@ -90,23 +96,22 @@ pub fn straight_lut() -> &'static [[u16; RANK_SETS]] {
 	LUT.get_or_init(build_straight_lut)
 }
 
-fn build_straight_mins() -> [Vec<u16>; 4] {
-	let lut = straight_lut();
-	let mut mins = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-	for mode in 0..4 {
-		for x in 0..RANK_SETS {
-			if (lut[mode][x] & 0x8000) == 0 {
+fn build_straight_mins() -> [Vec<u16>; STRAIGHT_MODES] {
+	let mut mins = [const { Vec::new() }; STRAIGHT_MODES];
+	for (table, mode_mins) in straight_lut().iter().zip(&mut mins) {
+		for (x, &entry) in table.iter().enumerate() {
+			if (entry & STRAIGHT) == 0 {
 				continue;
 			}
 			let mut minimal = true;
 			for b in 0..13 {
-				if ((x >> b) & 1) != 0 && (lut[mode][x & !(1usize << b)] & 0x8000) != 0 {
+				if ((x >> b) & 1) != 0 && (table[x & !(1usize << b)] & STRAIGHT) != 0 {
 					minimal = false;
 					break;
 				}
 			}
 			if minimal {
-				mins[mode].push(u16::try_from(x).expect("a set of the 13 ranks fits 13 bits"));
+				mode_mins.push(u16::try_from(x).expect("a set of the 13 ranks fits 13 bits"));
 			}
 		}
 	}
@@ -116,36 +121,56 @@ fn build_straight_mins() -> [Vec<u16>; 4] {
 /// For each [`straight_lut`] mode, the rank sets that hold a straight and no
 /// smaller one.
 #[inline]
-fn straight_mins() -> &'static [Vec<u16>; 4] {
-	static MINS: OnceLock<[Vec<u16>; 4]> = OnceLock::new();
+fn straight_mins() -> &'static [Vec<u16>; STRAIGHT_MODES] {
+	static MINS: OnceLock<[Vec<u16>; STRAIGHT_MODES]> = OnceLock::new();
 	MINS.get_or_init(build_straight_mins)
+}
+
+/// The jokers that change which cards make a hand: Four Fingers (flushes and
+/// straights of four cards) and Shortcut (straights with gaps).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HandJokers {
+	pub(super) four_fingers: bool,
+	pub(super) shortcut: bool,
+}
+
+impl HandJokers {
+	fn of(areas: &Areas) -> HandJokers {
+		HandJokers {
+			four_fingers: areas.has_joker(Joker::FourFingers),
+			shortcut: areas.has_joker(Joker::Shortcut),
+		}
+	}
+
+	/// The [`straight_lut`] mode of these jokers.
+	fn mode(self) -> usize {
+		(usize::from(self.four_fingers) << 1) | usize::from(self.shortcut)
+	}
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct SelCtx {
 	pub(super) nh: usize,
-	rbit: [u32; MAX_HAND],
+	rank_bit: [u32; MAX_HAND],
 	nominal: [f64; MAX_HAND],
 	suit: [u32; 4],
 	stone: u32,
-	ff: bool,
-	shortcut: bool,
+	jokers: HandJokers,
 	splash: bool,
 }
 
-pub(super) fn sel_ctx(g: &Game) -> SelCtx {
-	let hc = &g.areas.hand.cards;
+pub(super) fn sel_ctx(areas: &Areas) -> SelCtx {
+	let hc = &areas.hand.cards;
 	let nh = hc.len().min(MAX_HAND);
-	let smeared = g.areas.smeared();
+	let smeared = areas.smeared();
 	let mut x = SelCtx {
 		nh,
-		rbit: [0; MAX_HAND],
+		rank_bit: [0; MAX_HAND],
 		nominal: [0.0; MAX_HAND],
 		suit: [0; 4],
 		stone: 0,
-		ff: g.areas.has_joker(Joker::FourFingers),
-		shortcut: g.areas.has_joker(Joker::Shortcut),
-		splash: g.areas.has_joker(Joker::Splash),
+		jokers: HandJokers::of(areas),
+		splash: areas.has_joker(Joker::Splash),
 	};
 	for (i, cd) in hc.iter().take(nh).enumerate() {
 		let stone = cd.is_stone();
@@ -154,7 +179,7 @@ pub(super) fn sel_ctx(g: &Game) -> SelCtx {
 		} else {
 			cd.rank.id()
 		};
-		x.rbit[i] = if (1..=14).contains(&id) {
+		x.rank_bit[i] = if (1..=14).contains(&id) {
 			1u32 << id
 		} else {
 			0
@@ -175,7 +200,7 @@ pub(super) fn sel_ctx(g: &Game) -> SelCtx {
 fn cards_with_ranks(ctx: &SelCtx, pos: &[usize], rm: u32) -> u32 {
 	let mut out = 0u32;
 	for &idx in pos {
-		if (ctx.rbit[idx] & rm) != 0 {
+		if (ctx.rank_bit[idx] & rm) != 0 {
 			out |= 1u32 << idx;
 		}
 	}
@@ -190,16 +215,14 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 	}
 	let mut pos = [0usize; 5];
 	let mut num_pos = 0usize;
-	let mut cur = bits;
-	while cur != 0 && num_pos < 5 {
-		pos[num_pos] = num::index(cur.trailing_zeros());
+	for (slot, idx) in pos.iter_mut().zip(CardMask::from_bits(bits).indices()) {
+		*slot = idx;
 		num_pos += 1;
-		cur &= cur - 1;
 	}
 	let pos_slice = &pos[..num_pos];
 	let (mut s1, mut s2, mut s3, mut s4, mut s5) = (0u32, 0u32, 0u32, 0u32, 0u32);
 	for &idx in pos_slice {
-		let rb = ctx.rbit[idx];
+		let rb = ctx.rank_bit[idx];
 		s5 |= s4 & rb;
 		s4 |= s3 & rb;
 		s3 |= s2 & rb;
@@ -210,7 +233,7 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 	let n2 = e2.count_ones();
 	let (p5, p4, p3, p2) = (e5 != 0, e4 != 0, e3 != 0, e2 != 0);
 	let high = |mask: u32| -> u32 { if mask != 0 { 1u32 << mask.ilog2() } else { 0 } };
-	let need = if ctx.ff { 4 } else { 5 };
+	let need = if ctx.jokers.four_fingers { 4 } else { 5 };
 	let (mut pf, mut ps) = (0u32, 0u32);
 	let (mut flush, mut straight) = (false, false);
 	if num_pos >= need {
@@ -221,11 +244,10 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 				break;
 			}
 		}
-		let mode = (usize::from(ctx.ff) << 1) | usize::from(ctx.shortcut);
-		let st_entry = straight_lut()[mode][num::index((s1 >> 2) & 0x1fff)];
-		if (st_entry & 0x8000) != 0 {
+		let st_entry = straight_lut()[ctx.jokers.mode()][num::index((s1 >> 2) & u32::from(RANKS))];
+		if (st_entry & STRAIGHT) != 0 {
 			straight = true;
-			ps = cards_with_ranks(ctx, pos_slice, u32::from(st_entry & 0x1fff) << 2);
+			ps = cards_with_ranks(ctx, pos_slice, u32::from(st_entry & RANKS) << 2);
 		}
 	}
 	let r_flags = [
@@ -241,17 +263,23 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 		n2 == 2 || (p3 && n2 == 1),
 		p2 || p3 || p4 || p5,
 	];
-	let sc = match r_flags.iter().position(|&flag| flag) {
-		Some(0 | 2) => cards_with_ranks(ctx, pos_slice, e5),
-		Some(1 | 5) => cards_with_ranks(ctx, pos_slice, e3 | high(e2)),
-		Some(3) => pf | ps,
-		Some(4) => cards_with_ranks(ctx, pos_slice, e4),
-		Some(6) => pf,
-		Some(7) => ps,
-		Some(8) => cards_with_ranks(ctx, pos_slice, e3),
-		Some(9) => cards_with_ranks(ctx, pos_slice, e2),
-		Some(10) => cards_with_ranks(ctx, pos_slice, high(e2)),
-		_ => {
+	let hand = r_flags
+		.iter()
+		.position(|&flag| flag)
+		.map(|i| HandType::ALL[i]);
+	let scoring = match hand {
+		Some(HandType::FlushFive | HandType::FiveOfAKind) => cards_with_ranks(ctx, pos_slice, e5),
+		Some(HandType::FlushHouse | HandType::FullHouse) => {
+			cards_with_ranks(ctx, pos_slice, e3 | high(e2))
+		}
+		Some(HandType::StraightFlush) => pf | ps,
+		Some(HandType::FourOfAKind) => cards_with_ranks(ctx, pos_slice, e4),
+		Some(HandType::Flush) => pf,
+		Some(HandType::Straight) => ps,
+		Some(HandType::ThreeOfAKind) => cards_with_ranks(ctx, pos_slice, e3),
+		Some(HandType::TwoPair) => cards_with_ranks(ctx, pos_slice, e2),
+		Some(HandType::Pair) => cards_with_ranks(ctx, pos_slice, high(e2)),
+		Some(HandType::HighCard) | None => {
 			let mut best = pos_slice[0];
 			for &idx in &pos_slice[1..] {
 				if ctx.nominal[idx] > ctx.nominal[best] {
@@ -261,11 +289,11 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 			1u32 << best
 		}
 	};
-	sc | if ctx.splash { bits } else { bits & ctx.stone }
+	scoring | if ctx.splash { bits } else { bits & ctx.stone }
 }
 
-/// What the per-pick rule reads of the hand.
-#[derive(Clone, Copy)]
+/// What the per-pick rule reads of the hand being selected.
+#[derive(Clone, Copy, Debug)]
 pub(super) struct CoreCtx {
 	pub(super) nh: usize,
 	/// A card's rank id less 2, or -1 for a card without a rank.
@@ -273,43 +301,35 @@ pub(super) struct CoreCtx {
 	/// The suits a card counts as for a flush, bit `q` for `Suit::ALL[q]`.
 	pub(super) suit: [u8; MAX_HAND],
 	pub(super) forced: u32,
-	pub(super) ff: bool,
-	pub(super) sc: bool,
+	pub(super) jokers: HandJokers,
 	/// The fewest and the most cards the boss lets a play have.
 	pub(super) lo: usize,
 	pub(super) hi: usize,
-	/// The hand's cards of each rank: `cnt[0]` of any suit, `cnt[1 + q]` of
-	/// suit `q`.
-	cnt: [[u8; 13]; 5],
-	scnt: [u8; 4],
+	/// The hand's cards of each rank: `rank_counts[0]` of any suit,
+	/// `rank_counts[1 + q]` of suit `q`.
+	rank_counts: [[u8; 13]; 5],
+	/// The hand's cards of each suit, `q` for `Suit::ALL[q]`.
+	suit_counts: [u8; 4],
 }
 
-impl Default for CoreCtx {
-	fn default() -> Self {
-		CoreCtx {
-			nh: 0,
-			rank: [-1; MAX_HAND],
-			suit: [0; MAX_HAND],
-			forced: 0,
-			ff: false,
-			sc: false,
-			lo: 1,
-			hi: 5,
-			cnt: [[0; 13]; 5],
-			scnt: [0; 4],
-		}
-	}
-}
-
-/// The context of the hand being selected in `g`. With `hide`, a face-down
-/// card has no rank and no suit.
-pub(super) fn core_ctx(g: &Game, hide: bool) -> CoreCtx {
-	let mut x = CoreCtx::default();
+/// The context of the hand being selected in `g`, or `None` if no hand is
+/// being selected. With `hide`, a face-down card has no rank and no suit.
+pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 	if g.flow.state != State::SelectingHand || g.is_terminal() {
-		return x;
+		return None;
 	}
 	let hc = &g.areas.hand.cards;
-	x.nh = hc.len().min(MAX_HAND);
+	let mut x = CoreCtx {
+		nh: hc.len().min(MAX_HAND),
+		rank: [-1; MAX_HAND],
+		suit: [0; MAX_HAND],
+		forced: 0,
+		jokers: HandJokers::of(&g.areas),
+		lo: 1,
+		hi: 5,
+		rank_counts: [[0; 13]; 5],
+		suit_counts: [0; 4],
+	};
 	let smeared = g.areas.smeared();
 	for (i, cd) in hc.iter().take(x.nh).enumerate() {
 		let stone = cd.is_stone() && !cd.vampired;
@@ -332,18 +352,16 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> CoreCtx {
 		if cd.forced.is_locked() {
 			x.forced |= 1u32 << i;
 		}
-		for (q, sc) in x.scnt.iter_mut().enumerate() {
-			*sc += (x.suit[i] >> q) & 1;
+		for (q, n) in x.suit_counts.iter_mut().enumerate() {
+			*n += (x.suit[i] >> q) & 1;
 		}
 		if let Ok(r) = usize::try_from(x.rank[i]) {
-			x.cnt[0][r] += 1;
+			x.rank_counts[0][r] += 1;
 			for q in 0..4 {
-				x.cnt[1 + q][r] += (x.suit[i] >> q) & 1;
+				x.rank_counts[1 + q][r] += (x.suit[i] >> q) & 1;
 			}
 		}
 	}
-	x.ff = g.areas.has_joker(Joker::FourFingers);
-	x.sc = g.areas.has_joker(Joker::Shortcut);
 	let lo = if g.blind.active(BlindKind::Psychic) {
 		5usize
 	} else {
@@ -355,12 +373,15 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> CoreCtx {
 		x.lo = lo.max(1);
 		x.hi = hi.min(5);
 	}
-	x
+	Some(x)
 }
 
 struct RuleScratch {
-	cp: [[u8; 13]; 5],
-	sp: [u8; 4],
+	/// The picked cards of each rank, in the channels of
+	/// [`CoreCtx::rank_counts`].
+	picked_ranks: [[u8; 13]; 5],
+	/// The picked cards of each suit.
+	picked_suits: [u8; 4],
 	rem_budget: i32,
 	cost: i32,
 	use_mask: [u16; 5],
@@ -371,10 +392,10 @@ impl RuleScratch {
 	fn eval_kind(&mut self, x: &CoreCtx, chans: Range<usize>, k: u8) {
 		for c in chans {
 			for v in 0..13 {
-				if x.cnt[c][v] < k {
+				if x.rank_counts[c][v] < k {
 					continue;
 				}
-				let d = i32::from(k.saturating_sub(self.cp[c][v]));
+				let d = i32::from(k.saturating_sub(self.picked_ranks[c][v]));
 				self.cost = self.cost.min(d);
 				if d >= 1 && d <= self.rem_budget {
 					self.use_mask[c] |= 1u16 << v;
@@ -388,32 +409,32 @@ impl RuleScratch {
 			let mut da = [CORE_INF; 13];
 			let mut db = [CORE_INF; 13];
 			let (mut a1, mut a2, mut b1, mut b2) = (CORE_INF, CORE_INF, CORE_INF, CORE_INF);
-			let (mut ia, mut ib) = (usize::MAX, usize::MAX);
+			let (mut ia, mut ib) = (None, None);
 			for v in 0..13 {
-				if x.cnt[c][v] >= ka {
-					da[v] = i32::from(ka.saturating_sub(self.cp[c][v]));
+				if x.rank_counts[c][v] >= ka {
+					da[v] = i32::from(ka.saturating_sub(self.picked_ranks[c][v]));
 				}
-				if x.cnt[c][v] >= kb {
-					db[v] = i32::from(kb.saturating_sub(self.cp[c][v]));
+				if x.rank_counts[c][v] >= kb {
+					db[v] = i32::from(kb.saturating_sub(self.picked_ranks[c][v]));
 				}
 				if da[v] < a1 {
 					a2 = a1;
 					a1 = da[v];
-					ia = v;
+					ia = Some(v);
 				} else if da[v] < a2 {
 					a2 = da[v];
 				}
 				if db[v] < b1 {
 					b2 = b1;
 					b1 = db[v];
-					ib = v;
+					ib = Some(v);
 				} else if db[v] < b2 {
 					b2 = db[v];
 				}
 			}
 			for v in 0..13 {
-				let ob = if v == ib { b2 } else { b1 };
-				let oa = if v == ia { a2 } else { a1 };
+				let ob = if ib == Some(v) { b2 } else { b1 };
+				let oa = if ia == Some(v) { a2 } else { a1 };
 				self.cost = self.cost.min(da[v] + ob);
 				let w = ((da[v] - 1).max(0) + ob).min((db[v] - 1).max(0) + oa);
 				if w < self.rem_budget {
@@ -424,7 +445,7 @@ impl RuleScratch {
 	}
 
 	fn eval_straight(&mut self, x: &CoreCtx) {
-		let (pres, have) = (ranks(&self.cp[0]), ranks(&x.cnt[0]));
+		let (pres, have) = (ranks(&self.picked_ranks[0]), ranks(&x.rank_counts[0]));
 		for &m in straight_sets(x) {
 			if (m & !have) != 0 {
 				continue;
@@ -449,14 +470,14 @@ impl RuleScratch {
 	/// cards to spare; and any card of the suit does while the flush lacks
 	/// more cards than the missing ranks can give it.
 	fn eval_straight_flush(&mut self, x: &CoreCtx) {
-		let need: u8 = if x.ff { 4 } else { 5 };
-		let (pres, have) = (ranks(&self.cp[0]), ranks(&x.cnt[0]));
+		let need: u8 = if x.jokers.four_fingers { 4 } else { 5 };
+		let (pres, have) = (ranks(&self.picked_ranks[0]), ranks(&x.rank_counts[0]));
 		for q in 0..4 {
-			if x.scnt[q] < need {
+			if x.suit_counts[q] < need {
 				continue;
 			}
-			let suited = ranks(&x.cnt[1 + q]);
-			let lacking = i32::from(need.saturating_sub(self.sp[q]));
+			let suited = ranks(&x.rank_counts[1 + q]);
+			let lacking = i32::from(need.saturating_sub(self.picked_suits[q]));
 			for &m in straight_sets(x) {
 				if (m & !have) != 0 {
 					continue;
@@ -495,108 +516,113 @@ fn ranks(counts: &[u8; 13]) -> u16 {
 
 /// The smallest rank sets that hold a straight under the hand's jokers.
 fn straight_sets(x: &CoreCtx) -> &'static [u16] {
-	&straight_mins()[(usize::from(x.ff) << 1) | usize::from(x.sc)]
+	&straight_mins()[x.jokers.mode()]
 }
 
 fn count(set: u16) -> i32 {
 	set.count_ones().cast_signed()
 }
 
-/// Returns `(legal_next_cards_mask, can_stop)` for declared hand `hand` (`0..=11`,
-/// or `HS_ANY = 12`) and current selection bitmask `prefix` (forced cards included).
-pub(super) fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> (u32, bool) {
+/// The cards a selection may pick next, and whether it may stop: the rule
+/// that [`BalEnv::step_select`](super::BalEnv::step_select) checks every pick
+/// with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Picks {
+	/// The positions that may be picked next, as a bit set: hand positions,
+	/// or joker positions for [`ACT_REORDER_JOKERS`](super::ACT_REORDER_JOKERS).
+	pub cards: u32,
+	/// Whether the picks may stop with the cards picked so far.
+	pub can_stop: bool,
+}
+
+/// The rule for declared hand `hand` (a position in `HandType::ALL`, or
+/// [`HS_ANY`] for any cards) after the picks `prefix`, forced cards included.
+pub(super) fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
+	let hand = HandType::ALL.get(hand).copied();
 	let budget = num::id(ctx.hi);
 	let lo = num::id(ctx.lo);
 	let num_sel = prefix.count_ones().cast_signed();
 	let rem_budget = budget - num_sel;
-	let all_hand = if ctx.nh >= 32 {
-		u32::MAX
-	} else {
-		(1u32 << ctx.nh) - 1
-	};
-	let avail = all_hand & !prefix;
+	let avail = CardMask::first(ctx.nh).bits() & !prefix;
 	if rem_budget < 0 || ctx.nh == 0 {
-		return (0, false);
+		return Picks::default();
 	}
-	let mut sc = RuleScratch {
-		cp: [[0u8; 13]; 5],
-		sp: [0u8; 4],
+	let mut scratch = RuleScratch {
+		picked_ranks: [[0u8; 13]; 5],
+		picked_suits: [0u8; 4],
 		rem_budget,
 		cost: CORE_INF,
 		use_mask: [0u16; 5],
 		use_suit: 0u8,
 	};
-	let mut cur = prefix;
-	while cur != 0 {
-		let idx = num::index(cur.trailing_zeros());
-		cur &= cur - 1;
-		for (q, s_cnt) in sc.sp.iter_mut().enumerate() {
-			*s_cnt += (ctx.suit[idx] >> q) & 1;
+	for idx in CardMask::from_bits(prefix).indices() {
+		for (q, n) in scratch.picked_suits.iter_mut().enumerate() {
+			*n += (ctx.suit[idx] >> q) & 1;
 		}
 		if let Ok(rk) = usize::try_from(ctx.rank[idx]) {
-			sc.cp[0][rk] += 1;
+			scratch.picked_ranks[0][rk] += 1;
 			for q in 0..4 {
-				sc.cp[1 + q][rk] += (ctx.suit[idx] >> q) & 1;
+				scratch.picked_ranks[1 + q][rk] += (ctx.suit[idx] >> q) & 1;
 			}
 		}
 	}
 	match hand {
-		0 => sc.eval_kind(ctx, 1..5, 5),
-		1 => sc.eval_groups(ctx, 1..5, 3, 2),
-		2 => sc.eval_kind(ctx, 0..1, 5),
-		3 => sc.eval_straight_flush(ctx),
-		4 => sc.eval_kind(ctx, 0..1, 4),
-		5 => sc.eval_groups(ctx, 0..1, 3, 2),
-		6 => {
-			let need: u8 = if ctx.ff { 4 } else { 5 };
+		Some(HandType::FlushFive) => scratch.eval_kind(ctx, 1..5, 5),
+		Some(HandType::FlushHouse) => scratch.eval_groups(ctx, 1..5, 3, 2),
+		Some(HandType::FiveOfAKind) => scratch.eval_kind(ctx, 0..1, 5),
+		Some(HandType::StraightFlush) => scratch.eval_straight_flush(ctx),
+		Some(HandType::FourOfAKind) => scratch.eval_kind(ctx, 0..1, 4),
+		Some(HandType::FullHouse) => scratch.eval_groups(ctx, 0..1, 3, 2),
+		Some(HandType::Flush) => {
+			let need: u8 = if ctx.jokers.four_fingers { 4 } else { 5 };
 			for q in 0..4 {
-				if ctx.scnt[q] < need {
+				if ctx.suit_counts[q] < need {
 					continue;
 				}
-				let diff = i32::from(need.saturating_sub(sc.sp[q]));
-				sc.cost = sc.cost.min(diff);
+				let diff = i32::from(need.saturating_sub(scratch.picked_suits[q]));
+				scratch.cost = scratch.cost.min(diff);
 				if diff >= 1 && diff <= rem_budget {
-					sc.use_suit |= 1u8 << q;
+					scratch.use_suit |= 1u8 << q;
 				}
 			}
 		}
-		7 => sc.eval_straight(ctx),
-		8 => sc.eval_kind(ctx, 0..1, 3),
-		9 => {
-			sc.eval_groups(ctx, 0..1, 2, 2);
-			sc.eval_kind(ctx, 0..1, 4);
+		Some(HandType::Straight) => scratch.eval_straight(ctx),
+		Some(HandType::ThreeOfAKind) => scratch.eval_kind(ctx, 0..1, 3),
+		Some(HandType::TwoPair) => {
+			scratch.eval_groups(ctx, 0..1, 2, 2);
+			scratch.eval_kind(ctx, 0..1, 4);
 		}
-		10 => sc.eval_kind(ctx, 0..1, 2),
-		_ => {
-			sc.cost = i32::from(num_sel < 1);
+		Some(HandType::Pair) => scratch.eval_kind(ctx, 0..1, 2),
+		Some(HandType::HighCard) | None => {
+			scratch.cost = i32::from(num_sel < 1);
 		}
 	}
-	sc.cost = sc.cost.min(CORE_INF);
-	let stop = sc.cost == 0 && num_sel >= lo;
-	if rem_budget < 1 || sc.cost > rem_budget {
-		return (0, stop);
+	scratch.cost = scratch.cost.min(CORE_INF);
+	let can_stop = scratch.cost == 0 && num_sel >= lo;
+	if rem_budget < 1 || scratch.cost > rem_budget {
+		return Picks { cards: 0, can_stop };
 	}
-	if sc.cost < rem_budget || hand >= 11 {
-		return (avail, stop);
+	if scratch.cost < rem_budget || matches!(hand, Some(HandType::HighCard) | None) {
+		return Picks {
+			cards: avail,
+			can_stop,
+		};
 	}
-	let mut out_mask = 0u32;
-	let mut rem = avail;
-	while rem != 0 {
-		let idx = num::index(rem.trailing_zeros());
-		rem &= rem - 1;
-		let mut ok = (ctx.suit[idx] & sc.use_suit) != 0;
+	let mut cards = 0u32;
+	for idx in CardMask::from_bits(avail).indices() {
+		let mut ok = (ctx.suit[idx] & scratch.use_suit) != 0;
 		if let Ok(rk) = usize::try_from(ctx.rank[idx]) {
-			ok |= ((sc.use_mask[0] >> rk) & 1) != 0;
+			ok |= ((scratch.use_mask[0] >> rk) & 1) != 0;
 			for q in 0..4 {
 				if ok {
 					break;
 				}
-				ok |= ((ctx.suit[idx] >> q) & 1) != 0 && ((sc.use_mask[1 + q] >> rk) & 1) != 0;
+				ok |= ((ctx.suit[idx] >> q) & 1) != 0 && ((scratch.use_mask[1 + q] >> rk) & 1) != 0;
 			}
 		}
 		if ok {
-			out_mask |= 1u32 << idx;
+			cards |= 1u32 << idx;
 		}
 	}
-	(out_mask, stop)
+	Picks { cards, can_stop }
 }

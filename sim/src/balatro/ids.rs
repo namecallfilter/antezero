@@ -7,10 +7,10 @@ use std::sync::OnceLock;
 use crate::card::{Ability, Card, Kind};
 use crate::data::{
 	ALL_BACKS, ALL_BLINDS, ALL_BOOSTERS, ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAGS,
-	ALL_TAROTS, ALL_VOUCHERS, Back, BlindKind, Booster, CENTER_COUNT, Center, Enhancement, Joker,
-	Spectral, TagKind, Tarot, Voucher,
+	ALL_TAROTS, ALL_VOUCHERS, Back, BlindKind, CENTER_COUNT, Center, Enhancement, Joker, Spectral,
+	TagKind, Tarot, Voucher,
 };
-use crate::game::Game;
+use crate::game::{Areas, History, Round, Run};
 use crate::num;
 
 pub(super) const N_JOKER_KEYS: usize = ALL_JOKERS.len();
@@ -45,7 +45,7 @@ fn build_tables() -> IdTables {
 		voucher_by_alpha: [Voucher::OverstockNorm; N_VOUCHER_KEYS],
 	};
 
-	let mut backs: Vec<Back> = ALL_BACKS.to_vec();
+	let mut backs = ALL_BACKS;
 	backs.sort_by_key(|b| b.key());
 	for (rank, b) in backs.into_iter().enumerate() {
 		t.back_id[b.index()] = id16(rank);
@@ -63,26 +63,26 @@ fn build_tables() -> IdTables {
 		t.center_id[c.index()] = id16(16 + rank);
 	}
 
-	let mut jokers: Vec<Joker> = ALL_JOKERS.to_vec();
+	let mut jokers = ALL_JOKERS;
 	jokers.sort_by_key(|j| j.key());
 	for (rank, j) in jokers.into_iter().enumerate() {
 		t.joker_by_alpha[rank] = j;
 		t.center_id[Center::Joker(j).index()] = id16(74 + rank);
 	}
 
-	let mut enhs: Vec<Enhancement> = Enhancement::POOL.to_vec();
+	let mut enhs = Enhancement::POOL;
 	enhs.sort_by_key(|e| e.key());
 	for (rank, e) in enhs.into_iter().enumerate() {
 		t.center_id[Center::Enhanced(e).index()] = id16(224 + rank);
 	}
 
-	let mut boosters: Vec<Booster> = ALL_BOOSTERS.to_vec();
+	let mut boosters = ALL_BOOSTERS;
 	boosters.sort_by_key(|b| b.key());
 	for (rank, b) in boosters.into_iter().enumerate() {
 		t.center_id[Center::Booster(b).index()] = id16(232 + rank);
 	}
 
-	let mut vouchers: Vec<Voucher> = ALL_VOUCHERS.to_vec();
+	let mut vouchers = ALL_VOUCHERS;
 	vouchers.sort_by_key(|v| v.key());
 	for (rank, v) in vouchers.into_iter().enumerate() {
 		t.voucher_alpha[v.index()] = rank;
@@ -90,13 +90,13 @@ fn build_tables() -> IdTables {
 		t.center_id[Center::Voucher(v).index()] = id16(267 + rank);
 	}
 
-	let mut blinds: Vec<BlindKind> = ALL_BLINDS.to_vec();
+	let mut blinds = ALL_BLINDS;
 	blinds.sort_by_key(|b| b.key());
 	for (rank, b) in blinds.into_iter().enumerate() {
 		t.blind_id[b.index()] = id16(rank);
 	}
 
-	let mut tags: Vec<TagKind> = ALL_TAGS.to_vec();
+	let mut tags = ALL_TAGS;
 	tags.sort_by_key(|tk| tk.key());
 	for (rank, tk) in tags.into_iter().enumerate() {
 		t.tag_id[tk.index()] = id16(rank);
@@ -156,7 +156,7 @@ pub(super) fn card_extras(card: &Card) -> (f32, f32) {
 	let ab = &card.ability;
 	match card.kind {
 		Kind::Booster(b) => (f32::from(b.def().extra), 0.0),
-		Kind::Voucher(v) => (voucher_extra(v), 0.0),
+		Kind::Voucher(v) => (num::feat(v.def().extra), 0.0),
 		Kind::Planet(_) => (0.0, 0.0),
 		Kind::Tarot(t) => match t {
 			Tarot::Hermit => (20.0, 0.0),
@@ -175,33 +175,6 @@ pub(super) fn card_extras(card: &Card) -> (f32, f32) {
 	}
 }
 
-fn voucher_extra(v: Voucher) -> f32 {
-	use Voucher as V;
-	match v {
-		V::OverstockNorm | V::OverstockPlus => 0.0,
-		V::Antimatter => 15.0,
-		V::Blank => 5.0,
-		V::ClearanceSale => 25.0,
-		V::Liquidation | V::SeedMoney => 50.0,
-		V::MoneyTree => 100.0,
-		V::CrystalBall | V::Telescope => 3.0,
-		V::DirectorsCut | V::Retcon => 10.0,
-		V::GlowUp | V::Illusion | V::MagicTrick | V::OmenGlobe => 4.0,
-		V::Hone | V::RerollGlut | V::RerollSurplus => 2.0,
-		V::Observatory => 1.5,
-		V::PlanetMerchant | V::TarotMerchant => 2.4,
-		V::PlanetTycoon | V::TarotTycoon => 8.0,
-		V::Grabber
-		| V::Hieroglyph
-		| V::NachoTong
-		| V::PaintBrush
-		| V::Palette
-		| V::Petroglyph
-		| V::Recyclomancy
-		| V::Wasteful => 1.0,
-	}
-}
-
 fn joker_extras(j: Joker, ab: &Ability) -> (f32, f32) {
 	use Joker as J;
 	match j {
@@ -213,15 +186,13 @@ fn joker_extras(j: Joker, ab: &Ability) -> (f32, f32) {
 		J::Rocket => (num::feat(ab.dollars), 2.0),
 		J::Selzer => (num::feat(ab.extra), 0.0),
 		J::TurtleBean => (1.0, num::feat(ab.extra)),
-		J::TodoList => (
-			4.0,
-			ab.to_do
-				.map_or(0.0, |h| f32::from(num::byte(h.index()) + 1)),
-		),
+		J::TodoList => (4.0, ab.to_do.map_or(0.0, |h| f32::from(h.order()))),
 		J::Bloodstone => (1.5, 2.0),
-		J::Bootstraps | J::Faceless => (5.0, if j == J::Bootstraps { 2.0 } else { 3.0 }),
+		J::Bootstraps => (5.0, 2.0),
+		J::Faceless => (5.0, 3.0),
 		J::Cavendish => (3.0, 1000.0),
-		J::GreenJoker | J::ReservedParking => (1.0, if j == J::GreenJoker { 1.0 } else { 2.0 }),
+		J::GreenJoker => (1.0, 1.0),
+		J::ReservedParking => (1.0, 2.0),
 		J::GrosMichel => (15.0, 6.0),
 		J::Half => (20.0, 3.0),
 		J::LoyaltyCard => (4.0, 5.0),
@@ -311,15 +282,46 @@ fn joker_scalar_extra(j: Joker) -> f32 {
 	}
 }
 
+/// The numbers of the run that [`joker_live`] reads.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct JokerLive {
+	/// The money, 0 in debt.
+	dollars: f64,
+	skips: f64,
+	tarots_used: f64,
+	planets_used: f64,
+	jokers: f64,
+	deck: f64,
+	/// The playing cards fewer than the run started with (negative if more).
+	below_start: f64,
+	discards_left: f64,
+	discards_used: f64,
+}
+
+impl JokerLive {
+	pub(super) fn new(run: &Run, history: &History, areas: &Areas, round: &Round) -> JokerLive {
+		JokerLive {
+			dollars: run.dollars.max(0.0),
+			skips: run.skips,
+			tarots_used: history.consumable_usage_tarot,
+			planets_used: f64::from(history.planets_used.count()),
+			jokers: num::float(areas.jokers.len()),
+			deck: num::float(areas.deck.len()),
+			below_start: run.starting_deck_size - num::float(areas.playing_card_count()),
+			discards_left: round.discards_left,
+			discards_used: round.discards_used,
+		}
+	}
+}
+
 /// Observation v2's `(joker_value, joker_count)` (`f[22]`, `f[23]`), matching
 /// `RLBalatro`'s `joker_live`.
-pub(super) fn joker_live(g: &Game, card: &Card) -> (f32, f32) {
+pub(super) fn joker_live(card: &Card, live: &JokerLive) -> (f32, f32) {
 	use Joker as J;
 	let Kind::Joker(j) = card.kind else {
 		return (0.0, 0.0);
 	};
 	let ab = &card.ability;
-	let dollars = g.run.dollars.max(0.0);
 	match j {
 		J::Caino => (num::feat(ab.caino_xmult), 0.0),
 		J::LoyaltyCard => {
@@ -346,40 +348,27 @@ pub(super) fn joker_live(g: &Game, card: &Card) -> (f32, f32) {
 			let n = num::feat((16.0 - ab.driver_tally).max(0.0));
 			(v, n)
 		}
-		J::FortuneTeller => (num::feat(g.history.consumable_usage_tarot), 0.0),
-		J::Satellite => (num::feat(f64::from(g.history.planets_used.count())), 0.0),
-		J::Throwback => (num::feat(1.0 + 0.25 * g.run.skips), 0.0),
-		J::Abstract => (num::feat(3.0 * num::float(g.areas.jokers.len())), 0.0),
-		J::BlueJoker => (num::feat(2.0 * num::float(g.areas.deck.len())), 0.0),
-		J::Erosion => (
-			num::feat(
-				(4.0 * (g.run.starting_deck_size - num::float(g.areas.playing_card_count())))
-					.max(0.0),
-			),
-			0.0,
-		),
-		J::Banner => (num::feat(30.0 * g.round.discards_left), 0.0),
-		J::Bull => (num::feat(2.0 * dollars), 0.0),
-		J::Bootstraps => (num::feat(2.0 * (dollars / 5.0).floor()), 0.0),
+		J::FortuneTeller => (num::feat(live.tarots_used), 0.0),
+		J::Satellite => (num::feat(live.planets_used), 0.0),
+		J::Throwback => (num::feat(1.0 + 0.25 * live.skips), 0.0),
+		J::Abstract => (num::feat(3.0 * live.jokers), 0.0),
+		J::BlueJoker => (num::feat(2.0 * live.deck), 0.0),
+		J::Erosion => (num::feat((4.0 * live.below_start).max(0.0)), 0.0),
+		J::Banner => (num::feat(30.0 * live.discards_left), 0.0),
+		J::Bull => (num::feat(2.0 * live.dollars), 0.0),
+		J::Bootstraps => (num::feat(2.0 * (live.dollars / 5.0).floor()), 0.0),
 		J::IceCream | J::Runner | J::Square | J::Wee | J::Castle => (num::feat(ab.chips), 0.0),
 		J::Golden => (4.0, 0.0),
 		J::Rocket => (num::feat(ab.dollars), 0.0),
 		J::DelayedGrat => (
-			if g.round.discards_used == 0.0 {
-				num::feat(2.0 * g.round.discards_left)
+			if live.discards_used == 0.0 {
+				num::feat(2.0 * live.discards_left)
 			} else {
 				0.0
 			},
 			0.0,
 		),
-		J::MysticSummit => (
-			if g.round.discards_left == 0.0 {
-				15.0
-			} else {
-				0.0
-			},
-			0.0,
-		),
+		J::MysticSummit => (if live.discards_left == 0.0 { 15.0 } else { 0.0 }, 0.0),
 		J::TurtleBean => (num::feat(ab.extra), 0.0),
 		J::Swashbuckler
 		| J::GreenJoker

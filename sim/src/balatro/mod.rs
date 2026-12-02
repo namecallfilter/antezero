@@ -10,24 +10,25 @@ mod ids;
 mod obs;
 mod script;
 
-use std::fmt::Write as _;
+use std::error::Error;
+use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
 pub use self::deckfix::{DeckMetrics, deck_metrics};
 use self::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, core_ctx, core_rule, sel_ctx, sel_eval};
-pub use self::hand_eval::{HS_CTX, straight_lut};
+pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 use self::obs::{
-	MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH, write_hand_ctx, write_obs,
-	write_obs_selection,
+	DeckRows, MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH, write_hand_ctx,
+	write_obs, write_obs_selection,
 };
-pub use self::obs::{OBS_GROUPS, OBS_SIZE, SEL_F};
+pub use self::obs::{OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
 use self::script::{Header, Step, skip_refused};
 pub use self::script::{ScriptError, StartPoint, load_starts};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardLike, CardMask, Kind, PlayingCard};
-use crate::data::{Back, Edition, Seal, Spectral, Tarot};
-use crate::game::{Area, BlindSlot, Game, Phase, State};
+use crate::data::{Back, Edition, HandType, Seal, Spectral, Tarot};
+use crate::game::{Area, Areas, BlindSlot, Game, Phase, State};
 use crate::{SEED_CHARS, Stake, consumables, num};
 
 /// The number of actions: the length of the mask that
@@ -174,7 +175,7 @@ fn hand_verb_target(v: usize) -> Option<usize> {
 }
 
 /// The options of a [`BalEnv`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BalConfig {
 	/// The deck of a new run.
 	pub back: Back,
@@ -300,20 +301,30 @@ impl Default for BalConfig {
 	}
 }
 
-/// What a step did, see [`BalEnv::step_select`]. The flags are 0 or 1.
-#[derive(Clone, Copy, Debug, Default)]
+impl BalConfig {
+	/// Whether a won run goes on in Endless Mode: [`endless_ante`] is past
+	/// the final ante, 8.
+	///
+	/// [`endless_ante`]: Self::endless_ante
+	fn endless(&self) -> bool {
+		self.endless_ante > 8
+	}
+}
+
+/// What a step did, see [`BalEnv::step_select`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BalStepInfo {
 	/// The reward of the step, as the [`BalConfig`] rewards add up.
 	pub reward: f32,
 	/// The episode is over: the run was won, lost or got stuck.
-	pub terminated: u8,
+	pub terminated: bool,
 	/// The episode reached [`BalConfig::max_steps`] without ending.
-	pub truncated: u8,
+	pub truncated: bool,
 	/// The run was won (on a terminal step).
-	pub won: u8,
+	pub won: bool,
 	/// The action or its cards were not allowed, and the game did not
 	/// change.
-	pub illegal: u8,
+	pub illegal: bool,
 	/// The ante after the step.
 	pub ante: i32,
 	/// The round after the step.
@@ -335,10 +346,9 @@ pub struct BalStepInfo {
 	/// [`BalConfig::disable_softlocks`] allowed.
 	pub softlocks_avoided: i32,
 	/// The run ended because no action was left, or none that leaves a pack.
-	pub dead_end: i32,
-	/// The poker hand the step played, as the game named it (its position in
-	/// `HandType::ALL`); `-1` if it played none.
-	pub hand_played: i32,
+	pub dead_end: bool,
+	/// The poker hand the step played, as the game named it.
+	pub hand_played: Option<HandType>,
 	/// The Blue Seals in the deck after the step.
 	pub blue_seals: i32,
 	/// The number of cards the step played; 0 if it played no hand, like the
@@ -350,23 +360,21 @@ pub struct BalStepInfo {
 	pub blue_held: i32,
 	/// How many of those were played.
 	pub blue_played: i32,
-	/// The hand a play declared (12 for [`ACT_PLAY`]); `-1` on a step that
-	/// played none.
-	pub hs_declared: i32,
+	/// The hand a play declared: its position in `HandType::ALL`, or 12 for
+	/// [`ACT_PLAY`].
+	pub hs_declared: Option<usize>,
 	/// The score of the hand the step played; 0 if it played none.
 	pub hand_score: f64,
 	/// The bits of card entropy by which the deck fell below the episode's
 	/// lowest at a round start this step, paid or not; 0 otherwise.
 	pub deck_drop: f32,
-	/// A round started this step (its first hand was drawn), and
-	/// `deck_metrics` holds the deck at that point.
-	pub round_start: u8,
-	/// At a round start, the deck's rank, suit and card entropy, its
-	/// unreachable cards and its size ([`DeckMetrics`]); 0 on any other step.
-	pub deck_metrics: [f32; 5],
+	/// The deck's metrics if a round started this step (its first hand was
+	/// drawn).
+	pub deck_metrics: Option<DeckMetrics>,
 }
 
 /// One environment: a game, and the rewards and the episode around it.
+#[derive(Debug)]
 pub struct BalEnv {
 	cfg: BalConfig,
 	g: Game,
@@ -384,26 +392,100 @@ pub struct BalEnv {
 	blue_seals: i32,
 	earned: f64,
 	softlocks: i32,
-	start: Option<Arc<StartPoint>>,
-	start_reseed: bool,
-	episode_start: i32,
+	start: Option<Start>,
+	episode_start: Option<i32>,
 	script: String,
-	core_cache: CoreCtx,
+	core_cache: Option<CoreCtx>,
+	/// The legal actions of the game as it is (all 0 once the episode is
+	/// over).
+	legal: [u8; N_ACTIONS],
+	deck_rows: DeckRows,
 }
 
+/// Where resets start, see [`BalEnv::set_start`].
+#[derive(Debug)]
+struct Start {
+	point: Arc<StartPoint>,
+	reseed: bool,
+}
+
+/// The picks a selection verb allows: its row of the selection specs, see
+/// [`BalEnv::write_all_obs`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelSpec {
+	/// The fewest cards to pick.
+	pub lo: usize,
+	/// The most cards to pick.
+	pub hi: usize,
+	/// The cards that can be picked first, as a bit set.
+	pub eligible: u32,
+}
+
+/// Why a reward setting was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewardError {
+	/// [`BalConfig::reward_deckfix`] would be negative or not finite.
+	DeckfixNotFinite,
+	/// [`BalConfig::reward_best_score`] would be on with
+	/// [`BalConfig::reward_money`].
+	BestScoreWithMoney,
+}
+
+impl fmt::Display for RewardError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(match self {
+			RewardError::DeckfixNotFinite => "reward_deckfix must be finite and >= 0",
+			RewardError::BestScoreWithMoney => "reward_best_score and reward_money are exclusive",
+		})
+	}
+}
+
+impl Error for RewardError {}
+
 /// A selection: its verb, and its cards in pick order after the forced ones.
-type Selection<'a> = (usize, &'a [usize]);
+#[derive(Clone, Copy)]
+struct Selection<'a> {
+	verb: usize,
+	order: &'a [usize],
+}
+
+/// A step's action, as [`BalEnv::step_select`] checked it.
+#[derive(Clone, Copy)]
+enum Move<'a> {
+	/// The action or its cards are not allowed.
+	Illegal,
+	/// An action that takes no cards.
+	Plain(usize),
+	/// [`ACT_REORDER_JOKERS`] with the jokers to move to the front.
+	ReorderJokers(&'a [usize]),
+	/// A selection verb with its cards.
+	Select {
+		action: usize,
+		selection: Selection<'a>,
+	},
+}
 
 fn needs_target(card: &Card) -> bool {
 	card.kind.is_consumable() && consumables::targets(card.kind).is_some()
 }
 
-fn mask_of_slice(order: &[usize]) -> CardMask {
-	let mut m = CardMask::EMPTY;
-	for &i in order {
-		m.insert(i);
+/// Whether `card` can take the hand card `target`: Aura only takes a card
+/// without an edition.
+fn target_ok(card: &Card, target: &PlayingCard) -> bool {
+	card.kind != Kind::Spectral(Spectral::Aura) || target.core.edition.is_none()
+}
+
+/// The card that selection verb `v` uses (a consumable) or picks (a pack
+/// card).
+fn verb_card(areas: &Areas, v: usize) -> Option<&Card> {
+	if v < SEL_VERB_PICK {
+		areas.consumables.get(v - SEL_VERB_USE_CONS)
+	} else {
+		areas
+			.pack_cards
+			.get(v - SEL_VERB_PICK)
+			.and_then(AnyCard::as_card)
 	}
-	m
 }
 
 fn simple_action(a: usize) -> Option<Action> {
@@ -460,7 +542,7 @@ impl BalEnv {
 	pub fn new(cfg: BalConfig) -> BalEnv {
 		let mut g = Game::new_run("11111111", cfg.back, cfg.stake);
 		g.set_tracing(false);
-		g.setup.endless = cfg.endless_ante > 8;
+		g.setup.endless = cfg.endless();
 		let mut env = BalEnv {
 			cfg,
 			g,
@@ -476,12 +558,14 @@ impl BalEnv {
 			earned: 0.0,
 			softlocks: 0,
 			start: None,
-			start_reseed: true,
-			episode_start: -1,
+			episode_start: None,
 			script: String::new(),
-			core_cache: CoreCtx::default(),
+			core_cache: None,
+			legal: [0; N_ACTIONS],
+			deck_rows: DeckRows::default(),
 		};
 		env.refresh_core();
+		env.legal = env.mask();
 		env
 	}
 
@@ -501,31 +585,31 @@ impl BalEnv {
 	/// Panics if the game takes `seed` and it is longer than
 	/// [`MAX_SEED_LEN`](crate::MAX_SEED_LEN) bytes.
 	pub fn reset(&mut self, seed: &str) {
-		if let Some(ref sp) = self.start {
-			self.g.clone_from(&sp.game);
-			if self.start_reseed {
+		if let Some(start) = &self.start {
+			self.g.clone_from(&start.point.game);
+			if start.reseed {
 				self.g.rng.reseed(seed);
 			}
-			self.episode_start = sp.id;
+			self.episode_start = start.point.id;
 		} else {
 			self.g = Game::new_run(seed, self.cfg.back, self.cfg.stake);
-			self.episode_start = -1;
+			self.episode_start = None;
 		}
 		self.g.set_tracing(false);
-		self.g.setup.endless = self.cfg.endless_ante > 8;
+		self.g.setup.endless = self.cfg.endless();
 		self.steps = 0;
-		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless_ante > 8;
+		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
 		self.joker_ordered_in_phase = false;
 		self.win_score = 0.0;
 		self.best_score = 0.0;
 		self.blue_seals = self.count_blue_seals();
 		self.skips_pending = 0;
 		self.script.clear();
-		if let Some(ref sp) = self.start {
+		if let Some(start) = &self.start {
 			if self.cfg.record {
-				self.script.clone_from(&sp.script);
+				self.script.clone_from(&start.point.script);
 			}
-			if self.start_reseed {
+			if start.reseed {
 				self.record(Step::Reseed(seed));
 			}
 		} else if self.cfg.record {
@@ -546,6 +630,7 @@ impl BalEnv {
 			-1
 		};
 		self.refresh_core();
+		self.legal = self.mask();
 	}
 
 	fn refresh_core(&mut self) {
@@ -563,9 +648,9 @@ impl BalEnv {
 	/// # Errors
 	///
 	/// Fails, and changes nothing, for a negative or non-finite reward.
-	pub fn set_reward_deckfix(&mut self, per_bit: f32) -> Result<(), &'static str> {
+	pub fn set_reward_deckfix(&mut self, per_bit: f32) -> Result<(), RewardError> {
 		if !(per_bit.is_finite() && per_bit >= 0.0) {
-			return Err("reward_deckfix must be finite and >= 0");
+			return Err(RewardError::DeckfixNotFinite);
 		}
 		self.cfg.reward_deckfix = per_bit;
 		Ok(())
@@ -584,9 +669,9 @@ impl BalEnv {
 	///
 	/// Fails, and changes nothing, when turning it on with `reward_money`
 	/// set.
-	pub fn set_reward_best_score(&mut self, on: bool) -> Result<(), &'static str> {
+	pub fn set_reward_best_score(&mut self, on: bool) -> Result<(), RewardError> {
 		if on && self.cfg.reward_money {
-			return Err("reward_best_score and reward_money are exclusive");
+			return Err(RewardError::BestScoreWithMoney);
 		}
 		self.cfg.reward_best_score = on;
 		Ok(())
@@ -601,14 +686,13 @@ impl BalEnv {
 	/// drawn until the round ends are the recorded ones under every seed.
 	/// Without `reseed`, the episode replays the recorded run's randomness.
 	pub fn set_start(&mut self, start: Option<Arc<StartPoint>>, reseed: bool) {
-		self.start = start;
-		self.start_reseed = reseed;
+		self.start = start.map(|point| Start { point, reseed });
 	}
 
-	/// The [`StartPoint::id`] the episode started from, or `-1` for a new
-	/// run.
+	/// The [`StartPoint::id`] of the point the episode started from; `None`
+	/// for a new run.
 	#[must_use]
-	pub fn episode_start(&self) -> i32 {
+	pub fn episode_start(&self) -> Option<i32> {
 		self.episode_start
 	}
 
@@ -629,7 +713,7 @@ impl BalEnv {
 	/// `info` and pays [`BalConfig::reward_deckfix`] per bit its card entropy
 	/// fell below the episode's lowest, which then moves down.
 	fn deckfix_round_start(&mut self, info: &mut BalStepInfo) {
-		if info.terminated != 0
+		if info.terminated
 			|| self.g.flow.state != State::SelectingHand
 			|| self.g.run.round == self.deck_round
 		{
@@ -637,14 +721,7 @@ impl BalEnv {
 		}
 		self.deck_round = self.g.run.round;
 		let m = deck_metrics(&self.g);
-		info.round_start = 1;
-		info.deck_metrics = [
-			num::feat(m.rank_entropy),
-			num::feat(m.suit_entropy),
-			num::feat(m.idol_entropy),
-			num::feat(m.unreachable),
-			num::feat(num::float(m.cards)),
-		];
+		info.deck_metrics = Some(m);
 		if m.idol_entropy < self.deck_ent_min - 1e-9 {
 			let drop = num::feat(self.deck_ent_min - m.idol_entropy);
 			info.deck_drop = drop;
@@ -665,22 +742,42 @@ impl BalEnv {
 		)
 	}
 
+	/// The declared hands that a play can make: bit `h` for each
+	/// [`ACT_PLAY_HAND`] `h`, and bit [`HS_ANY`] for [`ACT_PLAY`].
 	fn hands_available(&self) -> u32 {
+		let Some(core) = &self.core_cache else {
+			return 0;
+		};
+		let declarable = (0..N_HANDS - 1).chain([HS_ANY]);
 		let mut av = 0u32;
-		for h in 0..=HS_ANY {
-			let (cm, stop) = core_rule(&self.core_cache, h, self.core_cache.forced);
-			if cm != 0 || stop {
+		for h in declarable {
+			let picks = core_rule(core, h, core.forced);
+			if picks.cards != 0 || picks.can_stop {
 				av |= 1u32 << h;
 			}
 		}
 		av
 	}
 
-	fn mask(&self, m: &mut [u8]) {
-		m[..N_ACTIONS].fill(0);
+	/// [`core_rule`] for the hand being selected; nothing to pick if none is.
+	fn hand_picks(&self, hand: usize, prefix: u32) -> Picks {
+		self.core_cache
+			.as_ref()
+			.map_or(Picks::default(), |core| core_rule(core, hand, prefix))
+	}
+
+	/// The legal actions: none once the episode is over.
+	fn mask(&self) -> [u8; N_ACTIONS] {
 		if self.is_env_terminal() {
-			return;
+			[0; N_ACTIONS]
+		} else {
+			self.live_mask()
 		}
+	}
+
+	/// The legal actions of a game whose episode is not over.
+	fn live_mask(&self) -> [u8; N_ACTIONS] {
+		let mut m = [0u8; N_ACTIONS];
 		let st = self.g.flow.state;
 		let nh = self.g.areas.hand.cards.len().min(MAX_HAND);
 		let hand_state = st == State::SelectingHand || st.is_pack();
@@ -710,10 +807,10 @@ impl BalEnv {
 			m[ACT_CASH_OUT] = u8::from(self.g.check(Action::CashOut).is_ok());
 		}
 		if st == State::Shop {
-			self.mask_shop(m);
+			self.mask_shop(&mut m);
 		}
 		if st.is_pack() {
-			self.mask_pack(st, m);
+			self.mask_pack(st, &mut m);
 		}
 		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
 		for i in 0..nj {
@@ -738,6 +835,7 @@ impl BalEnv {
 			};
 			m[ACT_USE_CONS + i] = u8::from(usable);
 		}
+		m
 	}
 
 	fn mask_shop(&self, m: &mut [u8]) {
@@ -791,122 +889,109 @@ impl BalEnv {
 		m[ACT_SKIP_PACK] = u8::from(can_skip);
 	}
 
-	fn target_ok(&self, card: &Card, hand_idx: usize) -> bool {
-		card.kind != Kind::Spectral(Spectral::Aura)
-			|| self.g.areas.hand.cards[hand_idx].core.edition.is_none()
-	}
-
 	fn target_feasible(&self, card: &Card) -> bool {
 		let Some(hl) = consumables::targets(card.kind) else {
 			return false;
 		};
-		let nh = self.g.areas.hand.cards.len().min(MAX_HAND);
 		let (lo, hi) = (hl.min, hl.max);
 		let (mut ok, mut forced) = (0usize, 0usize);
-		for i in 0..nh {
-			let f = self.g.areas.hand.cards[i].forced.is_locked();
-			if f && !self.target_ok(card, i) {
+		for pc in self.g.areas.hand.cards.iter().take(MAX_HAND) {
+			let fits = target_ok(card, pc);
+			let locked = pc.forced.is_locked();
+			if locked && !fits {
 				return false;
 			}
-			forced += usize::from(f);
-			ok += usize::from(self.target_ok(card, i));
+			forced += usize::from(locked);
+			ok += usize::from(fits);
 		}
 		ok >= lo && forced <= hi && lo <= hi
 	}
 
 	/// For selection verb `v` under the mask `m`: the fewest and the most
-	/// cards to pick, and the cards that can be picked first.
-	fn select_spec(&self, v: usize, m: &[u8]) -> (i32, i32, u32) {
-		if v >= N_SEL_VERBS || self.is_env_terminal() {
-			return (0, -1, 0);
-		}
-		let a = sel_verb_action(v);
-		if m[a] == 0 {
-			return (0, -1, 0);
+	/// cards to pick and the cards that can be picked first, or `None` if
+	/// the verb is not legal or takes no cards.
+	fn select_spec(&self, v: usize, m: &[u8; N_ACTIONS]) -> Option<SelSpec> {
+		if v >= N_SEL_VERBS || m[sel_verb_action(v)] == 0 {
+			return None;
 		}
 		if v == SEL_VERB_REORDER_JOKERS {
 			let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
-			let k = num::id(nj.min(MAX_PICKS));
-			let elig = if nj >= 32 { u32::MAX } else { (1u32 << nj) - 1 };
-			return (k, k, elig);
+			let k = nj.min(MAX_PICKS);
+			return Some(SelSpec {
+				lo: k,
+				hi: k,
+				eligible: CardMask::first(nj).bits(),
+			});
 		}
 		let hc = &self.g.areas.hand.cards;
 		let nh = hc.len().min(MAX_HAND);
-		let mut tgt_card: Option<&Card> = None;
-		let (mut lo, mut hi): (i32, i32) =
-			if (SEL_VERB_USE_CONS..SEL_VERB_PICK + MAX_PACK).contains(&v) {
-				let card_opt = if v < SEL_VERB_PICK {
-					self.g.areas.consumables.get(v - SEL_VERB_USE_CONS)
-				} else {
-					self.g
-						.areas
-						.pack_cards
-						.get(v - SEL_VERB_PICK)
-						.and_then(AnyCard::as_card)
-				};
-				let Some(c) = card_opt else {
-					return (0, -1, 0);
-				};
-				let Some(hl) = consumables::targets(c.kind) else {
-					return (0, -1, 0);
-				};
-				tgt_card = Some(c);
-				(num::id(hl.min), num::id(hl.max))
-			} else {
-				(1, num::id(nh.min(MAX_PICKS)))
-			};
-		let mut forced = 0i32;
+		let target_card = if (SEL_VERB_USE_CONS..SEL_VERB_PICK + MAX_PACK).contains(&v) {
+			Some(verb_card(&self.g.areas, v)?)
+		} else {
+			None
+		};
+		let (lo, hi) = match target_card {
+			Some(c) => {
+				let hl = consumables::targets(c.kind)?;
+				(hl.min, hl.max)
+			}
+			None => (1, nh.min(MAX_PICKS)),
+		};
+		let mut forced = 0usize;
 		let mut fbits = 0u32;
 		let mut eligible = 0u32;
 		for (i, pc) in hc.iter().take(nh).enumerate() {
 			if pc.forced.is_locked() {
 				forced += 1;
 				fbits |= 1u32 << i;
-			} else if tgt_card.is_none_or(|c| self.target_ok(c, i)) {
+			} else if target_card.is_none_or(|c| target_ok(c, pc)) {
 				eligible |= 1u32 << i;
 			}
 		}
 		if let Some(ht) = hand_verb_target(v) {
-			let (cm, _) = core_rule(&self.core_cache, ht, fbits);
-			eligible = cm;
+			eligible = self.hand_picks(ht, fbits).cards;
 		}
-		lo = (lo - forced).max(0);
-		let elig_cnt = eligible.count_ones().cast_signed();
-		hi = (hi - forced).min(elig_cnt);
-		if hi < lo {
-			(0, -1, 0)
-		} else {
-			(lo, hi, eligible)
-		}
+		let lo = lo.saturating_sub(forced);
+		let hi = hi
+			.checked_sub(forced)?
+			.min(num::index(eligible.count_ones()));
+		(lo <= hi).then_some(SelSpec { lo, hi, eligible })
 	}
 
-	fn sel_specs(&self, m: &[u8], out: &mut [i32]) {
+	fn sel_specs(&self, m: &[u8; N_ACTIONS], out: &mut [i32]) {
 		for v in 0..N_SEL_VERBS {
-			let (lo, hi, el) = self.select_spec(v, m);
-			out[v * 3] = lo;
-			out[v * 3 + 1] = hi;
-			out[v * 3 + 2] = i32::from_ne_bytes(el.to_ne_bytes());
+			let row = match self.select_spec(v, m) {
+				Some(spec) => [
+					num::id(spec.lo),
+					num::id(spec.hi),
+					spec.eligible.cast_signed(),
+				],
+				None => [0, -1, 0],
+			};
+			out[v * 3..v * 3 + 3].copy_from_slice(&row);
 		}
 	}
 
 	/// The rule that [`step_select`](Self::step_select) checks every pick
-	/// of selection verb `v` with: the cards that may be picked next, as a
-	/// bit set, and whether the picks may stop here.
+	/// of selection verb `v` with.
 	///
-	/// `lo`, `hi` and `elig` are the verb's row of the selection specs (see
+	/// `spec` is the verb's row of the selection specs (see
 	/// [`write_all_obs`](Self::write_all_obs)), `prefix` is the bit set of
 	/// the forced cards and the cards picked so far, and `npicks` is the
 	/// number of cards picked so far.
 	#[must_use]
-	pub fn pick_rule(
-		&self, v: usize, lo: i32, hi: i32, elig: u32, prefix: u32, npicks: i32,
-	) -> (u32, bool) {
+	pub fn pick_rule(&self, v: usize, spec: &SelSpec, prefix: u32, npicks: usize) -> Picks {
 		if let Some(ht) = hand_verb_target(v) {
-			return core_rule(&self.core_cache, ht, prefix);
+			return self.hand_picks(ht, prefix);
 		}
-		let cards = if npicks < hi { elig & !prefix } else { 0 };
-		let stop = npicks >= lo;
-		(cards, stop)
+		Picks {
+			cards: if npicks < spec.hi {
+				spec.eligible & !prefix
+			} else {
+				0
+			},
+			can_stop: npicks >= spec.lo,
+		}
 	}
 
 	/// Writes what a policy reads of the game:
@@ -935,12 +1020,13 @@ impl BalEnv {
 			&mut self.g,
 			self.cfg.hide_face_down,
 			self.cfg.reward_best_score.then_some(self.best_score),
+			&mut self.deck_rows,
 			obs_out,
 		);
-		write_obs_selection(&self.g, sel_out);
-		self.mask(mask_out);
-		self.sel_specs(mask_out, specs_out);
-		write_hand_ctx(&self.g, &self.core_cache, hctx_out);
+		write_obs_selection(&self.g.blind, &self.g.round, sel_out);
+		mask_out[..N_ACTIONS].copy_from_slice(&self.legal);
+		self.sel_specs(&self.legal, specs_out);
+		write_hand_ctx(self.core_cache.as_ref(), hctx_out);
 	}
 
 	#[must_use]
@@ -948,7 +1034,7 @@ impl BalEnv {
 		if self.g.flow.phase == Phase::GameOver {
 			return true;
 		}
-		if self.g.run_won() && self.g.flow.state == State::RoundEval && self.cfg.endless_ante <= 8 {
+		if self.g.run_won() && self.g.flow.state == State::RoundEval && !self.cfg.endless() {
 			return true;
 		}
 		if !self.cfg.disable_softlocks && self.g.is_stuck() {
@@ -957,12 +1043,9 @@ impl BalEnv {
 		false
 	}
 
-	fn dead_end(&self) -> bool {
-		if self.is_env_terminal() {
-			return false;
-		}
-		let mut m = [0u8; N_ACTIONS];
-		self.mask(&mut m);
+	/// Whether the mask `m` of a game whose episode is not over leaves no
+	/// action, or none that leaves an open pack.
+	fn dead_end(&self, m: &[u8; N_ACTIONS]) -> bool {
 		let any = m.iter().any(|&x| x != 0);
 		let pick = m[ACT_PICK..ACT_PICK + MAX_PACK].iter().any(|&x| x != 0);
 		!any || (self.g.flow.state.is_pack() && !pick && m[ACT_SKIP_PACK] == 0)
@@ -975,20 +1058,12 @@ impl BalEnv {
 	}
 
 	fn exec_action(&mut self, act: Action) -> bool {
-		let mut base_sale = 0.0;
-		match act {
-			Action::SellJoker(i) => {
-				if let Some(c) = self.g.areas.jokers.get(usize::from(i)) {
-					base_sale = (c.core.sell_cost - c.ability.extra_value).max(0.0);
-				}
-			}
-			Action::SellConsumable(i) => {
-				if let Some(c) = self.g.areas.consumables.get(usize::from(i)) {
-					base_sale = (c.core.sell_cost - c.ability.extra_value).max(0.0);
-				}
-			}
-			_ => {}
-		}
+		let sold = match act {
+			Action::SellJoker(i) => self.g.areas.jokers.get(usize::from(i)),
+			Action::SellConsumable(i) => self.g.areas.consumables.get(usize::from(i)),
+			_ => None,
+		};
+		let base_sale = sold.map_or(0.0, |c| (c.core.sell_cost - c.ability.extra_value).max(0.0));
 		let before = self.g.run.earned;
 		let forced = act == Action::SkipPack && self.cfg.disable_softlocks && skip_refused(&self.g);
 		let step = if forced {
@@ -1036,8 +1111,7 @@ impl BalEnv {
 			if self.g.run_won() && self.g.flow.state == State::RoundEval && !self.endless {
 				return;
 			}
-			let mut m = [0u8; N_ACTIONS];
-			self.mask(&mut m);
+			let m = self.live_mask();
 			let next_act = if self.g.flow.state == State::RoundEval && m[ACT_CASH_OUT] != 0 {
 				Some(Action::CashOut)
 			} else if self.g.flow.state == State::BlindSelect
@@ -1069,7 +1143,7 @@ impl BalEnv {
 			};
 			let prev_state = self.g.flow.state;
 			if !self.exec_action(act) {
-				info.illegal = 1;
+				info.illegal = true;
 				return;
 			}
 			if self.g.flow.state != prev_state {
@@ -1094,58 +1168,63 @@ impl BalEnv {
 	/// not allow, change nothing but the step count: the step is `illegal`.
 	/// After a step that ends the episode, call [`reset`](Self::reset).
 	pub fn step_select(&mut self, action: i32, cards: &[i32]) -> BalStepInfo {
-		let mut m = [0u8; N_ACTIONS];
-		self.mask(&mut m);
 		let Some(a) = usize::try_from(action)
 			.ok()
-			.filter(|&a| a < N_ACTIONS && m[a] != 0)
+			.filter(|&a| a < N_ACTIONS && self.legal[a] != 0)
 		else {
-			return self.finish_step(None);
+			return self.finish_step(Move::Illegal);
 		};
 		let Some(v) = sel_verb_index(a) else {
-			return self.finish_step(Some((a, None)));
+			return self.finish_step(Move::Plain(a));
 		};
-		let (lo, hi, elig) = self.select_spec(v, &m);
-		if hi < 0 {
-			return self.finish_step(Some((a, None)));
-		}
-		let mut order: Vec<usize> = Vec::with_capacity(MAX_PICKS);
-		let hc_len = self.g.areas.hand.cards.len().min(MAX_HAND);
+		let Some(spec) = self.select_spec(v, &self.legal) else {
+			return self.finish_step(Move::Plain(a));
+		};
+		let mut order = [0usize; MAX_HAND];
+		let mut len = 0;
 		if a != ACT_REORDER_JOKERS {
-			for (i, pc) in self.g.areas.hand.cards.iter().enumerate().take(hc_len) {
+			for (i, pc) in self.g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
 				if pc.forced.is_locked() {
-					order.push(i);
+					order[len] = i;
+					len += 1;
 				}
 			}
 		}
-		let mut prefix = 0u32;
-		for &c in &order {
-			prefix |= 1u32 << c;
-		}
+		let forced: CardMask = order[..len].iter().copied().collect();
+		let mut prefix = forced.bits();
 		let mut ok = cards.len() <= MAX_PICKS;
 		for (k, &c_i32) in cards.iter().enumerate() {
 			if !ok {
 				break;
 			}
-			let (cm, _) = self.pick_rule(v, lo, hi, elig, prefix, num::id(k));
+			let picks = self.pick_rule(v, &spec, prefix, k);
 			if let Ok(c) = usize::try_from(c_i32)
 				&& c < MAX_HAND
-				&& ((cm >> c) & 1) != 0
+				&& ((picks.cards >> c) & 1) != 0
 			{
-				order.push(c);
+				order[len] = c;
+				len += 1;
 				prefix |= 1u32 << c;
 			} else {
 				ok = false;
 			}
 		}
 		if ok {
-			let (_, stop) = self.pick_rule(v, lo, hi, elig, prefix, num::id(cards.len()));
-			ok &= stop;
+			ok &= self.pick_rule(v, &spec, prefix, cards.len()).can_stop;
 		}
 		if !ok {
-			return self.finish_step(None);
+			return self.finish_step(Move::Illegal);
 		}
-		self.finish_step(Some((a, Some((v, &order)))))
+		let order = &order[..len];
+		let mv = if a == ACT_REORDER_JOKERS {
+			Move::ReorderJokers(order)
+		} else {
+			Move::Select {
+				action: a,
+				selection: Selection { verb: v, order },
+			}
+		};
+		self.finish_step(mv)
 	}
 
 	/// The position in the hand of the card `id`, which the hand holds.
@@ -1185,12 +1264,13 @@ impl BalEnv {
 	}
 
 	fn hs_order_play(&mut self, order: &[usize]) -> CardMask {
-		let ids: Vec<u32> = order
-			.iter()
-			.map(|&i| self.g.areas.hand.cards[i].core.id)
-			.collect();
-		for j in 1..ids.len() {
-			let (p, q) = (self.hand_position(ids[j]), self.hand_position(ids[j - 1]));
+		let mut ids = [0u32; MAX_HAND];
+		let ids = &mut ids[..order.len()];
+		for (id, &i) in ids.iter_mut().zip(order) {
+			*id = self.g.areas.hand.cards[i].core.id;
+		}
+		for pair in ids.windows(2) {
+			let (p, q) = (self.hand_position(pair[1]), self.hand_position(pair[0]));
 			if p < q {
 				self.reorder(Action::MoveHand {
 					from: num::byte(p),
@@ -1201,26 +1281,22 @@ impl BalEnv {
 		ids.iter().map(|&id| self.hand_position(id)).collect()
 	}
 
+	/// Moves the jokers at the positions `order` to the front, in that order.
+	/// Each move takes one joker from further right, so the other jokers
+	/// keep their order behind them.
 	fn reorder_jokers(&mut self, order: &[usize]) {
-		let nj = self.g.areas.jokers.len();
-		let mut target = Vec::with_capacity(nj);
-		let mut used = vec![false; nj];
-		for &idx in order {
-			target.push(self.g.areas.jokers[idx].core.id);
-			used[idx] = true;
+		let mut ids = [0u32; MAX_PICKS];
+		let ids = &mut ids[..order.len()];
+		for (id, &idx) in ids.iter_mut().zip(order) {
+			*id = self.g.areas.jokers[idx].core.id;
 		}
-		for (i, &u) in used.iter().enumerate() {
-			if !u {
-				target.push(self.g.areas.jokers[i].core.id);
-			}
-		}
-		for (k, &tid) in target.iter().enumerate() {
-			if self.g.areas.jokers[k].core.id == tid {
+		for (k, &id) in ids.iter().enumerate() {
+			if self.g.areas.jokers[k].core.id == id {
 				continue;
 			}
 			let offset = self.g.areas.jokers[k + 1..]
 				.iter()
-				.position(|c| c.core.id == tid)
+				.position(|c| c.core.id == id)
 				.expect("a joker that is not in place yet is further right");
 			self.reorder(Action::MoveJoker {
 				from: num::byte(k + 1 + offset),
@@ -1243,12 +1319,12 @@ impl BalEnv {
 			mask.insert(src + 1);
 			mask
 		} else {
-			mask_of_slice(order)
+			order.iter().copied().collect()
 		}
 	}
 
 	fn record_play_info(&self, mask: CardMask, ht: usize, info: &mut BalStepInfo) {
-		let x = sel_ctx(&self.g);
+		let x = sel_ctx(&self.g.areas);
 		let bits = mask.bits();
 		let n_played = mask.len();
 		info.played_cards = num::id(n_played);
@@ -1260,30 +1336,28 @@ impl BalEnv {
 				info.blue_played += i32::from(mask.contains(i));
 			}
 		}
-		info.hs_declared = num::id(ht);
+		info.hs_declared = Some(ht);
 	}
 
-	/// Counts a step and takes it: `legal` is the action, with the verb and
-	/// the cards of a selection, or `None` for a step that is not allowed.
-	fn finish_step(&mut self, legal: Option<(usize, Option<Selection<'_>>)>) -> BalStepInfo {
-		let mut info = BalStepInfo {
-			hand_played: -1,
-			hs_declared: -1,
-			..BalStepInfo::default()
-		};
+	/// Counts a step and takes its move.
+	fn finish_step(&mut self, mv: Move<'_>) -> BalStepInfo {
+		let mut info = BalStepInfo::default();
 		let earned0 = self.earned;
 		let softlocks0 = self.softlocks;
 		self.steps += 1;
 		info.reward -= self.cfg.step_cost;
-		match legal {
-			None => info.illegal = 1,
-			Some((ACT_REORDER_JOKERS, Some((_, order)))) => {
+		match mv {
+			Move::Illegal => info.illegal = true,
+			Move::Plain(a) => self.step_valid_action(a, None, &mut info),
+			Move::ReorderJokers(order) => {
 				self.joker_ordered_in_phase = true;
 				info.reward -= self.cfg.toggle_cost;
 				self.reorder_jokers(order);
 				self.auto_advance(&mut info);
 			}
-			Some((a, sel_order)) => self.step_valid_action(a, sel_order, &mut info),
+			Move::Select { action, selection } => {
+				self.step_valid_action(action, Some(selection), &mut info);
+			}
 		}
 		self.show_forced_cards();
 		self.finalize_step_info(earned0, softlocks0, &mut info);
@@ -1291,14 +1365,14 @@ impl BalEnv {
 	}
 
 	fn step_valid_action(
-		&mut self, a: usize, sel_order: Option<Selection<'_>>, info: &mut BalStepInfo,
+		&mut self, a: usize, selection: Option<Selection<'_>>, info: &mut BalStepInfo,
 	) {
 		let prev_state = self.g.flow.state;
 		let prev_chips = self.g.round.chips;
 		let hands0 = self.g.run.hands_played;
 		let mut is_hand_play = false;
 
-		let sim_act = if let Some((v, order)) = sel_order {
+		let sim_act = if let Some(Selection { verb: v, order }) = selection {
 			if let Some(ht) = hand_verb_target(v) {
 				is_hand_play = true;
 				let mask = self.hs_order_play(order);
@@ -1307,41 +1381,25 @@ impl BalEnv {
 				}
 				Some(Action::Play(mask))
 			} else if v == SEL_VERB_DISCARD {
-				Some(Action::Discard(mask_of_slice(order)))
-			} else if v < SEL_VERB_PICK {
-				let slot = v - SEL_VERB_USE_CONS;
-				let is_death = self
-					.g
-					.areas
-					.consumables
-					.get(slot)
-					.is_some_and(|c| c.kind == Kind::Tarot(Tarot::Death));
-				let mask = if is_death {
-					self.apply_death_reorder(order)
-				} else {
-					mask_of_slice(order)
-				};
-				Some(Action::UseConsumable {
-					index: num::byte(slot),
-					targets: mask,
-				})
+				Some(Action::Discard(order.iter().copied().collect()))
 			} else {
-				let slot = v - SEL_VERB_PICK;
-				let is_death = self
-					.g
-					.areas
-					.pack_cards
-					.get(slot)
-					.and_then(AnyCard::as_card)
+				let is_death = verb_card(&self.g.areas, v)
 					.is_some_and(|c| c.kind == Kind::Tarot(Tarot::Death));
-				let mask = if is_death {
+				let targets = if is_death {
 					self.apply_death_reorder(order)
 				} else {
-					mask_of_slice(order)
+					order.iter().copied().collect()
 				};
-				Some(Action::PickPackCard {
-					index: num::byte(slot),
-					targets: mask,
+				Some(if v < SEL_VERB_PICK {
+					Action::UseConsumable {
+						index: num::byte(v - SEL_VERB_USE_CONS),
+						targets,
+					}
+				} else {
+					Action::PickPackCard {
+						index: num::byte(v - SEL_VERB_PICK),
+						targets,
+					}
 				})
 			}
 		} else {
@@ -1350,15 +1408,15 @@ impl BalEnv {
 
 		if let Some(act) = sim_act {
 			if !self.exec_action(act) {
-				info.illegal = 1;
+				info.illegal = true;
 			}
 		} else {
-			info.illegal = 1;
+			info.illegal = true;
 		}
 
 		if (self.g.run.hands_played - hands0).abs() > f64::EPSILON {
 			let hand = self.g.history.last_hand_played;
-			info.hand_played = num::id(hand.expect("the game names a played hand").index());
+			info.hand_played = Some(hand.expect("the game names a played hand"));
 			info.hand_score = self.g.run.last_hand_score.floor();
 			if self.cfg.reward_best_score {
 				let sc = if info.hand_score.is_finite() {
@@ -1438,7 +1496,7 @@ impl BalEnv {
 			}
 		};
 
-		if self.cfg.endless_ante > 8
+		if self.cfg.endless()
 			&& !self.endless
 			&& self.g.run_won()
 			&& self.g.flow.state == State::RoundEval
@@ -1450,10 +1508,16 @@ impl BalEnv {
 			self.auto_advance(info);
 		}
 
-		if self.endless && (self.is_env_terminal() || self.g.run.ante > self.cfg.endless_ante) {
-			info.terminated = 1;
-			info.won = 1;
-			let beat = self.g.flow.state != State::GameOver && !self.is_env_terminal();
+		let terminal = self.is_env_terminal();
+		self.legal = if terminal {
+			[0; N_ACTIONS]
+		} else {
+			self.live_mask()
+		};
+		if self.endless && (terminal || self.g.run.ante > self.cfg.endless_ante) {
+			info.terminated = true;
+			info.won = true;
+			let beat = self.g.flow.state != State::GameOver && !terminal;
 			info.score = if beat {
 				self.g.round.chips
 			} else {
@@ -1464,10 +1528,10 @@ impl BalEnv {
 			} else if self.cfg.reward_lose_partial && self.g.blind.chips > 0.0 {
 				info.reward += lose_partial(self);
 			}
-		} else if self.is_env_terminal() {
-			info.terminated = 1;
+		} else if terminal {
+			info.terminated = true;
 			let won = self.g.run_won() && self.g.flow.state != State::GameOver;
-			info.won = u8::from(won);
+			info.won = won;
 			info.score = self.g.round.chips;
 			if won {
 				info.reward += win_reward(self, self.g.round.chips);
@@ -1477,13 +1541,13 @@ impl BalEnv {
 					info.reward += lose_partial(self);
 				}
 			}
-		} else if self.dead_end() {
-			info.terminated = 1;
-			info.dead_end = 1;
+		} else if self.dead_end(&self.legal) {
+			info.terminated = true;
+			info.dead_end = true;
 			info.score = self.g.round.chips;
 			info.reward += self.cfg.reward_lose;
 		} else if self.steps >= self.cfg.max_steps {
-			info.truncated = 1;
+			info.truncated = true;
 		}
 
 		info.earned = num::feat(self.earned - earned0);

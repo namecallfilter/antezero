@@ -11,13 +11,22 @@ pub(crate) fn step(g: &mut Game, a: Action) -> Result<(), ActionError> {
 	use Action as A;
 
 	g.check(a)?;
-	event::begin_action(&mut g.rng, &mut g.events);
 	let reorder = matches!(a, A::MoveJoker { .. } | A::MoveHand { .. } | A::SortHand(_));
 	g.flow.rearranges = if reorder {
 		g.flow.rearranges.saturating_add(1)
 	} else {
 		0
 	};
+	run(g, a);
+	Ok(())
+}
+
+/// [`step`] for `a` without its check and its count of rearranges: queues
+/// the action's events and runs them.
+pub(crate) fn run(g: &mut Game, a: Action) {
+	use Action as A;
+
+	event::begin_action(&mut g.rng, &mut g.events);
 	match a {
 		A::SelectBlind => flow::do_select_blind(&g.blind_select, &mut g.round, &mut g.events),
 		A::SkipBlind => {
@@ -77,7 +86,6 @@ pub(crate) fn step(g: &mut Game, a: Action) -> Result<(), ActionError> {
 		A::SkipPack => shop::do_skip_pack(g),
 	}
 	event::run_queue(g);
-	Ok(())
 }
 
 /// [`step`] for `Action::Play(mask)` up to queueing the play.

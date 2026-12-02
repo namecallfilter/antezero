@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_PLAY_HAND, ACT_SELECT_BLIND, BalConfig, BalEnv, HS_CTX, N_ACTIONS,
-	N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, StartPoint, deck_metrics, sel_verb_index,
+	N_SEL_VERBS, OBS_GROUPS, OBS_SIZE, SEL_F, SelSpec, StartPoint, deck_metrics, sel_verb_index,
 };
 use sim::data::{Back, BlindKind, HandType, Joker, Rank, Seal, Suit};
 use sim::hand_eval::{self, EvalFlags};
@@ -21,7 +21,7 @@ fn env_at(game: Game, cfg: BalConfig) -> BalEnv {
 	let start = StartPoint {
 		game,
 		script: String::new(),
-		id: 0,
+		id: Some(0),
 	};
 	env.set_start(Some(Arc::new(start)), false);
 	env.reset("START");
@@ -104,10 +104,10 @@ fn a_straight_flush_four_fingers_makes_across_suits_can_be_declared_and_scores()
 		);
 		assert_eq!(see(&mut env).mask[declare], 1, "{cards:?} can be declared");
 		let info = env.step_select(num::id(declare), &[0, 1, 2, 3, 4]);
-		assert_eq!(info.illegal, 0, "{cards:?} can be picked");
+		assert!(!info.illegal, "{cards:?} can be picked");
 		assert_eq!(
 			(info.hand_played, info.hs_declared),
-			(num::id(STRAIGHT_FLUSH), num::id(STRAIGHT_FLUSH)),
+			(Some(HandType::StraightFlush), Some(STRAIGHT_FLUSH)),
 			"{cards:?} is scored as declared"
 		);
 
@@ -172,7 +172,13 @@ fn the_picks_of_a_declared_straight_flush_are_the_ones_the_scorer_completes() {
 				.filter(|&card| reaches(card))
 				.map(|card| 1 << card)
 				.sum();
-			let (allowed, stop) = env.pick_rule(verb, 1, 5, 0, picked, 0);
+			let any_five = SelSpec {
+				lo: 1,
+				hi: 5,
+				eligible: 0,
+			};
+			let rule = env.pick_rule(verb, &any_five, picked, 0);
+			let (allowed, stop) = (rule.cards, rule.can_stop);
 			let what = format!("{cards:?} with {flags:?} after picking {picked:#b}");
 			assert_eq!(allowed, expected, "the next cards of {what}");
 			assert_eq!(stop, complete.contains(&picked), "stopping in {what}");
@@ -221,13 +227,13 @@ fn hiding_face_down_cards_shows_the_same_whichever_unseen_card_is_in_the_hand() 
 /// Where the observation's rows of the hand cards start, how many they are
 /// and how long each is.
 fn hand_rows() -> (usize, usize, usize) {
-	let before = OBS_GROUPS.iter().take_while(|(name, ..)| *name != "hand");
-	let start = before.map(|(_, rows, columns)| rows * columns).sum();
-	let (_, rows, columns) = OBS_GROUPS
+	let before = OBS_GROUPS.iter().take_while(|group| group.name != "hand");
+	let start = before.map(|group| group.rows * group.columns).sum();
+	let hand = OBS_GROUPS
 		.iter()
-		.find(|(name, ..)| *name == "hand")
+		.find(|group| group.name == "hand")
 		.expect("the observation has hand rows");
-	(start, *rows, *columns)
+	(start, hand.rows, hand.columns)
 }
 
 /// A round whose one joker is `joker`, face down, with hand cards that every
@@ -313,7 +319,7 @@ fn a_forced_card_past_the_observed_hand_is_part_of_every_selection() {
 		let verb = sel_verb_index(action).expect("a selection verb");
 		let pick = seen.specs[verb * 3 + 2].trailing_zeros().cast_signed();
 		let info = env.step_select(num::id(action), &[pick]);
-		assert_eq!(info.illegal, 0, "action {action} takes the forced card");
+		assert!(!info.illegal, "action {action} takes the forced card");
 		let hand = &env.game().areas.hand.cards;
 		assert_eq!(hand.len(), held - 2, "it takes two cards");
 		assert!(
@@ -346,7 +352,7 @@ fn a_card_forced_during_a_step_is_moved_into_the_observed_hand() {
 			.trailing_zeros()
 			.cast_signed();
 		let info = env.step_select(num::id(ACT_DISCARD), &[pick]);
-		assert_eq!(info.illegal, 0, "the discard takes the forced card");
+		assert!(!info.illegal, "the discard takes the forced card");
 		let hand = &env.game().areas.hand.cards;
 		let forced = hand.iter().rposition(|card| card.forced.is_locked());
 		let forced = forced.expect("Cerulean Bell forces a card after every discard");
@@ -369,7 +375,10 @@ fn a_round_that_starts_without_discards_is_not_a_dead_end() {
 	let mut env = env_at(game, BalConfig::default());
 	let info = env.step_select(num::id(ACT_SELECT_BLIND), &[]);
 	assert_eq!(env.game().round.discards_left, 0.0, "Burglar took them");
-	assert_eq!((info.illegal, info.terminated, info.dead_end), (0, 0, 0));
+	assert_eq!(
+		(info.illegal, info.terminated, info.dead_end),
+		(false, false, false)
+	);
 	assert_eq!(see(&mut env).mask[ACT_PLAY], 1, "a hand can be played");
 }
 
@@ -381,15 +390,15 @@ fn a_step_reports_debt_as_negative_dollars() {
 	game.run.dollars = -3.0;
 	let mut env = env_at(game, BalConfig::default());
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
-	assert_eq!((info.illegal, info.dollars), (0, -3));
+	assert_eq!((info.illegal, info.dollars), (false, -3));
 }
 
 /// The offset of the observation group `name`.
 fn group_offset(name: &str) -> usize {
 	OBS_GROUPS
 		.iter()
-		.take_while(|(n, ..)| *n != name)
-		.map(|(_, rows, cols)| rows * cols)
+		.take_while(|group| group.name != name)
+		.map(|group| group.rows * group.columns)
 		.sum()
 }
 
@@ -483,17 +492,15 @@ fn a_round_start_reports_the_deck_and_pays_nothing_for_the_start_deck() {
 	let (now, low) = env.deck_entropy();
 	assert!(now < 52f64.log2() && now == low, "{now} {low}");
 	let info = env.step_select(num::id(ACT_SELECT_BLIND), &[]);
-	assert_eq!(
-		(info.round_start, info.deck_drop, info.reward),
-		(1, 0.0, 0.0)
-	);
+	assert_eq!((info.deck_drop, info.reward), (0.0, 0.0));
 	let m = deck_metrics(env.game());
-	assert_eq!(info.deck_metrics[2], num::feat(m.idol_entropy));
-	assert_eq!(info.deck_metrics[3], num::feat(m.unreachable));
-	assert_eq!(info.deck_metrics[4], 52.0);
+	let at_start = info.deck_metrics.expect("the blind's round starts");
+	assert_eq!(at_start.idol_entropy, m.idol_entropy);
+	assert_eq!(at_start.unreachable, m.unreachable);
+	assert_eq!(at_start.cards, 52);
 	let info = env.step_select(num::id(ACT_DISCARD), &[0]);
-	assert_eq!(
-		info.round_start, 0,
+	assert!(
+		info.deck_metrics.is_none(),
 		"only the round's first step is its start"
 	);
 }

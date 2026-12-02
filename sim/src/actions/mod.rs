@@ -9,4 +9,4 @@ pub use check::forced_mask;
 pub(crate) use check::{check, legal_actions};
 pub(crate) use parse::Operands;
 pub use parse::{Action, ActionError, ParseError};
-pub(crate) use step::{preview_hand, preview_play, step};
+pub(crate) use step::{preview_hand, preview_play, run, step};

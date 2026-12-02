@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
-	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, ScriptError, load_starts,
-	sel_verb_index,
+	BalConfig, BalEnv, HS_CTX, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, ScriptError, SelSpec,
+	load_starts, sel_verb_index,
 };
 use sim::data::Back;
 use sim::game::HandSort;
@@ -26,12 +26,15 @@ fn recording_env() -> BalEnv {
 /// Cards for the selection verb `verb`, chosen at random among those the
 /// environment allows next, until it allows stopping.
 fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i32> {
-	let (lo, hi) = (specs[verb * 3], specs[verb * 3 + 1]);
-	let eligible = u32::from_ne_bytes(specs[verb * 3 + 2].to_ne_bytes());
 	let mut picked = Vec::new();
-	if hi < 0 {
+	let Ok(hi) = usize::try_from(specs[verb * 3 + 1]) else {
 		return picked;
-	}
+	};
+	let spec = SelSpec {
+		lo: usize::try_from(specs[verb * 3]).expect("the fewest cards to pick is not negative"),
+		hi,
+		eligible: specs[verb * 3 + 2].cast_unsigned(),
+	};
 	let mut chosen = 0u32;
 	if sel_verb_index(ACT_REORDER_JOKERS) != Some(verb) {
 		for (i, card) in env.game().areas.hand.cards.iter().enumerate() {
@@ -39,11 +42,11 @@ fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i3
 		}
 	}
 	loop {
-		let (cards, stop) = env.pick_rule(verb, lo, hi, eligible, chosen, num::id(picked.len()));
-		if cards == 0 || (stop && rng.chance(0.5)) {
+		let rule = env.pick_rule(verb, &spec, chosen, picked.len());
+		if rule.cards == 0 || (rule.can_stop && rng.chance(0.5)) {
 			return picked;
 		}
-		let choices: Vec<i32> = (0..32).filter(|i| cards >> i & 1 != 0).collect();
+		let choices: Vec<i32> = (0..32).filter(|i| rule.cards >> i & 1 != 0).collect();
 		let card = choices[rng.below(choices.len())];
 		chosen |= 1 << card;
 		picked.push(card);
@@ -99,7 +102,7 @@ fn play(env: &mut BalEnv, rng: &mut Xorshift, turns: usize) -> Vec<(usize, Game)
 		};
 		let info = env.step_select(num::id(action), &cards);
 		live.push((env.script().lines().count() - 1, env.game().clone()));
-		if info.terminated != 0 || info.truncated != 0 {
+		if info.terminated || info.truncated {
 			break;
 		}
 	}

@@ -9,11 +9,11 @@ use std::error::Error;
 use std::fmt;
 use std::str::SplitWhitespace;
 
-use crate::actions::Action;
+use crate::actions::{self, Action};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
 use crate::data::Back;
-use crate::game::{Game, State};
-use crate::{MAX_SEED_LEN, Stake, consumables, event, shop};
+use crate::game::{Areas, Game, State};
+use crate::{MAX_SEED_LEN, Stake, consumables};
 
 /// A mid-run state that episodes can start from, see [`load_starts`].
 #[derive(Clone, Debug)]
@@ -23,8 +23,8 @@ pub struct StartPoint {
 	/// The script that leads here: the header and the action lines. The
 	/// recording of an episode that starts here begins with it.
 	pub script: String,
-	/// The caller's number for the point (`-1` until it gives one).
-	pub id: i32,
+	/// The caller's number for the point, if it gave one.
+	pub id: Option<i32>,
 }
 
 /// Why a script does not replay.
@@ -278,7 +278,7 @@ impl<'a> Step<'a> {
 	/// not allow it.
 	pub(super) fn apply(self, g: &mut Game) -> bool {
 		match self {
-			Step::Act(act) => g.step(without_ignored_targets(g, act)).is_ok(),
+			Step::Act(act) => g.step(without_ignored_targets(&g.areas, act)).is_ok(),
 			Step::Endless => {
 				let on_win_screen =
 					g.run_won() && g.flow.state == State::RoundEval && !g.setup.endless;
@@ -292,9 +292,7 @@ impl<'a> Step<'a> {
 			Step::ForcedSkip => {
 				let refused = skip_refused(g);
 				if refused {
-					event::begin_action(&mut g.rng, &mut g.events);
-					shop::do_skip_pack(g);
-					event::run_queue(g);
+					actions::run(g, Action::SkipPack);
 				}
 				refused
 			}
@@ -318,9 +316,8 @@ fn takes_targets(card: &AnyCard) -> bool {
 /// ignores them if the card takes no targets, where `Game::step` refuses
 /// them, so the positions listed for such a card are dropped if they are
 /// cards of the hand.
-fn without_ignored_targets(g: &Game, act: Action) -> Action {
+fn without_ignored_targets(areas: &Areas, act: Action) -> Action {
 	use Action as A;
-	let areas = &g.areas;
 	let ignored = |takes_targets: Option<bool>, listed: CardMask| {
 		takes_targets == Some(false) && listed.fits(areas.hand.cards.len())
 	};
@@ -390,7 +387,7 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 			let point = StartPoint {
 				game: game.clone(),
 				script: text.clone(),
-				id: -1,
+				id: None,
 			};
 			points.push((i, point));
 		}
@@ -463,12 +460,12 @@ mod tests {
 		let start = StartPoint {
 			game: stuck.clone(),
 			script: String::new(),
-			id: 0,
+			id: Some(0),
 		};
 		env.set_start(Some(Arc::new(start)), false);
 		env.reset("START");
 		let info = env.step_select(num::id(ACT_SKIP_PACK), &[]);
-		assert_eq!((info.illegal, info.softlocks_avoided), (0, 1));
+		assert_eq!((info.illegal, info.softlocks_avoided), (false, 1));
 		assert_eq!(env.script(), "dbg_skip_pack\n");
 
 		let mut replayed = stuck.clone();

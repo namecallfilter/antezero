@@ -175,13 +175,37 @@ impl<'a> Buffers<'a> {
 	}
 }
 
+/// The played hand's position in `balatro_hands()`, or -1.
+fn hand_played_id(s: &BalStepInfo) -> i32 {
+	s.hand_played.map_or(-1, |h| num::id(h.index()))
+}
+
+/// The declared hand, or -1.
+fn hs_declared_id(s: &BalStepInfo) -> i32 {
+	s.hs_declared.map_or(-1, num::id)
+}
+
+/// The deck's rank, suit and card entropy, its unreachable cards and its
+/// size at a round start; all 0 on any other step.
+fn deck_metrics_row(s: &BalStepInfo) -> [f32; 5] {
+	s.deck_metrics.map_or([0.0; 5], |m| {
+		[
+			num::feat(m.rank_entropy),
+			num::feat(m.suit_entropy),
+			num::feat(m.idol_entropy),
+			num::feat(m.unreachable),
+			num::feat(num::float(m.cards)),
+		]
+	})
+}
+
 fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'py, PyDict>> {
 	let d = PyDict::new(py);
 	d.set_item("reward", s.reward)?;
-	d.set_item("terminated", s.terminated != 0)?;
-	d.set_item("truncated", s.truncated != 0)?;
-	d.set_item("won", s.won != 0)?;
-	d.set_item("illegal", s.illegal != 0)?;
+	d.set_item("terminated", s.terminated)?;
+	d.set_item("truncated", s.truncated)?;
+	d.set_item("won", s.won)?;
+	d.set_item("illegal", s.illegal)?;
 	d.set_item("ante", s.ante)?;
 	d.set_item("round", s.round)?;
 	d.set_item("dollars", s.dollars)?;
@@ -190,18 +214,18 @@ fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'p
 	d.set_item("earned", s.earned)?;
 	d.set_item("blinds", s.blinds)?;
 	d.set_item("softlocks_avoided", s.softlocks_avoided)?;
-	d.set_item("dead_end", s.dead_end != 0)?;
-	d.set_item("hand_played", s.hand_played)?;
+	d.set_item("dead_end", s.dead_end)?;
+	d.set_item("hand_played", hand_played_id(s))?;
 	d.set_item("blue_seals", s.blue_seals)?;
 	d.set_item("played_cards", s.played_cards)?;
 	d.set_item("played_scoring", s.played_scoring)?;
 	d.set_item("blue_held", s.blue_held)?;
 	d.set_item("blue_played", s.blue_played)?;
-	d.set_item("hs_declared", s.hs_declared)?;
+	d.set_item("hs_declared", hs_declared_id(s))?;
 	d.set_item("hand_score", s.hand_score)?;
 	d.set_item("deck_drop", s.deck_drop)?;
-	d.set_item("round_start", s.round_start != 0)?;
-	d.set_item("deck_metrics", s.deck_metrics.to_vec())?;
+	d.set_item("round_start", s.deck_metrics.is_some())?;
+	d.set_item("deck_metrics", deck_metrics_row(s))?;
 	Ok(d)
 }
 
@@ -302,7 +326,7 @@ impl PyStartPool {
 		let first = self.pts.len();
 		self.pts
 			.extend(points.into_iter().zip(first..).map(|(mut point, id)| {
-				point.id = num::id(id);
+				point.id = Some(num::id(id));
 				Arc::new(point)
 			}));
 		Ok((first..self.pts.len()).map(num::id).collect())
@@ -579,7 +603,7 @@ impl PyBalatroEnv {
 	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
 		self.env
 			.set_reward_best_score(on)
-			.map_err(PyValueError::new_err)
+			.map_err(|e| PyValueError::new_err(e.to_string()))
 	}
 
 	/// Makes later resets start from point `id` of `pool`, which keeps its
@@ -599,7 +623,7 @@ impl PyBalatroEnv {
 
 	/// The id of the start point the game started from, `-1` for a new run.
 	fn episode_start(&self) -> i32 {
-		self.env.episode_start()
+		self.env.episode_start().unwrap_or(-1)
 	}
 
 	/// The `.bal` script of the game so far (`StartPool.add` replays it), or
@@ -618,7 +642,7 @@ impl PyBalatroEnv {
 	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
 		self.env
 			.set_reward_deckfix(per_bit)
-			.map_err(PyValueError::new_err)
+			.map_err(|e| PyValueError::new_err(e.to_string()))
 	}
 
 	/// The deck's card entropy (bits) now, and its lowest at a round start
@@ -802,7 +826,7 @@ impl PyBalatroVecEnv {
 					.map(|((((env, &action), picks), &seed), row)| {
 						let k = picks.iter().take_while(|&&c| c >= 0).count();
 						let info = env.step_select(action, &picks[..k]);
-						if info.terminated != 0 || info.truncated != 0 {
+						if info.terminated || info.truncated {
 							env.reset_index(seed);
 						}
 						row.write(env);
@@ -831,7 +855,7 @@ impl PyBalatroVecEnv {
 	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
 		for env in &mut self.envs {
 			env.set_reward_best_score(on)
-				.map_err(PyValueError::new_err)?;
+				.map_err(|e| PyValueError::new_err(e.to_string()))?;
 		}
 		Ok(())
 	}
@@ -841,7 +865,7 @@ impl PyBalatroVecEnv {
 	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
 		for env in &mut self.envs {
 			env.set_reward_deckfix(per_bit)
-				.map_err(PyValueError::new_err)?;
+				.map_err(|e| PyValueError::new_err(e.to_string()))?;
 		}
 		Ok(())
 	}
@@ -864,7 +888,7 @@ impl PyBalatroVecEnv {
 	fn episode_start(&self, i: usize) -> PyResult<i32> {
 		self.envs
 			.get(i)
-			.map(BalEnv::episode_start)
+			.map(|env| env.episode_start().unwrap_or(-1))
 			.ok_or_else(|| PyValueError::new_err("index out of range"))
 	}
 }
@@ -878,10 +902,10 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	let bool_col = |f: fn(&BalStepInfo) -> bool| PyArray1::from_iter(py, infos.iter().map(f));
 
 	d.set_item("reward", f32_col(|s| s.reward))?;
-	d.set_item("terminated", bool_col(|s| s.terminated != 0))?;
-	d.set_item("truncated", bool_col(|s| s.truncated != 0))?;
-	d.set_item("won", u8_col(|s| s.won))?;
-	d.set_item("illegal", u8_col(|s| s.illegal))?;
+	d.set_item("terminated", bool_col(|s| s.terminated))?;
+	d.set_item("truncated", bool_col(|s| s.truncated))?;
+	d.set_item("won", u8_col(|s| u8::from(s.won)))?;
+	d.set_item("illegal", u8_col(|s| u8::from(s.illegal)))?;
 	d.set_item("ante", i32_col(|s| s.ante))?;
 	d.set_item("round", i32_col(|s| s.round))?;
 	d.set_item("dollars", i32_col(|s| s.dollars))?;
@@ -890,18 +914,21 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	d.set_item("earned", f32_col(|s| s.earned))?;
 	d.set_item("blinds", i32_col(|s| s.blinds))?;
 	d.set_item("softlocks_avoided", i32_col(|s| s.softlocks_avoided))?;
-	d.set_item("dead_end", i32_col(|s| s.dead_end))?;
-	d.set_item("hand_played", i32_col(|s| s.hand_played))?;
+	d.set_item("dead_end", i32_col(|s| i32::from(s.dead_end)))?;
+	d.set_item("hand_played", i32_col(hand_played_id))?;
 	d.set_item("blue_seals", i32_col(|s| s.blue_seals))?;
 	d.set_item("played_cards", i32_col(|s| s.played_cards))?;
 	d.set_item("played_scoring", i32_col(|s| s.played_scoring))?;
 	d.set_item("blue_held", i32_col(|s| s.blue_held))?;
 	d.set_item("blue_played", i32_col(|s| s.blue_played))?;
-	d.set_item("hs_declared", i32_col(|s| s.hs_declared))?;
+	d.set_item("hs_declared", i32_col(hs_declared_id))?;
 	d.set_item("hand_score", f64_col(|s| s.hand_score))?;
 	d.set_item("deck_drop", f32_col(|s| s.deck_drop))?;
-	d.set_item("round_start", u8_col(|s| s.round_start))?;
-	let metrics: Vec<f32> = infos.iter().flat_map(|s| s.deck_metrics).collect();
+	d.set_item(
+		"round_start",
+		u8_col(|s| u8::from(s.deck_metrics.is_some())),
+	)?;
+	let metrics: Vec<f32> = infos.iter().flat_map(deck_metrics_row).collect();
 	d.set_item(
 		"deck_metrics",
 		PyArray1::from_vec(py, metrics).reshape([infos.len(), 5])?,
@@ -933,9 +960,9 @@ pub fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray2<i32>>
 pub fn balatro_obs_layout() -> (Vec<(&'static str, usize, usize, usize)>, usize) {
 	let mut groups = Vec::with_capacity(OBS_GROUPS.len());
 	let mut off = 0usize;
-	for &(name, r, c) in &OBS_GROUPS {
-		groups.push((name, off, r, c));
-		off += r * c;
+	for group in OBS_GROUPS {
+		groups.push((group.name, off, group.rows, group.columns));
+		off += group.rows * group.columns;
 	}
 	(groups, off)
 }
