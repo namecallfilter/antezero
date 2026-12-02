@@ -191,7 +191,7 @@ fn areas(g: &Game, out: &mut Vec<(&str, Value)>) {
 		),
 		("joker_buffer", json::number(a.joker_buffer)),
 		("consumeable_buffer", json::number(a.consumable_buffer)),
-		("sort_id", json::number(f64::from(a.next_sort_id))),
+		("sort_id", json::number(f64::from(a.last_id))),
 	]);
 }
 

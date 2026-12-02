@@ -15,7 +15,7 @@ use super::preview::{
 use super::{ItemZone, Zone};
 use crate::card::{AnyCard, Card, Kind};
 use crate::data::{BlindKind, HandType, Joker, Spectral};
-use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game, Phase, Scratch};
+use crate::game::{Areas, Game, Phase, Scratch};
 use crate::joker::LifecycleCtx;
 use crate::shop::VoucherSource;
 use crate::{flow, joker, num, rng, shop};
@@ -26,18 +26,6 @@ pub const PREVIEW_CACHE: usize = 4;
 /// Hands (of `PREVIEW_HANDS`) an item is previewed on (the first ones; the
 /// next blind is previewed on as many).
 pub const PREVIEW_ITEM_HANDS: usize = 1;
-
-fn next_blind(blind_select: &BlindSelect) -> BlindKind {
-	BlindSlot::ALL
-		.into_iter()
-		.find(|&slot| {
-			!matches!(
-				blind_select.states[slot],
-				BlindStatus::Defeated | BlindStatus::Skipped
-			)
-		})
-		.map_or(blind_select.boss, |slot| blind_select.kind(slot))
-}
 
 /// An item's build preview: the build with the item acquired (a joker:
 /// sold) against the boss, on the same hands as without it.
@@ -131,7 +119,7 @@ pub fn build_preview<'cache>(
 	let seeds: [u64; PREVIEW_HANDS] =
 		array::from_fn(|k| rng::splitmix64(base ^ (num::index64(k) + 1)));
 	let boss = g.blind_select.boss;
-	let next = next_blind(&g.blind_select);
+	let next = g.blind_select.kind(g.blind_select.next_slot());
 	let (cap_boss, samples) = capacity_samples(g, boss, &seeds);
 	let cap_next = if next == boss {
 		cap_boss

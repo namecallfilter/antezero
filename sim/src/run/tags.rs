@@ -5,8 +5,9 @@ use crate::card::{Card, CardLike, Kind};
 use crate::data::{Booster, Edition, HandType, Joker, RARITY_POOL_3, Rarity, TagKind};
 use crate::event::{EditionTiming, Event, EventQueue};
 use crate::flow::Pricing;
-use crate::game::{Area, Areas, Game, HandLevels, PerBlind};
+use crate::game::{Area, Areas, BlindSlot, Game, HandLevels, PerBlind};
 use crate::pools::{NewCard, OwnedArea, RarityRoll, VoucherRoll};
+use crate::rng::PseudoRandom;
 use crate::round::Round;
 use crate::shop::Shop;
 use crate::{flow, pools, shop};
@@ -52,6 +53,43 @@ impl Clone for Tags {
 		held.clone_from(&source.held);
 		*next_id = source.next_id;
 		orbital_choices.clone_from(&source.orbital_choices);
+	}
+}
+
+impl Tags {
+	/// The Orbital Tag hand rolled for the blind at `slot` of `ante`, if any.
+	#[must_use]
+	pub fn orbital(&self, ante: i32, slot: BlindSlot) -> Option<HandType> {
+		self.orbital_choices
+			.iter()
+			.find(|o| o.ante == ante)
+			.and_then(|o| o.hands[slot])
+	}
+
+	/// Rolls the Orbital Tag hand for the blind at `slot` of `ante` unless it
+	/// has one.
+	pub(crate) fn ensure_orbital(
+		&mut self, ante: i32, slot: BlindSlot, hands: &HandLevels, rng: &mut PseudoRandom,
+	) {
+		let choice = &mut self.orbital_slot_mut(ante)[slot];
+		if choice.is_none() {
+			*choice = Some(hands.random_visible(rng, "orbital", None));
+		}
+	}
+
+	fn orbital_slot_mut(&mut self, ante: i32) -> &mut PerBlind<Option<HandType>> {
+		let choices = &mut self.orbital_choices;
+		let i = choices
+			.iter()
+			.position(|o| o.ante == ante)
+			.unwrap_or_else(|| {
+				choices.push(OrbitalChoices {
+					ante,
+					hands: PerBlind::default(),
+				});
+				choices.len() - 1
+			});
+		&mut choices[i].hands
 	}
 }
 

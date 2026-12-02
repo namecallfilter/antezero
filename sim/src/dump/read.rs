@@ -23,7 +23,7 @@ use crate::game::{
 use crate::rng::PseudoRandom;
 use crate::run::{History, Run};
 use crate::shop::BOOSTER_SLOTS;
-use crate::{MAX_SEED_LEN, canon, flow, num};
+use crate::{MAX_SEED_LEN, canon, num};
 
 /// The game in the state dump `j`.
 ///
@@ -48,7 +48,7 @@ pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 		state_complete: true,
 		..Flow::default()
 	};
-	flow::sync_phase(&mut flow);
+	flow.sync_phase();
 	let run = read_run(j, state)?;
 	let blind_select = read_blind_select(j)?;
 	let mut shop = read_shop(j)?;
@@ -541,7 +541,7 @@ fn read_areas(j: &Value) -> Result<Areas, DumpError> {
 		},
 		joker_buffer: number(j, "joker_buffer")?,
 		consumable_buffer: number(j, "consumeable_buffer")?,
-		next_sort_id: int(j, "sort_id")?,
+		last_id: int(j, "sort_id")?,
 		..Areas::default()
 	})
 }

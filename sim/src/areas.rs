@@ -97,6 +97,24 @@ pub struct Hand {
 	pub order: HandSort,
 }
 
+/// Where a card whose key is `last` goes among `held` if `held` is in sort
+/// order (after the cards whose key is at least `last`), else `None`.
+fn insertion_point(held: &[PlayingCard], last: f64, order: HandSort) -> Option<usize> {
+	let mut at = None;
+	let mut prev: Option<f64> = None;
+	for (i, c) in held.iter().enumerate() {
+		let key = c.nominal(order);
+		if prev.is_some_and(|p| p.total_cmp(&key).is_lt()) {
+			return None;
+		}
+		if at.is_none() && key.total_cmp(&last).is_lt() {
+			at = Some(i);
+		}
+		prev = Some(key);
+	}
+	Some(at.unwrap_or(held.len()))
+}
+
 impl Clone for Hand {
 	fn clone(&self) -> Hand {
 		Hand {
@@ -123,21 +141,17 @@ impl Hand {
 
 	/// `G.hand:sort()`.
 	pub(crate) fn sort(&mut self) {
-		if self.cards.len() < 2 {
-			return;
-		}
 		let order = self.order;
-		let keys: Vec<f64> = self.cards.iter().map(|c| c.nominal(order)).collect();
+		let Some((last, held)) = self.cards.split_last() else {
+			return;
+		};
 		// A card drawn into a sorted hand only needs inserting; anything else
 		// (a new sort order, a card that changed rank or suit) is sorted in full.
-		if let Some((&last, held)) = keys.split_last()
-			&& held.is_sorted_by(|a, b| a.total_cmp(b).is_ge())
-		{
-			let at = held.partition_point(|k| k.total_cmp(&last).is_ge());
-			self.cards[at..].rotate_right(1);
-		} else {
-			self.cards
-				.sort_by(|a, b| b.nominal(order).total_cmp(&a.nominal(order)));
+		match insertion_point(held, last.nominal(order), order) {
+			Some(at) => self.cards[at..].rotate_right(1),
+			None => self
+				.cards
+				.sort_by(|a, b| b.nominal(order).total_cmp(&a.nominal(order))),
 		}
 	}
 
@@ -311,7 +325,8 @@ pub struct Areas {
 	/// Cards outside any area (used consumables, opened boosters) until
 	/// their dissolve animation removes them.
 	pub(crate) consumed: Vec<Card>,
-	pub next_sort_id: u32,
+	/// `G.sort_id`: the last `sort_id` given to a card.
+	pub last_id: u32,
 }
 
 impl Default for Areas {
@@ -338,7 +353,7 @@ impl Default for Areas {
 			joker_buffer: 0.0,
 			consumable_buffer: 0.0,
 			consumed: Vec::new(),
-			next_sort_id: 0,
+			last_id: 0,
 		}
 	}
 }
@@ -377,7 +392,7 @@ impl Clone for Areas {
 			joker_buffer,
 			consumable_buffer,
 			consumed,
-			next_sort_id,
+			last_id,
 		} = self;
 		deck.clone_from(&source.deck);
 		hand.clone_from(&source.hand);
@@ -393,7 +408,7 @@ impl Clone for Areas {
 		*joker_buffer = source.joker_buffer;
 		*consumable_buffer = source.consumable_buffer;
 		consumed.clone_from(&source.consumed);
-		*next_sort_id = source.next_sort_id;
+		*last_id = source.last_id;
 	}
 }
 
@@ -477,8 +492,8 @@ impl Areas {
 	/// The next card's `sort_id`.
 	#[inline]
 	pub(crate) fn next_id(&mut self) -> u32 {
-		self.next_sort_id += 1;
-		self.next_sort_id
+		self.last_id += 1;
+		self.last_id
 	}
 
 	/// Whether the joker area has a free slot.
@@ -548,6 +563,7 @@ impl Areas {
 		self.has_joker(Joker::Smeared)
 	}
 
+	/// The jokers that change how hands are evaluated.
 	#[must_use]
 	pub fn eval_flags(&self) -> EvalFlags {
 		EvalFlags {
@@ -574,6 +590,7 @@ impl Areas {
 			.chain(self.discard.iter_mut())
 	}
 
+	/// `#G.playing_cards`.
 	#[must_use]
 	pub fn playing_card_count(&self) -> usize {
 		self.deck.len() + self.hand.cards.len() + self.play.len() + self.discard.len()
@@ -615,7 +632,7 @@ pub(crate) fn redeal_unseen<K: Ord>(
 		.map_or((false, false), |c| (c.core.face_down, c.wheel_flipped));
 	// The pool, in the deck's buffer: the face-down hand cards in hand order,
 	// the unseen discards in pile order, then the deck.
-	let unseen: Vec<PlayingCard> = areas
+	let unseen = areas
 		.hand
 		.cards
 		.iter()
@@ -625,8 +642,7 @@ pub(crate) fn redeal_unseen<K: Ord>(
 			let mut c = *c;
 			(c.core.face_down, c.wheel_flipped) = deck_flags;
 			c
-		})
-		.collect();
+		});
 	areas.deck.extend(unseen);
 	areas.deck.rotate_right(n);
 	areas.deck.sort_by_key(key);

@@ -428,7 +428,7 @@ pub(super) fn capacity_samples(
 	let mut scratch = Scratch::default();
 	for &s in seeds {
 		let copy = if let Some(mut v) = spare.take() {
-			v.copy_from(g, &g.rng);
+			v.clone_from(g);
 			v
 		} else {
 			g.clone()

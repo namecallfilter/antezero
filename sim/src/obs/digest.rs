@@ -15,7 +15,7 @@ use crate::num;
 /// Which blinds of the ante are done (defeated or skipped). Unlike the raw
 /// states, this does not change between a shop and the next blind select.
 pub(super) fn blinds_done(states: PerBlind<BlindStatus>) -> [bool; BlindSlot::ALL.len()] {
-	BlindSlot::ALL.map(|slot| matches!(states[slot], BlindStatus::Defeated | BlindStatus::Skipped))
+	BlindSlot::ALL.map(|slot| states[slot].is_done())
 }
 
 /// [`crate::card::canon_key`]'s values for a card that is not a playing card: its

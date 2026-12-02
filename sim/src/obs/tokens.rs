@@ -391,7 +391,7 @@ pub(super) fn blind_tokens(toks: &mut TokenWriter, g: &Game) {
 			BlindSlot::Small | BlindSlot::Big
 				if g.blind_select.skip_tags.of(slot) == Some(TagKind::Orbital) =>
 			{
-				flow::orbital_for(g.run.ante, &g.tags, slot)
+				g.tags.orbital(g.run.ante, slot)
 			}
 			BlindSlot::Boss if kind == BlindKind::Ox => Some(g.round.most_played_hand),
 			BlindSlot::Boss

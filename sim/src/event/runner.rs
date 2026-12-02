@@ -398,7 +398,7 @@ pub(crate) fn run_queue(g: &mut Game) {
 	// The game-over screen pauses the game, and events queued before a pause
 	// never run (a lost round's rent, say): the simulator stops there too.
 	run_frames(g, |flow| flow.state == State::GameOver);
-	flow::sync_phase(&mut g.flow);
+	g.flow.sync_phase();
 }
 
 fn run_event(g: &mut Game, e: Event) -> Status {

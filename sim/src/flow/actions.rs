@@ -2,15 +2,14 @@
 //! `reroll_boss`, `new_round`, `play`, `discard`).
 
 use super::lifecycle::shatter_or_dissolve;
-use crate::areas::Pile;
+use crate::areas::{self, Pile};
 use crate::card::{CardMask, Forced, Kind, PlayingCard};
-use crate::data::{BlindKind, HandType, Joker, Seal, TagKind};
+use crate::data::{BlindKind, Joker, Seal, TagKind};
 use crate::event::{Draw, Event, EventQueue, Trigger};
 use crate::game::{
 	Areas, Blind, BlindSelect, BlindSlot, BlindStatus, CardSet, Flow, Game, HandLevels, State,
 };
 use crate::joker::{Discarded, LifecycleCtx};
-use crate::rng::Key;
 use crate::round::Round;
 use crate::run::{Run, Tags};
 use crate::shop::{BOOSTER_SLOTS, PackSlot};
@@ -58,13 +57,6 @@ pub(crate) enum FlowEvent {
 	RerollBossRun,
 }
 
-pub(crate) fn orbital_for(ante: i32, tags: &Tags, slot: BlindSlot) -> Option<HandType> {
-	tags.orbital_choices
-		.iter()
-		.find(|o| o.ante == ante)
-		.and_then(|o| o.hands[slot])
-}
-
 /// `G.FUNCS.select_blind` for the blind on deck.
 ///
 /// # Panics
@@ -102,7 +94,7 @@ pub(crate) fn do_skip_blind(
 	run.skips += 1.0;
 	run.blinds_cleared += 1;
 	let orbital = if kind == TagKind::Orbital {
-		orbital_for(run.ante, tags, slot)
+		tags.orbital(run.ante, slot)
 	} else {
 		None
 	};
@@ -153,7 +145,7 @@ pub(super) fn new_round(g: &mut Game) {
 	let blind = g
 		.blind_select
 		.selected
-		.expect("new_round without a selected blind");
+		.expect("`FlowEvent::SelectBlind` sets the selected blind before `NewRoundBody` runs");
 	g.blind_select.states[BlindSlot::of(blind)] = BlindStatus::Current;
 	round::set_blind(g, Some(blind));
 	let boss = blind.is_boss();
@@ -203,19 +195,19 @@ pub(crate) fn do_play(
 }
 
 pub(super) fn hook_discard(g: &mut Game) {
-	// pseudorandom_element picks from the remaining cards sorted by sort_id.
-	let mut cards: Vec<usize> = (0..g.areas.hand.cards.len()).collect();
-	cards.sort_by_key(|&i| g.areas.hand.cards[i].core.id);
-	let mut chosen = [0; 2];
-	let n = cards.len().min(chosen.len());
-	for slot in &mut chosen[..n] {
-		let k = Key::new_with("hook");
-		let pick = g.rng.element(&k, cards.len());
-		*slot = cards.remove(pick);
-	}
-	if n > 0 {
-		do_discard(g, &mut chosen[..n], /* hook= */ true);
-	}
+	let cards = &g.areas.hand.cards;
+	let Some(first) = areas::pick_card(&mut g.rng, "hook", cards, |_, _| true) else {
+		return;
+	};
+	let mut chosen = [first, 0];
+	let n = match areas::pick_card(&mut g.rng, "hook", cards, |i, _| i != first) {
+		Some(second) => {
+			chosen[1] = second;
+			2
+		}
+		None => 1,
+	};
+	do_discard(g, &mut chosen[..n], /* hook= */ true);
 }
 
 /// `G.discard.config.card_limit`.

@@ -43,6 +43,12 @@ impl BlindStatus {
 			BlindStatus::Skipped => "Skipped",
 		}
 	}
+
+	/// Whether the blind is behind the player: defeated or skipped.
+	#[must_use]
+	pub fn is_done(self) -> bool {
+		matches!(self, BlindStatus::Defeated | BlindStatus::Skipped)
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -263,6 +269,16 @@ impl BlindSelect {
 	#[must_use]
 	pub fn on_deck_kind(&self) -> Option<BlindKind> {
 		self.on_deck.map(|slot| self.kind(slot))
+	}
+
+	/// The ante's next blind: the small or the big blind if not done, else
+	/// the boss.
+	#[must_use]
+	pub fn next_slot(&self) -> BlindSlot {
+		[BlindSlot::Small, BlindSlot::Big]
+			.into_iter()
+			.find(|&slot| !self.states[slot].is_done())
+			.unwrap_or(BlindSlot::Boss)
 	}
 }
 

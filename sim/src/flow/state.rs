@@ -1,21 +1,191 @@
-//! Per-state update handlers (`Game:update_*`), phase synchronization, and
-//! [`FlowEvent`] execution.
+//! Where the run is ([`Flow`]: the decision point and `G.STATE`), the
+//! per-state update handlers (`Game:update_*`), and [`FlowEvent`] execution.
 
 use super::actions::{FlowEvent, hook_discard, new_round};
 use super::cards::{draw_from_deck_to_hand, shuffle_area};
 use crate::areas::Pile;
 use crate::card::PlayingCard;
-use crate::data::{BlindKind, HandType};
+use crate::data::BlindKind;
 use crate::event::{Blocks, Draw, Event, EventQueue, Trigger};
-use crate::game::{
-	Areas, BlindSelect, BlindSlot, BlindStatus, Flow, Game, HandLevels, PerBlind, Phase, State,
-};
+use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game};
 use crate::joker::LifecycleCtx;
-use crate::rng::{Key, PseudoRandom};
+use crate::rng::Key;
 use crate::round::Round;
-use crate::run::{OrbitalChoices, Run, Tags};
+use crate::run::{Run, Tags};
 use crate::shop::Shop;
 use crate::{joker, pools, round, run};
+
+/// Decision points exposed to the agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Phase {
+	BlindSelect,
+	Round,
+	Shop,
+	Pack,
+	RoundEval,
+	GameOver,
+}
+
+impl Phase {
+	/// Every phase, in the order above.
+	pub const ALL: [Phase; 6] = [
+		Phase::BlindSelect,
+		Phase::Round,
+		Phase::Shop,
+		Phase::Pack,
+		Phase::RoundEval,
+		Phase::GameOver,
+	];
+
+	/// The phase's name, as the Python bindings show it.
+	#[must_use]
+	pub fn name(self) -> &'static str {
+		match self {
+			Phase::BlindSelect => "blind_select",
+			Phase::Round => "round",
+			Phase::Shop => "shop",
+			Phase::Pack => "pack",
+			Phase::RoundEval => "round_eval",
+			Phase::GameOver => "game_over",
+		}
+	}
+}
+
+/// `G.STATE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum State {
+	SelectingHand,
+	HandPlayed,
+	DrawToHand,
+	GameOver,
+	Shop,
+	PlayTarot,
+	BlindSelect,
+	RoundEval,
+	TarotPack,
+	PlanetPack,
+	SpectralPack,
+	StandardPack,
+	BuffoonPack,
+	NewRound,
+}
+
+impl State {
+	/// Every state, in the order above.
+	pub const ALL: [State; 14] = [
+		State::SelectingHand,
+		State::HandPlayed,
+		State::DrawToHand,
+		State::GameOver,
+		State::Shop,
+		State::PlayTarot,
+		State::BlindSelect,
+		State::RoundEval,
+		State::TarotPack,
+		State::PlanetPack,
+		State::SpectralPack,
+		State::StandardPack,
+		State::BuffoonPack,
+		State::NewRound,
+	];
+
+	/// Whether a booster pack is open (one of the `*_PACK` states).
+	#[must_use]
+	pub fn is_pack(self) -> bool {
+		matches!(
+			self,
+			State::TarotPack
+				| State::PlanetPack
+				| State::SpectralPack
+				| State::StandardPack
+				| State::BuffoonPack
+		)
+	}
+
+	/// The state's key in `G.STATES`, as dumps and the bindings spell it.
+	#[must_use]
+	pub fn name(self) -> &'static str {
+		match self {
+			State::SelectingHand => "SELECTING_HAND",
+			State::HandPlayed => "HAND_PLAYED",
+			State::DrawToHand => "DRAW_TO_HAND",
+			State::GameOver => "GAME_OVER",
+			State::Shop => "SHOP",
+			State::PlayTarot => "PLAY_TAROT",
+			State::BlindSelect => "BLIND_SELECT",
+			State::RoundEval => "ROUND_EVAL",
+			State::TarotPack => "TAROT_PACK",
+			State::PlanetPack => "PLANET_PACK",
+			State::SpectralPack => "SPECTRAL_PACK",
+			State::StandardPack => "STANDARD_PACK",
+			State::BuffoonPack => "BUFFOON_PACK",
+			State::NewRound => "NEW_ROUND",
+		}
+	}
+}
+
+/// Where the run is: the decision point, `G.STATE`, and flags that last for
+/// one action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flow {
+	pub phase: Phase,
+	pub state: State,
+	/// `G.STATE_COMPLETE`.
+	pub state_complete: bool,
+	/// Set by `evaluate_play` (used by `preview_play` to stop early).
+	pub(crate) scored: bool,
+	/// The hand-name text was cleared since the cards were selected (The
+	/// Hook's discard), so scoring re-announces the hand.
+	pub(crate) hand_text_cleared: bool,
+	pub(crate) end_round_pending: bool,
+	/// Free reorders (hand moves / sorts, joker moves) since the last other
+	/// action (observation only): [`crate::obs`] stops offering them at a
+	/// cap, else a policy can stall a game forever.
+	pub rearranges: u8,
+}
+
+impl Default for Flow {
+	fn default() -> Flow {
+		Flow {
+			phase: Phase::BlindSelect,
+			state: State::BlindSelect,
+			state_complete: false,
+			scored: false,
+			hand_text_cleared: false,
+			end_round_pending: false,
+			rearranges: 0,
+		}
+	}
+}
+
+impl Flow {
+	/// Derives the agent-facing phase from `G.STATE` once the queue is empty.
+	///
+	/// # Panics
+	///
+	/// Panics if the state is one the game only passes through (a simulator
+	/// bug).
+	pub(crate) fn sync_phase(&mut self) {
+		self.phase = match self.state {
+			State::SelectingHand => Phase::Round,
+			State::Shop => Phase::Shop,
+			State::BlindSelect => Phase::BlindSelect,
+			State::RoundEval => Phase::RoundEval,
+			State::GameOver => Phase::GameOver,
+			State::TarotPack
+			| State::PlanetPack
+			| State::SpectralPack
+			| State::StandardPack
+			| State::BuffoonPack => Phase::Pack,
+			transient @ (State::HandPlayed
+			| State::DrawToHand
+			| State::NewRound
+			| State::PlayTarot) => {
+				panic!("queue drained in transient state {transient:?}")
+			}
+		};
+	}
+}
 
 /// `Game:update_selecting_hand`. With hand, deck and play all empty the
 /// Lua calls `end_round()` on every frame until its first event resolves,
@@ -74,31 +244,6 @@ pub(crate) fn update_round_eval(flow: &mut Flow, events: &mut EventQueue) {
 		flow.state_complete = true;
 		events.push(Event::Flow(FlowEvent::RoundEvalInit));
 	}
-}
-
-/// Derives the agent-facing phase from `G.STATE` once the queue is empty.
-///
-/// # Panics
-///
-/// Panics if the state is one the game only passes through (a simulator
-/// bug).
-pub(crate) fn sync_phase(flow: &mut Flow) {
-	flow.phase = match flow.state {
-		State::SelectingHand => Phase::Round,
-		State::Shop => Phase::Shop,
-		State::BlindSelect => Phase::BlindSelect,
-		State::RoundEval => Phase::RoundEval,
-		State::GameOver => Phase::GameOver,
-		State::TarotPack
-		| State::PlanetPack
-		| State::SpectralPack
-		| State::StandardPack
-		| State::BuffoonPack => Phase::Pack,
-		transient
-		@ (State::HandPlayed | State::DrawToHand | State::NewRound | State::PlayTarot) => {
-			panic!("queue drained in transient state {transient:?}")
-		}
-	};
 }
 
 pub(crate) fn run_event(g: &mut Game, e: FlowEvent) {
@@ -227,13 +372,8 @@ fn reroll_boss_run(g: &mut Game) {
 	if let Some(s) = g.blind_select.on_deck {
 		g.blind_select.states[s] = BlindStatus::Select;
 	}
-	ensure_orbital(
-		g.run.ante,
-		&g.hands,
-		&mut g.tags,
-		&mut g.rng,
-		BlindSlot::Boss,
-	);
+	g.tags
+		.ensure_orbital(g.run.ante, BlindSlot::Boss, &g.hands, &mut g.rng);
 	run::apply_new_blind_choice(&mut g.tags, &mut g.events);
 }
 
@@ -277,48 +417,14 @@ fn skip_blind_run(g: &mut Game) {
 	g.events.push(Event::Wait);
 }
 
-fn orbital_slot(ante: i32, tags: &mut Tags) -> &mut PerBlind<Option<HandType>> {
-	if let Some(i) = tags.orbital_choices.iter().position(|o| o.ante == ante) {
-		&mut tags.orbital_choices[i].hands
-	} else {
-		tags.orbital_choices.push(OrbitalChoices {
-			ante,
-			hands: PerBlind::default(),
-		});
-		let n = tags.orbital_choices.len() - 1;
-		&mut tags.orbital_choices[n].hands
-	}
-}
-
-fn ensure_orbital(
-	ante: i32, hands: &HandLevels, tags: &mut Tags, rng: &mut PseudoRandom, slot: BlindSlot,
-) {
-	let choice = &mut orbital_slot(ante, tags)[slot];
-	if choice.is_none() {
-		*choice = Some(hands.random_visible(rng, "orbital", None));
-	}
-}
-
 /// `create_UIBox_blind_select` + the tag passes of `update_blind_select`.
 fn blind_select_ui(g: &mut Game) {
-	let s = &g.blind_select.states;
-	let on_deck = if !matches!(
-		s[BlindSlot::Small],
-		BlindStatus::Defeated | BlindStatus::Skipped
-	) {
-		BlindSlot::Small
-	} else if !matches!(
-		s[BlindSlot::Big],
-		BlindStatus::Defeated | BlindStatus::Skipped
-	) {
-		BlindSlot::Big
-	} else {
-		BlindSlot::Boss
-	};
+	let on_deck = g.blind_select.next_slot();
 	g.blind_select.on_deck = Some(on_deck);
 	g.blind_select.states[on_deck] = BlindStatus::Select;
 	for slot in BlindSlot::ALL {
-		ensure_orbital(g.run.ante, &g.hands, &mut g.tags, &mut g.rng, slot);
+		g.tags
+			.ensure_orbital(g.run.ante, slot, &g.hands, &mut g.rng);
 	}
 	run::apply_immediate(&g.run, &mut g.hands, &mut g.tags, &mut g.events);
 	run::apply_new_blind_choice(&mut g.tags, &mut g.events);
