@@ -617,7 +617,8 @@ class Policy(nn.Module):
 
     @torch.no_grad()
     def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None):
-        """Sample an action and its card picks."""
+        """Sample an action and its card picks. With act_post_fn set (compile_act_post=1) and no pick_fn given,
+        everything after the encoder runs as one compiled graph (_act_post); same distribution as the eager path."""
         if self.act_post_fn is not None and pick_fn is None:
             with torch.autocast("cuda", torch.bfloat16, enabled=amp):
                 out = self(x, extra=True)

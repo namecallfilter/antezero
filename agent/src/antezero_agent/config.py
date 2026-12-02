@@ -178,6 +178,8 @@ class Config:
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
     compile_mode: str = "default"     # torch.compile mode
+    compile_act_post: bool = True     # compile=1: the rollout's sampling after the encoder (action dist, multinomial,
+                                      # hand masker, card picks) as one compiled graph (0: only the card picker)
     len_buckets: int = 4              # pack rows into this many length buckets per forward (less padding)
     len_round: int = 0                # round packed lengths up to a multiple of this (0: 8 when bucketing / compiling)
     fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together

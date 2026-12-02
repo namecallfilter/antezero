@@ -67,7 +67,8 @@ def copy_text_embeddings(model, path, dev):
 
 @dataclass
 class Net:
-    """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables."""
+    """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables. pick_roll None:
+    the rollout's act samples through the model's compiled act_post_fn (compile_act_post=1)."""
     model: nn.Module
     pick_roll: object
     pick_train: object
@@ -119,8 +120,11 @@ def _compile(model, cfg, dev):
     SP.configure()
     _hand_tables(dev), HS._const(dev), HS._spec(dev)
     model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
-    model.act_post_fn = SP.CompiledSite("act_post", model._act_post)
-    return None, SP.CompiledSite("pick_train", model.pick_cards)
+    pick_train = SP.CompiledSite("pick_train", model.pick_cards)
+    if cfg.compile_act_post:   # (act's pick_fn=None selects the fused act_post graph)
+        model.act_post_fn = SP.CompiledSite("act_post", model._act_post)
+        return None, pick_train
+    return SP.CompiledSite("pick_roll", model.pick_cards), pick_train
 
 
 def build(cfg, groups, dev):
