@@ -91,25 +91,47 @@ impl JokerSet {
 	}
 }
 
-/// A finished episode.
+/// A finished episode (`VecEnv.pop_episodes`).
+#[pyclass(module = "antezero_sim", frozen)]
 pub(crate) struct Episode {
+	/// The env it was played in.
+	#[pyo3(get)]
 	pub(crate) slot: usize,
+	#[pyo3(get)]
 	pub(crate) seed: String,
 	pub(crate) back: Back,
+	#[pyo3(get)]
 	pub(crate) stake: u8,
+	#[pyo3(get)]
 	pub(crate) ante: i32,
 	/// The run was won (not the game's `won` flag, which is also set when
 	/// the final boss is lost).
+	#[pyo3(get)]
 	pub(crate) won: bool,
+	#[pyo3(get)]
 	pub(crate) blinds_cleared: u32,
+	#[pyo3(get)]
 	pub(crate) steps: u32,
 	/// The true (unshaped) return.
+	#[pyo3(get)]
 	pub(crate) ret: f32,
+	#[pyo3(get)]
 	pub(crate) truncated: bool,
+	/// It started from a snapshot of an ante start.
+	#[pyo3(get)]
 	pub(crate) from_snapshot: bool,
 	pub(crate) jokers_seen: JokerSet,
 	pub(crate) hand_plays: HandCounts<u32>,
 	pub(crate) best_hand_score: f64,
+}
+
+#[pymethods]
+impl Episode {
+	/// The deck's key, e.g. `b_red`.
+	#[getter]
+	fn back(&self) -> &'static str {
+		self.back.key()
+	}
 }
 
 /// A consumable a step used, bought, picked or sold.

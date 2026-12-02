@@ -27,22 +27,6 @@ use crate::slot::{
 /// The probability that an ante start is offered to its reservoir.
 const OFFER: f32 = 0.25;
 
-/// An [`Episode`] as Python receives it: `(slot, seed, back, stake, ante,
-/// won, blinds_cleared, steps, return, truncated, from_snapshot)`.
-type EpisodeTuple = (
-	usize,
-	String,
-	&'static str,
-	u8,
-	i32,
-	bool,
-	u32,
-	u32,
-	f32,
-	bool,
-	bool,
-);
-
 /// `step`'s result arrays: (reward, done, truncated).
 type StepArrays<'py> = (
 	Bound<'py, PyArray1<f32>>,
@@ -459,27 +443,13 @@ impl VecEnv {
 		Ok((rew, done, PyArray1::from_vec(py, truncated)))
 	}
 
-	/// Finished episodes since the last call: `(slot, seed, back, stake,
-	/// ante, won, blinds_cleared, steps, return, truncated, from_snapshot)`.
-	/// `won` is the run being won (not the game's `won` flag, which is also
-	/// set when the final boss is lost); `return` is unshaped.
-	fn pop_episodes(&mut self) -> Vec<EpisodeTuple> {
-		let as_tuple = |e: Episode| {
-			(
-				e.slot,
-				e.seed,
-				e.back.key(),
-				e.stake,
-				e.ante,
-				e.won,
-				e.blinds_cleared,
-				e.steps,
-				e.ret,
-				e.truncated,
-				e.from_snapshot,
-			)
-		};
-		self.episodes.drain(..).map(as_tuple).collect()
+	/// The `Episode`s finished since the last call: `slot`, `seed`, `back`,
+	/// `stake`, `ante`, `won`, `blinds_cleared`, `steps`, `ret`,
+	/// `truncated` and `from_snapshot`. `won` is the run being won (not the
+	/// game's `won` flag, which is also set when the final boss is lost);
+	/// `ret` is the unshaped return.
+	fn pop_episodes(&mut self) -> Vec<Episode> {
+		mem::take(&mut self.episodes)
 	}
 
 	fn antes<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {

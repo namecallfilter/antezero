@@ -26,6 +26,7 @@ use sim::obs::{self, OpKind, Zone};
 fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add_class::<game::Game>()?;
 	m.add_class::<vecenv::VecEnv>()?;
+	m.add_class::<interval::Episode>()?;
 	m.add_class::<balatro::PyStartPool>()?;
 	m.add_class::<balatro::PyBalatroEnv>()?;
 	m.add_class::<balatro::PyBalatroVecEnv>()?;
