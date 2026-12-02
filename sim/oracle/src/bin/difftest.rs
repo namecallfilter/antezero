@@ -9,6 +9,7 @@
 //! Exits with status 1 if any game diverged.
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -17,19 +18,20 @@ use std::{env, fs};
 use oracle::Oracle;
 use oracle::command::Start;
 use oracle::difftest::{self, Checks, GameSpec};
+use oracle::policy::CLI_SEED_MIX;
 use sim::Stake;
 use sim::data::Back;
 
 const USAGE: &str = "usage: difftest [games] [first_seed] [max_steps] [back] [stake] [inject_rate]";
 
-fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, String> {
+fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, Box<dyn Error>> {
 	match a.get(i) {
 		None => Ok(default),
-		Some(s) => s.parse().map_err(|_| format!("bad {name} {s:?}")),
+		Some(s) => Ok(s.parse().map_err(|_| format!("bad {name} {s:?}"))?),
 	}
 }
 
-fn run() -> Result<bool, String> {
+fn run() -> Result<ExitCode, Box<dyn Error>> {
 	let a: Vec<String> = env::args().skip(1).collect();
 	if a.len() > 6 {
 		return Err("too many arguments".into());
@@ -49,18 +51,19 @@ fn run() -> Result<bool, String> {
 		return Err(format!(
 			"stake must be in {:?} and inject_rate in [0, 1]",
 			sim::STAKES
-		));
+		)
+		.into());
 	};
-	if first.checked_add(games).is_none() {
-		return Err("first_seed + games overflows".into());
-	}
+	let end = first
+		.checked_add(games)
+		.ok_or("first_seed + games overflows")?;
 	let checks = Checks::from_env()?;
 	let mut o = Oracle::new()?;
 	let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.scratch");
 	println!("checks: {checks}");
 	let (mut ok, mut steps, mut timed, mut frame_mismatches) = (0, 0, 0, 0);
 	let mut examples = Vec::new();
-	for id in first..first + games {
+	for id in first..end {
 		let seed = format!("T{id:07}");
 		let spec = GameSpec {
 			start: Start {
@@ -69,7 +72,7 @@ fn run() -> Result<bool, String> {
 				stake,
 			},
 			max_steps,
-			policy_seed: id.wrapping_mul(7919),
+			policy_seed: id.wrapping_mul(CLI_SEED_MIX),
 			inject_rate,
 		};
 		let stats = match difftest::run_game(&mut o, &spec, checks) {
@@ -122,13 +125,16 @@ fn run() -> Result<bool, String> {
 	for e in examples.iter().take(12) {
 		println!("    {e}");
 	}
-	Ok(ok == games)
+	Ok(if ok == games {
+		ExitCode::SUCCESS
+	} else {
+		ExitCode::FAILURE
+	})
 }
 
 fn main() -> ExitCode {
 	match run() {
-		Ok(true) => ExitCode::SUCCESS,
-		Ok(false) => ExitCode::FAILURE,
+		Ok(code) => code,
 		Err(e) => {
 			eprintln!("difftest: {e}\n{USAGE}");
 			ExitCode::from(2)

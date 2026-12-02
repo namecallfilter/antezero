@@ -10,7 +10,7 @@
 //! `cargo test -p oracle --test endless -- --include-ignored`.
 
 use oracle::command::Start;
-use oracle::policy::Policy;
+use oracle::policy::{CLI_SEED_MIX, Policy};
 use oracle::{Oracle, canon};
 use serde_json::Value;
 use sim::data::Back;
@@ -55,7 +55,7 @@ fn endless_runs_are_the_game() {
 		let mut j = dump(&mut o);
 		let mut g = Game::from_dump(&j).unwrap_or_else(|e| panic!("{seed}: {e}"));
 		g.setup.endless = true;
-		let mut policy = Policy::new(n.wrapping_mul(7919), 0.0);
+		let mut policy = Policy::new(n.wrapping_mul(CLI_SEED_MIX), 0.0);
 		let mut history = Vec::new();
 		for step in 0..STEPS {
 			let d = canon::diff(&canon::from_sim(&g), &canon::from_lua(&j));

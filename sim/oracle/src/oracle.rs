@@ -1,12 +1,14 @@
-use std::env;
+use std::error::Error;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
+use std::{env, fmt};
 
-use crate::lua::State;
+use crate::lua::{LoadError, LuaError, State};
 
 /// The harness' entry point: it evaluates one Lua expression (see `lua/harness.lua`).
 const HARNESS_ENTRY: &CStr = c"oracle";
 
+/// The game's `lua51.dll`: `BALATRO_LUA51`, else the Steam install's.
 #[must_use]
 pub fn default_dll() -> PathBuf {
 	if let Some(p) = env::var_os("BALATRO_LUA51") {
@@ -15,6 +17,7 @@ pub fn default_dll() -> PathBuf {
 	PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Balatro\lua51.dll")
 }
 
+/// The extracted game scripts: `BALATRO_SRC`, else `reference/balatro` in the repository.
 #[must_use]
 pub fn default_src() -> PathBuf {
 	if let Some(p) = env::var_os("BALATRO_SRC") {
@@ -66,6 +69,38 @@ pub fn lua_path(p: &Path) -> String {
 	lua_str(&p.display().to_string().replace('\\', "/"))
 }
 
+/// Why [`Oracle::new`] failed.
+#[derive(Debug)]
+pub enum InitError {
+	/// The DLL gave no Lua state.
+	Load(LoadError),
+	/// The harness raised an error while loading.
+	Harness(LuaError),
+}
+
+impl From<LoadError> for InitError {
+	fn from(e: LoadError) -> Self {
+		InitError::Load(e)
+	}
+}
+
+impl From<LuaError> for InitError {
+	fn from(e: LuaError) -> Self {
+		InitError::Harness(e)
+	}
+}
+
+impl fmt::Display for InitError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			InitError::Load(e) => e.fmt(f),
+			InitError::Harness(e) => e.fmt(f),
+		}
+	}
+}
+
+impl Error for InitError {}
+
 /// A live `LuaJIT` state, optionally running the Balatro harness.
 #[derive(Debug)]
 pub struct Oracle {
@@ -78,7 +113,7 @@ impl Oracle {
 	/// # Errors
 	///
 	/// Returns why the DLL could not be loaded or the state not created.
-	pub fn new_bare() -> Result<Self, String> {
+	pub fn new_bare() -> Result<Self, LoadError> {
 		Ok(Oracle {
 			lua: State::new(&default_dll())?,
 		})
@@ -89,7 +124,7 @@ impl Oracle {
 	/// # Errors
 	///
 	/// Returns why the DLL or the harness could not be loaded.
-	pub fn new() -> Result<Self, String> {
+	pub fn new() -> Result<Self, InitError> {
 		let mut o = Self::new_bare()?;
 		let boot = format!(
 			"HARNESS_SRC = {}\nHARNESS_DIR = {}\npackage.path = HARNESS_DIR..'/?.lua;'..HARNESS_SRC..'/?.lua;'..package.path\nrequire('harness')",
@@ -105,7 +140,7 @@ impl Oracle {
 	/// # Errors
 	///
 	/// Returns the Lua error message.
-	pub fn exec(&mut self, code: &str) -> Result<(), String> {
+	pub fn exec(&mut self, code: &str) -> Result<(), LuaError> {
 		self.lua.exec(code)
 	}
 
@@ -115,7 +150,7 @@ impl Oracle {
 	/// # Errors
 	///
 	/// Returns the Lua error message, or what the chunk returned instead.
-	pub fn eval(&mut self, code: &str) -> Result<String, String> {
+	pub fn eval(&mut self, code: &str) -> Result<String, LuaError> {
 		self.lua.eval(code)
 	}
 
@@ -126,7 +161,7 @@ impl Oracle {
 	/// # Errors
 	///
 	/// Returns the Lua error message, or what the expression returned instead.
-	pub fn command(&mut self, expr: &str) -> Result<String, String> {
+	pub fn command(&mut self, expr: &str) -> Result<String, LuaError> {
 		self.lua.call(HARNESS_ENTRY, expr)
 	}
 }

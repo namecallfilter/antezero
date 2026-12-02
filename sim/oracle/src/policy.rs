@@ -4,14 +4,18 @@
 use sim::actions::{self, Action};
 use sim::data::{
 	ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAROTS, ALL_VOUCHERS, Edition, Enhancement,
-	P_CARDS_SORTED, Seal, Voucher,
+	P_CARDS_SORTED, Seal, Voucher, VoucherSet,
 };
-use sim::game::{Game, Hand, HandSort, Phase, Scratch};
+use sim::game::{Areas, Game, Hand, HandSort, Phase, Scratch};
 use sim::inject::{Consumable, Inject};
 use sim::rng::{self, Xorshift};
 use sim::{CardMask, num};
 
 use crate::command::Command;
+
+/// Spreads a numbered game of the CLIs into its policy seed
+/// ([`Policy::for_game`] mixes differently).
+pub const CLI_SEED_MIX: u64 = 7919;
 
 /// Plays a game with seeded random choices, and now and then a random
 /// scenario injection.
@@ -54,7 +58,7 @@ impl Policy {
 		}
 		if self.inject_rate > 0.0
 			&& self.rng.chance(self.inject_rate)
-			&& let Some(inj) = random_inject(g, &mut self.rng)
+			&& let Some(inj) = random_inject(&g.areas, g.history.used_vouchers, &mut self.rng)
 		{
 			return Some(Command::Inject(inj));
 		}
@@ -254,11 +258,12 @@ fn random_edition(rng: &mut Xorshift) -> Option<Edition> {
 	}
 }
 
-/// A random scenario injection that fits `g` (or `None`).
-fn random_inject(g: &Game, rng: &mut Xorshift) -> Option<Inject> {
+/// A random scenario injection that fits a game with `areas` that used
+/// `used_vouchers` (or `None`).
+fn random_inject(areas: &Areas, used_vouchers: VoucherSet, rng: &mut Xorshift) -> Option<Inject> {
 	let r = rng.below(100);
 	if r < 45 {
-		if g.areas.joker_room() {
+		if areas.joker_room() {
 			let j = ALL_JOKERS[rng.below(ALL_JOKERS.len())];
 			let e = random_edition(rng);
 			return Some(Inject::Joker {
@@ -269,7 +274,7 @@ fn random_inject(g: &Game, rng: &mut Xorshift) -> Option<Inject> {
 		}
 		None
 	} else if r < 70 {
-		if g.areas.consumable_room() {
+		if areas.consumable_room() {
 			let c = match rng.below(3) {
 				0 => Consumable::Tarot(ALL_TAROTS[rng.below(ALL_TAROTS.len())]),
 				1 => Consumable::Planet(ALL_PLANETS[rng.below(ALL_PLANETS.len())]),
@@ -317,9 +322,7 @@ fn random_inject(g: &Game, rng: &mut Xorshift) -> Option<Inject> {
 		Some(Inject::Dollars(num::float(5 + rng.below(30))))
 	} else {
 		let v = ALL_VOUCHERS[rng.below(ALL_VOUCHERS.len())];
-		if g.history.used_vouchers.contains(v)
-			|| matches!(v, Voucher::RerollSurplus | Voucher::RerollGlut)
-		{
+		if used_vouchers.contains(v) || matches!(v, Voucher::RerollSurplus | Voucher::RerollGlut) {
 			return None;
 		}
 		Some(Inject::Voucher(v))

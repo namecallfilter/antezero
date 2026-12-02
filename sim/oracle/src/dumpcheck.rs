@@ -15,20 +15,24 @@
 //! canonical state.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Debug;
+use std::error::Error;
+use std::fmt::{self, Debug};
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
+use sim::actions::ActionError;
 use sim::data::Booster;
+use sim::dump::DumpError;
 use sim::game::{Areas, Flow, Game, PackSlot, Phase, State};
 use sim::rng::Xorshift;
 use sim::{AnyCard, CardLike, Kind};
 
 use crate::canon::{self, Diff};
+use crate::command::Command;
 use crate::difftest::GameSpec;
 use crate::fingerprint::obs_fingerprint;
 use crate::policy::Policy;
-use crate::{Oracle, lua_path};
+use crate::{LuaError, Oracle, lua_path};
 
 /// What a checked game covered.
 #[derive(Clone, Debug, Default)]
@@ -42,17 +46,163 @@ pub struct DumpStats {
 	pub max_ante: i32,
 }
 
+/// A failed dump check: where, what, and the commands before it.
+#[derive(Debug)]
+pub struct CheckError {
+	/// The step the check failed at (0 is the start).
+	pub step: usize,
+	pub problem: Problem,
+	/// The last commands up to the failure.
+	pub last_commands: Vec<String>,
+}
+
+impl fmt::Display for CheckError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(
+			f,
+			"step {}: {}\n  last commands: {}",
+			self.step,
+			self.problem,
+			self.last_commands.join(" | ")
+		)
+	}
+}
+
+impl Error for CheckError {}
+
+/// What a dump check found wrong.
+#[derive(Debug)]
+pub enum Problem {
+	/// The mod's state writer did not load.
+	ModWriter(LuaError),
+	/// The oracle failed to run a command or the mod's writer.
+	Oracle(LuaError),
+	/// An answer of the oracle is not JSON.
+	Json(serde_json::Error),
+	/// The simulator in lockstep differs from the game's canonical state.
+	Lockstep(Vec<Diff>),
+	/// The keys whose values differ between the mod's dump and the harness's.
+	WriterDumps(Vec<String>),
+	/// The simulator's dump differs from the game's canonical state.
+	SimDump(Vec<Diff>),
+	/// The simulator writes the rules or locks under `key` unlike the game.
+	Rules {
+		key: &'static str,
+		sim: Value,
+		game: Value,
+	},
+	/// The game's dump does not import.
+	Import(DumpError),
+	/// The imported game differs from its dump's canonical state.
+	ImportCanon(Vec<Diff>),
+	/// The imported game over is not the game's.
+	GameOver,
+	/// Where the imported game differs from lockstep (see [`part_diffs`]).
+	ImportParts(Vec<String>),
+	/// The imported game's observation differs from lockstep's.
+	ImportObs,
+	/// The game imported at step `since` diverged from the game.
+	Follower { since: usize, diffs: Vec<Diff> },
+	/// The simulator rejected a command its policy chose.
+	SimRejected {
+		command: Command,
+		error: ActionError,
+	},
+	/// The game imported at step `since` rejected a command.
+	FollowerRejected {
+		since: usize,
+		command: Command,
+		error: ActionError,
+	},
+}
+
+impl fmt::Display for Problem {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Problem::ModWriter(e) | Problem::Oracle(e) => fmt::Display::fmt(e, f),
+			Problem::Json(e) => fmt::Display::fmt(e, f),
+			Problem::Lockstep(d) => {
+				f.write_str("lockstep diverged: ")?;
+				shown(f, d)
+			}
+			Problem::WriterDumps(keys) => write!(
+				f,
+				"the mod's dump differs from the harness's in {}",
+				keys.join(", ")
+			),
+			Problem::SimDump(d) => {
+				f.write_str("the simulator's dump differs from the game's: ")?;
+				shown(f, d)
+			}
+			Problem::Rules { key, sim, game } => {
+				write!(
+					f,
+					"the simulator writes {key} {sim} where the game has {game}"
+				)
+			}
+			Problem::Import(e) => fmt::Display::fmt(e, f),
+			Problem::ImportCanon(d) => {
+				f.write_str("import differs from its dump: ")?;
+				shown(f, d)
+			}
+			Problem::GameOver => f.write_str("the imported game over is not the game's"),
+			Problem::ImportParts(parts) => {
+				write!(f, "import differs from lockstep: {}", parts.join("; "))
+			}
+			Problem::ImportObs => f.write_str("the import's observation differs from lockstep's"),
+			Problem::Follower { since, diffs } => {
+				write!(f, "the game imported at step {since} diverged: ")?;
+				shown(f, diffs)
+			}
+			Problem::SimRejected { command, error } => {
+				write!(f, "the simulator rejected {command}: {error}")
+			}
+			Problem::FollowerRejected {
+				since,
+				command,
+				error,
+			} => write!(
+				f,
+				"the game imported at step {since} rejected {command}: {error}"
+			),
+		}
+	}
+}
+
+/// Writes the first twelve of `d`, then `...` if there are more.
+fn shown(f: &mut fmt::Formatter<'_>, d: &[Diff]) -> fmt::Result {
+	const SHOWN: usize = 12;
+	for (i, x) in d.iter().take(SHOWN).enumerate() {
+		if i > 0 {
+			f.write_str("; ")?;
+		}
+		write!(f, "{x}")?;
+	}
+	if d.len() > SHOWN {
+		f.write_str("; ...")?;
+	}
+	Ok(())
+}
+
+/// The failure `problem` at `step`, with the last commands of `history`.
+fn failure(history: &[String], step: usize, problem: Problem) -> CheckError {
+	CheckError {
+		step,
+		problem,
+		last_commands: history[history.len().saturating_sub(8)..].to_vec(),
+	}
+}
+
 /// Where `imported` differs from `lockstep` (the lines of their `Debug`
 /// output that differ, by part), but for what the simulator keeps that a
 /// dump cannot hold and that does not matter at a decision point (see
 /// [`excused`]), and the per-action flags of [`Flow`] that the next action
 /// resets before reading them. The RNG streams are the canonical state's.
-pub fn part_diffs(imported: &mut Game, lockstep: &mut Game) -> Vec<String> {
+#[must_use]
+pub fn part_diffs(imported: &Game, lockstep: &Game) -> Vec<String> {
 	fn flow(f: Flow) -> (Phase, State, bool) {
 		(f.phase, f.state, f.state_complete)
 	}
-	imported.update_derived();
-	lockstep.update_derived();
 	let (a, b) = (excused(imported), excused(lockstep));
 	let mut out = Vec::new();
 	part(&mut out, "setup", &a.setup, &b.setup);
@@ -95,8 +245,8 @@ pub fn part_diffs(imported: &mut Game, lockstep: &mut Game) -> Vec<String> {
 	out
 }
 
-/// A copy of `g` without what a dump cannot hold and does not matter at a
-/// decision point:
+/// A copy of `g`, its derived joker values refreshed, without what a dump
+/// cannot hold and does not matter at a decision point:
 ///
 /// * whether a playing card was added to the deck: the engines mark it on
 ///   different paths, and only a Negative edition's slot reads it, an
@@ -113,6 +263,7 @@ pub fn part_diffs(imported: &mut Game, lockstep: &mut Game) -> Vec<String> {
 /// The free rearranges are the caller's to carry.
 fn excused(g: &Game) -> Game {
 	let mut g = g.clone();
+	g.update_derived();
 	let a = &mut g.areas;
 	for c in a
 		.deck
@@ -195,10 +346,16 @@ fn cards<C: CardLike + Debug + PartialEq>(out: &mut Vec<String>, name: &str, a: 
 struct Check<'oracle> {
 	o: &'oracle mut Oracle,
 	g: Game,
-	/// The imported games, with the step each was imported at.
-	followers: Vec<(usize, Game)>,
+	followers: Vec<Follower>,
 	history: Vec<String>,
 	stats: DumpStats,
+}
+
+/// A game imported from the game's dump.
+struct Follower {
+	/// The step it was imported at.
+	since: usize,
+	game: Game,
 }
 
 /// The keys of the run's rules and the profile's locks in a dump.
@@ -212,52 +369,41 @@ const RULES: [&str; 7] = [
 	"tags_locked",
 ];
 
-/// `j` as a Lua writer writes it: an empty table as `[]`.
-fn lua_table(j: &Value) -> Value {
-	match j {
-		Value::Object(fields) if fields.is_empty() => Value::Array(Vec::new()),
-		_ => j.clone(),
-	}
+/// Whether `a` and `b` are equal as Lua tables (an empty table is written `{}` or `[]`).
+fn same_table(a: &Value, b: &Value) -> bool {
+	let empty = |v: &Value| {
+		v.as_object().is_some_and(Map::is_empty) || v.as_array().is_some_and(Vec::is_empty)
+	};
+	a == b || (empty(a) && empty(b))
 }
 
 impl Check<'_> {
-	fn fail(&self, step: usize, what: &str) -> String {
-		let n = self.history.len();
-		format!(
-			"step {step}: {what}\n  last commands: {}",
-			self.history[n.saturating_sub(8)..].join(" | ")
-		)
-	}
-
 	/// Runs `lua` in the oracle; the simulator in lockstep must agree.
-	fn sync(&mut self, step: usize, lua: &str) -> Result<Value, String> {
-		let answer = self.o.command(lua).map_err(|e| self.fail(step, &e))?;
-		let j: Value =
-			serde_json::from_str(&answer).map_err(|e| self.fail(step, &e.to_string()))?;
+	fn sync(&mut self, step: usize, lua: &str) -> Result<Value, CheckError> {
+		let answer = self
+			.o
+			.command(lua)
+			.map_err(|e| failure(&self.history, step, Problem::Oracle(e)))?;
+		let j: Value = serde_json::from_str(&answer)
+			.map_err(|e| failure(&self.history, step, Problem::Json(e)))?;
 		let d = canon::diff(&canon::from_sim(&self.g), &canon::from_lua(&j));
 		if !d.is_empty() {
-			return Err(self.fail(step, &format!("lockstep diverged: {}", shown(&d))));
+			return Err(failure(&self.history, step, Problem::Lockstep(d)));
 		}
 		Ok(j)
 	}
 
 	/// Imports the dump `j` of step `step` and checks the imported game.
-	fn import(&mut self, step: usize, j: &Value) -> Result<(), String> {
+	fn import(&mut self, step: usize, j: &Value) -> Result<(), CheckError> {
 		let theirs = self
 			.o
 			.eval("return AZB.state()")
-			.map_err(|e| self.fail(step, &e))?;
-		let theirs: Value =
-			serde_json::from_str(&theirs).map_err(|e| self.fail(step, &e.to_string()))?;
+			.map_err(|e| failure(&self.history, step, Problem::Oracle(e)))?;
+		let theirs: Value = serde_json::from_str(&theirs)
+			.map_err(|e| failure(&self.history, step, Problem::Json(e)))?;
 		let differ = writer_diffs(j, &theirs);
 		if !differ.is_empty() {
-			return Err(self.fail(
-				step,
-				&format!(
-					"the mod's dump differs from the harness's in {}",
-					differ.join(", ")
-				),
-			));
+			return Err(failure(&self.history, step, Problem::WriterDumps(differ)));
 		}
 		// The simulator's own writer against the game's (`dump_roundtrip` holds
 		// it to its own reader only): the canonical state, and the rules and
@@ -265,39 +411,29 @@ impl Check<'_> {
 		let ours = self.g.to_dump();
 		let d = canon::diff(&canon::from_lua(&ours), &canon::from_lua(j));
 		if !d.is_empty() {
-			return Err(self.fail(
-				step,
-				&format!(
-					"the simulator's dump differs from the game's: {}",
-					shown(&d)
-				),
-			));
+			return Err(failure(&self.history, step, Problem::SimDump(d)));
 		}
 		for key in RULES {
-			if lua_table(&ours[key]) != lua_table(&j[key]) {
-				return Err(self.fail(
-					step,
-					&format!(
-						"the simulator writes {key} {} where the game has {}",
-						ours[key], j[key]
-					),
-				));
+			if !same_table(&ours[key], &j[key]) {
+				return Err(failure(&self.history, step, Problem::Rules {
+					key,
+					sim: ours[key].clone(),
+					game: j[key].clone(),
+				}));
 			}
 		}
-		let mut imp = Game::from_dump(j).map_err(|e| self.fail(step, &e.to_string()))?;
+		let mut imp =
+			Game::from_dump(j).map_err(|e| failure(&self.history, step, Problem::Import(e)))?;
 		imp.flow.rearranges = self.g.flow.rearranges;
 		let d = canon::diff(&canon::from_sim(&imp), &canon::from_lua(j));
 		if !d.is_empty() {
-			return Err(self.fail(
-				step,
-				&format!("import differs from its dump: {}", shown(&d)),
-			));
+			return Err(failure(&self.history, step, Problem::ImportCanon(d)));
 		}
 		// At GAME_OVER the run is over: its canonical state is all there is to
 		// compare (above), and no decision follows.
 		if imp.flow.phase == Phase::GameOver {
 			if !imp.is_terminal() || self.g.flow.phase != Phase::GameOver {
-				return Err(self.fail(step, "the imported game over is not the game's"));
+				return Err(failure(&self.history, step, Problem::GameOver));
 			}
 			*self
 				.stats
@@ -307,36 +443,35 @@ impl Check<'_> {
 			return Ok(());
 		}
 		let (mut a, mut b) = (first_variants(&imp), first_variants(&self.g));
-		let parts = part_diffs(&mut a, &mut b);
+		let parts = part_diffs(&a, &b);
 		if !parts.is_empty() {
-			return Err(self.fail(
-				step,
-				&format!("import differs from lockstep: {}", parts.join("; ")),
-			));
+			return Err(failure(&self.history, step, Problem::ImportParts(parts)));
 		}
 		if obs_fingerprint(&mut a) != obs_fingerprint(&mut b) {
-			return Err(self.fail(step, "the import's observation differs from lockstep's"));
+			return Err(failure(&self.history, step, Problem::ImportObs));
 		}
 		*self
 			.stats
 			.imports
 			.entry(self.g.flow.phase.name())
 			.or_default() += 1;
-		self.followers.push((step, imp));
+		self.followers.push(Follower {
+			since: step,
+			game: imp,
+		});
 		Ok(())
 	}
 
 	/// Compares every imported game with the game's dump `j` of step `step`.
-	fn follow(&mut self, step: usize, j: &Value) -> Result<(), String> {
+	fn follow(&mut self, step: usize, j: &Value) -> Result<(), CheckError> {
 		let lua = canon::from_lua(j);
-		for (since, f) in &mut self.followers {
-			let d = canon::diff(&canon::from_sim(f), &lua);
-			if !d.is_empty() {
-				let since = *since;
-				return Err(self.fail(
-					step,
-					&format!("the game imported at step {since} diverged: {}", shown(&d)),
-				));
+		for f in &self.followers {
+			let diffs = canon::diff(&canon::from_sim(&f.game), &lua);
+			if !diffs.is_empty() {
+				return Err(failure(&self.history, step, Problem::Follower {
+					since: f.since,
+					diffs,
+				}));
 			}
 			self.stats.followed += 1;
 		}
@@ -347,7 +482,7 @@ impl Check<'_> {
 /// Loads the mod's state writer into the oracle as `AZB.state()`, with what
 /// it takes from the rest of the mod as the mod has it in a game without
 /// Steamodded.
-fn load_mod_writer(o: &mut Oracle) -> Result<(), String> {
+fn load_mod_writer(o: &mut Oracle) -> Result<(), LuaError> {
 	let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mod/src");
 	o.exec(&format!(
 		"SMODS = {{}}
@@ -400,15 +535,6 @@ fn first_variants(g: &Game) -> Game {
 	g
 }
 
-fn shown(d: &[Diff]) -> String {
-	let v: Vec<String> = d.iter().take(12).map(ToString::to_string).collect();
-	format!(
-		"{}{}",
-		v.join("; "),
-		if d.len() > 12 { "; ..." } else { "" }
-	)
-}
-
 /// Plays one differential game with the test policy and imports the game's
 /// state at each decision point with probability `import_rate`.
 ///
@@ -417,7 +543,7 @@ fn shown(d: &[Diff]) -> String {
 /// Returns the first failed check, with the step and the last commands.
 pub fn check_game(
 	o: &mut Oracle, spec: &GameSpec<'_>, import_rate: f64,
-) -> Result<DumpStats, String> {
+) -> Result<DumpStats, CheckError> {
 	let mut c = Check {
 		o,
 		g: spec.start.new_game(),
@@ -425,7 +551,7 @@ pub fn check_game(
 		history: vec![spec.start.to_string()],
 		stats: DumpStats::default(),
 	};
-	load_mod_writer(c.o)?;
+	load_mod_writer(c.o).map_err(|e| failure(&c.history, 0, Problem::ModWriter(e)))?;
 	let mut policy = Policy::new(spec.policy_seed, spec.inject_rate);
 	let mut picks = Xorshift::new(spec.policy_seed ^ 0x5eed_d0d0);
 	let mut j = c.sync(0, &spec.start.to_lua())?;
@@ -439,16 +565,19 @@ pub fn check_game(
 			_ => break,
 		};
 		c.history.push(command.to_string());
-		command
-			.apply(&mut c.g)
-			.map_err(|e| c.fail(step + 1, &format!("the simulator rejected {command}: {e}")))?;
-		for (since, f) in &mut c.followers {
-			let since = *since;
-			command.apply(f).map_err(|e| {
-				format!(
-					"step {}: the game imported at step {since} rejected {command}: {e}",
-					step + 1
-				)
+		command.apply(&mut c.g).map_err(|error| {
+			failure(&c.history, step + 1, Problem::SimRejected {
+				command,
+				error,
+			})
+		})?;
+		for f in &mut c.followers {
+			command.apply(&mut f.game).map_err(|error| {
+				failure(&c.history, step + 1, Problem::FollowerRejected {
+					since: f.since,
+					command,
+					error,
+				})
 			})?;
 		}
 		j = c.sync(step + 1, &command.to_lua())?;

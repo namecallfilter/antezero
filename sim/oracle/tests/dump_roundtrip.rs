@@ -34,7 +34,7 @@ fn check(g: &mut Game, n: u64, step: usize) {
 	);
 	let mut back = Game::from_dump(&dump).unwrap_or_else(|e| panic!("game {n} step {step}: {e}"));
 	back.flow.rearranges = g.flow.rearranges;
-	let parts = part_diffs(&mut back, g);
+	let parts = part_diffs(&back, g);
 	assert!(parts.is_empty(), "game {n} step {step}: {parts:?}");
 	assert_eq!(
 		obs_fingerprint(&mut back),
@@ -210,7 +210,7 @@ fn without(dump: &Value, path: &[String]) -> Value {
 /// tried.
 fn read_without_a_key(g: &mut Game) -> (Vec<String>, usize) {
 	let dump = g.to_dump();
-	let mut whole = Game::from_dump(&dump).expect("a written dump reads back");
+	let whole = Game::from_dump(&dump).expect("a written dump reads back");
 	let mut paths = Vec::new();
 	key_paths(&dump, &[], &mut paths);
 	paths.retain(|p| {
@@ -224,7 +224,7 @@ fn read_without_a_key(g: &mut Game) -> (Vec<String>, usize) {
 		.filter(|p| {
 			Game::from_dump(&without(&dump, p)).is_ok_and(|mut other| {
 				other.flow.rearranges = whole.flow.rearranges;
-				!part_diffs(&mut other, &mut whole).is_empty()
+				!part_diffs(&other, &whole).is_empty()
 			})
 		})
 		.map(|p| p.join("."))

@@ -61,7 +61,7 @@ impl Both {
 			Checks::TimelineAndFrames
 		};
 		let recent = self.log[self.log.len().saturating_sub(6)..].join("\n  ");
-		match compare(&mut self.g, &j, checks) {
+		match compare(&self.g, &j, checks) {
 			Comparison::Match => {}
 			Comparison::FrameOffset(offset) => {
 				assert_eq!(
@@ -514,7 +514,7 @@ fn highlights(g: &Game) -> Vec<usize> {
 /// highlight list.
 fn act_on_highlights(b: &mut Both, action: Action) {
 	b.act(action);
-	let differences = dumpcheck::part_diffs(&mut b.dumped(), &mut b.g);
+	let differences = dumpcheck::part_diffs(&b.dumped(), &b.g);
 	assert_eq!(differences, [""; 0], "after {action:?}");
 }
 

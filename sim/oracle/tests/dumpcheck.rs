@@ -5,6 +5,7 @@
 
 use oracle::command::Start;
 use oracle::difftest::GameSpec;
+use oracle::policy::CLI_SEED_MIX;
 use oracle::{Oracle, dumpcheck};
 use sim::data::Back;
 use sim::{Stake, num};
@@ -28,7 +29,7 @@ fn imported_games_are_the_game() {
 				stake: Stake::ALL[num::pick(id, Stake::ALL.len())],
 			},
 			max_steps: 5000, // games end before it
-			policy_seed: id.wrapping_mul(7919),
+			policy_seed: id.wrapping_mul(CLI_SEED_MIX),
 			inject_rate: 0.1,
 		};
 		let stats =

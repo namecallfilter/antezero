@@ -23,12 +23,11 @@ pub mod command;
 pub mod difftest;
 pub mod dumpcheck;
 pub mod fingerprint;
-#[cfg(windows)]
-mod lua;
-#[cfg(not(windows))]
-#[path = "lua_unavailable.rs"]
 mod lua;
 mod oracle;
 pub mod policy;
 
-pub use oracle::{Oracle, available, default_dll, default_src, dll_available, lua_path, lua_str};
+pub use lua::{LoadError, LuaError};
+pub use oracle::{
+	InitError, Oracle, available, default_dll, default_src, dll_available, lua_path, lua_str,
+};

@@ -115,7 +115,7 @@ fn bridge_legal_actions_match_the_sim() {
 		let mut history = vec![start.to_string()];
 		for _ in 0..250 {
 			let j: Value = serde_json::from_str(&lua).unwrap();
-			if let Comparison::Diverged(m) = compare(&mut g, &j, Checks::StateOnly) {
+			if let Comparison::Diverged(m) = compare(&g, &j, Checks::StateOnly) {
 				panic!("engines diverged after {}: {m}", history.join(" / "));
 			}
 			if g.flow.phase == Phase::GameOver {
@@ -199,7 +199,7 @@ impl BellRound {
 			.command(&command.to_lua())
 			.expect("the oracle runs the command");
 		let state: Value = serde_json::from_str(&lua).expect("the oracle returns JSON");
-		if let Comparison::Diverged(m) = compare(&mut self.g, &state, Checks::StateOnly) {
+		if let Comparison::Diverged(m) = compare(&self.g, &state, Checks::StateOnly) {
 			panic!("engines diverged after {command}: {m}");
 		}
 	}
