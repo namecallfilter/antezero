@@ -184,7 +184,7 @@ fn previews_start_the_round_as_burglar_and_chicot_do() {
 	shop.areas.shop_jokers.clear();
 	shop.areas
 		.shop_jokers
-		.push(chicot.areas.jokers.last().unwrap().clone().into());
+		.push((*chicot.areas.jokers.last().unwrap()).into());
 	let mut cache = Vec::new();
 	let preview = obs::build_preview(&shop, &mut cache).expect("a shop has a build preview");
 	let p = preview

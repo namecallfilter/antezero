@@ -208,7 +208,7 @@ impl JokerField {
 
 	/// The simulator's value of the field for the joker `c`.
 	fn value(self, c: &Card) -> String {
-		let a = &c.ab;
+		let a = &c.ability;
 		match self {
 			JokerField::Mult => canon_number(a.mult),
 			JokerField::XMult => canon_number(a.x_mult),
@@ -311,14 +311,14 @@ fn sim_card(out: &mut Canon, p: &str, c: &Card, area: CanonArea) {
 		for field in JokerField::COMMON.iter().chain(JokerField::of(j)) {
 			out.insert(format!("{p}.ab.{}", field.path()), field.value(c));
 		}
-		if let Some(Sticker::Perishable { tally }) = c.ab.sticker {
+		if let Some(Sticker::Perishable { tally }) = c.ability.sticker {
 			out.insert(format!("{p}.ab.perish_tally"), canon_number(tally));
 		}
 	}
 	if c.kind.is_consumable() {
 		out.insert(
 			format!("{p}.ab.extra_value"),
-			canon_number(c.ab.extra_value),
+			canon_number(c.ability.extra_value),
 		);
 	}
 }

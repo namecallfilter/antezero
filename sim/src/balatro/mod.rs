@@ -979,12 +979,12 @@ impl BalEnv {
 		match act {
 			Action::SellJoker(i) => {
 				if let Some(c) = self.g.areas.jokers.get(usize::from(i)) {
-					base_sale = (c.core.sell_cost - c.ab.extra_value).max(0.0);
+					base_sale = (c.core.sell_cost - c.ability.extra_value).max(0.0);
 				}
 			}
 			Action::SellConsumable(i) => {
 				if let Some(c) = self.g.areas.consumables.get(usize::from(i)) {
-					base_sale = (c.core.sell_cost - c.ab.extra_value).max(0.0);
+					base_sale = (c.core.sell_cost - c.ability.extra_value).max(0.0);
 				}
 			}
 			_ => {}

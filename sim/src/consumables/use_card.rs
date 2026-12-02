@@ -7,14 +7,14 @@ use super::event::{
 	SpectralCreate,
 };
 use crate::areas::{self, Hand, position_of};
-use crate::card::{Card, CardMask, Kind, PlayingCard};
+use crate::card::{Card, CardMask, Consumable, Kind, PlayingCard};
 use crate::data::{Enhancement, HandType, Rank, Seal, Spectral, Suit, Tarot};
 use crate::event::{Event, EventQueue};
 use crate::game::{Area, Areas, Game, HandLevels, State};
 use crate::joker::LifecycleCtx;
 use crate::rng::{Key, PseudoRandom};
 use crate::run::History;
-use crate::{event, flow, joker, num, rng};
+use crate::{flow, joker, num, rng};
 
 /// The cards that destroy hand cards: The Hanged Man (the highlighted
 /// ones) and the spectrals that destroy random ones.
@@ -167,24 +167,24 @@ pub(crate) fn can_use_consumable(
 }
 
 /// `set_consumeable_usage(card)`.
-fn set_consumable_usage(history: &mut History, events: &mut EventQueue, kind: Kind) {
-	match kind {
-		Kind::Tarot(_) => history.consumable_usage_tarot += 1.0,
-		Kind::Planet(p) => {
+fn set_consumable_usage(history: &mut History, events: &mut EventQueue, card: Consumable) {
+	match card {
+		Consumable::Tarot(_) => history.consumable_usage_tarot += 1.0,
+		Consumable::Planet(p) => {
 			history.consumable_usage_planet += 1.0;
 			history.planets_used.insert(p);
 		}
-		Kind::Spectral(_) => history.consumable_usage_spectral += 1.0,
-		_ => {}
+		Consumable::Spectral(_) => history.consumable_usage_spectral += 1.0,
 	}
-	if matches!(kind, Kind::Tarot(_) | Kind::Planet(_)) {
+	if matches!(card, Consumable::Tarot(_) | Consumable::Planet(_)) {
 		events.push(Event::Consumable(ConsumableEvent::LastTarotPlanetOuter {
-			kind,
+			kind: card.into(),
 		}));
 	}
 }
 
-/// `Card:use_consumeable(area)` with the hand cards `highlighted`.
+/// `Card:use_consumeable(area)` for `card` with the hand cards `highlighted`;
+/// a `debuffed` card has no effect beyond the highlight and its usage counts.
 ///
 /// # Panics
 ///
@@ -192,29 +192,29 @@ fn set_consumable_usage(history: &mut History, events: &mut EventQueue, kind: Ki
 /// (`actions::consumable_usable`) does not accept it: more highlighted cards
 /// than the hand's highlight limit, none for a consumable that acts on one,
 /// an empty hand for Familiar, Grim or Incantation, or no jokers for Ankh.
-pub(crate) fn use_consumable(g: &mut Game, card: &Card, highlighted: CardMask) {
+pub(crate) fn use_consumable(
+	g: &mut Game, card: Consumable, debuffed: bool, highlighted: CardMask,
+) {
 	if highlighted.is_empty() {
 		g.areas.hand.highlight_forced();
 	}
 	let mut ids = [0; Hand::HIGHLIGHT_LIMIT];
 	let highlighted_ids = g.areas.hand.highlight(highlighted, &mut ids);
-	set_consumable_usage(&mut g.history, &mut g.events, card.kind);
-	if card.core.debuff {
+	set_consumable_usage(&mut g.history, &mut g.events, card);
+	if debuffed {
 		return;
 	}
-	if highlight(card.kind).is_some() {
+	if highlight(card.into()).is_some() {
 		g.events.hand_text_immediate(0.0);
 	}
-	match card.kind {
-		Kind::Planet(p) => {
+	match card {
+		Consumable::Planet(p) => {
 			g.events.hand_text(0.3);
-			event::level_up_hand(&mut g.hands, &mut g.events, p.hand(), 1.0);
+			flow::level_up_hand(&mut g.hands, &mut g.events, p.hand(), 1.0);
 			g.events.hand_text(0.0);
 		}
-		Kind::Tarot(t) => use_tarot(g, t, highlighted_ids),
-		Kind::Spectral(s) => use_spectral(g, s, highlighted_ids),
-		// `use_card` hands over only consumables.
-		Kind::Joker(_) | Kind::Voucher(_) | Kind::Booster(_) => {}
+		Consumable::Tarot(t) => use_tarot(g, t, highlighted_ids),
+		Consumable::Spectral(s) => use_spectral(g, s, highlighted_ids),
 	}
 }
 
@@ -538,7 +538,7 @@ fn ankh(jokers: &mut [Card], rng: &mut PseudoRandom, events: &mut EventQueue) {
 		.expect("the action check accepts Ankh only with jokers");
 	let chosen = jokers[pick].core.id;
 	for c in jokers.iter_mut() {
-		if !c.ab.eternal() && c.core.id != chosen {
+		if !c.ability.eternal() && c.core.id != chosen {
 			c.ankh_deletable = true;
 		}
 	}

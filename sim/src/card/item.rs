@@ -14,6 +14,24 @@ pub enum Kind {
 	Booster(Booster),
 }
 
+/// A tarot, planet or spectral card: the kinds a player uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Consumable {
+	Tarot(Tarot),
+	Planet(Planet),
+	Spectral(Spectral),
+}
+
+impl From<Consumable> for Kind {
+	fn from(card: Consumable) -> Kind {
+		match card {
+			Consumable::Tarot(tarot) => Kind::Tarot(tarot),
+			Consumable::Planet(planet) => Kind::Planet(planet),
+			Consumable::Spectral(spectral) => Kind::Spectral(spectral),
+		}
+	}
+}
+
 impl Kind {
 	#[inline]
 	#[must_use]
@@ -187,11 +205,11 @@ pub enum Sticker {
 
 /// A joker, consumable, voucher or booster pack: every card that is not a
 /// playing card.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
 	pub core: CardCore,
 	pub kind: Kind,
-	pub ab: Ability,
+	pub ability: Ability,
 	pub getting_sliced: bool,
 	pub temp_edition: bool,
 	/// The shop slot of a booster the shop offers (`booster_pos`, from 0).
@@ -211,7 +229,7 @@ impl Card {
 		Card {
 			core: CardCore::new(id),
 			kind,
-			ab: Ability::default(),
+			ability: Ability::default(),
 			getting_sliced: false,
 			temp_edition: false,
 			booster_slot: None,
@@ -223,18 +241,18 @@ impl Card {
 	/// `Card:set_eternal(true)`: only for a joker that allows it and is not
 	/// perishable.
 	pub(crate) fn make_eternal(&mut self) {
-		if !self.ab.perishable() {
+		if !self.ability.perishable() {
 			let compat = self.joker().is_some_and(|j| j.def().eternal_compat);
-			self.ab.sticker = compat.then_some(Sticker::Eternal);
+			self.ability.sticker = compat.then_some(Sticker::Eternal);
 		}
 	}
 
 	/// `Card:set_perishable()` with `rounds` to go: only for a joker that
 	/// allows it and is not eternal.
 	pub(crate) fn make_perishable(&mut self, rounds: f64) {
-		if !self.ab.eternal() {
+		if !self.ability.eternal() {
 			let compat = self.joker().is_some_and(|j| j.def().perishable_compat);
-			self.ab.sticker = compat.then_some(Sticker::Perishable { tally: rounds });
+			self.ability.sticker = compat.then_some(Sticker::Perishable { tally: rounds });
 		}
 	}
 

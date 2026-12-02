@@ -30,11 +30,11 @@ pub(super) fn individual_played(
 			Some(Effect::EXTRA)
 		}
 		J::LuckyCat if oc.lucky_trigger && !blueprinted => {
-			areas.jokers[ji].ab.x_mult += 0.25;
+			areas.jokers[ji].ability.x_mult += 0.25;
 			Some(Effect::EXTRA)
 		}
 		J::Wee if oc.has_rank(Rank::Two) && !blueprinted => {
-			areas.jokers[ji].ab.chips += 8.0;
+			areas.jokers[ji].ability.chips += 8.0;
 			Some(Effect::EXTRA)
 		}
 		J::Photograph => {

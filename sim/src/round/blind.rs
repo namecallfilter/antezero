@@ -12,7 +12,7 @@ use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::Run;
-use crate::{areas, card, event, flow, num, rng};
+use crate::{areas, card, flow, num, rng};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlindStatus {
@@ -381,7 +381,7 @@ fn lift_joker_debuff(g: &mut Game, i: usize) {
 	if g.blind.kind == Some(BlindKind::FinalHeart) && !g.blind.disabled {
 		return;
 	}
-	card::set_debuff_joker(g, i, false);
+	flow::set_debuff_joker(g, i, false);
 }
 
 /// `Blind:disable()`.
@@ -504,7 +504,7 @@ pub(super) fn debuff_hand(
 		blind.triggered = false;
 		if hands[name].level > 1.0 {
 			blind.triggered = true;
-			event::level_up_hand(hands, events, name, -1.0);
+			flow::level_up_hand(hands, events, name, -1.0);
 		}
 	}
 	if blind.kind == Some(BlindKind::Ox) {
@@ -541,13 +541,13 @@ pub(crate) fn drawn_to_hand(g: &mut Game) {
 			let mut eligible = vec![false; n];
 			for (i, is_eligible) in eligible.iter_mut().enumerate() {
 				*is_eligible = !g.areas.jokers[i].core.debuff || n < 2;
-				card::set_debuff_joker(g, i, false);
+				flow::set_debuff_joker(g, i, false);
 			}
 			let picked = areas::pick_card(&mut g.rng, "crimson_heart", &g.areas.jokers, |i, _| {
 				eligible[i]
 			});
 			if let Some(pick) = picked {
-				card::set_debuff_joker(g, pick, true);
+				flow::set_debuff_joker(g, pick, true);
 			}
 		}
 	}

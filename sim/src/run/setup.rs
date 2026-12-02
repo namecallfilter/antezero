@@ -18,7 +18,7 @@ use crate::pools::{NewCard, OwnedArea, VoucherRoll};
 use crate::rng::{Key, PseudoRandom};
 use crate::round::{BlindScaling, CardDebuff, JokerTargets};
 use crate::shop::VoucherSource;
-use crate::{card, event, flow, num, pools, round, shop};
+use crate::{event, flow, num, pools, round, shop};
 
 /// Longest supported seed (the game's own seeds have 8 characters; stream
 /// keys are the stream name followed by the seed).
@@ -425,7 +425,7 @@ fn start_run(g: &mut Game) {
 	}
 	protos.sort_by_key(|&(s, r)| (s.letter(), r.letter()));
 	for (s, r) in protos {
-		let mut c = card::make_playing_card(
+		let mut c = flow::make_playing_card(
 			&mut g.areas,
 			g.run.hands_played,
 			g.shop.discount_percent,

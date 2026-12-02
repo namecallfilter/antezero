@@ -17,7 +17,7 @@ use crate::event::{Event, EventQueue};
 use crate::game::{Areas, Blind, CardSet, Game, HandLevels};
 use crate::rng::Key;
 use crate::round::CardDebuff;
-use crate::{card, flow, num, rng};
+use crate::{flow, num, rng};
 
 /// `copier` is the Blueprint or Brainstorm the joker's logic runs for, if
 /// it is being copied.
@@ -125,13 +125,13 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 		blueprinted,
 		scoring: sc,
 	} = call;
-	let ab = g.areas.jokers[ji].ab;
+	let ab = g.areas.jokers[ji].ability;
 	let hands = sc.hands;
 	match j {
 		J::Trousers
 			if (hands.has(HandType::TwoPair) || hands.has(HandType::FullHouse)) && !blueprinted =>
 		{
-			g.areas.jokers[ji].ab.mult += 2.0;
+			g.areas.jokers[ji].ability.mult += 2.0;
 			Some(Effect::EXTRA)
 		}
 		J::Space => {
@@ -142,11 +142,11 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 			})
 		}
 		J::Square if g.areas.play.len() == 4 && !blueprinted => {
-			g.areas.jokers[ji].ab.chips += 4.0;
+			g.areas.jokers[ji].ability.chips += 4.0;
 			Some(Effect::EXTRA)
 		}
 		J::Runner if hands.has(HandType::Straight) && !blueprinted => {
-			g.areas.jokers[ji].ab.chips += 15.0;
+			g.areas.jokers[ji].ability.chips += 15.0;
 			Some(Effect::EXTRA)
 		}
 		J::MidasMask if !blueprinted => gild_faces(
@@ -166,7 +166,7 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 				sc,
 			);
 			if drained > 0 {
-				g.areas.jokers[ji].ab.x_mult += 0.1 * f64::from(drained);
+				g.areas.jokers[ji].ability.x_mult += 0.1 * f64::from(drained);
 				Some(Effect::EXTRA)
 			} else {
 				None
@@ -176,9 +176,9 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 			Some(ease_and_pay(&mut g.run, &mut g.events, 4.0))
 		}
 		J::Dna if g.round.hands_played == 0.0 && g.areas.play.len() == 1 => {
-			let original = g.areas.play[0].clone();
+			let original = g.areas.play[0];
 			let mut c = flow::copy_playing_card(&mut g.areas, g.shop.discount_percent, original);
-			card::add_to_deck(g, &mut c);
+			flow::add_to_deck(g, &mut c);
 			g.areas.hand.cards.push(c);
 			g.events.push(Event::Materialize);
 			Some(Effect {
@@ -191,26 +191,26 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 			let par = g.areas.pareidolia();
 			let faces = sc.scoring().any(|i| g.areas.play[i].is_face(par));
 			if faces {
-				g.areas.jokers[ji].ab.mult = 0.0;
+				g.areas.jokers[ji].ability.mult = 0.0;
 				(ab.mult > 0.0).then_some(Effect::EXTRA)
 			} else {
-				g.areas.jokers[ji].ab.mult += 1.0;
+				g.areas.jokers[ji].ability.mult += 1.0;
 				None
 			}
 		}
 		J::Obelisk if !blueprinted => {
 			if !played_most(&g.hands, sc.name) {
-				g.areas.jokers[ji].ab.x_mult += 0.2;
+				g.areas.jokers[ji].ability.x_mult += 0.2;
 				None
 			} else if ab.x_mult > 1.0 {
-				g.areas.jokers[ji].ab.x_mult = 1.0;
+				g.areas.jokers[ji].ability.x_mult = 1.0;
 				Some(Effect::EXTRA)
 			} else {
 				None
 			}
 		}
 		J::GreenJoker if !blueprinted => {
-			g.areas.jokers[ji].ab.mult += 1.0;
+			g.areas.jokers[ji].ability.mult += 1.0;
 			Some(Effect::EXTRA)
 		}
 		_ => None,
@@ -227,7 +227,7 @@ fn gild_faces(
 	for i in sc.scoring() {
 		if areas.play[i].is_face(par) {
 			any = true;
-			card::set_enhancement(&mut areas.play[i], hands_played, debuff, Enhancement::Gold);
+			flow::set_enhancement(&mut areas.play[i], hands_played, debuff, Enhancement::Gold);
 			events.push(Event::Wait);
 		}
 	}
@@ -246,7 +246,7 @@ fn drain_enhancements(
 		if c.enhancement != Enhancement::Base && !c.core.debuff && !c.vampired {
 			drained += 1;
 			c.vampired = true;
-			card::set_enhancement(c, hands_played, debuff, Enhancement::Base);
+			flow::set_enhancement(c, hands_played, debuff, Enhancement::Base);
 			let id = c.core.id;
 			events.push(Event::Joker(JokerEvent::Unvampire { id }));
 		}
@@ -268,7 +268,7 @@ fn played_most(hands: &HandLevels, name: HandType) -> bool {
 fn joker_after(
 	joker: &mut Card, events: &mut EventQueue, j: Joker, blueprinted: bool,
 ) -> Option<Effect> {
-	let ab = &mut joker.ab;
+	let ab = &mut joker.ability;
 	match j {
 		Joker::IceCream if !blueprinted => {
 			if ab.chips - 5.0 <= 0.0 {
@@ -298,7 +298,7 @@ fn tick_loyalty(loyalty: &mut Card, hands_played: f64) -> bool {
 		every - 1.0 - (hands_played - loyalty.core.hands_played_at_create),
 		every + 1.0,
 	);
-	loyalty.ab.loyalty_remaining = rem;
+	loyalty.ability.loyalty_remaining = rem;
 	rem == every
 }
 
@@ -371,7 +371,7 @@ fn joker_main(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 	if j == J::LoyaltyCard && tick_loyalty(&mut g.areas.jokers[ji], g.run.hands_played) {
 		return Some(Effect::xmult_mod(4.0));
 	}
-	let ab = g.areas.jokers[ji].ab;
+	let ab = g.areas.jokers[ji].ability;
 	let hands = sc.hands;
 	let needs = hand_joker(j);
 	let has_type = needs.is_none_or(|(h, _)| hands.has(h));

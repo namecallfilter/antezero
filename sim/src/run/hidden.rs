@@ -44,7 +44,7 @@ fn permute_face_down_jokers(jokers: &mut [Card], rng: &mut PseudoRandom) {
 	let mut down: Vec<Card> = jokers
 		.iter()
 		.filter(|c| c.core.face_down)
-		.cloned()
+		.copied()
 		.collect();
 	down.sort_by_key(|c| c.core.id);
 	shuffle(&mut down, rng.seed_for(&Key::new_with("resample_jokers")));

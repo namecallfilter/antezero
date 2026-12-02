@@ -258,15 +258,15 @@ fn non_playing_card_features(g: &Game, c: &Card, f: &mut [f32], x: &ObsCtx) {
 	f[7] = if c.core.face_down { 1.0 } else { 0.0 };
 	f[9] = num::feat(c.core.cost);
 	f[10] = num::feat(c.core.sell_cost);
-	f[11] = if c.ab.eternal() { 1.0 } else { 0.0 };
-	f[12] = if c.ab.perishable() {
-		num::feat(c.ab.perish_tally() + 1.0)
+	f[11] = if c.ability.eternal() { 1.0 } else { 0.0 };
+	f[12] = if c.ability.perishable() {
+		num::feat(c.ability.perish_tally() + 1.0)
 	} else {
 		0.0
 	};
-	f[13] = if c.ab.rental { 1.0 } else { 0.0 };
-	f[14] = num::feat(c.ab.mult);
-	f[15] = num::feat(c.ab.x_mult);
+	f[13] = if c.ability.rental { 1.0 } else { 0.0 };
+	f[14] = num::feat(c.ability.mult);
+	f[15] = num::feat(c.ability.x_mult);
 	let (e0, e1) = card_extras(c);
 	f[17] = e0;
 	f[18] = e1;

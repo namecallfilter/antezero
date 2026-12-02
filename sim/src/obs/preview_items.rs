@@ -18,7 +18,7 @@ use crate::data::{BlindKind, HandType, Joker, Spectral};
 use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game, Phase, Scratch};
 use crate::joker::LifecycleCtx;
 use crate::shop::VoucherSource;
-use crate::{card, joker, num, rng, shop};
+use crate::{flow, joker, num, rng, shop};
 
 /// Recent build previews kept per env (a shop visit returns to the same
 /// build after joker moves, rerolls and packs).
@@ -175,7 +175,7 @@ fn react(v: &mut Game, j: Joker, ctx: LifecycleCtx) {
 fn acquire(v: &mut Game, mut c: Card) -> Option<()> {
 	match c.kind {
 		Kind::Joker(_) => {
-			card::add_to_deck(v, &mut c);
+			flow::add_to_deck(v, &mut c);
 			v.areas.jokers.push(c);
 		}
 		Kind::Planet(p) => {
@@ -248,7 +248,7 @@ fn with_item(g: &Game, zone: ItemZone, index: usize) -> Option<Game> {
 		}
 		ItemZone::Joker => {
 			let mut c = v.areas.jokers.remove(index);
-			card::remove_from_deck(
+			flow::remove_from_deck(
 				&mut v.areas.limits,
 				&mut v.run,
 				&mut v.round,

@@ -112,8 +112,8 @@ pub(super) fn clamped_feat(x: f64, lo: f64, hi: f64) -> f32 {
 /// order, where they are worth most).
 fn multiplies(c: &Card) -> bool {
 	use Joker as J;
-	c.ab.x_mult > 1.0
-		|| c.ab.caino_xmult > 0.0
+	c.ability.x_mult > 1.0
+		|| c.ability.caino_xmult > 0.0
 		|| matches!(
 			c.kind,
 			Kind::Joker(
@@ -160,28 +160,22 @@ fn multiplies(c: &Card) -> bool {
 /// size, ante) and drops the rest: a copy that previews a round never runs
 /// its animations.
 pub(super) fn settle(v: &mut Game) {
-	loop {
-		let pending = v.events.take_pending();
-		if pending.is_empty() {
-			break;
-		}
-		for e in pending {
-			match e {
-				Event::EaseHands(d) => v.round.hands_left += d,
-				Event::EaseDiscard(d) => v.round.discards_left += d,
-				Event::HandSize(d) => v.areas.hand.limit.change(d),
-				Event::EaseAnte(d) => v.run.ante += d,
-				Event::Flow(FlowEvent::AcornOuter) => {
-					flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::new_with("aajk"));
-				}
-				// Round-start jokers (see `virtual_round`); disabling a blind queues its own effects.
-				Event::Joker(JokerEvent::Burglar) => {
-					v.round.hands_left += 3.0;
-					v.round.discards_left = 0.0;
-				}
-				Event::Joker(JokerEvent::ChicotOuter) => round::disable_blind(v),
-				_ => {}
+	while let Some(e) = v.events.pop_front() {
+		match e {
+			Event::EaseHands(d) => v.round.hands_left += d,
+			Event::EaseDiscard(d) => v.round.discards_left += d,
+			Event::HandSize(d) => v.areas.hand.limit.change(d),
+			Event::EaseAnte(d) => v.run.ante += d,
+			Event::Flow(FlowEvent::AcornOuter) => {
+				flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::new_with("aajk"));
 			}
+			// Round-start jokers (see `virtual_round`); disabling a blind queues its own effects.
+			Event::Joker(JokerEvent::Burglar) => {
+				v.round.hands_left += 3.0;
+				v.round.discards_left = 0.0;
+			}
+			Event::Joker(JokerEvent::ChicotOuter) => round::disable_blind(v),
+			_ => {}
 		}
 	}
 }

@@ -259,7 +259,7 @@ fn previews_place_copy_jokers_where_the_hand_scores_most() {
 				2, 1, 0,
 			]] {
 				let mut w = v.clone();
-				w.areas.jokers = p.iter().map(|&i| v.areas.jokers[i].clone()).collect();
+				w.areas.jokers = p.iter().map(|&i| v.areas.jokers[i]).collect();
 				for (i, c) in w.areas.jokers.iter_mut().enumerate() {
 					c.core.id = 5_000_000 + num::index32(i);
 				}

@@ -184,7 +184,7 @@ impl Fifo {
 	///
 	/// Panics if there is no `i`-th event.
 	#[inline]
-	pub(super) fn remove(&mut self, i: usize) {
+	fn remove(&mut self, i: usize) {
 		let len = self.len();
 		assert!(i < len, "no event {i} in a queue of {len}");
 		if 2 * i < len {
@@ -254,7 +254,7 @@ impl Clone for Fifo {
 pub(crate) struct EventQueue {
 	pub(super) queue: Fifo,
 	/// Number of non-blockable events in `queue`.
-	pub(super) unblockable: u32,
+	unblockable: u32,
 	/// `G.TIMERS.TOTAL`.
 	pub(super) total: f64,
 	/// Frames since the current action started.
@@ -284,11 +284,30 @@ impl EventQueue {
 		self.unblockable = 0;
 	}
 
-	pub(crate) fn take_pending(&mut self) -> Vec<Event> {
-		self.unblockable = 0;
-		let events = self.queue.live().iter().map(|q| q.event).collect();
-		self.queue.clear();
-		events
+	/// Removes the `i`-th queued event.
+	///
+	/// # Panics
+	///
+	/// Panics if there is no `i`-th event.
+	#[inline]
+	pub(super) fn remove(&mut self, i: usize) {
+		if !self.queue[i].blockable {
+			self.unblockable -= 1;
+		}
+		self.queue.remove(i);
+	}
+
+	/// The number of queued non-blockable events.
+	#[inline]
+	pub(super) fn unblockable(&self) -> u32 {
+		self.unblockable
+	}
+
+	/// Removes and returns the first queued event.
+	pub(crate) fn pop_front(&mut self) -> Option<Event> {
+		let event = self.queue.live().first()?.event;
+		self.remove(0);
+		Some(event)
 	}
 
 	/// `G.E_MANAGER:add_event(Event({func = ...}))` (immediate, blocking).
@@ -486,7 +505,7 @@ mod tests {
 		for _ in 0..10_000 {
 			events.queue.reserve(QUEUE_ROOM);
 			events.push(Event::Wait);
-			events.queue.remove(0);
+			events.remove(0);
 		}
 		assert_eq!(events.queue.len(), 1);
 		assert!(events.queue.items.capacity() <= 4 * QUEUE_ROOM);

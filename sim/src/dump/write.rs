@@ -520,13 +520,13 @@ fn card(c: &Card) -> Value {
 			if !extra.is_empty() {
 				ability.push(("extra", object(extra)));
 			}
-			if let Some(Sticker::Perishable { tally }) = c.ab.sticker {
+			if let Some(Sticker::Perishable { tally }) = c.ability.sticker {
 				ability.push(("perishable", true.into()));
 				ability.push(("perish_tally", json::number(tally)));
 			}
 		}
 		Kind::Tarot(_) | Kind::Planet(_) | Kind::Spectral(_) => {
-			ability.push(("extra_value", json::number(c.ab.extra_value)));
+			ability.push(("extra_value", json::number(c.ability.extra_value)));
 		}
 		Kind::Booster(_) => {
 			ability.push((
@@ -548,7 +548,7 @@ fn any_card(c: &AnyCard) -> Value {
 
 /// The value of `field` of the joker `c` in its `ability` table.
 fn joker_field(field: JokerField, c: &Card) -> Value {
-	let a = &c.ab;
+	let a = &c.ability;
 	match field {
 		JokerField::Mult => json::number(a.mult),
 		JokerField::XMult => json::number(a.x_mult),

@@ -153,7 +153,7 @@ pub(super) fn voucher_alpha(v: Voucher) -> usize {
 /// Static + dynamic `(extra0, extra1)` features (`f[17]`, `f[18]`) matching
 /// `RLBalatro`'s card features.
 pub(super) fn card_extras(card: &Card) -> (f32, f32) {
-	let ab = &card.ab;
+	let ab = &card.ability;
 	match card.kind {
 		Kind::Booster(b) => (f32::from(b.def().extra), 0.0),
 		Kind::Voucher(v) => (voucher_extra(v), 0.0),
@@ -318,7 +318,7 @@ pub(super) fn joker_live(g: &Game, card: &Card) -> (f32, f32) {
 	let Kind::Joker(j) = card.kind else {
 		return (0.0, 0.0);
 	};
-	let ab = &card.ab;
+	let ab = &card.ability;
 	let dollars = g.run.dollars.max(0.0);
 	match j {
 		J::Caino => (num::feat(ab.caino_xmult), 0.0),

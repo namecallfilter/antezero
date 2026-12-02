@@ -1,14 +1,15 @@
 //! Port of `tag.lua` (`Tag:apply_to_run`) and `add_tag`.
 
 use super::setup::Run;
-use crate::card::{Card, CardLike, Kind, Pricing};
+use crate::card::{Card, CardLike, Kind};
 use crate::data::{Booster, Edition, HandType, Joker, RARITY_POOL_3, Rarity, TagKind};
 use crate::event::{EditionTiming, Event, EventQueue};
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, Game, HandLevels, PerBlind};
 use crate::pools::{NewCard, OwnedArea, RarityRoll, VoucherRoll};
 use crate::round::Round;
 use crate::shop::Shop;
-use crate::{card, event, flow, pools, shop};
+use crate::{flow, pools, shop};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tag {
@@ -259,7 +260,7 @@ pub(crate) fn apply_immediate(
 			Immediate::Orbital => {
 				if let Some(h) = t.orbital_hand {
 					events.hand_text(0.3);
-					event::level_up_hand(hands, events, h, 3.0);
+					flow::level_up_hand(hands, events, h, 3.0);
 					events.hand_text(0.0);
 				}
 				yep(t, events, TagFn::Noop);
@@ -440,7 +441,7 @@ pub(crate) fn run_event(g: &mut Game, e: TagEvent) {
 					let pricing = Pricing::new(g.shop.discount_percent, &g.areas.jokers);
 					let (cards, limits) = g.areas.cards_and_limits_mut(area);
 					let c = cards.at_mut(i);
-					card::set_edition(c, Some(edition), Some(area), pricing, limits);
+					flow::set_edition(c, Some(edition), Some(area), pricing, limits);
 					g.events.edition_fx(Some(edition), EditionTiming::Immediate);
 					let c = g.areas.card_at_mut(area, i);
 					if let Some(c) = c.as_card_mut() {

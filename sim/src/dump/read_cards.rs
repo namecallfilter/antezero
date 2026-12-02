@@ -123,13 +123,13 @@ fn card(c: &Value) -> Result<Card, DumpError> {
 				set_joker_field(&mut card, field, ab)?;
 			}
 			if raw_flag(ab, "perishable")? {
-				card.ab.sticker = Some(Sticker::Perishable {
+				card.ability.sticker = Some(Sticker::Perishable {
 					tally: number(ab, "perish_tally")?,
 				});
 			}
 		}
 		Kind::Tarot(_) | Kind::Planet(_) | Kind::Spectral(_) => {
-			card.ab.extra_value = number(ab, "extra_value")?;
+			card.ability.extra_value = number(ab, "extra_value")?;
 		}
 		Kind::Booster(_) => {
 			let pos = match &ab["booster_pos"] {
@@ -155,7 +155,7 @@ fn set_joker_field(c: &mut Card, field: JokerField, ab: &Value) -> Result<(), Du
 		Some(rest) => (&ab["extra"], rest),
 		None => (ab, path),
 	};
-	let a = &mut c.ab;
+	let a = &mut c.ability;
 	match field {
 		JokerField::Mult => a.mult = number(table, key)?,
 		JokerField::XMult => a.x_mult = number(table, key)?,

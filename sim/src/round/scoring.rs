@@ -10,7 +10,7 @@ use crate::joker::{CardArea, Effect, LifecycleCtx, Scoring, ScoringCtx};
 use crate::pools::{NewCard, OwnedArea};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::{History, Run};
-use crate::{event, hand_eval, joker, num};
+use crate::{flow, hand_eval, joker, num};
 
 /// A playing card's own `eval_card` result in the play area.
 #[derive(Default, Clone, Copy)]
@@ -41,13 +41,13 @@ impl Derived {
 	/// jokers' sell values.
 	fn apply(&self, c: &mut Card) {
 		match c.kind {
-			Kind::Joker(Joker::Throwback) => c.ab.x_mult = 1.0 + self.skips * 0.25,
-			Kind::Joker(Joker::DriversLicense) => c.ab.driver_tally = self.driver,
-			Kind::Joker(Joker::SteelJoker) => c.ab.steel_tally = self.steel,
-			Kind::Joker(Joker::Cloud9) => c.ab.nine_tally = self.nine,
-			Kind::Joker(Joker::Stone) => c.ab.stone_tally = self.stone,
+			Kind::Joker(Joker::Throwback) => c.ability.x_mult = 1.0 + self.skips * 0.25,
+			Kind::Joker(Joker::DriversLicense) => c.ability.driver_tally = self.driver,
+			Kind::Joker(Joker::SteelJoker) => c.ability.steel_tally = self.steel,
+			Kind::Joker(Joker::Cloud9) => c.ability.nine_tally = self.nine,
+			Kind::Joker(Joker::Stone) => c.ability.stone_tally = self.stone,
 			Kind::Joker(Joker::Stencil) => {
-				c.ab.x_mult = (self.limit - self.n_jokers) + self.stencils;
+				c.ability.x_mult = (self.limit - self.n_jokers) + self.stencils;
 			}
 			_ => {}
 		}
@@ -85,7 +85,7 @@ pub(crate) fn update_derived(areas: &mut Areas, skips: f64) {
 		if c.is_joker(Joker::Swashbuckler) {
 			// Swashbuckler's mult is the other jokers' sell value. Sell values
 			// are whole numbers, so the difference is exactly their sum.
-			c.ab.mult = sell_total - c.core.sell_cost;
+			c.ability.mult = sell_total - c.core.sell_cost;
 		} else {
 			d.apply(c);
 		}
@@ -97,7 +97,7 @@ pub(crate) fn update_derived(areas: &mut Areas, skips: f64) {
 		.filter_map(AnyCard::as_card_mut);
 	for c in offered {
 		if c.is_joker(Joker::Swashbuckler) {
-			c.ab.mult = sell_total;
+			c.ability.mult = sell_total;
 		} else {
 			d.apply(c);
 		}
@@ -109,7 +109,7 @@ pub(crate) fn update_derived(areas: &mut Areas, skips: f64) {
 		.filter_map(AnyCard::as_card_mut);
 	for c in areas.consumables.iter_mut().chain(offered) {
 		if c.kind == Kind::Tarot(Tarot::Temperance) {
-			c.ab.money = sell_total.min(50.0);
+			c.ability.money = sell_total.min(50.0);
 		}
 	}
 }
@@ -356,7 +356,7 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> (f64, f64) {
 				joker::calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
 			}
 			if e.level_up {
-				event::level_up_hand(&mut g.hands, &mut g.events, text, 1.0);
+				flow::level_up_hand(&mut g.hands, &mut g.events, text, 1.0);
 			}
 		}
 	}

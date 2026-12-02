@@ -1,6 +1,7 @@
 //! Round and blind-select action handlers (`select_blind`, `skip_blind`,
 //! `reroll_boss`, `new_round`, `play`, `discard`).
 
+use super::lifecycle::shatter_or_dissolve;
 use crate::areas::Pile;
 use crate::card::{CardMask, Forced, Kind, PlayingCard};
 use crate::data::{BlindKind, HandType, Joker, Seal, TagKind};
@@ -13,7 +14,7 @@ use crate::rng::Key;
 use crate::round::Round;
 use crate::run::{Run, Tags};
 use crate::shop::{BOOSTER_SLOTS, PackSlot};
-use crate::{card, hand_eval, joker, num, round, run, shop};
+use crate::{hand_eval, joker, num, round, run, shop};
 
 /// The events of the round flow: blind select, the round's start, plays
 /// and the end of the round.
@@ -291,7 +292,7 @@ pub(crate) fn do_discard(g: &mut Game, sel: &mut [usize], hook: bool) {
 		}
 		if removed {
 			destroyed.push(i);
-			card::shatter_or_dissolve(&mut g.areas.hand.cards[i], &mut g.events);
+			shatter_or_dissolve(&mut g.areas.hand.cards[i], &mut g.events);
 		} else {
 			g.events
 				.draw(Draw::card(Pile::Hand, Pile::Discard, id), 0.1);

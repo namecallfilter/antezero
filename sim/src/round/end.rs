@@ -14,7 +14,7 @@ use crate::joker::LifecycleCtx;
 use crate::pools::{NewCard, OwnedArea, VoucherRoll};
 use crate::rng::{PseudoRandom, trace};
 use crate::run::TagEvent;
-use crate::{card, flow, joker, num, pools, run, shop};
+use crate::{flow, joker, num, pools, run, shop};
 
 pub(crate) fn end_round(g: &mut Game) {
 	let mut game_over = !g.round.beats(g.blind.chips);
@@ -25,12 +25,12 @@ pub(crate) fn end_round(g: &mut Game) {
 			}
 			joker::effect_status(&mut g.events, &e);
 		}
-		let ab = &mut g.areas.jokers[i].ab;
+		let ab = &mut g.areas.jokers[i].ability;
 		calculate_rental(ab, &mut g.events, g.run.rental_rate);
 		if calculate_perishable(ab, &mut g.events) {
 			// The game calls `set_debuff()` without an argument here, which
 			// debuffs a perished joker all the same.
-			card::set_debuff_joker(g, i, /* should= */ true);
+			flow::set_debuff_joker(g, i, /* should= */ true);
 		}
 	}
 	let is_boss = g.blind.is_boss();
@@ -248,7 +248,7 @@ fn dollar_bonus(c: &Card, areas: &Areas, planets_used: PlanetSet, round: &Round)
 			);
 			if count > 0.0 { Some(count) } else { None }
 		}
-		Joker::Rocket => Some(c.ab.dollars),
+		Joker::Rocket => Some(c.ability.dollars),
 		Joker::Satellite => {
 			let count = f64::from(planets_used.count());
 			if count == 0.0 { None } else { Some(count) }

@@ -5,15 +5,16 @@ use std::mem;
 
 use super::state::Shop;
 use crate::areas::Pile;
-use crate::card::{AnyCard, Kind, PlayingCard, Pricing};
+use crate::card::{AnyCard, Kind, PlayingCard};
 use crate::data::{Booster, HandType, PackKind, Planet, Seal, Voucher};
 use crate::event::{Blocks, Draw, EditionTiming, Event, EventQueue, GAMESPEED, Trigger};
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, CardSet, Flow, Game, State};
 use crate::joker::LifecycleCtx;
 use crate::pools::{EditionPool, NewCard, PlayingSet};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::Run;
-use crate::{card, flow, joker, pools, run};
+use crate::{flow, joker, pools, run};
 
 /// Booster packs: the open one, and `G.GAME.pack_size` / `pack_choices`,
 /// which keep the values of the last pack opened.
@@ -104,7 +105,7 @@ pub(crate) fn run_event(g: &mut Game, e: PackEvent) {
 		PackEvent::Remove => {
 			let cards = mem::take(&mut g.areas.pack_cards);
 			for c in cards {
-				card::unmark_used(&g.areas, &mut g.history, &c);
+				flow::unmark_used(&g.areas, &mut g.history, &c);
 			}
 		}
 	}
@@ -222,7 +223,7 @@ fn standard_card(
 	let mut c = pools::create_playing_card(areas, run, shop.discount_percent, rng, set, "sta");
 	let k = run.key_ante("standard_edition");
 	let edition = pools::poll_edition(rng, shop.edition_rate, &k, 2.0, EditionPool::NoNegative);
-	card::set_edition(
+	flow::set_edition(
 		&mut c,
 		edition,
 		None,

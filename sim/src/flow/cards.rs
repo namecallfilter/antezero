@@ -1,15 +1,16 @@
 //! Card shuffling, drawing, removal, copying, debuff refreshes, and stat
 //! easing helpers.
 
+use super::lifecycle::{Pricing, destroy_card, mark_used, remove_owned};
 use crate::areas::{self, Pile};
-use crate::card::{AnyCard, Card, CardLike, Forced, PlayingCard, Pricing};
-use crate::data::{BlindKind, Joker};
+use crate::card::{AnyCard, Card, CardLike, Forced, PlayingCard};
+use crate::data::{BlindKind, HandType, Joker};
 use crate::event::{Draw, Event, EventQueue};
 use crate::game::{Area, Areas, Blind, Flow, Game, HandLevels, State};
 use crate::rng::{Key, PseudoRandom, shuffle, trace};
 use crate::round::{CardDebuff, Round};
 use crate::run::{History, Run};
-use crate::{card, num, round};
+use crate::{num, round};
 
 /// `CardArea:shuffle(seed)`: sort by `sort_id`, then Fisher–Yates.
 pub(crate) fn shuffle_area<C: CardLike>(cards: &mut [C], rng: &mut PseudoRandom, key: &Key) {
@@ -90,6 +91,21 @@ pub(crate) fn ease_discard(round: &mut Round, m: f64) {
 #[inline]
 pub(crate) fn ease_hands_played(round: &mut Round, m: f64) {
 	round.hands_left += m;
+}
+
+/// `level_up_hand(card, hand, nil, amount)` including its events.
+pub(crate) fn level_up_hand(
+	hands: &mut HandLevels, events: &mut EventQueue, h: HandType, amount: f64,
+) {
+	hands.level_up(h, amount);
+	events.delay(0.2);
+	events.hand_text(0.0);
+	events.delay(0.9);
+	events.hand_text(0.0);
+	events.delay(0.9);
+	events.hand_text(0.0);
+	events.delay(1.3);
+	events.push(Event::Wait);
 }
 
 /// `G.hand:change_size(delta)`.
@@ -217,9 +233,9 @@ pub(crate) fn remove_card_by_id(g: &mut Game, id: u32) {
 		return;
 	};
 	if owned {
-		card::remove_owned(g, c);
+		remove_owned(g, c);
 	} else {
-		card::destroy_card(g, c);
+		destroy_card(g, c);
 	}
 	if from_hand {
 		g.areas.hand.highlight_forced();
@@ -235,7 +251,7 @@ pub(crate) fn copy_card(
 	rng: &mut PseudoRandom, mut c: Card, strip_edition: bool,
 ) -> Card {
 	// set_ability(center) marks the center as used; ability is then copied.
-	card::mark_used(&mut history.used_jokers, &c);
+	mark_used(&mut history.used_jokers, &c);
 	c.queue_negative_removal = false;
 	c.getting_sliced = false;
 	c.ankh_deletable = false;

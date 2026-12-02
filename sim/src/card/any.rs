@@ -7,7 +7,7 @@ use super::playing_card::PlayingCard;
 /// A card of either type, in the areas that can hold both: the shop's card
 /// row (playing cards with Magic Trick or Illusion) and an open pack
 /// (playing cards in a Standard pack).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AnyCard {
 	Playing(PlayingCard),
 	Card(Card),

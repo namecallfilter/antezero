@@ -4,15 +4,16 @@
 use super::packs;
 use super::state::{BOOSTER_SLOTS, PackSlot, Rate, Shop, ShopEvent};
 use super::voucher::redeem;
-use crate::card::{AnyCard, Card, CardLike, CardMask, Kind, Pricing};
+use crate::card::{AnyCard, Card, CardLike, CardMask, Consumable, Kind};
 use crate::data::{BlindKind, Booster, Edition, Enhancement, Tarot, Voucher};
 use crate::event::{Blocks, EditionTiming, Event, EventQueue, Trigger};
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, Blind, CardSet, Flow, Game, State};
 use crate::joker::LifecycleCtx;
 use crate::pools::{NewCard, PlayingSet};
 use crate::rng::{Key, trace};
 use crate::run::History;
-use crate::{areas, card, consumables, joker, num, pools, round, run};
+use crate::{areas, consumables, flow, joker, num, pools, round, run};
 
 pub(crate) fn locate_shop_card(areas: &Areas, id: u32) -> Option<(Area, usize)> {
 	[Area::ShopJokers, Area::ShopBoosters, Area::ShopVouchers]
@@ -77,7 +78,7 @@ fn shop_populate(g: &mut Game, shop_exists: bool) {
 
 /// A new card of `kind` for a shop area, materializing.
 pub(crate) fn make_shop_card(g: &mut Game, kind: Kind) -> Card {
-	let c = card::make_card(g, kind);
+	let c = flow::make_card(g, kind);
 	g.events.materialize(1.0);
 	c
 }
@@ -161,7 +162,7 @@ fn create_card_for_shop(g: &mut Game) -> AnyCard {
 				} else {
 					Edition::Foil
 				};
-				card::set_edition(
+				flow::set_edition(
 					&mut c,
 					Some(e),
 					None,
@@ -186,7 +187,7 @@ fn change_shop_size(g: &mut Game, m: f64) {
 				let Some(c) = g.areas.shop_jokers.pop() else {
 					break;
 				};
-				card::unmark_used(&g.areas, &mut g.history, &c);
+				flow::unmark_used(&g.areas, &mut g.history, &c);
 			}
 		}
 		if m > 0.0 {
@@ -257,7 +258,7 @@ fn buy_run(g: &mut Game, id: u32, use_on: Option<CardMask>) {
 		use_on.is_none() || c.is_consumable(),
 		"only a consumable is bought and used at once (`check_buy_and_use`), not {c:?}"
 	);
-	card::add_to_deck(g, &mut c);
+	flow::add_to_deck(g, &mut c);
 	let cost = c.core().cost;
 	let to_use = match c {
 		AnyCard::Playing(mut c) => {
@@ -327,39 +328,20 @@ pub(crate) fn use_card(g: &mut Game, card: AnyCard, area: Option<Area>, highligh
 		AnyCard::Playing(mut c) => {
 			c.core.face_down = true;
 			joker::calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
-			card::add_to_deck(g, &mut c);
+			flow::add_to_deck(g, &mut c);
 			g.areas.deck.insert(0, c);
 			dissolve = false;
 			delay_factor = 0.2;
 		}
 		AnyCard::Card(card) => match card.kind {
-			k @ (Kind::Tarot(_) | Kind::Planet(_) | Kind::Spectral(_)) => {
-				let hanged_glass = if k == Kind::Tarot(Tarot::HangedMan) {
-					highlighted
-						.indices()
-						.filter(|&i| g.areas.hand.cards[i].enhancement == Enhancement::Glass)
-						.count()
-				} else {
-					0
-				};
-				if !matches!(
-					prev,
-					State::TarotPack | State::PlanetPack | State::SpectralPack
-				) {
-					// draw_card(G.hand, G.play, ..., card)
-					g.events.wait(Trigger::Before(0.1));
-				}
-				g.events.delay(0.2);
-				consumables::use_consumable(g, &card, highlighted);
-				g.areas.consumed.push(card);
-				joker::calc_jokers(g, LifecycleCtx::UsingConsumeable {
-					kind: k,
-					hanged_glass,
-				});
+			Kind::Tarot(t) => use_consumable(g, card, Consumable::Tarot(t), prev, highlighted),
+			Kind::Planet(p) => use_consumable(g, card, Consumable::Planet(p), prev, highlighted),
+			Kind::Spectral(s) => {
+				use_consumable(g, card, Consumable::Spectral(s), prev, highlighted);
 			}
 			Kind::Joker(_) => {
 				let mut c = card;
-				card::add_to_deck(g, &mut c);
+				flow::add_to_deck(g, &mut c);
 				g.areas.jokers.push(c);
 				dissolve = false;
 				delay_factor = 0.2;
@@ -410,9 +392,38 @@ pub(crate) fn use_card(g: &mut Game, card: AnyCard, area: Option<Area>, highligh
 	);
 }
 
+/// `G.FUNCS.use_card` for `card`, the tarot, planet or spectral `consumable`,
+/// used from the state `prev` with the hand cards `highlighted`.
+fn use_consumable(
+	g: &mut Game, card: Card, consumable: Consumable, prev: State, highlighted: CardMask,
+) {
+	let hanged_glass = if consumable == Consumable::Tarot(Tarot::HangedMan) {
+		highlighted
+			.indices()
+			.filter(|&i| g.areas.hand.cards[i].enhancement == Enhancement::Glass)
+			.count()
+	} else {
+		0
+	};
+	if !matches!(
+		prev,
+		State::TarotPack | State::PlanetPack | State::SpectralPack
+	) {
+		// draw_card(G.hand, G.play, ..., card)
+		g.events.wait(Trigger::Before(0.1));
+	}
+	g.events.delay(0.2);
+	consumables::use_consumable(g, consumable, card.core.debuff, highlighted);
+	g.areas.consumed.push(card);
+	joker::calc_jokers(g, LifecycleCtx::UsingConsumeable {
+		kind: consumable.into(),
+		hanged_glass,
+	});
+}
+
 /// Opens a pack granted by a tag (cost 0, `from_tag`).
 pub(crate) fn open_tag_pack(g: &mut Game, b: Booster) {
-	let mut c = card::make_card(g, Kind::Booster(b));
+	let mut c = flow::make_card(g, Kind::Booster(b));
 	c.core.cost = 0.0;
 	use_card(g, c.into(), None, CardMask::EMPTY);
 	g.events.materialize(1.0);
@@ -445,7 +456,7 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 			}
 			calculate_reroll_cost(&mut g.shop);
 			while let Some(c) = g.areas.shop_jokers.pop() {
-				card::unmark_used(&g.areas, &mut g.history, &c);
+				flow::unmark_used(&g.areas, &mut g.history, &c);
 			}
 			fill_shop_jokers(g);
 		}
@@ -502,7 +513,7 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 		E::ConsumableSlot => g.areas.limits.consumables.limit += 1.0,
 		E::Discount(d) => {
 			g.shop.discount_percent = d;
-			card::set_cost_all(&mut g.areas, g.shop.discount_percent);
+			flow::set_cost_all(&mut g.areas, g.shop.discount_percent);
 		}
 		E::RerollDiscount(d) => {
 			g.shop.base_reroll_cost -= d;
@@ -516,10 +527,10 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 fn close_shop(flow: &mut Flow, areas: &mut Areas, history: &mut History, shop: &mut Shop) {
 	shop.open = false;
 	for c in &areas.shop_jokers {
-		card::unmark_used(areas, history, c);
+		flow::unmark_used(areas, history, c);
 	}
 	for c in areas.shop_vouchers.iter().chain(&areas.shop_boosters) {
-		card::unmark_used(areas, history, c);
+		flow::unmark_used(areas, history, c);
 	}
 	areas.shop_jokers.clear();
 	areas.shop_vouchers.clear();

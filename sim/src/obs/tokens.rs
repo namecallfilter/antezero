@@ -13,7 +13,7 @@ use crate::data::{BlindKind, Edition, Enhancement, HandType, Joker, Seal, Suit, 
 use crate::game::{Areas, BlindSlot, BlindStatus, Game, Hand, HandLevels};
 use crate::round::{Round, blind_amount};
 use crate::run::Tags;
-use crate::{card, flow, num};
+use crate::{flow, num};
 
 /// Writes tokens into the observation, in order.
 pub(super) struct TokenWriter<'buf, 'obs> {
@@ -176,7 +176,7 @@ fn token(z: Zone, slot: usize, core: &CardCore, ability: Option<&Ability>, c: &C
 		floats.extra_value = num::feat(a.extra_value / 10.0);
 		floats.extra = num::feat(a.extra / 10.0);
 		floats.invis_rounds = num::feat(a.invis_rounds / 3.0);
-		floats.yorick_discards = num::feat(a.yorick_discards / card::YORICK_DISCARDS);
+		floats.yorick_discards = num::feat(a.yorick_discards / flow::YORICK_DISCARDS);
 		floats.caino_xmult = signed_log(a.caino_xmult);
 		floats.loyalty_remaining = num::feat(a.loyalty_remaining / 5.0);
 		floats.eternal = flag(a.eternal());
@@ -228,7 +228,7 @@ fn playing_token(z: Zone, slot: usize, c: &PlayingCard) -> Token {
 fn card_token(z: Zone, slot: usize, c: &Card, target: Option<(i32, i32)>) -> Token {
 	let (suit, rank) = target.unwrap_or((0, 0));
 	let aux = match c.kind {
-		Kind::Joker(Joker::TodoList) => hand_id(c.ab.to_do),
+		Kind::Joker(Joker::TodoList) => hand_id(c.ability.to_do),
 		_ => 0,
 	};
 	let columns = Columns {
@@ -238,7 +238,7 @@ fn card_token(z: Zone, slot: usize, c: &Card, target: Option<(i32, i32)>) -> Tok
 		aux,
 		..Columns::default()
 	};
-	token(z, slot, &c.core, Some(&c.ab), &columns)
+	token(z, slot, &c.core, Some(&c.ability), &columns)
 }
 
 /// The `target` of a joker's token (see [`card_token`]), owned or on offer.

@@ -1,7 +1,6 @@
 //! Pools and seeded sampling (`common_events.lua`).
 
-use crate::card;
-use crate::card::{Card, Kind, PlayingCard, Pricing};
+use crate::card::{Card, Kind, PlayingCard};
 use crate::data::{
 	ALL_BLINDS, ALL_BOOSTERS, ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAGS, ALL_TAROTS,
 	ALL_VOUCHERS, BlindKind, Booster, Boss, Center, CenterSet, Edition, Enhancement, Joker,
@@ -9,6 +8,8 @@ use crate::data::{
 	Rank, Rarity, Spectral, Suit, TagKind, Tarot, Voucher,
 };
 use crate::event::EditionTiming;
+use crate::flow;
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, BlindSelect, CardSet, Game, HandLevels};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::{History, Modifiers, Run};
@@ -413,7 +414,7 @@ fn roll_stickers(
 	if modifiers.enable_rentals_in_shop {
 		let k = run.key_ante(if from_pack { "packssjr" } else { "ssjr" });
 		if rng.random(&k) > 0.7 {
-			card.ab.rental = true;
+			card.ability.rental = true;
 			Pricing::new(discount_percent, jokers).set_cost(card, None);
 		}
 	}
@@ -443,7 +444,7 @@ pub(crate) fn create_card(g: &mut Game, spec: NewCard) -> Card {
 			})
 		}
 	};
-	let mut card = card::make_card(g, kind);
+	let mut card = flow::make_card(g, kind);
 	if card.kind.is_consumable() && area != Area::PackCards {
 		g.events.materialize(1.0);
 	}
@@ -466,7 +467,7 @@ pub(crate) fn create_card(g: &mut Game, spec: NewCard) -> Card {
 		if e.is_none() {
 			Pricing::new(g.shop.discount_percent, &g.areas.jokers).set_cost(&mut card, None);
 		} else {
-			card::set_edition(
+			flow::set_edition(
 				&mut card,
 				e,
 				None,
@@ -500,7 +501,7 @@ pub(crate) fn create_playing_card(
 	};
 	let k = run.key_append_ante("front", append);
 	let (suit, rank) = random_front(rng, &k);
-	card::make_playing_card(areas, run.hands_played, discount_percent, suit, rank, enh)
+	flow::make_playing_card(areas, run.hands_played, discount_percent, suit, rank, enh)
 }
 
 /// `pseudorandom_element(G.P_CARDS, pseudoseed(key))`: a random playing-card
@@ -522,7 +523,7 @@ pub(crate) fn create_owned(g: &mut Game, spec: NewCard<OwnedArea>) {
 		area: area.into(),
 		append,
 	});
-	card::add_to_deck(g, &mut c);
+	flow::add_to_deck(g, &mut c);
 	match area {
 		OwnedArea::Jokers => g.areas.jokers.push(c),
 		OwnedArea::Consumables => g.areas.consumables.push(c),

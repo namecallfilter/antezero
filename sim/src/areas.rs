@@ -622,7 +622,7 @@ pub(crate) fn redeal_unseen<K: Ord>(
 		.filter(|c| in_hand(c))
 		.chain(areas.discard.iter().filter(|c| discarded(c)))
 		.map(|c| {
-			let mut c = c.clone();
+			let mut c = *c;
 			(c.core.face_down, c.wheel_flipped) = deck_flags;
 			c
 		})

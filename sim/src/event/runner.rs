@@ -6,26 +6,10 @@ use super::queue::{
 	Blocks, DT, EventQueue, QUEUE_ROOM, Queued, Trigger, Wake, accs, next_acc, speed_factor, totals,
 };
 use crate::areas::Pile;
-use crate::data::HandType;
-use crate::game::{Flow, Game, Hand, HandLevels, State};
+use crate::game::{Flow, Game, Hand, State};
 use crate::pools::OwnedArea;
 use crate::rng::PseudoRandom;
-use crate::{card, consumables, flow, joker, num, pools, round, run, shop};
-
-/// `level_up_hand(card, hand, nil, amount)` including its events.
-pub(crate) fn level_up_hand(
-	hands: &mut HandLevels, events: &mut EventQueue, h: HandType, amount: f64,
-) {
-	hands.level_up(h, amount);
-	events.delay(0.2);
-	events.hand_text(0.0);
-	events.delay(0.9);
-	events.hand_text(0.0);
-	events.delay(0.9);
-	events.hand_text(0.0);
-	events.delay(1.3);
-	events.push(Event::Wait);
-}
+use crate::{consumables, flow, joker, num, pools, round, run, shop};
 
 /// What an event's `func` has returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +139,7 @@ fn pass(g: &mut Game) -> Pass {
 		} = g.events.queue[i];
 		if blocked && blockable {
 			// Only non-blockable events can still run this frame.
-			if seen_unblockable == g.events.unblockable {
+			if seen_unblockable == g.events.unblockable() {
 				break;
 			}
 			i += 1;
@@ -185,10 +169,7 @@ fn pass(g: &mut Game) -> Pass {
 		}
 		if handled.status == Status::DoneAndPaused {
 			if time_done {
-				g.events.queue.remove(i);
-				if !blockable {
-					g.events.unblockable -= 1;
-				}
+				g.events.remove(i);
 			}
 			settled = false;
 			break;
@@ -203,9 +184,8 @@ fn pass(g: &mut Game) -> Pass {
 				if blocking { "" } else { " nb" },
 				if blockable { "" } else { " nbl" }
 			));
-			g.events.queue.remove(i);
+			g.events.remove(i);
 			if !blockable {
-				g.events.unblockable -= 1;
 				seen_unblockable -= 1;
 			}
 			active = true;
@@ -455,7 +435,7 @@ fn run_event(g: &mut Game, e: Event) -> Status {
 		Event::HandSize(d) => apply_hand_size(g.flow.state, &mut g.areas.hand, &mut g.events, d),
 		Event::SortHand => g.areas.hand.sort(),
 		Event::RefreshDebuffs => flow::refresh_playing_debuffs(&mut g.areas, &g.blind),
-		Event::SetCostAll => card::set_cost_all(&mut g.areas, g.shop.discount_percent),
+		Event::SetCostAll => flow::set_cost_all(&mut g.areas, g.shop.discount_percent),
 		Event::CheckeredDeck => run::checkered_deck(&mut g.areas, &g.blind),
 		Event::Create(spec) => {
 			pools::create_owned(g, spec);
@@ -470,7 +450,7 @@ fn run_event(g: &mut Game, e: Event) -> Status {
 				.playing_cards_mut()
 				.find(|c| c.core.id == id)
 				.expect("a destroyed card stays in its area until this event dissolves it");
-			card::shatter_or_dissolve(card, &mut g.events);
+			flow::shatter_or_dissolve(card, &mut g.events);
 		}
 		Event::MarkPlayed { id } => {
 			if let Some(c) = g.areas.playing_cards_mut().find(|c| c.core.id == id) {

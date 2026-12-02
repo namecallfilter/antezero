@@ -342,7 +342,7 @@ fn joker_targets_show_before_the_joker_is_owned() {
 		let mut g = first_shop("TARGET", 0);
 		g.inject(Inject::joker(joker));
 		let offered = AnyCard::Card(Card::new(999, Kind::Joker(joker)));
-		g.areas.shop_jokers = vec![offered.clone()];
+		g.areas.shop_jokers = vec![offered];
 		g.areas.pack_cards = vec![offered];
 		let b = observe(&g);
 		let shown = |zone: obs::Zone| {

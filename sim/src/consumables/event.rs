@@ -2,16 +2,17 @@
 //! `Card:use_consumeable` (card.lua) queues, and what each does when it runs.
 
 use crate::areas::{self, position_of};
-use crate::card::{Forced, Kind, PlayingCard, Pricing};
+use crate::card::{Forced, Kind, PlayingCard};
 use crate::data::{Edition, Enhancement, Rank, Seal, Suit};
 use crate::event::{EditionTiming, Event, EventQueue};
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, Blind, CardSet, Game};
 use crate::joker::LifecycleCtx;
 use crate::pools::{NewCard, OwnedArea, RarityRoll};
 use crate::rng::{Key, PseudoRandom};
 use crate::round::CardDebuff;
 use crate::run::Run;
-use crate::{card, flow, joker, pools};
+use crate::{flow, joker, pools};
 
 /// Room for the hand cards one consumable destroys (Immolate's five at most).
 pub(super) const DESTROY_CAPACITY: usize = 8;
@@ -162,7 +163,7 @@ pub(crate) fn run_event(g: &mut Game, e: ConsumableEvent) {
 		} => {
 			if let Some(i) = position_of(&g.areas.hand.cards, target) {
 				let debuff = CardDebuff::new(&g.blind, &g.areas.jokers);
-				card::set_enhancement(
+				flow::set_enhancement(
 					&mut g.areas.hand.cards[i],
 					g.run.hands_played,
 					debuff,
@@ -297,7 +298,7 @@ fn aura(
 	if let Some(i) = position_of(&areas.hand.cards, target) {
 		let pricing = Pricing::new(discount_percent, &areas.jokers);
 		let card = &mut areas.hand.cards[i];
-		card::set_edition(card, e, Some(Area::Hand), pricing, &mut areas.limits);
+		flow::set_edition(card, e, Some(Area::Hand), pricing, &mut areas.limits);
 	}
 	events.edition_fx(e, EditionTiming::Immediate);
 }
@@ -307,7 +308,7 @@ fn aura(
 fn ankh_copy(g: &mut Game, chosen: u32) {
 	if let Some(i) = position_of(&g.areas.jokers, chosen) {
 		let strip = g.areas.jokers[i].core.edition == Some(Edition::Negative);
-		let original = g.areas.jokers[i].clone();
+		let original = g.areas.jokers[i];
 		let mut c = flow::copy_card(
 			&mut g.areas,
 			&mut g.history,
@@ -318,7 +319,7 @@ fn ankh_copy(g: &mut Game, chosen: u32) {
 			strip,
 		);
 		g.events.materialize(1.0);
-		card::add_to_deck(g, &mut c);
+		flow::add_to_deck(g, &mut c);
 		g.areas.jokers.push(c);
 	}
 }
@@ -327,9 +328,9 @@ fn ankh_copy(g: &mut Game, chosen: u32) {
 fn cryptid(g: &mut Game, source: u32) {
 	if let Some(si) = position_of(&g.areas.hand.cards, source) {
 		for _ in 0..2 {
-			let original = g.areas.hand.cards[si].clone();
+			let original = g.areas.hand.cards[si];
 			let mut c = flow::copy_playing_card(&mut g.areas, g.shop.discount_percent, original);
-			card::add_to_deck(g, &mut c);
+			flow::add_to_deck(g, &mut c);
 			g.areas.hand.cards.push(c);
 			g.events.materialize(1.0);
 		}
@@ -341,7 +342,7 @@ fn cryptid(g: &mut Game, source: u32) {
 fn destroy_cards(hand: &mut [PlayingCard], events: &mut EventQueue, ids: &[u32]) {
 	for &id in ids {
 		if let Some(i) = position_of(hand, id) {
-			card::shatter_or_dissolve(&mut hand[i], events);
+			flow::shatter_or_dissolve(&mut hand[i], events);
 		}
 	}
 }
@@ -404,7 +405,7 @@ fn create_spectral_cards(g: &mut Game, which: SpectralCreate) {
 			}
 		};
 		let e = POOL[g.rng.element_str("spe_card", POOL.len())];
-		let mut c = card::make_playing_card(
+		let mut c = flow::make_playing_card(
 			&mut g.areas,
 			g.run.hands_played,
 			g.shop.discount_percent,
@@ -412,7 +413,7 @@ fn create_spectral_cards(g: &mut Game, which: SpectralCreate) {
 			rank,
 			e,
 		);
-		card::add_to_deck(g, &mut c);
+		flow::add_to_deck(g, &mut c);
 		g.events.materialize(1.0);
 		g.areas.hand.cards.push(c);
 	}
@@ -442,11 +443,11 @@ fn gift_edition(
 	};
 	let pricing = Pricing::new(discount_percent, &areas.jokers);
 	let joker = &mut areas.jokers[pick];
-	card::set_edition(joker, ed, Some(Area::Jokers), pricing, &mut areas.limits);
+	flow::set_edition(joker, ed, Some(Area::Jokers), pricing, &mut areas.limits);
 	events.edition_fx(ed, EditionTiming::Immediate);
 	if which == EditionGift::Hex {
 		for (i, c) in areas.jokers.iter().enumerate() {
-			if i != pick && !c.ab.eternal() {
+			if i != pick && !c.ability.eternal() {
 				events.start_dissolve(c.core.id);
 			}
 		}
@@ -461,7 +462,7 @@ fn gift_edition(
 /// `copy_card(other, new_card)` from the `si`-th hand card into the `ti`-th,
 /// which is at `place` of the game's highlight list (Death).
 fn copy_into(areas: &mut Areas, discount_percent: f64, si: usize, ti: usize, place: u8) {
-	let mut c = areas.hand.cards[si].clone();
+	let mut c = areas.hand.cards[si];
 	let t = &areas.hand.cards[ti];
 	c.core.id = t.core.id;
 	c.orig_suit = t.orig_suit;

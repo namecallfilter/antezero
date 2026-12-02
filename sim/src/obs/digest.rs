@@ -92,7 +92,7 @@ fn hash_parts(card: Option<(Kind, &Ability)>, key: CanonKey, core: &CardCore, h:
 }
 
 fn hash_card(c: &Card, h: &mut impl Hasher) {
-	hash_parts(Some((c.kind, &c.ab)), card_canon_key(c), &c.core, h);
+	hash_parts(Some((c.kind, &c.ability)), card_canon_key(c), &c.core, h);
 }
 
 pub(super) fn card_hash(c: &Card) -> u64 {

@@ -161,7 +161,7 @@ fn check_use_consumable(
 fn check_sell(phase: Phase, owned: &[Card], i: u8) -> Result<(), ActionError> {
 	not_over(phase)?;
 	let c = card_at(owned, i)?;
-	if c.ab.eternal() {
+	if c.ability.eternal() {
 		return Err(ActionError::NotAllowed);
 	}
 	Ok(())
