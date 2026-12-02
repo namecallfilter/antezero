@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from .. import speed as SP
 from ..env import ACTIONS, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
-from .layers import FastEncoder, FastEncoderLayer, JokerLoRA, ZeroLinear, pad_inputs, symlog
+from .layers import FastEncoder, FastEncoderLayer, JokerLoRA, JokerMLP, ZeroLinear, pad_inputs, symlog
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -116,7 +116,8 @@ class Policy(nn.Module):
       the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only."""
 
     def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, target_token=False, joker_experts="none",
-                 joker_lora_rank=16, joker_expert_layers="all", joker_expert_cap=16):
+                 joker_lora_rank=16, joker_mlp_dim=0, joker_expert_layers="all", joker_expert_cap=16,
+                 deck_seal_tokens=False):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -207,17 +208,21 @@ class Policy(nn.Module):
         self.n_ctx = self.g["round_ctx"][2]
         self.glob_ctx = ZeroLinear(self.n_ctx, 2 * d)
         # (joker conditioning: created last, so the parameters above get the same random draws with it on or off)
+        self.deck_seal_tokens = bool(deck_seal_tokens)
         self.target_token = bool(target_token)
         self.tgt_off = target_offset(groups)
         if self.target_token:
             self.target_type = nn.Parameter(torch.randn(d))
             self.target_null = nn.Parameter(torch.randn(d))
-        if joker_experts not in ("none", "lora"):
-            raise ValueError(f"joker_experts {joker_experts!r}: none or lora")
+        if joker_experts not in ("none", "lora", "mlp"):
+            raise ValueError(f"joker_experts {joker_experts!r}: none, lora, or mlp")
         self.jexp = None
-        if joker_experts == "lora":
-            self.jexp = JokerLoRA(d, layers, expert_layers(joker_expert_layers, layers), N_JOKER, joker_lora_rank,
-                                  joker_expert_cap)
+        if joker_experts != "none":
+            el = expert_layers(joker_expert_layers, layers)
+            if joker_experts == "lora":
+                self.jexp = JokerLoRA(d, layers, el, N_JOKER, joker_lora_rank, joker_expert_cap)
+            else:
+                self.jexp = JokerMLP(d, layers, el, N_JOKER, joker_mlp_dim, joker_expert_cap)
             self.register_buffer("jcand", torch.tensor([self.tok_off[g] - 4 + i for g in JOKER_TOKEN_GROUPS
                                                         for i in range(self.g[g][1])]), persistent=False)
 
@@ -252,18 +257,23 @@ class Policy(nn.Module):
         return hist / 13.0
 
     def row_lens(self, x):
-        """(B,) each row's real tokens: 4 + present cards + tags + special draw-pile cards."""
+        """(B,) each row's real tokens: 4 + present cards + tags + draw-pile tokens."""
         Bn = x.shape[0]
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         n = 4 + (f_cards[..., 0] > 0).sum(1) + (self.part(x, "tags")[..., 0].long() > 0).sum(1)
         fdeck = self.part(x, "deck")
         ids_d = fdeck.long()
-        n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
+        if self.deck_seal_tokens:
+            pres = fdeck[..., 0] > 0
+            seals = ids_d[..., 5].clamp(0, 4)
+            n = n + sum((pres & (seals == s)).any(1).long() for s in range(1, 5))
+        else:
+            n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
         return n
 
     def n_slots(self):
-        """Token slots before packing: 4 + card rows + tags + draw-pile rows."""
-        return 4 + self.card_rows + self.g["tags"][1] + self.g["deck"][1]
+        """Token slots before packing: 4 + card rows + tags + draw-pile slots."""
+        return 4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
 
     def forward(self, x, extra=False):
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
@@ -310,14 +320,25 @@ class Policy(nn.Module):
             blind = blind + self.deck_emb(sc[:, 38].long().clamp(0, 19)) + self.stake_emb(sc[:, 37].long().clamp(0, 9))
         fdeck = self.part(x, "deck")
         ids_d = fdeck.long()
-        special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
-        deck = self.deck(self.deck_counts(fdeck, keep=~special))
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         cm = f_cards[..., 0] > 0
         tg = self.part(x, "tags")[..., 0].long()
         tm = tg > 0
-        keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
-        all_cards = torch.cat([f_cards, fdeck], 1)
+        if self.deck_seal_tokens:
+            pres_d = fdeck[..., 0] > 0
+            seals_d = ids_d[..., 5].clamp(0, 4)
+            deck = self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == 0))))
+            seal_keep = torch.stack([(pres_d & (seals_d == s)).any(1) for s in range(1, 5)], 1)
+            seal_toks = torch.stack(
+                [self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == s))))
+                 + self.seal.weight[s] + self.group.weight[len(CARD_GROUPS) + 2] for s in range(1, 5)], 1)
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, seal_keep], 1)
+            all_cards = f_cards
+        else:
+            special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
+            deck = self.deck(self.deck_counts(fdeck, keep=~special))
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
+            all_cards = torch.cat([f_cards, fdeck], 1)
         S = keep.shape[1]
         if L is None:
             L = int(keep.sum(1).max())
@@ -328,8 +349,12 @@ class Policy(nn.Module):
         tok = inv[:, self.atok]
         sub = order[:, 4:] - 4
         is_tag = (sub >= self.card_rows) & (sub < self.card_rows + tg.shape[1])
-        c_idx = torch.where(sub < self.card_rows, sub,
-                            torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
+        if self.deck_seal_tokens:
+            is_seal_deck = sub >= self.card_rows + tg.shape[1]
+            c_idx = torch.where(sub < self.card_rows, sub, 0)
+        else:
+            c_idx = torch.where(sub < self.card_rows, sub,
+                                torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
         fc = all_cards.gather(1, c_idx[..., None].expand(-1, -1, self.cf))
         ids = fc.long()
         cid = ids[..., 1].clamp(0, N_CENTER)
@@ -343,6 +368,10 @@ class Policy(nn.Module):
         t_idx = (sub - self.card_rows).clamp(0, tg.shape[1] - 1)
         tt = self.tag(tg.gather(1, t_idx).clamp(0, N_TAG)) + self.group.weight[len(CARD_GROUPS) + 1]
         ct = torch.where(is_tag[..., None], tt, ct)
+        if self.deck_seal_tokens:
+            s_idx = (sub - self.card_rows - tg.shape[1]).clamp(0, 3)
+            st = seal_toks.gather(1, s_idx[..., None].expand(-1, -1, self.d))
+            ct = torch.where(is_seal_deck[..., None], st, ct)
         seq = torch.cat([self.readout.expand(Bn, -1)[:, None], glob[:, None], blind[:, None], deck[:, None], ct], 1)
         if not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
@@ -394,7 +423,7 @@ class Policy(nn.Module):
                 eid = torch.cat([eid, torch.where((jt >= 0) & (jt < N_JOKER), jt, -1)[:, None]], 1)
                 pos = torch.cat([pos, torch.full((Bn, 1), L - 1, dtype=pos.dtype, device=x.device)], 1)
             tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
-            route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn)
+            route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
         h = self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route)
         return self.norm(h[:, :n])
 

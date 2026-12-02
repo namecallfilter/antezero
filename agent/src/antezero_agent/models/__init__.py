@@ -25,15 +25,19 @@ def model_config(cfg):
           "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
     if cfg.target_token or cfg.joker_experts != "none":   # (joker conditioning; absent: off)
         mc.update({k: getattr(cfg, k) for k in JOKER_KEYS})
+    if cfg.deck_seal_tokens:
+        mc["deck_seal_tokens"] = True
     return mc
 
 
-JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_expert_layers", "joker_expert_cap")
+JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_mlp_dim",
+              "joker_expert_layers", "joker_expert_cap")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",)
 
 
 def _make(mc, groups):
     return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
-                                            **{k: mc[k] for k in JOKER_KEYS if k in mc})
+                                            **{k: mc[k] for k in EXTRA_KEYS if k in mc})
 
 
 def load(path, groups, dev="cpu"):

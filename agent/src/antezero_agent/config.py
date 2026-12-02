@@ -110,10 +110,12 @@ class Config:
     # jokers / shop / pack + the target token); at most joker_expert_cap routed tokens per row on average in a
     # forward (0: no limit; extra tokens get only the shared MLP). Adapters are trained by Adam.
     target_token: bool = False
-    joker_experts: str = "none"
+    joker_experts: str = "none"       # none | lora | mlp (residual DeepSeekMoE-style per-joker MLP)
     joker_lora_rank: int = 16
+    joker_mlp_dim: int = 0            # hidden dim for joker_experts=mlp (0: full 4 * d_model)
     joker_expert_layers: str = "all"
     joker_expert_cap: int = 16
+    deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -201,10 +203,10 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
-        if self.joker_experts not in ("none", "lora"):
-            bad("joker_experts: none or lora")
-        if self.joker_lora_rank < 1 or self.joker_expert_cap < 0:
-            bad("joker_lora_rank >= 1, joker_expert_cap >= 0")
+        if self.joker_experts not in ("none", "lora", "mlp"):
+            bad("joker_experts: none, lora, or mlp")
+        if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
+            bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:
             bad("epochs: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):

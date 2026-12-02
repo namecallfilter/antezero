@@ -9,7 +9,7 @@ from antezero_agent import models
 from antezero_agent.algorithms.optim import build_optimizer, muon_params
 from antezero_agent.config import parse
 from antezero_agent.env import SEL_FEATURES, _layout, make_vec_env
-from antezero_agent.models.layers import JokerLoRA
+from antezero_agent.models.layers import JokerLoRA, JokerMLP
 from antezero_agent.models.policy import J_FIRST, N_JOKER, Policy, expert_layers, target_offset
 from antezero_agent.train import main
 
@@ -306,3 +306,95 @@ def test_ppo_smoke_joker_lora_and_resume(tmp_path):
     main([*args, f"total_steps={3 * 8 * 16}"])
     rows2 = list(csv.DictReader(open(run / "log.csv")))
     assert [r["update"] for r in rows2] == ["1", "2", "3"]
+
+
+def test_joker_mlp_zero_init_exactness_and_adam_routing(tmp_path):
+    from antezero_agent import speed as SP
+    groups, x = _sample_obs(4, with_target_col=True)
+    off = target_offset(groups)
+    j_off = dict((n, o) for n, o, _, _ in groups)["jokers"]
+    x[:, j_off] = 1.0
+    x[:, j_off + 1] = float(J_FIRST + 3)
+    x[0, off] = float(J_FIRST + 7)
+    x[2, off] = float(J_FIRST + 12)
+
+    # Zero-init equivalence vs joker_experts=none.
+    torch.manual_seed(0)
+    m_base = Policy(groups, d=32, layers=2, heads=2, target_token=True, joker_experts="none")
+    torch.manual_seed(0)
+    m_mlp = Policy(groups, d=32, layers=2, heads=2, target_token=True, joker_experts="mlp", joker_mlp_dim=64)
+    assert isinstance(m_mlp.jexp, JokerMLP) and m_mlp.jexp.d_ff == 64
+    assert m_mlp.jexp.W2.abs().max().item() == 0.0
+    with torch.no_grad():
+        lb, vb = m_base(x)
+        lm, vm = m_mlp(x)
+    assert torch.allclose(lb, lm, atol=1e-6) and torch.allclose(vb, vm, atol=1e-6)
+
+    # Exactness vs naive per-token loop on JokerMLP.apply_mlp.
+    with torch.no_grad():
+        m_mlp.jexp.W2.normal_(0, 0.05)
+    enc_l = m_mlp.enc.layers[0]
+    B, L, d = 3, 10, 32
+    z = torch.randn(B, L, d)
+    eid = torch.full((B, L), -1, dtype=torch.long)
+    eid[0, 1] = 3; eid[0, 5] = 7; eid[1, 2] = 3; eid[2, 9] = 12
+    tok = torch.arange(B * L).view(B, L)
+    route = m_mlp.jexp.route(tok.reshape(-1), eid.reshape(-1), B, n_tok=B * L)
+    out = m_mlp.jexp.apply_mlp(enc_l, z, 0, route)
+    ref = enc_l.linear2(torch.relu(enc_l.linear1(z)))
+    for b in range(B):
+        for t in range(L):
+            e = int(eid[b, t])
+            if e >= 0:
+                ref[b, t] = ref[b, t] + torch.relu(z[b, t] @ m_mlp.jexp.W1[0, e]) @ m_mlp.jexp.W2[0, e]
+    assert torch.allclose(out, ref, atol=1e-5)
+
+    # Muon takes only 2D params; 4D W1/W2 go to Adam.
+    mp = set(id(p) for p in muon_params(m_mlp, parse([])))
+    assert id(m_mlp.jexp.W1) not in mp and id(m_mlp.jexp.W2) not in mp
+
+    # Sparse grads: only routed jokers (3, 7, 12) get non-zero W2 grads.
+    m_mlp.zero_grad()
+    L_x = int(m_mlp.row_lens(x).max())
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    compiled = torch.compile(m_mlp._rows, backend=backend, fullgraph=True)
+    cl, cv = compiled(x, False, L_x)
+    (cl.sum() + cv.sum()).backward()
+    g_per_e = m_mlp.jexp.W2.grad.abs().sum(dim=(0, 2, 3))
+    for e in (3, 7, 12):
+        assert g_per_e[e].item() > 0.0
+    assert g_per_e[0].item() == 0.0 and g_per_e[50].item() == 0.0
+
+
+def test_deck_seal_tokens_bounded_and_compile():
+    from antezero_agent import speed as SP
+    groups, x = _sample_obs(4, with_target_col=True)
+    d_off, d_rows, d_cols = dict((n, (o, r, c)) for n, o, r, c in groups)["deck"]
+    # Make 60 enhanced + sealed cards in the draw pile across all 4 rows.
+    x_many = x.clone()
+    deck = x_many[:, d_off:d_off + d_rows * d_cols].view(4, d_rows, d_cols)
+    deck[:, :60, 0] = 1.0
+    deck[:, :60, 1] = 2.0        # enhanced (not C_BASE)
+    deck[:, :60, 4] = 1.0        # editioned
+    deck[:, :20, 5] = 0.0        # unsealed
+    deck[:, 20:35, 5] = 1.0      # gold seal
+    deck[:, 35:50, 5] = 2.0      # red seal
+    deck[:, 50:60, 5] = 4.0      # purple seal (no blue seal)
+    deck[:, 60:, 0] = 0.0
+
+    m_old = Policy(groups, d=32, layers=2, heads=2, deck_seal_tokens=False)
+    m_new = Policy(groups, d=32, layers=2, heads=2, deck_seal_tokens=True)
+    assert m_new.n_slots() == m_old.n_slots() - d_rows + 4
+    # Old model creates 60 special tokens; new model creates only 3 sealed tokens (+ unsealed at slot 3).
+    assert (m_old.row_lens(x_many) - m_new.row_lens(x_many) == 57).all()
+
+    L = int(m_new.row_lens(x_many).max())
+    el, ev = m_new._rows(x_many, False, L)
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    cl, cv = torch.compile(m_new._rows, backend=backend, fullgraph=True)(x_many, False, L)
+    assert torch.allclose(el, cl, atol=1e-5) and torch.allclose(ev, cv, atol=1e-5)
+    # Changing a sealed card's rank changes the output.
+    x_alt = x_many.clone()
+    x_alt[:, d_off:d_off + d_rows * d_cols].view(4, d_rows, d_cols)[:, 25, 2] = 13.0
+    _, ev2 = m_new._rows(x_alt, False, L)
+    assert not torch.allclose(ev, ev2)
