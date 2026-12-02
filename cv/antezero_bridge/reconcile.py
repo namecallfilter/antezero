@@ -113,6 +113,9 @@ BRIDGES = ("cash_out", "end_shop", "select", "open", "skip_pack", "pick")
 MAX_BRIDGES = 2
 # How many clicks on the cards held (`missed_clicks`) the detector may have missed between two it saw.
 MAX_MISSED = 3
+# Missed clicks are looked for after the read action and the ones nearest it, this many: a Play has up to 218 legal
+# actions, and looking behind each of them made a backtrack at a stop take seconds per click (FXwhuP3NBpw, click 423).
+SEARCHED = 8
 
 
 class Screen(Protocol):
@@ -348,6 +351,9 @@ def missed_clicks(game: antezero_sim.Game, money: Any, screen: Screen) -> list[s
 
 # How many cards may have left the hand for `missed_hands` to look for the Plays and Discards that took them.
 MAX_GONE = 6
+# How many Plays and Discards in a row `missed_hands` looks for. Over 82 videos' walks each one it found was alone, and
+# with every subset of `MAX_GONE` cards a third level made a backtrack at a stop take seconds per click.
+MAX_HANDS = 2
 
 
 def missed_hands(game: antezero_sim.Game, screen: Screen) -> list[str]:
@@ -355,12 +361,12 @@ def missed_hands(game: antezero_sim.Game, screen: Screen) -> list[str]:
 
     The HUD tells that there are any: fewer hands or discards are left than in `game`. Each
     took cards that are no longer in the hand on the screen (`MAX_GONE` at most, or nothing is
-    inferred). `MAX_MISSED` at most and no more than needed; of several ways to the screen's
+    inferred). `MAX_HANDS` at most and no more than needed; of several ways to the screen's
     game, the first found.
     """
     hud = screen.hud
     paths = [(game, [])]
-    for _ in range(MAX_MISSED):
+    for _ in range(MAX_HANDS):
         ahead = []
         for at, codes in paths:
             if at.phase != "round":
@@ -487,7 +493,7 @@ def hand_shown(state: dict[str, Any], screen: Screen, alike: bool = False) -> bo
 
 
 def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[antezero_sim.Game, list[str]], str | None],
-            before: Screen, screen: Screen, following: tuple[str, ...], search: bool = True) -> Iterator[Fit]:
+            before: Screen, screen: Screen, following: tuple[str, ...], search: bool = True, cards: bool = True) -> Iterator[Fit]:
     """Every way a click of one of `buttons` in `game` leads to `screen`, the likeliest first.
 
     `before` is the screen before the click, `read(game, legal)` the classifiers' read of the
@@ -498,8 +504,10 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     (the click did nothing), the clicks missed after it (`missed_clicks` and `missed_hands`, if no
     way fits without any and `search`), the missed clicks without which the next click's button is not legal (`reaching`), the
     jokers dragged into the order on `screen`. It fits if `screen` shows its game: every HUD
-    number read (`agreement`), the cards held (`holds`) and the hand (`hand_shown`); where no
-    way fits so, a face card read in the hand as any face card of its suit (`FACES`).
+    number read (`agreement`) and, with `cards`, the cards held (`holds`) and the hand
+    (`hand_shown`); where no way fits so, a face card read in the hand as any face card of its
+    suit (`FACES`). Without `cards`, the screen's cards are taken for misread and no missed
+    click is looked for.
 
     The read comes first, then the actions by how near the read they are, then nothing; and
     the ways whose next click needs no missed click come before the others. They are found as
@@ -523,7 +531,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     def fitting(search: bool, alike: bool = False) -> Iterator[Fit]:
         bridged = []
         for dragged, start, legal, guess in starts:
-            for option in [*sorted(legal, key=lambda code: distance(guess, code) if guess else 0), None]:
+            options = sorted(legal, key=lambda code: distance(guess, code) if guess else 0)
+            for option in [*(options[:SEARCHED] if search else options), None]:
                 after = start.clone()
                 if option is not None:
                     after.step(option)
@@ -542,9 +551,9 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
                     missed += hands
                 for end, bridge in reaching(after, following):
                     state = look(end)
-                    if agreement(state, hud) < len(hud) or not holds(state, screen) or not hand_shown(state, screen, alike):
+                    if agreement(state, hud) < len(hud) or cards and (not holds(state, screen) or not hand_shown(state, screen, alike)):
                         continue
-                    moves = joker_moves(state, screen.held()["jokers"])
+                    moves = joker_moves(state, screen.held()["jokers"]) if cards else []
                     if moves:
                         end = end.clone()
                         for code in moves:
@@ -565,8 +574,8 @@ def results(game: antezero_sim.Game, buttons: tuple[str, ...], read: Callable[[a
     for fit in fitting(False):
         found = True
         yield fit
-    for fit in fitting(True) if not found and search else []:
+    for fit in fitting(True) if not found and search and cards else []:
         found = True
         yield fit
-    if not found:
+    if not found and cards:
         yield from fitting(False, alike=True)

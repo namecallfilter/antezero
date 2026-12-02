@@ -717,6 +717,18 @@ class TestWalk(unittest.TestCase):
         del screens.befores[5]
         self.assertIn("frame 4: Buy Card", self.walk(CASE8[0], screens).stopped)
 
+    def test_a_pack_screen_with_its_cards_misread_is_read_by_its_hud(self) -> None:
+        """youtube.com/watch?v=FXwhuP3NBpw, frame 37702: the joker bar read a second Red Card in a pack."""
+        seed, codes = PACKS
+        truth = [*codes, "open 0", "skip_pack", "end_shop", "select"]
+        screens = SimScreens(seed, truth)
+        pack = screens.screens[len(codes) + 1]
+        screens.screens[len(codes) + 1] = SimScreen(pack.hud, {**pack.cards, "jokers": [*pack.cards["jokers"], "j_joker"]},
+                                                    pack.hand, pack.wares)
+        walk = self.walk(seed, screens)
+        self.assertEqual((walk.codes, walk.stopped), (truth[:-1], None))
+        self.assertTrue(any("misread" in note for note in walk.notes), walk.notes)
+
     def test_a_screen_with_its_score_misread_is_read_again_in_the_frame_moved_a_little(self) -> None:
         seed, straight, _ = CASE8
         screens = SimScreens(seed, ["select", straight, "cash_out", "end_shop"])

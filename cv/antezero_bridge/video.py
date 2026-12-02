@@ -294,17 +294,28 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         return
     walk.hud_reads += len(hud)
 
+    def own(game: antezero_sim.Game, steps: tuple[tuple[str, str], ...]) -> antezero_sim.Game:
+        """`game` after the steps of a click that come before the clicks bridged in for the next click's button."""
+        game = game.clone()
+        for code, outcome in steps:
+            if outcome == "bridged":
+                break
+            game.step(code)
+        return game
+
     def results(game: antezero_sim.Game, at: int, target: int, screen: Any, absent: tuple[str, ...] = (),
-                search: bool = True) -> Iterator[tuple[antezero_sim.Game, Any]]:
+                search: bool = True, cards: bool = True) -> Iterator[tuple[antezero_sim.Game, Any]]:
         """The games after the click at `at`, by a screen before the click at `target`, which shows the click's result.
 
-        Without those in which a button of `absent` is legal, or was clicked unseen.
+        Without those in which a button of `absent` is legal, right after the click or at the
+        end, or was clicked unseen: a Skip Pack taken for none must not be passed by a pick.
         """
         click = clicks[at]
         for fit in reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
-                                     screens.at(click), screen, BUTTONS[clicks[target].action_type], search):
+                                     screens.at(click), screen, BUTTONS[clicks[target].action_type], search, cards):
             unseen = [code for code, outcome in fit.steps if outcome in ("inferred", "bridged")]
-            if (absent and reconcile.clickable(fit.game, absent)) or any(reconcile.verb(code) in absent for code in unseen):
+            if absent and (reconcile.clickable(fit.game, absent) or reconcile.clickable(own(game, fit.steps), absent)
+                           or any(reconcile.verb(code) in absent for code in unseen)):
                 continue
             steps = tuple((code, outcome, click.frame_id) for code, outcome in fit.steps)
             yield fit.game, steps + ((None, "rejected", click.frame_id),) * fit.rejected
@@ -314,7 +325,9 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
 
         Its results on the screen before the next click; if there are none, those on the screen a
         little earlier, and those on the first screen with its HUD read again moved a little
-        (`moved_huds`). Then those on the screen before the click after the next, for a next click
+        (`moved_huds`); and before a click in a pack, those its HUD numbers show (the detectors
+        misread a pack's screen at times: a joker twice, a rank; the click in the pack is checked
+        on the screen after it). Then those on the screen before the click after the next, for a next click
         that is none. The detector takes a button that is greyed out for one pressed: after a
         click without a result, the next is none if its button is not legal, and so are the
         clicks of that button right after it; as they did nothing, no click was missed among
@@ -324,9 +337,10 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         """
         following, found = clicks[at + 1], False
 
-        def points(target: int, screen: Any, *notes: str, absent: tuple[str, ...] = (), search: bool = True) -> Iterator[_Point]:
+        def points(target: int, screen: Any, *notes: str, absent: tuple[str, ...] = (), search: bool = True,
+                   cards: bool = True) -> Iterator[_Point]:
             nonlocal found
-            for after, steps in results(game, at, target, screen, absent, search):
+            for after, steps in results(game, at, target, screen, absent, search, cards):
                 found = True
                 state = (target, after.state_json())
                 if state not in been:
@@ -341,6 +355,10 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
             yield from points(at + 1, moved, f"frame {following.frame_id}: the HUD read again in the frame moved a little shows the result")
             if found:
                 break
+        if not found and following.action_type in (A.USE_IN_PACK, A.SKIP_PACK):
+            yield from points(at + 1, screens.at(following),
+                              f"frame {following.frame_id}: the cards on the screen of the pack are misread, its HUD shows the result",
+                              search=False, cards=False)
         if at + 2 < len(clicks):
             none = f"frame {following.frame_id}: no click: "
             if found:
