@@ -582,6 +582,24 @@ class TestMissedClicks(unittest.TestCase):
         self.assertNotEqual(reconcile.hand_faces(game.seen())[0], reconcile.hand_faces(game.seen())[last])
         self.assertEqual(reconcile.missed_clicks(game, used.dollars, SimScreen.of(used)), unseen)
 
+    def test_the_hand_right_after_a_card_used_on_it_tells_which_cards_it_was_used_on(self) -> None:
+        from antezero_bridge import reconcile
+
+        codes = [*CASE8_SHOP, "inject_cons 0 15 0", "end_shop", "select"]  # The Devil
+        game = played(CASE8[0], codes)
+        used, before = SimScreen.of(played(CASE8[0], [*codes, "use 0 1"])), SimScreen.of(game)
+        right, wrong = reconcile.used_hand(game, "use 0 1"), reconcile.used_hand(game, "use 0 2")
+        self.assertEqual(right, used.hand)
+        self.assertTrue(reconcile.used_shown(right, [used], False))
+        self.assertFalse(reconcile.used_shown(wrong, [used], False))
+        self.assertTrue(reconcile.used_shown(right, [before, used], False), "the last screen counts, not one before the use")
+        leaving = SimScreen.of(game)
+        leaving.hand = used.hand[1:]
+        self.assertTrue(reconcile.used_shown(right, [used, leaving], False), "a hand not shown whole is passed over")
+        unread = SimScreen.of(game)
+        unread.hand = [*used.hand[:reconcile.DEALT - 1], *[("?", "c_base", None, None)] * (len(used.hand) - reconcile.DEALT + 1)]
+        self.assertIsNone(reconcile.used_shown(right, [unread, leaving], False), "no screen tells")
+
     def test_a_consumable_that_is_gone_was_used_or_sold_by_the_money(self) -> None:
         game = played(CASE8[0], [*CASE8_SHOP, PLUTO[0]])
         self.assertEqual(self.missed(game, game.dollars, [], []), ["use 0 0"])
@@ -667,6 +685,9 @@ class SimScreens:
 
     def moved(self, click: SimpleNamespace) -> list[SimScreen]:
         return self.moves.get(click.target_frame, [])
+
+    def after(self, click: SimpleNamespace) -> list[SimScreen]:
+        return []
 
     def read(self, game: "antezero_sim.Game", click: SimpleNamespace, legal: list[str]) -> str | None:
         return self.misreads.get(click.target_frame, self.truth[click.target_frame])

@@ -273,6 +273,31 @@ def hand_faces(state: dict[str, Any]) -> list[tuple[Any, ...]]:
     return [(None if c["key"] == "m_stone" else c["card"], c["key"], c["edition"], c["seal"]) for c in state["hand"]]
 
 
+def used_hand(game: antezero_sim.Game, code: str) -> list[tuple[Any, ...]]:
+    """The hand of `game` as `code` leaves it (`hand_faces`): each card in its place, as a card used on it changed it,
+    those destroyed gone. The screen shows it right after the click, also when the hand is gone from the game's state by
+    then (a pack the card was picked from closes)."""
+    before = json.loads(game.state_json())["hand"]
+    after = game.clone()
+    after.step(code)
+    state = json.loads(after.state_json())
+    cards = {c["sort_id"]: c for zone in ("hand", "deck", "discard") for c in state[zone]}
+    return hand_faces({"hand": [cards[c["sort_id"]] for c in before if c["sort_id"] in cards]})
+
+
+def used_shown(hand: list[tuple[Any, ...]], screens: list[Screen], in_pack: bool) -> bool | None:
+    """Whether the last of `screens` that shows as many hand cards as `hand` (`used_hand`), `DEALT` of them read at
+    least, shows `hand`: each card read one of it with its enhancement. None if no screen shows so many. The last: a
+    card used on several turns them one by one, and a screen between two fits a use on fewer (5zf23GgGYyY); a hand on
+    its way out shows some cards only, and they can fit a wrong use as well (0WTg0SvyPhI frame 31710)."""
+    for screen in reversed(screens):
+        faces = screen.faces(in_pack)
+        read = Counter(face[:2] for face in faces if face[0] != "?")
+        if len(faces) == len(hand) and sum(read.values()) >= DEALT:
+            return not read - Counter(face[:2] for face in hand)
+    return None
+
+
 def _hand_is(state: dict[str, Any], screen: Screen) -> bool:
     """Whether the screen shows the whole hand of a game's state: as many cards, each one read (not "?") one of the hand's."""
     faces = screen.faces(state["pack_cards"] is not None)

@@ -204,6 +204,10 @@ class Screen:
 # How many frames before a click the walk looks again if the frame at the click shows no result of
 # the click before: a joker that is being dragged hides the one beside it.
 EARLIER = 30
+# The frames after a pick from a pack where the walk looks at the hand: the pack closes a second or two later and takes
+# the hand along, so the screen before the next click shows none. A card used on the hand showed its change 60 frames
+# after the click on l8LgWa6I-PA (frame 22900, the hand gone at 100) and 170 after it on 0XjTIumE07A (frame 122060).
+AFTER = range(30, 270, 30)
 # The HUD OCR reads a number otherwise when the frame lies a few pixels off: "28,565" as "256" where it is, and as
 # itself 3 pixels lower (youtube.com/watch?v=lREwKHzOfCk, frame 82490). On 60 frames of that video every offset up to
 # 3 pixels read the numbers of 57 to 60 right, none offset at all 58: a misread is a frame's, not the video's. (dy, dx).
@@ -223,6 +227,7 @@ class Screens:
     def __init__(self, video: Path, clicks: list[Any], walk: Walk, device: str) -> None:
         self.video, self.walk, self.device = video, walk, device
         self.again: dict[int, Screen] = {}
+        self.later: dict[int, list[Screen]] = {}
         self.shifted: dict[int, list[Screen]] = {}
         start = time.perf_counter()
         images = extract_video_frames(video, [click.target_frame for click in clicks])
@@ -244,6 +249,13 @@ class Screens:
             hud = batch_recognize_hud([shot], fields=tuple(OCR_FIELDS.values()), device=self.device)[0]
             self.again[frame] = Screen(shot, hud_numbers(hud), self.walk, self.device)
         return self.again[frame]
+
+    def after(self, click: Any) -> list[Screen]:
+        """The screens `AFTER` frames after a click, their HUD not read."""
+        if click.frame_id not in self.later:
+            images = extract_video_frames(self.video, [click.frame_id + d for d in AFTER])
+            self.later[click.frame_id] = [Screen((image, frame, 0.0), {}, self.walk, self.device) for frame, image in images.items()]
+        return self.later[click.frame_id]
 
     def moved(self, click: Any) -> list[Screen]:
         """The screen of `at`, its HUD read again in the frame moved a little (`moved_huds`), as far as that reads otherwise."""
@@ -284,7 +296,8 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
     """Plays in `game` what the clicks did and records it in `walk`, up to the first click that no result fits.
 
     `screens.at(click)` is the `reconcile.Screen` just before a click, `screens.earlier(click)`
-    one a little before that, and `screens.read` the classifiers' read of a click.
+    one a little before that, `screens.after(click)` those right after it, and `screens.read` the
+    classifiers' read of a click.
 
     The walk takes the likeliest result of every click. A wrong one can fit its own screen and
     show only later (which card of a pack was picked, when that card is dealt): at a click with
@@ -308,6 +321,27 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
             game.step(code)
         return game
 
+    def used(game: antezero_sim.Game, click: Any, fits: list[reconcile.Fit]) -> list[reconcile.Fit]:
+        """`fits` of a pick from a pack without those whose hand the screens right after the click (`AFTER`) show
+        otherwise, if they show the hand of one of them. A wrong pick fits the next screen when the pack closes before
+        it and takes the hand along (l8LgWa6I-PA frame 22900, 0XjTIumE07A frame 122060; a6QskpKm20E frame 96226: The
+        Wheel of Fortune, not The Magician on two cards)."""
+        shown = []
+        for fit in fits:
+            start, hand = game.clone(), None
+            for code, outcome in fit.steps:
+                if outcome != "moved":
+                    if outcome in ("forced", "read", "repaired"):
+                        hand = reconcile.used_hand(start, code)
+                    break
+                start.step(code)
+            if hand is None:
+                hand = reconcile.hand_faces(start.seen())
+            shown.append(reconcile.used_shown(hand, screens.after(click), start.seen()["pack_cards"] is not None) if hand else None)
+        if not any(shown):
+            return fits
+        return [fit for fit, seen in zip(fits, shown) if seen is not False]
+
     def results(game: antezero_sim.Game, at: int, target: int, screen: Any, absent: tuple[str, ...] = (),
                 search: bool = True, cards: bool = True) -> Iterator[tuple[antezero_sim.Game, Any]]:
         """The games after the click at `at`, by a screen before the click at `target`, which shows the click's result.
@@ -316,8 +350,11 @@ def follow(game: antezero_sim.Game, clicks: list[Any], screens: Any, walk: Walk)
         end, or was clicked unseen: a Skip Pack taken for none must not be passed by a pick.
         """
         click = clicks[at]
-        for fit in reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
-                                     screens.at(click), screen, BUTTONS[clicks[target].action_type], search, cards):
+        fits = reconcile.results(game, BUTTONS[click.action_type], lambda base, legal: screens.read(base, click, legal),
+                                 screens.at(click), screen, BUTTONS[clicks[target].action_type], search, cards)
+        if click.action_type == A.USE_IN_PACK:
+            fits = used(game, click, list(fits))
+        for fit in fits:
             unseen = [code for code, outcome in fit.steps if outcome in ("inferred", "bridged")]
             if absent and (reconcile.clickable(fit.game, absent) or reconcile.clickable(own(game, fit.steps), absent)
                            or any(reconcile.verb(code) in absent for code in unseen)):
