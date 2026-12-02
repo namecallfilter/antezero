@@ -6,7 +6,7 @@
 //! `use 1 2`). Text after a `#` is a comment, and blank lines do not count.
 
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::str::SplitWhitespace;
 
 use crate::actions::{self, Action};
@@ -297,6 +297,49 @@ impl<'a> Step<'a> {
 				refused
 			}
 		}
+	}
+}
+
+/// The script of an episode, written as it is played when recording is on
+/// ([`BalConfig::record`](super::BalConfig::record)), and empty otherwise.
+#[derive(Debug)]
+pub(super) struct Recorder {
+	on: bool,
+	text: String,
+}
+
+impl Recorder {
+	pub(super) fn new(on: bool) -> Recorder {
+		Recorder {
+			on,
+			text: String::new(),
+		}
+	}
+
+	/// Starts the script of a new run.
+	pub(super) fn start_run(&mut self, header: &Header<'_>) {
+		self.text.clear();
+		if self.on {
+			writeln!(self.text, "{header}").expect("a String takes every write");
+		}
+	}
+
+	/// Starts from `script`, the script of a start point.
+	pub(super) fn start_from(&mut self, script: &str) {
+		self.text.clear();
+		if self.on {
+			self.text.push_str(script);
+		}
+	}
+
+	pub(super) fn push(&mut self, step: Step<'_>) {
+		if self.on {
+			writeln!(self.text, "{step}").expect("a String takes every write");
+		}
+	}
+
+	pub(super) fn as_str(&self) -> &str {
+		&self.text
 	}
 }
 
