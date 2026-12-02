@@ -8,9 +8,8 @@ use std::hash::{Hash, Hasher};
 pub(super) use siphasher::sip::SipHasher13;
 
 use crate::card::{Ability, CanonKey, Card, CardCore, CardFace, Kind, PlayingCard, canon_key};
-use crate::data::{Edition, Enhancement, Joker, Suit, Voucher};
+use crate::data::{Edition, Enhancement, Joker, Voucher};
 use crate::game::{Areas, Blind, BlindSlot, BlindStatus, Game, HandLevels, HandSort, PerBlind};
-use crate::num;
 
 /// Which blinds of the ante are done (defeated or skipped). Unlike the raw
 /// states, this does not change between a shop and the next blind select.
@@ -19,17 +18,16 @@ pub(super) fn blinds_done(states: PerBlind<BlindStatus>) -> [bool; BlindSlot::AL
 }
 
 /// [`crate::card::canon_key`]'s values for a card that is not a playing card: its
-/// edition, and constants for the rest (Spades, rank id 0, no enhancement,
-/// no seal, no bonus, never played).
+/// edition, and constants for the rest (no suit or rank, no enhancement, no
+/// seal, no bonus, never played).
 fn card_canon_key(c: &Card) -> CanonKey {
 	CanonKey {
 		face: CardFace {
-			suit: num::byte(Suit::Spades.index()),
-			rank: 0,
-			enhancement: num::byte(Enhancement::Base.index()),
-			edition: Edition::id(c.core.edition),
-			seal: 0,
-			perma_bonus: 0f64.to_bits(),
+			pips: None,
+			enhancement: Enhancement::Base,
+			edition: c.core.edition,
+			seal: None,
+			perma_bonus: 0.0,
 		},
 		played_this_ante: false,
 		times_played: 0,

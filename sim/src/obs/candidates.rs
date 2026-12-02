@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::layout::shown_hand;
 use crate::actions::Action;
-use crate::card::{CardFace, CardMask};
+use crate::card::{CardFace, CardMask, PlayingCard};
 use crate::data::{HandType, Joker};
 use crate::game::{Areas, Blind, Game, Hand, HandLevels, Phase, Scratch};
 use crate::hand_eval::EvalFlags;
@@ -242,6 +242,25 @@ pub struct Scenarios<'game> {
 	views: Vec<Game>,
 }
 
+/// What the scenario seed hashes of a hand card: its face and debuff, or for
+/// a face-down card only that it is there (a suit word above every face's).
+fn seen_words(c: &PlayingCard) -> [u64; 7] {
+	const FACE_DOWN: [u64; 7] = [99, 0, 0, 0, 0, 0, 0];
+	if c.core.face_down {
+		return FACE_DOWN;
+	}
+	let face = CardFace::of(c).to_codes();
+	[
+		u64::from(face.suit) + 1,
+		u64::from(face.rank),
+		u64::from(face.enhancement),
+		u64::from(face.edition),
+		u64::from(face.seal),
+		u64::from(c.core.debuff),
+		face.perma_bonus,
+	]
+}
+
 impl<'game> Scenarios<'game> {
 	/// The first `samples` scenarios of `g`'s decision.
 	#[must_use]
@@ -253,21 +272,7 @@ impl<'game> Scenarios<'game> {
 			.cards
 			.iter()
 			.fold(rng::FNV_OFFSET_BASIS, |h, c| {
-				let seen = if c.core.face_down {
-					[99, 0, 0, 0, 0, 0, 0]
-				} else {
-					let face = CardFace::of(c);
-					[
-						u64::from(face.suit) + 1,
-						u64::from(face.rank),
-						u64::from(face.enhancement),
-						u64::from(face.edition),
-						u64::from(face.seal),
-						u64::from(c.core.debuff),
-						face.perma_bonus,
-					]
-				};
-				seen.into_iter().fold(h, rng::fnv1a)
+				seen_words(c).into_iter().fold(h, rng::fnv1a)
 			});
 		let base = format!(
 			"PV{}~{}~{}~{}~{hand_id:x}",
