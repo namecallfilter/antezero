@@ -30,6 +30,8 @@ class Config:
     init_from: str = ""               # start from these weights (a model .pt, or a run name), with a fresh optimizer
     save_every: int = 100             # updates between ckpt.pt saves
     keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
+    eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
+    eval_games: int = 8010            # games per greedy evaluation
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     wandb: str = ""                   # Weights & Biases project ("" = off)
     wandb_entity: str = ""            # W&B entity ("" = your default)
@@ -40,10 +42,11 @@ class Config:
     env_threads: int = 32             # Rust worker threads stepping the games
     max_steps: int = 3000             # a game is truncated after this many steps
     max_free_actions: int = 10        # ignored (RLBalatro's cap on joker moves in a row): this sim's REORDER_JOKERS
-                                      # is legal once until another action changes the game
+                                      # is legal once until any other action
     endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
+    reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
 
     # ---- reward ------------------------------------------------------------------------------------------------------
     reward_mode: str = "blinds"       # blinds | best_score | money
@@ -212,6 +215,8 @@ class Config:
             bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:
             bad("epochs: >= 1")
+        if self.eval_every < 0 or self.eval_games < 1:
+            bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:

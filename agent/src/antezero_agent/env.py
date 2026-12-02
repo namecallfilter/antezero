@@ -151,7 +151,7 @@ class BalatroEnv(gym.Env if gym else object):
         reward_win_log=False, endless_ante=0, reward_money=False, money_per_reward=15.0,
         reward_best_score=False, reward_skip_deferred=False, disable_softlocks=False,
         obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
+        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0, reorder_mask=False,
         target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
     ):
         assert not (reward_best_score and reward_money), "reward_best_score and reward_money are exclusive"
@@ -169,7 +169,8 @@ class BalatroEnv(gym.Env if gym else object):
             reward_money=bool(reward_money), money_per_reward=float(money_per_reward),
             reward_chips=float(reward_chips), reward_blue_seal=float(reward_blue_seal),
             reward_skip_deferred=bool(reward_skip_deferred), step_cost=float(step_cost),
-            toggle_cost=float(toggle_cost), disable_softlocks=bool(disable_softlocks),
+            toggle_cost=float(toggle_cost), reorder_mask=bool(reorder_mask),
+            disable_softlocks=bool(disable_softlocks),
             obs_hide_face_down=bool(obs_hide_face_down),
             record=bool(record),
             target_frac=float(target_frac),
@@ -265,7 +266,7 @@ class BalatroVecEnv:
         endless_ante=0, reward_money=False, money_per_reward=15.0, reward_best_score=False,
         reward_skip_deferred=False, threads=None, seed_start=0, disable_softlocks=False,
         obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
+        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0, reorder_mask=False,
         target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
     ):
         self.n = int(n)
@@ -283,7 +284,8 @@ class BalatroVecEnv:
             reward_money=bool(reward_money), money_per_reward=float(money_per_reward),
             reward_chips=float(reward_chips), reward_blue_seal=float(reward_blue_seal),
             reward_skip_deferred=bool(reward_skip_deferred), step_cost=float(step_cost),
-            toggle_cost=float(toggle_cost), disable_softlocks=bool(disable_softlocks),
+            toggle_cost=float(toggle_cost), reorder_mask=bool(reorder_mask),
+            disable_softlocks=bool(disable_softlocks),
             obs_hide_face_down=bool(obs_hide_face_down),
             record=False,
             target_frac=float(target_frac),
@@ -454,7 +456,7 @@ def env_kwargs(cfg):
     same)."""
     return dict(max_steps=cfg["max_steps"], max_free_actions=cfg["max_free_actions"],
                 endless_ante=cfg["endless_ante"], disable_softlocks=cfg["disable_softlocks"],
-                obs_hide_face_down=cfg["obs_hide_face_down"],
+                obs_hide_face_down=cfg["obs_hide_face_down"], reorder_mask=cfg["reorder_mask"],
                 reward_blind=cfg.get("reward_blind", 1.0), reward_win=cfg.get("reward_win", 10.0),
                 reward_win_log=cfg["win_log"],
                 reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",

@@ -27,6 +27,24 @@ def _make_pins(vec_env):
     return (obs_pin, sel_pin, mask_pin, spec_pin, hctx_pin, obs_np, sel_np, mask_np, spec_np, hctx_np)
 
 
+def obs_tensor(env, dev):
+    """The envs' observation buffer as a tensor, which each step refills in place. On CUDA it is pinned memory that
+    the envs write into, so it reaches the GPU in one copy."""
+    if dev.type != "cuda":
+        return torch.from_numpy(env.obs_buffer)
+    obs = torch.zeros(env.obs_buffer.shape, dtype=torch.float32, pin_memory=True)
+    env._obs = obs.numpy()
+    return obs
+
+
+def policy_inputs(obs, o, info, dev):
+    """The policy's inputs after a step: (observation + selection features, action mask, card-pick specs, hand
+    context) on dev, and the hand context on the host. obs: obs_tensor of the envs."""
+    return (torch.cat([obs.to(dev), torch.from_numpy(o["selection"]).to(dev)], 1),
+            torch.from_numpy(info["action_mask"]).to(dev), torch.from_numpy(info["sel_spec"]).to(dev).long(),
+            torch.from_numpy(info["hand_ctx"]).to(dev), info["hand_ctx"])
+
+
 class Collector:
     def __init__(self, cfg, env, net, dev, plan, tally, run_dir):
         """plan: the Curriculum; tally: the Trackers; run_dir: where non-finite observations are dumped."""
@@ -159,6 +177,7 @@ class Collector:
         roll["timeouts"] += int(trunc.sum())
         roll["dead_ends"] += int(info["dead_end"].sum())
         roll["softlocks_avoided"] += int(info["softlocks_avoided"].sum())
+        roll["reorders_unneeded"] += int(info["reorder_unneeded"].sum())
         roll["blinds"] += int(np.maximum(0, info["round"] - self.prev_round[sl]).sum())
         self.prev_round[sl] = np.where(done, 0, info["round"])
         self.prev_ante[sl] = np.where(done, 0, info["ante"])
@@ -187,7 +206,7 @@ class Collector:
         cfg, env, model, tr, plan, records = self.cfg, self.env, self.net.model, self.tr, self.plan, self.records
         model.eval()
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
-                "timeouts": 0}
+                "timeouts": 0, "reorders_unneeded": 0}
         pending = None
         try:
             for t in range(cfg.num_steps):
@@ -252,7 +271,7 @@ class Collector:
         o = self.o
         model.eval()
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
-                "timeouts": 0}
+                "timeouts": 0, "reorders_unneeded": 0}
         for t in range(cfg.num_steps):
             a, lp, v, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=self.amp, pick_fn=self.net.pick_roll)
             buffer.store_step(t, x, mask, a, lp, v, pk, sp, pm)
@@ -270,6 +289,7 @@ class Collector:
             roll["timeouts"] += int(trunc.sum())
             roll["dead_ends"] += int(info["dead_end"].sum())
             roll["softlocks_avoided"] += int(info["softlocks_avoided"].sum())
+            roll["reorders_unneeded"] += int(info["reorder_unneeded"].sum())
             roll["blinds"] += int(np.maximum(0, info["round"] - self.prev_round).sum())
             self.prev_round, self.prev_ante = np.where(done, 0, info["round"]), np.where(done, 0, info["ante"])
             step_now = state.steps + (t + 1) * env.n

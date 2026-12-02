@@ -8,6 +8,7 @@ mod deckfix;
 mod hand_eval;
 mod ids;
 mod obs;
+mod order_mask;
 mod script;
 mod target;
 
@@ -24,6 +25,7 @@ use self::obs::{
 	write_obs_selection,
 };
 pub use self::obs::{OBS_GROUPS, OBS_SIZE, SEL_F};
+use self::order_mask::order_may_matter;
 use self::script::{Header, Step, skip_refused};
 pub use self::script::{ScriptError, StartPoint, load_starts};
 pub use self::target::{default_target_jokers, parse_target_jokers};
@@ -93,7 +95,9 @@ pub const ACT_JOKER_FRONT: usize = ACT_JOKER_RIGHT + MAX_JOKERS - 1;
 /// moving joker `i` to the back. Kept like [`ACT_JOKER_RIGHT`].
 pub const ACT_JOKER_BACK: usize = ACT_JOKER_FRONT + MAX_JOKERS;
 /// Move the picked jokers to the front, in pick order. Legal with two jokers
-/// or more, once until another action changes the game.
+/// or more, once until another action is taken; with
+/// [`BalConfig::reorder_mask`], only where the order of the jokers can change
+/// what the next action does.
 pub const ACT_REORDER_JOKERS: usize = ACT_JOKER_BACK + MAX_JOKERS;
 /// `ACT_PLAY_HAND + h` plays the picked hand cards as poker hand `h`, counted
 /// in `HandType::ALL` order from Flush Five to Pair (High Card has no id:
@@ -235,6 +239,9 @@ pub struct BalConfig {
 	pub step_cost: f32,
 	/// Subtracted from the reward of a joker reorder.
 	pub toggle_cost: f32,
+	/// Mask [`ACT_REORDER_JOKERS`] where the order of the jokers cannot
+	/// change what the next action does (see `order_mask`).
+	pub reorder_mask: bool,
 	/// Let a pack be skipped where the game refuses the skip (an Arcana or
 	/// Spectral pack with an empty hand), which can leave no action at all:
 	/// a softlock in the real game. Without it, a run that gets stuck there
@@ -304,6 +311,7 @@ impl Default for BalConfig {
 			reward_skip_deferred: false,
 			step_cost: 0.0,
 			toggle_cost: 0.0,
+			reorder_mask: false,
 			disable_softlocks: false,
 			hide_face_down: false,
 			record: false,
@@ -345,6 +353,9 @@ pub struct BalStepInfo {
 	pub earned: f32,
 	/// The blinds the step beat.
 	pub blinds: i32,
+	/// The step reordered the jokers where their order cannot change what
+	/// the next action does: a reorder [`BalConfig::reorder_mask`] masks.
+	pub reorder_unneeded: u8,
 	/// The pack skips of the step that only
 	/// [`BalConfig::disable_softlocks`] allowed.
 	pub softlocks_avoided: i32,
@@ -402,7 +413,9 @@ pub struct BalEnv {
 	/// deck at reset), and the round it was last measured at.
 	deck_ent_min: f64,
 	deck_round: i32,
-	joker_ordered_in_phase: bool,
+	/// The jokers were reordered since the last other action: one reorder
+	/// per decision.
+	jokers_reordered: bool,
 	skips_pending: i32,
 	blue_seals: i32,
 	earned: f64,
@@ -497,7 +510,7 @@ impl BalEnv {
 			best_score: 0.0,
 			deck_ent_min: 0.0,
 			deck_round: -1,
-			joker_ordered_in_phase: false,
+			jokers_reordered: false,
 			skips_pending: 0,
 			blue_seals: 0,
 			earned: 0.0,
@@ -550,7 +563,7 @@ impl BalEnv {
 		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless_ante > 8;
-		self.joker_ordered_in_phase = false;
+		self.jokers_reordered = false;
 		self.win_score = 0.0;
 		self.best_score = 0.0;
 		self.blue_seals = self.count_blue_seals();
@@ -661,6 +674,14 @@ impl BalEnv {
 	#[must_use]
 	pub fn script(&self) -> &str {
 		&self.script
+	}
+
+	/// Whether the order of the jokers may change what the next action does:
+	/// where it cannot, [`BalConfig::reorder_mask`] masks
+	/// [`ACT_REORDER_JOKERS`].
+	#[must_use]
+	pub fn reorder_may_matter(&self) -> bool {
+		order_may_matter(&self.g)
 	}
 
 	/// The game being played.
@@ -777,8 +798,12 @@ impl BalEnv {
 		}
 		let can_reorder_state =
 			matches!(st, State::SelectingHand | State::Shop | State::BlindSelect) || st.is_pack();
-		m[ACT_REORDER_JOKERS] =
-			u8::from(!self.joker_ordered_in_phase && nj >= 2 && can_reorder_state);
+		m[ACT_REORDER_JOKERS] = u8::from(
+			!self.jokers_reordered
+				&& nj >= 2
+				&& can_reorder_state
+				&& (!self.cfg.reorder_mask || order_may_matter(&self.g)),
+		);
 		for (i, c) in self.g.areas.consumables.iter().take(MAX_CONS).enumerate() {
 			m[ACT_SELL_CONS + i] =
 				u8::from(self.g.check(Action::SellConsumable(num::byte(i))).is_ok());
@@ -1180,9 +1205,7 @@ impl BalEnv {
 				info.illegal = 1;
 				return;
 			}
-			if self.g.flow.state != prev_state {
-				self.joker_ordered_in_phase = false;
-			}
+			self.jokers_reordered = false;
 			if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 				self.blind_beaten(info);
 			}
@@ -1387,7 +1410,8 @@ impl BalEnv {
 		match legal {
 			None => info.illegal = 1,
 			Some((ACT_REORDER_JOKERS, Some((_, order)))) => {
-				self.joker_ordered_in_phase = true;
+				self.jokers_reordered = true;
+				info.reorder_unneeded = u8::from(!order_may_matter(&self.g));
 				info.reward -= self.cfg.toggle_cost;
 				self.reorder_jokers(order);
 				self.auto_advance(&mut info);
@@ -1457,10 +1481,12 @@ impl BalEnv {
 			decode_non_select_action(a)
 		};
 
-		if let Some(act) = sim_act {
-			if !self.exec_action(act) {
-				info.illegal = 1;
-			}
+		let executed = match sim_act {
+			Some(act) => self.exec_action(act),
+			None => false,
+		};
+		if executed {
+			self.jokers_reordered = false;
 		} else {
 			info.illegal = 1;
 		}
@@ -1492,36 +1518,7 @@ impl BalEnv {
 			info.reward += self.cfg.reward_chips
 				* num::feat((self.g.round.chips - prev_chips) / self.g.blind.chips.max(1.0));
 		}
-		self.update_phase_order_gate(prev_state, a, is_hand_play);
 		self.auto_advance(info);
-	}
-
-	fn update_phase_order_gate(&mut self, prev_state: State, a: usize, hand_play: bool) {
-		if self.g.flow.state != prev_state {
-			self.joker_ordered_in_phase = false;
-		} else if prev_state == State::SelectingHand {
-			if a == ACT_PLAY
-				|| hand_play
-				|| a == ACT_DISCARD
-				|| (ACT_USE_CONS..ACT_USE_CONS + MAX_CONS).contains(&a)
-			{
-				self.joker_ordered_in_phase = false;
-			}
-		} else if prev_state == State::Shop {
-			if (ACT_BUY..ACT_BUY_USE + MAX_SHOP).contains(&a)
-				|| (ACT_SELL_JOKER..ACT_SELL_JOKER + MAX_JOKERS).contains(&a)
-				|| (ACT_SELL_CONS..ACT_SELL_CONS + MAX_CONS).contains(&a)
-				|| (ACT_OPEN..ACT_OPEN + MAX_BOOST).contains(&a)
-				|| a == ACT_REROLL
-				|| a == ACT_END_SHOP
-			{
-				self.joker_ordered_in_phase = false;
-			}
-		} else if (self.g.flow.state.is_pack() || prev_state.is_pack())
-			&& (ACT_PICK..ACT_PICK + MAX_PACK).contains(&a)
-		{
-			self.joker_ordered_in_phase = false;
-		}
 	}
 
 	fn finalize_step_info(&mut self, earned0: f64, softlocks0: i32, info: &mut BalStepInfo) {

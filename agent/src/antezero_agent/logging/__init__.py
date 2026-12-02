@@ -94,7 +94,8 @@ class Logger:
         win / ante average the last 2000 new runs as sampled, so combo_weights tilt them; win_unweighted /
         ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
         charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
-        win), new runs and start-pool games alike."""
+        win), new runs and start-pool games alike. reorder_unneeded_share: the share of the rollout's steps that
+        reordered the jokers where their order cannot change the next action (0 with reorder_mask)."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
@@ -103,7 +104,9 @@ class Logger:
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
-               "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs), **m, **times,
+               "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs),
+               "reorder_unneeded_share": roll["reorders_unneeded"] / (self.cfg.num_steps * self.cfg.num_envs),
+               **m, **times,
                "best_score": tr.games.best_score, "unlocked": len(combos.unlocked), "passed": len(combos.passed),
                "combos_won": sum(1 for c in combos.unlocked if combos.wins.get(c)), "dead_ends": roll["dead_ends"],
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,
@@ -125,6 +128,16 @@ class Logger:
               f"ent {m['ent']:.2f}  ent_coef {m['ent_coef']:.4f}  kl {m['kl']:.4f}"
               + (f"  starts: win {f('start_win', '.2%')} ante +{f('start_ante_gain', '.2f')}" if self.starts.on else ""),
               flush=True)
+
+    def eval(self, state, res):
+        """A greedy evaluation's results (evaluation.GreedyEval.run): eval.csv, W&B and the console. Its seconds are
+        left out of the next row's sps."""
+        self.out.eval_table(state.update, state.steps, res)
+        self.last_time += res["seconds"]
+        print(f"eval at update {state.update}: greedy win {res['wins'] / res['games']:.2%} of {res['games']:,} games, "
+              f"ante {res['ante']:.2f}, {res['steps_per_game']:.0f} steps/game, {res['timeouts']} timeouts, "
+              f"{res['illegal']} refused actions, "
+              f"{res['seconds']:.0f} s", flush=True)
 
     def tables(self, state):
         """The interval tables (hands, jokers, consumables, combos, completion), written with each checkpoint."""

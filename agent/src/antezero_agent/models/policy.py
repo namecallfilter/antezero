@@ -496,8 +496,9 @@ class Policy(nn.Module):
         return hand_lut[chosen.any(1).long(), m[:, 0], m[:, 1], straight, flush.long()]
 
     def pick_cards(self, hand_h, ro, verb, lo, hi, elig, picks=None, hand_info=None, masker=None, pmask=None,
-                   record=False, joker_h=None):
-        """Card picks for the selection actions: a pointer head over the hand cards (joker slots for REORDER_JOKERS)."""
+                   record=False, joker_h=None, greedy=False):
+        """Card picks for the selection actions: a pointer head over the hand cards (joker slots for REORDER_JOKERS);
+        greedy: each pick the most likely."""
         Bn, dev = hand_h.shape[0], hand_h.device
         active = (verb >= 0) & (hi >= 0)
         vh = ro[torch.arange(Bn, device=dev), verb.clamp(min=0)] if ro.dim() == 3 else ro
@@ -584,7 +585,7 @@ class Policy(nn.Module):
                 rec.append(HS.pack_allow(allow))
             lp_all = F.log_softmax(lg.masked_fill(~allow, -1e9), -1)
             probs = lp_all.exp()
-            c = torch.multinomial(probs, 1, True).squeeze(1)
+            c = lp_all.argmax(1) if greedy else torch.multinomial(probs, 1, True).squeeze(1)
             live = ~done
             n_live = n_live + live.float()
             lp_sum = lp_sum + lp_all.gather(1, c[:, None]).squeeze(1) * live
@@ -616,10 +617,11 @@ class Policy(nn.Module):
         return a, lp + lp_pk, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
     @torch.no_grad()
-    def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None):
-        """Sample an action and its card picks. With act_post_fn set (compile_act_post=1) and no pick_fn given,
-        everything after the encoder runs as one compiled graph (_act_post); same distribution as the eager path."""
-        if self.act_post_fn is not None and pick_fn is None:
+    def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None, greedy=False):
+        """Sample an action and its card picks (greedy: take the most likely action and, pick by pick, card). With
+        act_post_fn set (compile_act_post=1), no pick_fn given and not greedy, everything after the encoder runs as one
+        compiled graph (_act_post); same distribution as the eager path."""
+        if self.act_post_fn is not None and pick_fn is None and not greedy:
             with torch.autocast("cuda", torch.bfloat16, enabled=amp):
                 out = self(x, extra=True)
                 st_tab = HS.straight_table(x.device, HS.straight_modes(hctx_np))
@@ -630,7 +632,7 @@ class Policy(nn.Module):
             out = self(x, extra=True)
             logits, v = out[0], out[1]
             lp_a, _ = self.action_dist(logits, out[3], mask)
-        a = torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
+        a = lp_a.argmax(1) if greedy else torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
         lp = lp_a.gather(1, a[:, None]).squeeze(1)
         vi = self.sel_vmap[a]
         lo_, hi_, el_ = spec_t.gather(1, vi.clamp(min=0)[:, None, None].expand(-1, 1, 3)).squeeze(1).unbind(1)
@@ -639,7 +641,7 @@ class Policy(nn.Module):
         msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             pk, lp_pk, _, pm_ = pick_fn(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
-                                        masker=msk, record=True, joker_h=out[5].float())
+                                        masker=msk, record=True, joker_h=out[5].float(), greedy=greedy)
         lp = lp + lp_pk
         return a, lp, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 

@@ -38,9 +38,9 @@ fn make_config(
 	deck: &str, stake: u8, max_steps: i32, reward_blind: f32, reward_win: f32,
 	reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
 	reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
-	reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-	obs_hide_face_down: bool, record: bool, target_frac: f32, target_jokers: Option<&str>,
-	target_sold_penalty: f32,
+	reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, reorder_mask: bool,
+	disable_softlocks: bool, obs_hide_face_down: bool, record: bool, target_frac: f32,
+	target_jokers: Option<&str>, target_sold_penalty: f32,
 ) -> PyResult<BalConfig> {
 	let (back, stake) = parse_deck(deck, stake)?;
 	if max_steps <= 0 {
@@ -84,6 +84,7 @@ fn make_config(
 		reward_skip_deferred,
 		step_cost,
 		toggle_cost,
+		reorder_mask,
 		disable_softlocks,
 		hide_face_down: obs_hide_face_down,
 		record,
@@ -207,6 +208,7 @@ fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'p
 	d.set_item("blinds", s.blinds)?;
 	d.set_item("softlocks_avoided", s.softlocks_avoided)?;
 	d.set_item("dead_end", s.dead_end != 0)?;
+	d.set_item("reorder_unneeded", s.reorder_unneeded != 0)?;
 	d.set_item("hand_played", s.hand_played)?;
 	d.set_item("blue_seals", s.blue_seals)?;
 	d.set_item("played_cards", s.played_cards)?;
@@ -424,7 +426,8 @@ enum Seed<'a> {
 /// `reward_blue_seal` for each Blue Seal the deck gains;
 /// `reward_skip_deferred` to pay a skipped blind when the next one is
 /// beaten; `step_cost` taken from every step and `toggle_cost` from a joker
-/// reorder; `disable_softlocks` to allow skipping a pack the game would be
+/// reorder; `reorder_mask` to mask joker reorders where the order cannot
+/// change what the next action does; `disable_softlocks` to allow skipping a pack the game would be
 /// stuck in; `obs_hide_face_down` to show nothing of face-down cards;
 /// `record` to keep the game's script.
 ///
@@ -456,6 +459,7 @@ impl PyBalatroEnv {
 		reward_skip_deferred = false,
 		step_cost = 0.0,
 		toggle_cost = 0.0,
+		reorder_mask = false,
 		disable_softlocks = false,
 		obs_hide_face_down = false,
 		record = false,
@@ -472,9 +476,9 @@ impl PyBalatroEnv {
 		deck: &str, stake: u8, max_steps: i32, reward_blind: f32, reward_win: f32,
 		reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
 		reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
-		reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-		obs_hide_face_down: bool, record: bool, target_frac: f32, target_jokers: Option<&str>,
-		target_sold_penalty: f32,
+		reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, reorder_mask: bool,
+		disable_softlocks: bool, obs_hide_face_down: bool, record: bool, target_frac: f32,
+		target_jokers: Option<&str>, target_sold_penalty: f32,
 	) -> PyResult<PyBalatroEnv> {
 		let cfg = make_config(
 			deck,
@@ -493,6 +497,7 @@ impl PyBalatroEnv {
 			reward_skip_deferred,
 			step_cost,
 			toggle_cost,
+			reorder_mask,
 			disable_softlocks,
 			obs_hide_face_down,
 			record,
@@ -558,7 +563,7 @@ impl PyBalatroEnv {
 	/// does not allow, or cards it cannot take, only count as a step.
 	///
 	/// Returns a dict: `reward` (float); `terminated`, `truncated`, `won`,
-	/// `illegal`, `dead_end` (bool); `ante`, `round`, `dollars` (negative in
+	/// `illegal`, `dead_end`, `reorder_unneeded` (bool); `ante`, `round`, `dollars` (negative in
 	/// debt), `steps`, `blinds` (beaten this step), `softlocks_avoided`,
 	/// `blue_seals` (in the deck) (int); `score` (on the last step, the
 	/// chips of the last round) and `earned` (dollars this step) (float);
@@ -689,6 +694,7 @@ impl PyBalatroVecEnv {
 		reward_skip_deferred = false,
 		step_cost = 0.0,
 		toggle_cost = 0.0,
+		reorder_mask = false,
 		disable_softlocks = false,
 		obs_hide_face_down = false,
 		record = false,
@@ -706,8 +712,8 @@ impl PyBalatroVecEnv {
 		reward_win: f32, reward_win_log: bool, endless_ante: i32, reward_lose: f32,
 		reward_lose_partial: bool, reward_money: bool, money_per_reward: f32, reward_chips: f32,
 		reward_blue_seal: f32, reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32,
-		disable_softlocks: bool, obs_hide_face_down: bool, record: bool, target_frac: f32,
-		target_jokers: Option<&str>, target_sold_penalty: f32,
+		reorder_mask: bool, disable_softlocks: bool, obs_hide_face_down: bool, record: bool,
+		target_frac: f32, target_jokers: Option<&str>, target_sold_penalty: f32,
 	) -> PyResult<PyBalatroVecEnv> {
 		if num_envs == 0 {
 			return Err(PyValueError::new_err("num_envs must be > 0"));
@@ -729,6 +735,7 @@ impl PyBalatroVecEnv {
 			reward_skip_deferred,
 			step_cost,
 			toggle_cost,
+			reorder_mask,
 			disable_softlocks,
 			obs_hide_face_down,
 			record,
@@ -919,6 +926,7 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 	d.set_item("blinds", i32_col(|s| s.blinds))?;
 	d.set_item("softlocks_avoided", i32_col(|s| s.softlocks_avoided))?;
 	d.set_item("dead_end", i32_col(|s| s.dead_end))?;
+	d.set_item("reorder_unneeded", u8_col(|s| s.reorder_unneeded))?;
 	d.set_item("hand_played", i32_col(|s| s.hand_played))?;
 	d.set_item("blue_seals", i32_col(|s| s.blue_seals))?;
 	d.set_item("played_cards", i32_col(|s| s.played_cards))?;
