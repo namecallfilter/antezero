@@ -10,7 +10,7 @@ mod previews;
 use std::{fmt, mem};
 
 use sim::data::{Back, Planet, Rank, Suit};
-use sim::game::{Game, Phase};
+use sim::game::{Areas, Game, Phase};
 use sim::obs::{self, ObsBuf, TokInts};
 use sim::rng::Xorshift;
 use sim::{Action, AnyCard, Card, Kind, PlayingCard, Stake, num};
@@ -79,8 +79,7 @@ fn observe(g: &Game) -> ObsBuf {
 
 /// Swaps a hand card with a deck card and leaves the face-down flags in their
 /// slots, so the hand slot keeps looking the way it did.
-fn swap_hand_deck(g: &mut Game, hand: usize, deck: usize) {
-	let areas = &mut g.areas;
+fn swap_hand_deck(areas: &mut Areas, hand: usize, deck: usize) {
 	let (in_hand, in_deck) = (&mut areas.hand.cards[hand], &mut areas.deck[deck]);
 	mem::swap(in_hand, in_deck);
 	mem::swap(&mut in_hand.core.face_down, &mut in_deck.core.face_down);

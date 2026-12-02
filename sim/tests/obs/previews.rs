@@ -82,7 +82,7 @@ fn build_previews_do_not_reveal_hidden_state() {
 			scramble(&mut b.areas.pack_cards);
 			if b.areas.hand.cards.first().is_some_and(|c| c.core.face_down) {
 				let k = b.areas.deck.len() / 2;
-				swap_hand_deck(&mut b, 0, k);
+				swap_hand_deck(&mut b.areas, 0, k);
 				b.areas.deck[k].core.face_down = true;
 			}
 			let (ob, pb) = obs_and_ops(&b);

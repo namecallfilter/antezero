@@ -130,7 +130,7 @@ fn face_down_identity_is_not_observable() {
 	let a = observe(&g);
 	// Swap the face-down card with an unseen deck card: same observation.
 	let k = g.areas.deck.len() / 2;
-	swap_hand_deck(&mut g, 0, k);
+	swap_hand_deck(&mut g.areas, 0, k);
 	assert_same(&a, &observe(&g), "swapped face-down card");
 }
 
@@ -209,7 +209,7 @@ fn resample_hidden_ignores_the_hidden_arrangement() {
 				&& !h.areas.deck.is_empty()
 			{
 				let j = h.areas.deck.len() / 2;
-				swap_hand_deck(&mut h, i, j);
+				swap_hand_deck(&mut h.areas, i, j);
 				swaps += 1;
 			}
 			let phase = g.flow.phase;

@@ -1,7 +1,7 @@
 //! The joker-order gain on the joker-move ops and the labels at played hands.
 
 use sim::data::{Back, Edition, Joker};
-use sim::game::{Game, Phase, Scratch};
+use sim::game::{self, Areas, Game, Phase, Scratch};
 use sim::inject::Inject;
 use sim::obs::{self, ORDER_JOKERS, PREVIEW_SAMPLES, Scenarios};
 use sim::rng::{PseudoRandom, Xorshift};
@@ -120,12 +120,12 @@ struct Side {
 
 /// What a play leaves besides its score: money, jokers, consumables, cards
 /// in hand and deck.
-fn side(g: &Game) -> Side {
+fn side(run: &game::Run, areas: &Areas) -> Side {
 	Side {
-		dollars: g.run.dollars.to_bits(),
-		jokers: g.areas.jokers.len(),
-		consumables: g.areas.consumables.len(),
-		cards: g.areas.hand.cards.len() + g.areas.deck.len(),
+		dollars: run.dollars.to_bits(),
+		jokers: areas.jokers.len(),
+		consumables: areas.consumables.len(),
+		cards: areas.hand.cards.len() + areas.deck.len(),
 	}
 }
 
@@ -159,7 +159,7 @@ fn played(sc: &Scenarios, k: usize, mask: CardMask, mv: Option<(usize, usize)>) 
 	Played {
 		score: preview.score,
 		chance: preview.chance,
-		side: side(&world),
+		side: side(&world.run, &world.areas),
 	}
 }
 
@@ -423,8 +423,8 @@ fn preview_hand_leaves_what_the_played_hand_leaves() {
 			}
 			assert_eq!(full.round.chips, g.round.chips + score, "chips");
 			assert_eq!(
-				side(&preview),
-				side(&full),
+				side(&preview.run, &preview.areas),
+				side(&full.run, &full.areas),
 				"play {:b} with {:?}",
 				c.mask.bits(),
 				g.areas.jokers.iter().map(|j| j.kind).collect::<Vec<_>>()

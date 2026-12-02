@@ -74,7 +74,7 @@ fn face_down_candidates_do_not_reveal_identity() {
 		let a = obs::top_plays(&g, 8);
 		assert!(!a.is_empty(), "no candidates with face-down cards ({seed})");
 		let k = g.areas.deck.len() / 2;
-		swap_hand_deck(&mut g, 0, k);
+		swap_hand_deck(&mut g.areas, 0, k);
 		g.areas.deck.reverse();
 		let b = obs::top_plays(&g, 8);
 		assert_eq!(a, b, "candidates reveal a face-down card ({seed})");

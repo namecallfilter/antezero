@@ -9,7 +9,7 @@ use super::deck_metrics::deck_metrics;
 use super::script::Step;
 use crate::actions::Action;
 use crate::data::Seal;
-use crate::game::{Game, State};
+use crate::game::{Areas, Blind, Game, Round, Run, State};
 use crate::num;
 
 /// Why a reward setting was refused.
@@ -75,12 +75,12 @@ impl Rewards {
 		}
 	}
 
-	/// Starts the counts of an episode whose game is `g`, before the
+	/// Starts the counts of an episode whose cards are `areas`, before the
 	/// environment takes the steps that need no decision.
-	pub(super) fn start(&mut self, g: &Game) {
+	pub(super) fn start(&mut self, areas: &Areas) {
 		self.win_score = 0.0;
 		self.best_score = 0.0;
-		self.blue_seals = count_blue_seals(g);
+		self.blue_seals = count_blue_seals(areas);
 		self.skips_pending = 0;
 	}
 
@@ -158,16 +158,17 @@ impl Rewards {
 		info.reward += win_reward(cfg, chips);
 	}
 
-	/// Scores the end of an Endless Mode episode in `g`: `beat` if it beat the
-	/// boss of [`BalConfig::endless_ante`], which pays the win again.
+	/// Scores the end of an Endless Mode episode whose last round is `round`
+	/// against `blind`: `beat` if it beat the boss of
+	/// [`BalConfig::endless_ante`], which pays the win again.
 	pub(super) fn endless_over(
-		&self, cfg: &BalConfig, g: &Game, beat: bool, info: &mut BalStepInfo,
+		&self, cfg: &BalConfig, round: &Round, blind: &Blind, beat: bool, info: &mut BalStepInfo,
 	) {
-		info.score = if beat { g.round.chips } else { self.win_score };
+		info.score = if beat { round.chips } else { self.win_score };
 		if beat {
-			info.reward += win_reward(cfg, g.round.chips);
-		} else if cfg.reward_lose_partial && g.blind.chips > 0.0 {
-			info.reward += lose_partial(cfg, g);
+			info.reward += win_reward(cfg, round.chips);
+		} else if cfg.reward_lose_partial && blind.chips > 0.0 {
+			info.reward += lose_partial(cfg, round, blind);
 		}
 	}
 
@@ -178,7 +179,7 @@ impl Rewards {
 	) {
 		info.earned = num::feat(self.tally.earned - before.earned);
 		info.softlocks_avoided = self.tally.softlocks - before.softlocks;
-		let blue = count_blue_seals(g);
+		let blue = count_blue_seals(&g.areas);
 		if cfg.reward_blue_seal != 0.0 {
 			info.reward += cfg.reward_blue_seal * num::feat(f64::from(blue - self.blue_seals));
 		}
@@ -212,7 +213,7 @@ impl Rewards {
 	}
 
 	pub(super) fn blind_beaten(
-		&mut self, cfg: &BalConfig, g: &Game, endless: bool, info: &mut BalStepInfo,
+		&mut self, cfg: &BalConfig, run: &Run, endless: bool, info: &mut BalStepInfo,
 	) {
 		info.blinds += 1;
 		let extra_skips = if cfg.reward_skip_deferred {
@@ -220,7 +221,7 @@ impl Rewards {
 		} else {
 			0
 		};
-		let final_win = g.run_won() && !endless;
+		let final_win = run.win_notified && !endless;
 		let paid = cfg.reward_blind * num::feat(f64::from(i32::from(!final_win) + extra_skips));
 		self.skips_pending = 0;
 		if !cfg.reward_money && !cfg.reward_best_score {
@@ -229,9 +230,9 @@ impl Rewards {
 	}
 }
 
-fn count_blue_seals(g: &Game) -> i32 {
+fn count_blue_seals(areas: &Areas) -> i32 {
 	num::id(
-		g.areas
+		areas
 			.playing_cards()
 			.filter(|c| c.seal == Some(Seal::Blue))
 			.count(),
@@ -250,24 +251,27 @@ pub(super) fn win_reward(cfg: &BalConfig, chips: f64) -> f32 {
 	}
 }
 
-/// [`BalConfig::reward_lose_partial`] for a run lost in `g`.
-pub(super) fn lose_partial(cfg: &BalConfig, g: &Game) -> f32 {
+/// [`BalConfig::reward_lose_partial`] for a run lost with `round`'s chips
+/// against `blind`.
+pub(super) fn lose_partial(cfg: &BalConfig, round: &Round, blind: &Blind) -> f32 {
 	if cfg.reward_best_score {
 		return 0.0;
 	}
-	let f = num::feat((g.round.chips / g.blind.chips).clamp(0.0, 1.0));
+	let f = num::feat((round.chips / blind.chips).clamp(0.0, 1.0));
 	if cfg.reward_money {
-		f * num::feat(g.blind.dollars) / cfg.money_per_reward
+		f * num::feat(blind.dollars) / cfg.money_per_reward
 	} else {
 		f * cfg.reward_blind
 	}
 }
 
 /// Pays [`BalConfig::reward_chips`] for a play that took the round's chips
-/// from `prev_chips` to `g`'s.
-pub(super) fn pay_chips(cfg: &BalConfig, g: &Game, prev_chips: f64, info: &mut BalStepInfo) {
-	if cfg.reward_chips != 0.0 && g.blind.chips > 0.0 {
+/// from `prev_chips` to `round`'s, against `blind`.
+pub(super) fn pay_chips(
+	cfg: &BalConfig, round: &Round, blind: &Blind, prev_chips: f64, info: &mut BalStepInfo,
+) {
+	if cfg.reward_chips != 0.0 && blind.chips > 0.0 {
 		info.reward +=
-			cfg.reward_chips * num::feat((g.round.chips - prev_chips) / g.blind.chips.max(1.0));
+			cfg.reward_chips * num::feat((round.chips - prev_chips) / blind.chips.max(1.0));
 	}
 }

@@ -146,7 +146,7 @@ impl BalEnv {
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
 		self.joker_ordered_in_phase = false;
-		self.rewards.start(&self.g);
+		self.rewards.start(&self.g.areas);
 		if let Some(start) = &self.start {
 			self.recorder.start_from(&start.point.script);
 			if start.reseed {
@@ -372,7 +372,7 @@ impl BalEnv {
 			}
 			if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 				self.rewards
-					.blind_beaten(&self.cfg, &self.g, self.endless, info);
+					.blind_beaten(&self.cfg, &self.g.run, self.endless, info);
 			}
 		}
 	}
@@ -627,10 +627,10 @@ impl BalEnv {
 		}
 		if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 			self.rewards
-				.blind_beaten(&self.cfg, &self.g, self.endless, info);
+				.blind_beaten(&self.cfg, &self.g.run, self.endless, info);
 		}
 		if a == ACT_PLAY || is_hand_play {
-			pay_chips(&self.cfg, &self.g, prev_chips, info);
+			pay_chips(&self.cfg, &self.g.round, &self.g.blind, prev_chips, info);
 		}
 		self.update_phase_order_gate(prev_state, a, is_hand_play);
 		self.auto_advance(info);
@@ -687,7 +687,8 @@ impl BalEnv {
 			info.terminated = true;
 			info.won = true;
 			let beat = self.g.flow.state != State::GameOver && !terminal;
-			self.rewards.endless_over(&self.cfg, &self.g, beat, info);
+			self.rewards
+				.endless_over(&self.cfg, &self.g.round, &self.g.blind, beat, info);
 		} else if terminal {
 			info.terminated = true;
 			let won = self.g.run_won() && self.g.flow.state != State::GameOver;
@@ -698,7 +699,7 @@ impl BalEnv {
 			} else {
 				info.reward += self.cfg.reward_lose;
 				if self.cfg.reward_lose_partial && self.g.blind.chips > 0.0 {
-					info.reward += lose_partial(&self.cfg, &self.g);
+					info.reward += lose_partial(&self.cfg, &self.g.round, &self.g.blind);
 				}
 			}
 		} else if self.legality().dead_end(&self.legal) {
