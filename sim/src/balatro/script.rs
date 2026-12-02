@@ -579,4 +579,12 @@ mod tests {
 		assert_eq!(Step::Act(Action::SkipPack).apply(&mut open), Ok(()));
 	}
 
+	#[test]
+	fn a_forced_pack_skip_ends_a_run_of_rearranges() {
+		let mut stuck = stuck_pack();
+		play(&mut stuck, &["move_joker 0 1"]);
+		assert_eq!(stuck.flow.rearranges, 1);
+		assert_eq!(Step::ForcedSkip.apply(&mut stuck), Ok(()));
+		assert_eq!(stuck.flow.rearranges, 0);
+	}
 }

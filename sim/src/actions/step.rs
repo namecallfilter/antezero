@@ -8,24 +8,22 @@ use crate::{flow, round, shop};
 
 /// See [`Game::step`].
 pub(crate) fn step(g: &mut Game, a: Action) -> Result<(), ActionError> {
+	g.check(a)?;
+	run(g, a);
+	Ok(())
+}
+
+/// [`step`] for `a` without its check: counts rearranges, queues the
+/// action's events and runs them.
+pub(crate) fn run(g: &mut Game, a: Action) {
 	use Action as A;
 
-	g.check(a)?;
 	let reorder = matches!(a, A::MoveJoker { .. } | A::MoveHand { .. } | A::SortHand(_));
 	g.flow.rearranges = if reorder {
 		g.flow.rearranges.saturating_add(1)
 	} else {
 		0
 	};
-	run(g, a);
-	Ok(())
-}
-
-/// [`step`] for `a` without its check and its count of rearranges: queues
-/// the action's events and runs them.
-pub(crate) fn run(g: &mut Game, a: Action) {
-	use Action as A;
-
 	event::begin_action(&mut g.rng, &mut g.events);
 	match a {
 		A::SelectBlind => flow::do_select_blind(&g.blind_select, &mut g.round, &mut g.events),
