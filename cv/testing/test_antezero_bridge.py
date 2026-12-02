@@ -619,6 +619,19 @@ class TestScreen(unittest.TestCase):
             held = video.Screen(frame, {}, video.Walk(), "cpu").held()
         self.assertEqual(held["jokers"], ["?", "?", "?"])
 
+    def test_a_consumable_in_a_box_of_no_card_s_shape_is_none(self) -> None:
+        from unittest import mock
+
+        import numpy as np
+
+        from antezero_bridge import video
+
+        frame = (np.zeros((1080, 1920, 3), np.uint8), 0, 0.0)
+        shelf = [SimpleNamespace(key="c_pluto", box=[1371, 60, 1460, 280]), SimpleNamespace(key="j_red_card", box=[1480, 31, 1712, 301])]
+        with mock.patch.object(video, "recognize_shop", return_value=SimpleNamespace(joker_bar=[], consumeables=shelf)):
+            held = video.Screen(frame, {}, video.Walk(), "cpu").held()
+        self.assertEqual(held["consumables"], ["c_pluto"])
+
 
 class SimScreens:
     """The screens of a game played in the simulator: frame `k` is the screen before its click `k`."""

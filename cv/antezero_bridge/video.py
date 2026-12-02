@@ -74,6 +74,9 @@ RANKS = {"10": "T", "Jack": "J", "Queen": "Q", "King": "K", "Ace": "A"}
 # less than half of itself (a bar of twelve jokers). The detector read two of twelve such jokers wrong, and found
 # eleven of thirteen.
 COVERED = 0.8
+# A consumable's box is 0.3 to 0.4 times as wide as high (7,292 of them in 30 videos). The detector takes empty
+# background there for a card at times, in a box near square (QVTRCMRfH2U frame 33282: a Red Card 232 x 270).
+CARD_SHAPE = 0.6
 
 
 def _named(read: str, prefix: str = "") -> str | None:
@@ -124,11 +127,13 @@ class Screen:
         return screen
 
     def shelf(self, name: str) -> list[Any]:
-        """The items the detector sees on one shelf, from the left, without those it takes for no card ("unknown")."""
+        """The items the detector sees on one shelf, from the left, without those it takes for no card ("unknown") and,
+        among the consumables, those in a box of no card's shape (`CARD_SHAPE`)."""
         if name not in self._shelves:
             start = time.perf_counter()
             found = recognize_shop(self.frame, shelves=[name], device=self.device)
-            items = [item for item in getattr(found, SHELF_ITEMS[name]) if item.key != "unknown"]
+            items = [item for item in getattr(found, SHELF_ITEMS[name]) if item.key != "unknown" and not (
+                name == "consumeables" and item.box[2] - item.box[0] > CARD_SHAPE * (item.box[3] - item.box[1]))]
             self._shelves[name] = sorted(items, key=lambda item: item.box[0])
             self.walk.seconds["item detector"] += time.perf_counter() - start
         return self._shelves[name]
