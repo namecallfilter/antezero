@@ -193,6 +193,22 @@ def test_a_batch_call_with_an_array_of_the_wrong_shape_or_order_changes_no_env()
     assert not np.array_equal(arrays[2], before[2])
 
 
+def test_one_env_and_a_batch_give_the_same_keys_with_bool_flags():
+    env = az.BalatroCoreEnv()
+    arrays = core_env_arrays()
+    env.reset_into(None, "FLAGS", *arrays)
+    one = env.step_into(SELECT_BLIND, [], *arrays)
+    vec = az.BalatroCoreVecEnv(1, threads=1)
+    batch_arrays = vec_env_arrays(1)
+    vec.reset_all(np.zeros(1, dtype=np.uint64), *batch_arrays)
+    actions = np.full(1, SELECT_BLIND, dtype=np.int32)
+    batch = vec.step_all(actions, np.full((1, 5), -1, dtype=np.int32), np.zeros(1, dtype=np.uint64), *batch_arrays)
+    assert list(one) == list(batch)
+    flags = ["terminated", "truncated", "won", "illegal", "dead_end", "round_start"]
+    assert [k for k, v in batch.items() if v.dtype == np.bool_] == flags
+    assert all(type(one[k]) is bool for k in flags)
+
+
 def test_a_refused_set_deck_changes_neither_the_deck_nor_the_stake():
     env = az.BalatroCoreEnv(record=True)
     arrays = core_env_arrays()

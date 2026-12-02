@@ -34,34 +34,55 @@ fn deck_metrics_row(s: &BalStepInfo) -> [f32; DECK_METRICS] {
 	})
 }
 
+/// How a key's value is read from a step, and its type.
+#[derive(Clone, Copy)]
+enum Field {
+	F32(fn(&BalStepInfo) -> f32),
+	F64(fn(&BalStepInfo) -> f64),
+	I32(fn(&BalStepInfo) -> i32),
+	Bool(fn(&BalStepInfo) -> bool),
+}
+
+/// Every key but `deck_metrics`, in the order the dicts hold them.
+const FIELDS: [(&str, Field); 24] = [
+	("reward", Field::F32(|s| s.reward)),
+	("terminated", Field::Bool(|s| s.terminated)),
+	("truncated", Field::Bool(|s| s.truncated)),
+	("won", Field::Bool(|s| s.won)),
+	("illegal", Field::Bool(|s| s.illegal)),
+	("ante", Field::I32(|s| s.ante)),
+	("round", Field::I32(|s| s.round)),
+	("dollars", Field::I32(|s| s.dollars)),
+	("steps", Field::I32(|s| s.steps)),
+	("score", Field::F64(|s| s.score)),
+	("earned", Field::F32(|s| s.earned)),
+	("blinds", Field::I32(|s| s.blinds)),
+	("softlocks_avoided", Field::I32(|s| s.softlocks_avoided)),
+	("dead_end", Field::Bool(|s| s.dead_end)),
+	("hand_played", Field::I32(hand_played_id)),
+	("blue_seals", Field::I32(|s| s.blue_seals)),
+	("played_cards", Field::I32(|s| s.played_cards)),
+	("played_scoring", Field::I32(|s| s.played_scoring)),
+	("blue_held", Field::I32(|s| s.blue_held)),
+	("blue_played", Field::I32(|s| s.blue_played)),
+	("hs_declared", Field::I32(hs_declared_id)),
+	("hand_score", Field::F64(|s| s.hand_score)),
+	("deck_drop", Field::F32(|s| s.deck_drop)),
+	("round_start", Field::Bool(|s| s.deck_metrics.is_some())),
+];
+
 pub(super) fn step_info_to_dict<'py>(
 	py: Python<'py>, s: &BalStepInfo,
 ) -> PyResult<Bound<'py, PyDict>> {
 	let d = PyDict::new(py);
-	d.set_item("reward", s.reward)?;
-	d.set_item("terminated", s.terminated)?;
-	d.set_item("truncated", s.truncated)?;
-	d.set_item("won", s.won)?;
-	d.set_item("illegal", s.illegal)?;
-	d.set_item("ante", s.ante)?;
-	d.set_item("round", s.round)?;
-	d.set_item("dollars", s.dollars)?;
-	d.set_item("steps", s.steps)?;
-	d.set_item("score", s.score)?;
-	d.set_item("earned", s.earned)?;
-	d.set_item("blinds", s.blinds)?;
-	d.set_item("softlocks_avoided", s.softlocks_avoided)?;
-	d.set_item("dead_end", s.dead_end)?;
-	d.set_item("hand_played", hand_played_id(s))?;
-	d.set_item("blue_seals", s.blue_seals)?;
-	d.set_item("played_cards", s.played_cards)?;
-	d.set_item("played_scoring", s.played_scoring)?;
-	d.set_item("blue_held", s.blue_held)?;
-	d.set_item("blue_played", s.blue_played)?;
-	d.set_item("hs_declared", hs_declared_id(s))?;
-	d.set_item("hand_score", s.hand_score)?;
-	d.set_item("deck_drop", s.deck_drop)?;
-	d.set_item("round_start", s.deck_metrics.is_some())?;
+	for (key, field) in FIELDS {
+		match field {
+			Field::F32(f) => d.set_item(key, f(s)),
+			Field::F64(f) => d.set_item(key, f(s)),
+			Field::I32(f) => d.set_item(key, f(s)),
+			Field::Bool(f) => d.set_item(key, f(s)),
+		}?;
+	}
 	d.set_item("deck_metrics", deck_metrics_row(s))?;
 	Ok(d)
 }
@@ -70,39 +91,14 @@ pub(super) fn infos_vec_to_dict<'py>(
 	py: Python<'py>, infos: &[BalStepInfo],
 ) -> PyResult<Bound<'py, PyDict>> {
 	let d = PyDict::new(py);
-	let f32_col = |f: fn(&BalStepInfo) -> f32| PyArray1::from_iter(py, infos.iter().map(f));
-	let f64_col = |f: fn(&BalStepInfo) -> f64| PyArray1::from_iter(py, infos.iter().map(f));
-	let i32_col = |f: fn(&BalStepInfo) -> i32| PyArray1::from_iter(py, infos.iter().map(f));
-	let u8_col = |f: fn(&BalStepInfo) -> u8| PyArray1::from_iter(py, infos.iter().map(f));
-	let bool_col = |f: fn(&BalStepInfo) -> bool| PyArray1::from_iter(py, infos.iter().map(f));
-
-	d.set_item("reward", f32_col(|s| s.reward))?;
-	d.set_item("terminated", bool_col(|s| s.terminated))?;
-	d.set_item("truncated", bool_col(|s| s.truncated))?;
-	d.set_item("won", u8_col(|s| u8::from(s.won)))?;
-	d.set_item("illegal", u8_col(|s| u8::from(s.illegal)))?;
-	d.set_item("ante", i32_col(|s| s.ante))?;
-	d.set_item("round", i32_col(|s| s.round))?;
-	d.set_item("dollars", i32_col(|s| s.dollars))?;
-	d.set_item("steps", i32_col(|s| s.steps))?;
-	d.set_item("score", f64_col(|s| s.score))?;
-	d.set_item("earned", f32_col(|s| s.earned))?;
-	d.set_item("blinds", i32_col(|s| s.blinds))?;
-	d.set_item("softlocks_avoided", i32_col(|s| s.softlocks_avoided))?;
-	d.set_item("dead_end", i32_col(|s| i32::from(s.dead_end)))?;
-	d.set_item("hand_played", i32_col(hand_played_id))?;
-	d.set_item("blue_seals", i32_col(|s| s.blue_seals))?;
-	d.set_item("played_cards", i32_col(|s| s.played_cards))?;
-	d.set_item("played_scoring", i32_col(|s| s.played_scoring))?;
-	d.set_item("blue_held", i32_col(|s| s.blue_held))?;
-	d.set_item("blue_played", i32_col(|s| s.blue_played))?;
-	d.set_item("hs_declared", i32_col(hs_declared_id))?;
-	d.set_item("hand_score", f64_col(|s| s.hand_score))?;
-	d.set_item("deck_drop", f32_col(|s| s.deck_drop))?;
-	d.set_item(
-		"round_start",
-		u8_col(|s| u8::from(s.deck_metrics.is_some())),
-	)?;
+	for (key, field) in FIELDS {
+		match field {
+			Field::F32(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::F64(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::I32(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::Bool(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+		}?;
+	}
 	let metrics: Vec<f32> = infos.iter().flat_map(deck_metrics_row).collect();
 	d.set_item(
 		"deck_metrics",
