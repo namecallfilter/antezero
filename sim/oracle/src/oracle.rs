@@ -3,6 +3,8 @@ use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::{env, fmt};
 
+use serde_json::Value;
+
 use crate::lua::{LoadError, LuaError, State};
 
 /// The harness' entry point: it evaluates one Lua expression (see `lua/harness.lua`).
@@ -101,6 +103,26 @@ impl fmt::Display for InitError {
 
 impl Error for InitError {}
 
+/// Why [`Oracle::command_json`] failed.
+#[derive(Debug)]
+pub enum ReplyError {
+	/// The command raised an error.
+	Lua(LuaError),
+	/// The reply is not JSON.
+	Json(serde_json::Error),
+}
+
+impl fmt::Display for ReplyError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			ReplyError::Lua(e) => e.fmt(f),
+			ReplyError::Json(e) => write!(f, "the reply is not JSON: {e}"),
+		}
+	}
+}
+
+impl Error for ReplyError {}
+
 /// A live `LuaJIT` state, optionally running the Balatro harness.
 #[derive(Debug)]
 pub struct Oracle {
@@ -108,6 +130,34 @@ pub struct Oracle {
 }
 
 impl Oracle {
+	/// The full harness, for a test that needs the game.
+	///
+	/// # Panics
+	///
+	/// If the game's `lua51.dll` and scripts are missing, or the harness does not load.
+	#[must_use]
+	pub fn require() -> Self {
+		assert!(
+			available(),
+			"the oracle needs the game's lua51.dll and scripts (see oracle/src/lib.rs)"
+		);
+		Self::new().expect("the harness loads (`available()` holds)")
+	}
+
+	/// A bare `LuaJIT` state, for a test that needs the DLL only.
+	///
+	/// # Panics
+	///
+	/// If `lua51.dll` is missing or does not load.
+	#[must_use]
+	pub fn require_bare() -> Self {
+		assert!(
+			dll_available(),
+			"the oracle needs the game's lua51.dll (see oracle/src/lib.rs)"
+		);
+		Self::new_bare().expect("lua51.dll loads (`dll_available()` holds)")
+	}
+
 	/// Loads `lua51.dll` and creates a bare `LuaJIT` state (no harness).
 	///
 	/// # Errors
@@ -163,5 +213,15 @@ impl Oracle {
 	/// Returns the Lua error message, or what the expression returned instead.
 	pub fn command(&mut self, expr: &str) -> Result<String, LuaError> {
 		self.lua.call(HARNESS_ENTRY, expr)
+	}
+
+	/// [`command`](Self::command), with the reply read as JSON.
+	///
+	/// # Errors
+	///
+	/// Returns the Lua error, or why the reply is not JSON.
+	pub fn command_json(&mut self, expr: &str) -> Result<Value, ReplyError> {
+		let reply = self.command(expr).map_err(ReplyError::Lua)?;
+		serde_json::from_str(&reply).map_err(ReplyError::Json)
 	}
 }

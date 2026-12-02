@@ -22,7 +22,7 @@ use sim::data::{Back, Edition, Suit};
 use sim::game::Game;
 use sim::json::ValueExt;
 use sim::obs::OpOptions;
-use sim::{Stake, num};
+use sim::{Action, CardMask, Stake, num};
 
 const GAMES: u64 = 30;
 const STEPS: usize = 200;
@@ -79,37 +79,51 @@ fn field_mut<'c>(card: &'c mut Value, key: &str) -> &'c mut Value {
 	fields.entry(key.to_string()).or_insert(Value::Null)
 }
 
+/// A card area of the dump that can hold cards the player has not seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Area {
+	Hand,
+	Discard,
+}
+
+impl Area {
+	fn key(self) -> &'static str {
+		match self {
+			Area::Hand => "hand",
+			Area::Discard => "discard",
+		}
+	}
+}
+
 /// The places of the cards the player has not seen: face down in the hand,
 /// or discarded face down this round (still `wheel_flipped`).
-fn unseen(dump: &Value) -> Vec<(&'static str, usize)> {
+fn unseen(dump: &Value) -> Vec<(Area, usize)> {
 	let hand = dump["hand"].list().iter().enumerate();
 	let discard = dump["discard"].list().iter().enumerate();
 	hand.filter(|(_, c)| c["facing"].as_str() == Some("back"))
-		.map(|(i, _)| ("hand", i))
+		.map(|(i, _)| (Area::Hand, i))
 		.chain(
 			discard
 				.filter(|(_, c)| c["ability"]["wheel_flipped"].flag())
-				.map(|(i, _)| ("discard", i)),
+				.map(|(i, _)| (Area::Discard, i)),
 		)
 		.collect()
 }
 
 /// `dump` with the card at `at` and the deck's card `d` changing places,
 /// each place keeping how it shows the card.
-fn swapped(dump: &Value, at: (&str, usize), d: usize) -> Value {
+fn swapped(dump: &Value, at: (Area, usize), d: usize) -> Value {
 	let mut out = dump.clone();
-	let mut a = cards_mut(&mut out, at.0)[at.1].clone();
+	let mut a = cards_mut(&mut out, at.0.key())[at.1].clone();
 	let mut b = cards_mut(&mut out, "deck")[d].clone();
 	for key in ["facing", "debuff"] {
 		mem::swap(field_mut(&mut a, key), field_mut(&mut b, key));
 	}
-	let (fa, fb) = (
-		field_mut(field_mut(&mut a, "ability"), "wheel_flipped").clone(),
-		field_mut(field_mut(&mut b, "ability"), "wheel_flipped").clone(),
+	mem::swap(
+		field_mut(field_mut(&mut a, "ability"), "wheel_flipped"),
+		field_mut(field_mut(&mut b, "ability"), "wheel_flipped"),
 	);
-	*field_mut(field_mut(&mut a, "ability"), "wheel_flipped") = fb;
-	*field_mut(field_mut(&mut b, "ability"), "wheel_flipped") = fa;
-	cards_mut(&mut out, at.0)[at.1] = b;
+	cards_mut(&mut out, at.0.key())[at.1] = b;
 	cards_mut(&mut out, "deck")[d] = a;
 	out
 }
@@ -128,31 +142,43 @@ fn other_original_suit(dump: &Value, i: usize) -> Value {
 	out
 }
 
+/// A world built from a dump, apart from the resampler.
+struct Twin {
+	dump: Value,
+	/// Whether a card swapped places (so that resampling either world deals
+	/// the same one).
+	swaps_a_place: bool,
+}
+
 /// The worlds of `dump` built from it: a card the player has not seen
 /// swapped with a deck card, and a face-up hand card dealt with another
-/// suit; with whether the card swapped places (so that resampling either
-/// world deals the same one).
-fn twins(dump: &Value, n: u64) -> Vec<(Value, bool)> {
+/// suit.
+fn twins(dump: &Value, n: u64) -> Vec<Twin> {
 	let mut out = Vec::new();
 	let deck = dump["deck"].list().len();
 	if deck > 0 {
 		for (k, at) in unseen(dump).into_iter().enumerate() {
-			out.push((
-				swapped(dump, at, num::pick(n + num::index64(k), deck)),
-				true,
-			));
+			out.push(Twin {
+				dump: swapped(dump, at, num::pick(n + num::index64(k), deck)),
+				swaps_a_place: true,
+			});
 		}
 	}
 	let hand = dump["hand"].list();
-	if let Some(i) = (0..hand.len()).find(|&i| hand[i]["facing"].as_str() == Some("front")) {
-		out.push((other_original_suit(dump, i), false));
+	if let Some(i) = hand
+		.iter()
+		.position(|c| c["facing"].as_str() == Some("front"))
+	{
+		out.push(Twin {
+			dump: other_original_suit(dump, i),
+			swaps_a_place: false,
+		});
 	}
 	out
 }
 
 /// The dump of `g` with its hidden state resampled with `seed`.
-fn resampled(g: &Game, seed: &str) -> Value {
-	let mut w = g.clone();
+fn resampled(mut w: Game, seed: &str) -> Value {
 	w.resample_hidden(seed);
 	w.to_dump()
 }
@@ -162,26 +188,29 @@ fn the_observation_reads_no_hidden_state() {
 	let backs: Vec<Back> = Back::simulated().collect();
 	let (mut twinned, mut unseen_discards) = (0, 0);
 	for n in 0..GAMES {
-		let back = backs[num::pick(n, backs.len())];
-		let stake = Stake::ALL[num::pick(n / 2, Stake::ALL.len())];
+		let back = num::pick_of(&backs, n);
+		let stake = num::pick_of(&Stake::ALL, n / 2);
 		let mut g = Game::new_run(&format!("HIDE{n:04}"), back, stake);
 		let mut policy = Policy::for_game(n, 0.1);
 		for step in 0..STEPS {
 			let dump = g.to_dump();
 			let seen = fingerprints(&mut imported(&dump));
 			for world in 0..2 {
-				let mut w = g.clone();
-				w.resample_hidden(&format!("{n}_{step}_{world}"));
+				let w = resampled(g.clone(), &format!("{n}_{step}_{world}"));
 				assert_eq!(
-					fingerprints(&mut imported(&w.to_dump())),
+					fingerprints(&mut imported(&w)),
 					seen,
 					"game {n} step {step}: the observation changed with the hidden state"
 				);
 			}
-			for (twin, places) in twins(&dump, n * 1000 + num::index64(step)) {
+			for twin in twins(&dump, n * 1000 + num::index64(step)) {
 				twinned += 1;
-				unseen_discards += usize::from(unseen(&twin).iter().any(|(a, _)| *a == "discard"));
-				let mut other = imported(&twin);
+				unseen_discards += usize::from(
+					unseen(&twin.dump)
+						.iter()
+						.any(|&(area, _)| area == Area::Discard),
+				);
+				let mut other = imported(&twin.dump);
 				assert_eq!(
 					fingerprints(&mut other),
 					seen,
@@ -189,16 +218,14 @@ fn the_observation_reads_no_hidden_state() {
 				);
 				let world = format!("{n}_{step}_twin");
 				assert!(
-					!places || resampled(&other, &world) == resampled(&imported(&dump), &world),
+					!twin.swaps_a_place
+						|| resampled(other, &world) == resampled(imported(&dump), &world),
 					"game {n} step {step}: resampling deals a world the player cannot tell apart otherwise"
 				);
 			}
-			let Some(command) = policy.next(&g) else {
+			if policy.advance(&mut g).is_none() {
 				break;
-			};
-			command
-				.apply(&mut g)
-				.unwrap_or_else(|e| panic!("game {n}: {command:?} rejected: {e}"));
+			}
 		}
 	}
 	assert!(
@@ -211,24 +238,23 @@ fn the_observation_reads_no_hidden_state() {
 #[test]
 fn a_card_discarded_unseen_stays_unseen() {
 	let mut g = Game::new_run("UNSEEN", Back::Red, Stake::White);
-	let a: sim::Action = "select".parse().expect("an action");
-	g.step(a).expect("the small blind");
+	g.step(Action::SelectBlind).expect("the small blind");
 	let mut dump = g.to_dump();
 	let card = &mut cards_mut(&mut dump, "hand")[0];
 	*field_mut(card, "facing") = Value::String("back".into());
 	*field_mut(field_mut(card, "ability"), "wheel_flipped") = Value::Bool(true);
 	let mut g = imported(&dump);
-	let a: sim::Action = "discard 1".parse().expect("an action");
-	g.step(a).expect("a discard");
+	g.step(Action::Discard(CardMask::from_iter([0])))
+		.expect("a discard");
 	let dump = g.to_dump();
-	assert_eq!(unseen(&dump), [("discard", 0)]);
+	assert_eq!(unseen(&dump), [(Area::Discard, 0)]);
 	let seen = fingerprints(&mut imported(&dump));
-	let dealt = resampled(&imported(&dump), "unseen");
+	let dealt = resampled(imported(&dump), "unseen");
 	for d in 0..dump["deck"].list().len() {
-		let other = imported(&swapped(&dump, ("discard", 0), d));
-		assert_eq!(fingerprints(&mut other.clone()), seen, "deck card {d}");
+		let mut other = imported(&swapped(&dump, (Area::Discard, 0), d));
+		assert_eq!(fingerprints(&mut other), seen, "deck card {d}");
 		assert!(
-			resampled(&other, "unseen") == dealt,
+			resampled(other, "unseen") == dealt,
 			"deck card {d}: resampled apart"
 		);
 	}
@@ -239,8 +265,7 @@ fn a_card_discarded_unseen_stays_unseen() {
 #[test]
 fn the_sort_ops_do_not_tell_the_suit_a_card_was_dealt() {
 	let mut g = Game::new_run("SORTS", Back::Red, Stake::White);
-	let a: sim::Action = "select".parse().expect("an action");
-	g.step(a).expect("the small blind");
+	g.step(Action::SelectBlind).expect("the small blind");
 	let mut dump = g.to_dump();
 	let hand = cards_mut(&mut dump, "hand");
 	let ace = hand[0].clone();
@@ -320,8 +345,7 @@ fn shown(dump: &Value) -> Vec<String> {
 #[test]
 fn a_stone_card_keeps_its_suit_and_rank_hidden() {
 	let mut g = Game::new_run("STONES", Back::Red, Stake::White);
-	let a: sim::Action = "select".parse().expect("an action");
-	g.step(a).expect("the small blind");
+	g.step(Action::SelectBlind).expect("the small blind");
 	let mut dump = g.to_dump();
 	*field_mut(&mut cards_mut(&mut dump, "hand")[1], "facing") = Value::String("back".into());
 	let mut other = dump.clone();
@@ -351,15 +375,15 @@ fn a_stone_card_keeps_its_suit_and_rank_hidden() {
 			Some(Edition::Polychrome),
 		);
 	}
-	let (a, b) = (imported(&dump), imported(&other));
+	let (mut a, mut b) = (imported(&dump), imported(&other));
 	assert_eq!(
-		fingerprints(&mut a.clone()),
-		fingerprints(&mut b.clone()),
+		fingerprints(&mut a),
+		fingerprints(&mut b),
 		"the observation"
 	);
 	assert_eq!(
-		shown(&resampled(&a, "stones")),
-		shown(&resampled(&b, "stones")),
+		shown(&resampled(a, "stones")),
+		shown(&resampled(b, "stones")),
 		"the resampled worlds"
 	);
 }

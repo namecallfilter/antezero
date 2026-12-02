@@ -196,7 +196,7 @@ fn failure(history: &[String], step: usize, problem: Problem) -> CheckError {
 /// Where `imported` differs from `lockstep` (the lines of their `Debug`
 /// output that differ, by part), but for what the simulator keeps that a
 /// dump cannot hold and that does not matter at a decision point (see
-/// [`excused`]), and the per-action flags of [`Flow`] that the next action
+/// `excused`), and the per-action flags of [`Flow`] that the next action
 /// resets before reading them. The RNG streams are the canonical state's.
 #[must_use]
 pub fn part_diffs(imported: &Game, lockstep: &Game) -> Vec<String> {

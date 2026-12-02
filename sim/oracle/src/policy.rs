@@ -65,6 +65,19 @@ impl Policy {
 		self.choose(g).map(Command::Act)
 	}
 
+	/// Applies [`next`](Self::next) to `g` and returns the command it applied.
+	///
+	/// # Panics
+	///
+	/// If the simulator rejects the command: the policy offers only legal ones.
+	pub fn advance(&mut self, g: &mut Game) -> Option<Command> {
+		let command = self.next(g)?;
+		command
+			.apply(g)
+			.unwrap_or_else(|e| panic!("the simulator rejected the policy's {command:?}: {e}"));
+		Some(command)
+	}
+
 	fn choose(&mut self, g: &Game) -> Option<Action> {
 		let Policy {
 			rng,

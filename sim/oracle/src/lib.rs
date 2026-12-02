@@ -18,6 +18,7 @@
 //! with `BALATRO_LUA51` (path to `lua51.dll`) and `BALATRO_SRC` (directory
 //! with the extracted game scripts).
 
+pub mod bell;
 pub mod canon;
 pub mod command;
 pub mod difftest;
@@ -29,5 +30,6 @@ pub mod policy;
 
 pub use lua::{LoadError, LuaError};
 pub use oracle::{
-	InitError, Oracle, available, default_dll, default_src, dll_available, lua_path, lua_str,
+	InitError, Oracle, ReplyError, available, default_dll, default_src, dll_available, lua_path,
+	lua_str,
 };

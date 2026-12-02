@@ -15,19 +15,11 @@ fn parse(s: &str) -> Vec<f64> {
 		.collect()
 }
 
-fn bare() -> Oracle {
-	assert!(
-		oracle::dll_available(),
-		"the RNG tests need the game's lua51.dll (see oracle/src/lib.rs)"
-	);
-	Oracle::new_bare().expect("lua51.dll loads")
-}
-
 #[test]
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn math_random_matches_luajit() {
 	const SEEDS: usize = 3000;
-	let mut o = bare();
+	let mut o = Oracle::require_bare();
 	// Seeds spanning the ranges the game uses (pseudoseed outputs are in [0,1)).
 	let out = o
 		.eval(&format!(
@@ -63,7 +55,7 @@ fn math_random_matches_luajit() {
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn round13_matches_string_format() {
 	const VALUES: usize = 200_000;
-	let mut o = bare();
+	let mut o = Oracle::require_bare();
 	let out = o
 		.eval(&format!(
 			r#"
@@ -91,7 +83,7 @@ fn round13_matches_string_format() {
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn pseudohash_and_pseudoseed_match_game_code() {
 	const REPS: usize = 40;
-	let mut o = bare();
+	let mut o = Oracle::require_bare();
 	let src = oracle::default_src().join("functions/misc_functions.lua");
 	assert!(
 		src.exists(),

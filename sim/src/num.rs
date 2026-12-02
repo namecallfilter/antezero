@@ -158,3 +158,14 @@ pub const fn byte(n: usize) -> u8 {
 pub const fn pick(hash: u64, len: usize) -> usize {
 	(hash % len as u64) as usize
 }
+
+/// The item of `items` that `hash` picks (see [`pick`]).
+///
+/// # Panics
+///
+/// Panics if `items` is empty.
+#[inline]
+#[must_use]
+pub fn pick_of<T: Copy>(items: &[T], hash: u64) -> T {
+	items[pick(hash, items.len())]
+}
