@@ -42,6 +42,7 @@ def _layout():
 
 JOKER_KEYS = list(antezero_sim.balatro_joker_keys())
 JOKER_INDEX = {k: i for i, k in enumerate(JOKER_KEYS)}
+DEFAULT_TARGET_JOKERS = list(antezero_sim.balatro_default_target_jokers())
 VOUCHER_KEYS = list(antezero_sim.balatro_voucher_keys())
 HANDS = list(antezero_sim.balatro_hands())
 HAND_INDEX = {h: k for k, h in enumerate(HANDS)}
@@ -151,6 +152,7 @@ class BalatroEnv(gym.Env if gym else object):
         reward_best_score=False, reward_skip_deferred=False, disable_softlocks=False,
         obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
         step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
+        target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
     ):
         assert not (reward_best_score and reward_money), "reward_best_score and reward_money are exclusive"
         assert deck in DECKS, f"unknown deck {deck!r}"
@@ -170,6 +172,9 @@ class BalatroEnv(gym.Env if gym else object):
             toggle_cost=float(toggle_cost), disable_softlocks=bool(disable_softlocks),
             obs_hide_face_down=bool(obs_hide_face_down),
             record=bool(record),
+            target_frac=float(target_frac),
+            target_jokers=(str(target_jokers) if target_jokers else None),
+            target_sold_penalty=float(target_sold_penalty),
         )
         self._core.set_reward_best_score(bool(reward_best_score))
         self._core.set_reward_deckfix(float(reward_deckfix))
@@ -228,6 +233,12 @@ class BalatroEnv(gym.Env if gym else object):
         info["action_mask"] = self.action_masks()
         for k in ("illegal", "won", "dead_end"):
             info[k] = bool(info[k])
+        t = int(info["target"])
+        info["targeted"] = t >= 0
+        info["target_key"] = JOKER_KEYS[t] if t >= 0 else None
+        info["taken"] = bool(info["target_taken"])
+        info["sold"] = bool(info["target_sold"])
+        info["held_at_end"] = bool(info["target_held"])
         return self._obs(), float(info["reward"]), bool(info["terminated"]), bool(info["truncated"]), info
 
     def script(self):
@@ -255,6 +266,7 @@ class BalatroVecEnv:
         reward_skip_deferred=False, threads=None, seed_start=0, disable_softlocks=False,
         obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
         step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0,
+        target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
     ):
         self.n = int(n)
         self.num_envs = self.n
@@ -274,6 +286,9 @@ class BalatroVecEnv:
             toggle_cost=float(toggle_cost), disable_softlocks=bool(disable_softlocks),
             obs_hide_face_down=bool(obs_hide_face_down),
             record=False,
+            target_frac=float(target_frac),
+            target_jokers=(str(target_jokers) if target_jokers else None),
+            target_sold_penalty=float(target_sold_penalty),
         )
         self._core.set_reward_best_score(bool(reward_best_score))
         self._core.set_reward_deckfix(float(reward_deckfix))
@@ -357,8 +372,19 @@ def env_kwargs(cfg):
                 reward_deckfix=cfg.get("reward_deckfix", 0.0))
 
 
+def target_kwargs(cfg):
+    """The target-joker curriculum settings of a run (a config dict). Kept separate from `env_kwargs` so natural-seed
+    evaluation paths default to `target_frac=0.0`."""
+    return dict(
+        target_frac=cfg.get("target_frac", 0.0),
+        target_jokers=cfg.get("target_jokers", ""),
+        target_sold_penalty=cfg.get("target_sold_penalty", 1.0),
+    )
+
+
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
+    cfgd = dataclasses.asdict(cfg)
     return BalatroVecEnv(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
                          seed_start=cfg.seed * 1_000_000_000,
-                         **env_kwargs(dataclasses.asdict(cfg)))
+                         **env_kwargs(cfgd), **target_kwargs(cfgd))

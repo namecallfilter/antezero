@@ -11,7 +11,7 @@ use std::str::SplitWhitespace;
 
 use crate::actions::Action;
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
-use crate::data::Back;
+use crate::data::{Back, Joker};
 use crate::game::{Game, State};
 use crate::{MAX_SEED_LEN, Stake, consumables, event, shop};
 
@@ -129,6 +129,10 @@ pub(super) enum Step<'a> {
 	/// Skip a pack that the game does not let the player skip, see
 	/// [`skip_refused`]; legal only there.
 	ForcedSkip,
+	/// Put a plain `joker` in card `slot` of the open Buffoon pack, as the
+	/// target-joker curriculum does (see the `target` module); legal only
+	/// in a Buffoon pack that has a card `slot`.
+	PackJoker { slot: usize, joker: Joker },
 }
 
 /// Hand positions as a script lists them: each one after a space.
@@ -148,6 +152,9 @@ impl fmt::Display for Step<'_> {
 			Step::Endless => return f.write_str("endless"),
 			Step::Reseed(seed) => return write!(f, "dbg_reseed {seed}"),
 			Step::ForcedSkip => return f.write_str("dbg_skip_pack"),
+			Step::PackJoker { slot, joker } => {
+				return write!(f, "dbg_pack_joker {slot} {}", joker.key());
+			}
 		};
 		match act {
 			A::Play(cards) => write!(f, "play{}", Positions(cards)),
@@ -269,6 +276,11 @@ impl<'a> Step<'a> {
 			"endless" => return ops.end(Step::Endless),
 			"dbg_skip_pack" => return ops.end(Step::ForcedSkip),
 			"dbg_reseed" => return ops.seed().map(Step::Reseed),
+			"dbg_pack_joker" => {
+				let slot = usize::from(ops.slot()?);
+				let joker = Joker::from_key(ops.0.next()?)?;
+				return ops.end(Step::PackJoker { slot, joker });
+			}
 			_ => return None,
 		};
 		Some(Step::Act(act))
@@ -298,6 +310,7 @@ impl<'a> Step<'a> {
 				}
 				refused
 			}
+			Step::PackJoker { slot, joker } => super::put_pack_joker(g, slot, joker),
 		}
 	}
 }

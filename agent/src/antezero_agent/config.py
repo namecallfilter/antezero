@@ -89,6 +89,13 @@ class Config:
     start_ante_max: int = 99          # only states at ante <= this
     start_reseed: bool = True         # re-derive the run's random streams from the game's seed (else: as recorded)
 
+    # ---- target joker curriculum -------------------------------------------------------------------------------------
+    target_frac: float = 0.0          # share of fresh episodes given a target joker (0: off, bitwise identical)
+    target_jokers: str = ""           # comma list or single joker key ("": all 145 non-legendary Buffoon-pack jokers)
+    target_sold_penalty: float = 1.0  # reward penalty applied once if the target joker is sold
+    target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
+    target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
+
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
     d_model: int = 256                # token width
@@ -209,6 +216,20 @@ class Config:
             bad("start_frac_end: a share in [0, 1], or -1 for no anneal")
         if self.start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
             bad("start_frac_end needs start_frac_anneal_updates > 0")
+        if not (0 <= self.target_frac <= 1):
+            bad("target_frac: a share in [0, 1]")
+        if not (0 <= self.target_sold_penalty < float("inf")):
+            bad("target_sold_penalty: finite and >= 0")
+        if self.target_replays_per_joker < 0:
+            bad("target_replays_per_joker: >= 0")
+        if not (0 <= self.target_replays_from <= 1):
+            bad("target_replays_from: a share in [0, 1]")
+        if self.target_jokers:
+            from .env import JOKER_INDEX
+            for p in self.target_jokers.split(","):
+                k = p.strip()
+                if k not in JOKER_INDEX:
+                    bad(f"target_jokers: unknown joker key {k!r}")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))

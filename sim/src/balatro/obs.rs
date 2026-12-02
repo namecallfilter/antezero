@@ -1,4 +1,4 @@
-//! `RLBalatro`'s observation (`OBS_SIZE = 8282` floats, `SEL_F = 44` floats,
+//! `RLBalatro`'s observation (`OBS_SIZE = 8283` floats, `SEL_F = 44` floats,
 //! `HS_CTX = 32` ints).
 
 use std::cmp::Ordering;
@@ -49,16 +49,22 @@ pub const SEL_F: usize = 8 + 12 + MAX_HAND;
 /// group takes `rows * columns` floats, row after row.
 ///
 /// The layout is `RLBalatro`'s, so that a policy made for it reads this
-/// observation. Four groups belong to training curricula of that environment
-/// that this one does not have, and are always 0: `stickers` (jokers marked
-/// from outside the game), `hand_target` (a poker hand to build for),
-/// `bounty` (a kind of card to collect) and `target` (a joker to use). For
+/// observation, with one column appended. Four groups belong to training
+/// curricula of that environment that this one does not have, and are always
+/// 0: `stickers` (jokers marked from outside the game), `hand_target` (a
+/// poker hand to build for), `bounty` (a kind of card to collect) and
+/// `target_rlb` (a joker to use; `RLBalatro` calls it `target`). For
 /// the same reason columns 20 (stickered) and 21 (the target joker) of a
 /// card row are always 0. Column 8 of a card row (selected) and scalar 25
 /// (cards selected) are 0 because no card is ever selected, see [`SEL_F`];
 /// scalar 32 (play blocked) is only set between the events of a draw, and
 /// scalar 46 (inflation) only in challenge runs, which are not simulated.
-pub const OBS_GROUPS: [(&str, usize, usize); 18] = [
+///
+/// The last group, `target`, is this environment's own: one column, the
+/// episode's target joker (the target-joker curriculum) in the encoding of
+/// the `center_id` column (column 1) of a joker's card row, its center id + 1,
+/// and 0 for an untargeted episode.
+pub const OBS_GROUPS: [(&str, usize, usize); 19] = [
 	("scalars", 1, SCALAR_F),
 	("hand_levels", 12, HAND_LEVEL_F),
 	("hand", MAX_HAND, CARD_F),
@@ -75,8 +81,9 @@ pub const OBS_GROUPS: [(&str, usize, usize); 18] = [
 	("stickers", 1, N_JOKER_KEYS),
 	("hand_target", 1, HAND_TARGET_F),
 	("bounty", 1, BOUNTY_F),
-	("target", 1, TARGET_F),
+	("target_rlb", 1, TARGET_F),
 	("round_ctx", 1, ROUND_CTX_F),
+	("target", 1, 1),
 ];
 
 /// The length of the observation: the sum of [`OBS_GROUPS`].
@@ -89,7 +96,7 @@ pub const OBS_SIZE: usize = {
 	}
 	total
 };
-const _: () = assert!(OBS_SIZE == 8282);
+const _: () = assert!(OBS_SIZE == 8283);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayingZone {
@@ -439,9 +446,9 @@ pub(super) fn write_obs(
 	off += write_active_areas(g, &ox, &ox_open, &mut counts, &mut out[off..]);
 	counts[7] = write_deck(g, &ox, &ox_open, &mut out[off..off + MAX_DECK * CARD_F]);
 	off += MAX_DECK * CARD_F;
-	write_tail(g, &mut counts, &mut out[off..OBS_SIZE]);
+	write_tail(g, &mut counts, &mut out[off..OBS_SIZE - 1]);
 	if let Some(best) = best_score {
-		out[OBS_SIZE - 1] = num::feat(best.max(0.0).ln_1p());
+		out[OBS_SIZE - 2] = num::feat(best.max(0.0).ln_1p());
 	}
 }
 

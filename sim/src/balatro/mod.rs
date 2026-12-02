@@ -9,8 +9,10 @@ mod hand_eval;
 mod ids;
 mod obs;
 mod script;
+mod target;
 
 use std::fmt::Write as _;
+use std::mem;
 use std::sync::Arc;
 
 pub use self::deckfix::{DeckMetrics, deck_metrics};
@@ -24,9 +26,11 @@ use self::obs::{
 pub use self::obs::{OBS_GROUPS, OBS_SIZE, SEL_F};
 use self::script::{Header, Step, skip_refused};
 pub use self::script::{ScriptError, StartPoint, load_starts};
+pub use self::target::{default_target_jokers, parse_target_jokers};
+use self::target::{Target, draw, put_pack_joker, target_feature};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardLike, CardMask, Kind, PlayingCard};
-use crate::data::{Back, Edition, Seal, Spectral, Tarot};
+use crate::data::{Back, Edition, Joker, Seal, Spectral, Tarot};
 use crate::game::{Area, BlindSlot, Game, Phase, State};
 use crate::{SEED_CHARS, Stake, consumables, num};
 
@@ -270,6 +274,13 @@ pub struct BalConfig {
 	pub hide_face_down: bool,
 	/// Keep the script of the episode, see [`BalEnv::script`].
 	pub record: bool,
+	/// The share of new-run episodes that get a target joker (the
+	/// target-joker curriculum, see the `target` module). 0 turns it off.
+	pub target_frac: f32,
+	/// The jokers a target is drawn from, uniformly.
+	pub target_jokers: Vec<Joker>,
+	/// Taken from the reward the first time the target is sold.
+	pub target_sold_penalty: f32,
 }
 
 impl Default for BalConfig {
@@ -296,6 +307,9 @@ impl Default for BalConfig {
 			disable_softlocks: false,
 			hide_face_down: false,
 			record: false,
+			target_frac: 0.0,
+			target_jokers: default_target_jokers(),
+			target_sold_penalty: 1.0,
 		}
 	}
 }
@@ -364,6 +378,15 @@ pub struct BalStepInfo {
 	/// At a round start, the deck's rank, suit and card entropy, its
 	/// unreachable cards and its size ([`DeckMetrics`]); 0 on any other step.
 	pub deck_metrics: [f32; 5],
+	/// The episode's target joker, its position in [`jokers_by_key`]; `-1`
+	/// for an untargeted episode.
+	pub target: i32,
+	/// The target has been owned this episode.
+	pub target_taken: u8,
+	/// The target has been sold this episode.
+	pub target_sold: u8,
+	/// The target is among the jokers after the step.
+	pub target_held: u8,
 }
 
 /// One environment: a game, and the rewards and the episode around it.
@@ -389,6 +412,10 @@ pub struct BalEnv {
 	episode_start: i32,
 	script: String,
 	core_cache: CoreCtx,
+	/// The episode's target joker (see the `target` module).
+	target: Target,
+	/// The sale penalty not yet added to a step's reward.
+	target_reward: f32,
 }
 
 /// A selection: its verb, and its cards in pick order after the forced ones.
@@ -480,6 +507,8 @@ impl BalEnv {
 			episode_start: -1,
 			script: String::new(),
 			core_cache: CoreCtx::default(),
+			target: Target::default(),
+			target_reward: 0.0,
 		};
 		env.refresh_core();
 		env
@@ -513,6 +542,12 @@ impl BalEnv {
 		}
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless_ante > 8;
+		self.target = Target::new(if self.start.is_none() {
+			draw(seed, &self.cfg)
+		} else {
+			None
+		});
+		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless_ante > 8;
 		self.joker_ordered_in_phase = false;
@@ -535,6 +570,9 @@ impl BalEnv {
 				stake: self.cfg.stake,
 			};
 			writeln!(self.script, "{header}").expect("a String takes every write");
+			if let Some(j) = self.target.joker {
+				writeln!(self.script, "# target {}", j.key()).expect("a String takes every write");
+			}
 		}
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
@@ -576,6 +614,12 @@ impl BalEnv {
 	#[must_use]
 	pub fn deck_entropy(&self) -> (f64, f64) {
 		(deck_metrics(&self.g).idol_entropy, self.deck_ent_min)
+	}
+
+	/// The target joker of the current episode, or `None` if untargeted.
+	#[must_use]
+	pub fn target_joker(&self) -> Option<Joker> {
+		self.target.joker
 	}
 
 	/// Sets [`BalConfig::reward_best_score`] for later steps.
@@ -737,6 +781,13 @@ impl BalEnv {
 					.is_ok()
 			};
 			m[ACT_USE_CONS + i] = u8::from(usable);
+		}
+		if let Some(slot) = self.target.force
+			&& st == State::BuffoonPack
+			&& m[ACT_PICK + slot] != 0
+		{
+			m[..N_ACTIONS].fill(0);
+			m[ACT_PICK + slot] = 1;
 		}
 	}
 
@@ -937,6 +988,7 @@ impl BalEnv {
 			self.cfg.reward_best_score.then_some(self.best_score),
 			obs_out,
 		);
+		obs_out[OBS_SIZE - 1] = target_feature(self.target.joker);
 		write_obs_selection(&self.g, sel_out);
 		self.mask(mask_out);
 		self.sel_specs(mask_out, specs_out);
@@ -976,10 +1028,12 @@ impl BalEnv {
 
 	fn exec_action(&mut self, act: Action) -> bool {
 		let mut base_sale = 0.0;
+		let mut sells_target = false;
 		match act {
 			Action::SellJoker(i) => {
 				if let Some(c) = self.g.areas.jokers.get(usize::from(i)) {
 					base_sale = (c.core.sell_cost - c.ab.extra_value).max(0.0);
+					sells_target = self.target.joker.is_some_and(|j| c.kind == Kind::Joker(j));
 				}
 			}
 			Action::SellConsumable(i) => {
@@ -1000,6 +1054,9 @@ impl BalEnv {
 		if ok {
 			self.record(step);
 			self.refresh_core();
+			if self.target.joker.is_some() {
+				self.target_after_action(sells_target);
+			}
 		}
 		if ok && act == Action::SkipBlind {
 			self.skips_pending += 1;
@@ -1010,6 +1067,26 @@ impl BalEnv {
 		let gain = self.g.run.earned - before;
 		self.earned += gain - gain.min(base_sale);
 		ok
+	}
+
+	/// The target's bookkeeping after an action: its sale, its spawn into a
+	/// Buffoon pack that just opened, and whether it is owned.
+	fn target_after_action(&mut self, sold_it: bool) {
+		if sold_it && !self.target.sold {
+			self.target.sold = true;
+			self.target_reward -= self.cfg.target_sold_penalty;
+		}
+		let Some(slot) = self.target.after_action(&self.g) else {
+			return;
+		};
+		let j = self.target.joker.expect("a spawn needs a target");
+		let there = self.g.areas.pack_cards[slot]
+			.as_card()
+			.is_some_and(|c| c.kind == Kind::Joker(j));
+		if !there && put_pack_joker(&mut self.g, slot, j) {
+			self.record(Step::PackJoker { slot, joker: j });
+			self.refresh_core();
+		}
 	}
 
 	fn blind_beaten(&mut self, info: &mut BalStepInfo) {
@@ -1269,6 +1346,7 @@ impl BalEnv {
 		let mut info = BalStepInfo {
 			hand_played: -1,
 			hs_declared: -1,
+			target: -1,
 			..BalStepInfo::default()
 		};
 		let earned0 = self.earned;
@@ -1498,6 +1576,13 @@ impl BalEnv {
 			info.reward += info.earned / self.cfg.money_per_reward;
 		}
 		self.deckfix_round_start(info);
+		info.reward += mem::take(&mut self.target_reward);
+		if self.target.joker.is_some() {
+			info.target = self.target.index();
+			info.target_taken = u8::from(self.target.taken);
+			info.target_sold = u8::from(self.target.sold);
+			info.target_held = u8::from(self.target.held(&self.g));
+		}
 		info.ante = self.g.run.ante;
 		info.round = self.g.run.round;
 		#[expect(
@@ -1507,5 +1592,179 @@ impl BalEnv {
 		let dollars = self.g.run.dollars as i32;
 		info.dollars = dollars;
 		info.steps = self.steps;
+	}
+}
+
+#[cfg(test)]
+mod target_tests {
+	use super::*;
+	use crate::data::Booster;
+	use crate::inject::Inject;
+
+	fn shop_env_with_booster(
+		target: Joker, booster: Booster, stake: Stake,
+	) -> (BalEnv, usize) {
+		let mut cfg = BalConfig::default();
+		cfg.stake = stake;
+		cfg.target_frac = 1.0;
+		cfg.target_jokers = vec![target];
+		cfg.target_sold_penalty = 1.0;
+		let mut env = BalEnv::new(cfg);
+		env.reset("MASKTEST");
+		// Move to Shop with $100 and the requested booster in slot 0
+		env.g.flow.state = State::Shop;
+		env.g.flow.phase = Phase::Shop;
+		env.g.run.dollars = 100.0;
+		env.g.areas.shop_boosters.clear();
+		let bcard = crate::card::make_card(&mut env.g, Kind::Booster(booster));
+		env.g.areas.shop_boosters.push(bcard);
+		env.refresh_core();
+		(env, 0)
+	}
+
+	#[test]
+	fn mask_forces_only_slot_0_and_plain_spawn_on_gold_stake() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::Gold);
+		// Open the Buffoon pack without auto_advance so we inspect the raw mask
+		assert_eq!(env.step_select((ACT_OPEN + slot) as i32, &[]).illegal, 0);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, Some(0));
+
+		// Slot 0 is plain Baron (no edition, no stickers even on Gold stake)
+		let c0 = env.g.areas.pack_cards[0].as_card().unwrap();
+		assert_eq!(c0.kind, Kind::Joker(Joker::Baron));
+		assert_eq!(c0.core.edition, None);
+		assert!(!c0.ab.eternal());
+		assert!(!c0.ab.perishable());
+		assert!(!c0.ab.rental);
+
+		// Action mask allows ONLY ACT_PICK + 0 (no skip, no other pick, no sell/use)
+		let mut m = [0u8; N_ACTIONS];
+		env.mask(&mut m);
+		assert_eq!(m[ACT_PICK], 1);
+		assert_eq!(m[ACT_SKIP_PACK], 0);
+		assert_eq!(m.iter().filter(|&&x| x != 0).count(), 1);
+	}
+
+	#[test]
+	fn no_forcing_when_already_owned() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.target.after_action(&env.g);
+		assert!(env.target.taken);
+		assert!(!env.target.pending);
+
+		assert_eq!(env.step_select((ACT_OPEN + slot) as i32, &[]).illegal, 0);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, None);
+		let mut m = [0u8; N_ACTIONS];
+		env.mask(&mut m);
+		assert_eq!(m[ACT_SKIP_PACK], 1, "skip must be allowed when already owned");
+		assert!(m.iter().filter(|&&x| x != 0).count() > 1);
+	}
+
+	#[test]
+	fn no_forcing_when_joker_slots_full() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		for _ in 0..5 {
+			env.g.inject(Inject::joker(Joker::Joker));
+		}
+		assert!(!env.g.areas.joker_room());
+
+		assert_eq!(env.step_select((ACT_OPEN + slot) as i32, &[]).illegal, 0);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, None);
+		assert!(env.target.pending, "target stays pending when slots were full");
+		let mut m = [0u8; N_ACTIONS];
+		env.mask(&mut m);
+		assert_eq!(m[ACT_SKIP_PACK], 1, "skip must be allowed when joker slots full");
+	}
+
+	#[test]
+	fn sold_penalty_applies_only_once() {
+		let (mut env, _) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.target.after_action(&env.g);
+		env.refresh_core();
+
+		let info1 = env.step_select(ACT_SELL_JOKER as i32, &[]);
+		assert_eq!(info1.reward, -1.0);
+		assert_eq!(info1.target_sold, 1);
+
+		let info2 = env.step_select(ACT_SELL_JOKER as i32, &[]);
+		assert_eq!(info2.reward, 0.0, "second sale must not penalize again");
+		assert_eq!(info2.target_sold, 1);
+	}
+
+	#[test]
+	fn mega_buffoon_pack_forces_first_pick_only_and_keeps_other_slots() {
+		// Untargeted Mega pack on same seed
+		let mut cfg_off = BalConfig::default();
+		cfg_off.target_frac = 0.0;
+		let mut env_off = BalEnv::new(cfg_off);
+		env_off.reset("MEGATEST");
+		env_off.g.flow.state = State::Shop;
+		env_off.g.flow.phase = Phase::Shop;
+		env_off.g.run.dollars = 100.0;
+		env_off.g.areas.shop_boosters.clear();
+		let b0 = crate::card::make_card(&mut env_off.g, Kind::Booster(Booster::BuffoonMega1));
+		env_off.g.areas.shop_boosters.push(b0);
+		env_off.refresh_core();
+		env_off.step_select(ACT_OPEN as i32, &[]);
+		assert_eq!(env_off.g.flow.state, State::BuffoonPack);
+		let other_kinds: Vec<Kind> = env_off.g.areas.pack_cards[1..]
+			.iter()
+			.filter_map(|c| c.as_card().map(|c| c.kind))
+			.collect();
+		assert_eq!(other_kinds.len(), 3);
+
+		// Targeted Mega pack on same seed
+		let mut cfg = BalConfig::default();
+		cfg.target_frac = 1.0;
+		cfg.target_jokers = vec![Joker::Baron];
+		let mut env = BalEnv::new(cfg);
+		env.reset("MEGATEST");
+		env.g.flow.state = State::Shop;
+		env.g.flow.phase = Phase::Shop;
+		env.g.run.dollars = 100.0;
+		env.g.areas.shop_boosters.clear();
+		let b1 = crate::card::make_card(&mut env.g, Kind::Booster(Booster::BuffoonMega1));
+		env.g.areas.shop_boosters.push(b1);
+		env.refresh_core();
+
+		env.step_select(ACT_OPEN as i32, &[]);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		let mut m1 = [0u8; N_ACTIONS];
+		env.mask(&mut m1);
+		assert_eq!(m1[ACT_PICK], 1);
+		assert_eq!(m1[ACT_SKIP_PACK], 0);
+		assert_eq!(m1.iter().filter(|&&x| x != 0).count(), 1);
+
+		// Take 1st pick (forced Baron) -> pack stays open, 2nd pick is free
+		let info = env.step_select(ACT_PICK as i32, &[]);
+		assert_eq!(info.target_taken, 1);
+		assert_eq!(info.target_held, 1);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		let rem_kinds: Vec<Kind> = env
+			.g
+			.areas
+			.pack_cards
+			.iter()
+			.filter_map(|c| c.as_card().map(|c| c.kind))
+			.collect();
+		if !other_kinds.contains(&Kind::Joker(Joker::Baron)) {
+			assert_eq!(rem_kinds, other_kinds, "other Mega pack slots match untargeted seed");
+		}
+		let mut m2 = [0u8; N_ACTIONS];
+		env.mask(&mut m2);
+		assert_eq!(m2[ACT_SKIP_PACK], 1, "skip allowed on Mega 2nd pick");
+		assert_eq!(m2[ACT_PICK], 1);
+		assert_eq!(m2[ACT_PICK + 1], 1);
+		assert_eq!(m2[ACT_PICK + 2], 1);
 	}
 }
