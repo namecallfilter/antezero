@@ -38,38 +38,40 @@ class GameStats:
         self.targeted, self.untargeted = deque(maxlen=2000), deque(maxlen=2000)
         self.best_score = 0.0
 
-    def step(self, r, info):
-        self.ret += r
-        self.blinds += info["blinds"]
-        self.money += info["earned"]
-        np.maximum(self.best, info["hand_score"], out=self.best)
-        self.deck_bits += info["deck_drop"]
+    def step(self, r, info, sl=slice(None)):
+        self.ret[sl] += r
+        self.blinds[sl] += info["blinds"]
+        self.money[sl] += info["earned"]
+        np.maximum(self.best[sl], info["hand_score"], out=self.best[sl])
+        self.deck_bits[sl] += info["deck_drop"]
         rs = np.flatnonzero(info["round_start"])
         if rs.size:
-            self.deck[rs] = info["deck_metrics"][rs]
+            deck = self.deck[sl]
+            deck[rs] = info["deck_metrics"][rs]
 
-    def game_over(self, i, info, start_ante, endless_ante):
-        won, ante, score = bool(info["won"][i]), int(info["ante"][i]), float(info["score"][i])
+    def game_over(self, i, info, start_ante, endless_ante, info_i=None):
+        j = i if info_i is None else info_i
+        won, ante, score = bool(info["won"][j]), int(info["ante"][j]), float(info["score"][j])
         if start_ante is not None:
             self.last.append({"win": won, "blinds": self.blinds[i], "ante": ante, "ante_gain": ante - start_ante,
                               "return": self.ret[i], "deck_bits": self.deck_bits[i], **self._deck(i)})
         else:
             self.last.append(None)
             self.recent.append({"return": self.ret[i], "ante": ante, "win": won, "blinds": self.blinds[i],
-                                "game_steps": info["steps"][i], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
+                                "game_steps": info["steps"][j], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
                                 "win_endless": won and endless_ante > 8 and ante > endless_ante,
                                 "money": self.money[i], "best_hand": np.log10(max(1.0, self.best[i])),
                                 "deck_bits": self.deck_bits[i], **self._deck(i)})
             if won:
                 self.best_score = max(self.best_score, score)
-            t_idx = int(info["target"][i]) if "target" in info else -1
+            t_idx = int(info["target"][j]) if "target" in info else -1
             if t_idx >= 0:
                 self.targeted.append({
                     "win": won,
                     "ante": ante,
-                    "taken": bool(info["target_taken"][i]),
-                    "sold": bool(info["target_sold"][i]),
-                    "held": bool(info["target_held"][i]),
+                    "taken": bool(info["target_taken"][j]),
+                    "sold": bool(info["target_sold"][j]),
+                    "held": bool(info["target_held"][j]),
                 })
             else:
                 self.untargeted.append({"win": won, "ante": ante})
@@ -137,10 +139,11 @@ class GameRecords:
         self.len = np.zeros(E, np.int64)
         self._rows = np.arange(E)
 
-    def step(self, a_np, pk_np):
-        k = np.minimum(self.len, self.acts.shape[1] - 1)
-        self.acts[self._rows, k], self.picks[self._rows, k] = a_np, pk_np
-        self.len += 1
+    def step(self, a_np, pk_np, sl=slice(None)):
+        rows = self._rows[sl]
+        k = np.minimum(self.len[sl], self.acts.shape[1] - 1)
+        self.acts[rows, k], self.picks[rows, k] = a_np, pk_np
+        self.len[sl] += 1
 
     def game_over(self, i, next_seed):
         self.seed[i], self.len[i] = next_seed, 0

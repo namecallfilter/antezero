@@ -183,6 +183,7 @@ class Config:
     fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
+    double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
 
     def check(self):
         def bad(msg):
@@ -215,6 +216,8 @@ class Config:
             bad("minibatch_size leaves a last minibatch of one row, whose advantages cannot be normalised")
         if self.microbatch_size < 0:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
+        if self.double_buffer and self.num_envs < 2:
+            bad("double_buffer needs num_envs >= 2")
         if self.share_ctl:
             if self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_max_step < 1):
                 bad("share_ctl: share_every >= 1, share_ema in (0, 1], share_max_step in [0, 1)")

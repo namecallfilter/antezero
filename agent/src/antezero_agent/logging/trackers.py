@@ -34,10 +34,11 @@ class JokerTracker:
         for c, nm in self.names.items():
             self.key_index[c] = JOKER_INDEX["j_" + nm]
 
-    def observe(self, o):
+    def observe(self, o, sl=slice(None)):
         cid = np.clip(o["jokers"][..., 1].astype(np.int32), 0, self.max_id)
-        self.last = np.where(self.is_joker[cid], cid, 0)
-        self.held[self.rows, self.last] = True
+        last = np.where(self.is_joker[cid], cid, 0)
+        self.last[sl] = last
+        self.held[self.rows[sl], last] = True
 
     def game_over(self, i, won, ante):
         end = set(self.last[i][self.last[i] > 0].tolist())
@@ -54,11 +55,11 @@ class JokerTracker:
         """Env i's game ended uncounted."""
         self.held[i] = False
 
-    def blinds_beaten(self, n):
+    def blinds_beaten(self, n, sl=slice(None)):
         i = np.flatnonzero(n)
         if len(i):
             h = np.zeros((len(i), self.held.shape[1]), bool)
-            h[np.arange(len(i))[:, None], self.last[i]] = True
+            h[np.arange(len(i))[:, None], self.last[sl][i]] = True
             h[:, 0] = False
             self.blinds += (h * n[i, None]).sum(0)
 
@@ -115,8 +116,8 @@ class HandTracker:
         self.stats = np.zeros((len(HANDS), 2), np.int64)
         self.wins = 0
 
-    def observe(self, o):
-        np.copyto(self.last, o["hand_levels"][..., 3])
+    def observe(self, o, sl=slice(None)):
+        np.copyto(self.last[sl], o["hand_levels"][..., 3])
 
     def game_over(self, i, won, final_hand):
         """final_hand: the hand the game's last step played (-1: none), which no observation of the game shows."""
@@ -150,19 +151,20 @@ class ConsTracker:
                       "pack_pick": (*slots("PICK_"), "pack"), "bought": (*slots("BUY_"), "shop"),
                       "sold": (*slots("SELL_CONS_"), "consumables")}
         self.counts = {}
-        self.pending = []
+        self._pending = {}
 
-    def before(self, o, a, counted):
+    def before(self, o, a, counted, slot=0):
         """counted: the envs whose actions count."""
-        self.pending = []
+        pending = []
         for ev, (first, n, grp) in self.kinds.items():
             k = a - first
             hit = np.nonzero((k >= 0) & (k < n) & counted)[0]
             if len(hit):
-                self.pending.append((ev, hit, o[grp][hit, k[hit], 1].astype(int)))
+                pending.append((ev, hit, o[grp][hit, k[hit], 1].astype(int)))
+        self._pending[slot] = pending
 
-    def after(self, illegal):
-        for ev, hit, cid in self.pending:
+    def after(self, illegal, slot=0):
+        for ev, hit, cid in self._pending.get(slot, ()):
             for c in cid[illegal[hit] == 0]:
                 if c in self.names:
                     key = (self.names[c], ev)

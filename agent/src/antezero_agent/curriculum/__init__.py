@@ -51,12 +51,14 @@ class Combos:
         self.dynamic = bool(cfg.all_stakes or cfg.all_white or cfg.curriculum)
         self.all_white = list(DECKS)
         self.all_combos = [(d, s) for d in DECKS for s in range(1, 9)]
-        self.p = None
+        self.p = self._cdf = None
         if cfg.combo_weights:
             table = combo_weight_table(cfg.combo_weights)
             self.all_combos = [c for c, _ in table]
-            w = np.array([w for _, w in table])
+            w = np.array([w for _, w in table], dtype=np.float64)
             self.p = w / w.sum()
+            self._cdf = np.cumsum(self.p)
+            self._cdf[-1] = 1.0
         elif cfg.stakes:
             keep = {int(x) for x in cfg.stakes.split(",")}
             self.all_combos = [c for c in self.all_combos if c[1] in keep]
@@ -90,8 +92,8 @@ class Combos:
     def _sample(self):
         c = self.cfg
         if c.all_stakes:
-            if self.p is not None:
-                return self.all_combos[self.rng.choice(len(self.all_combos), p=self.p)]
+            if self._cdf is not None:
+                return self.all_combos[int(np.searchsorted(self._cdf, self.rng.random()))]
             return self.all_combos[self.rng.integers(len(self.all_combos))]
         if c.all_white:
             return (self.all_white[self.rng.integers(len(self.all_white))], 1)

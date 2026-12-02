@@ -359,6 +359,96 @@ class BalatroVecEnv:
         self._core = None
 
 
+class SplitBalatroVecEnv:
+    """Two half-size BalatroVecEnvs behind the same interface, for within-rollout double-buffering (overlap GPU
+    model.act on one half with Rust env.step on the other, zero staleness)."""
+
+    def __init__(self, n, **kwargs):
+        self.n = int(n)
+        assert self.n >= 2, "SplitBalatroVecEnv requires n >= 2"
+        self.num_envs = self.n
+        h = self.n // 2
+        self.slices = (slice(0, h), slice(h, self.n))
+        self.offsets = (0, h)
+        seed_start = int(kwargs.pop("seed_start", 0))
+        self.halves = (
+            BalatroVecEnv(h, seed_start=seed_start, **kwargs),
+            BalatroVecEnv(self.n - h, seed_start=seed_start + h, **kwargs),
+        )
+        self.threads = self.halves[0].threads
+        self.groups = self.halves[0].groups
+        self.obs_size = self.halves[0].obs_size
+        self.actions = self.halves[0].actions
+        self.n_actions = self.halves[0].n_actions
+        self.sel_verbs = self.halves[0].sel_verbs
+        self.next_seed = seed_start
+        self.reset_seeds = np.zeros(self.n, dtype=np.uint64)
+
+    def set_deck(self, i, deck, stake):
+        h = self.offsets[1]
+        if i < h:
+            self.halves[0].set_deck(i, deck, stake)
+        else:
+            self.halves[1].set_deck(i - h, deck, stake)
+
+    def set_start(self, i, pool=None, k=-1, reseed=True):
+        h = self.offsets[1]
+        if i < h:
+            self.halves[0].set_start(i, pool, k, reseed)
+        else:
+            self.halves[1].set_start(i - h, pool, k, reseed)
+
+    def alloc_seeds(self, h):
+        """Reserve the next batch of reset seeds for half h on the main thread (thread-safe for worker step_half)."""
+        half = self.halves[h]
+        seeds = np.arange(self.next_seed, self.next_seed + half.n, dtype=np.uint64)
+        self.next_seed += half.n
+        self.reset_seeds[self.slices[h]] = seeds
+        return seeds
+
+    def reset_halves(self, seeds=None):
+        """Reset both halves and return [(o0, info0), (o1, info1)]."""
+        if seeds is None:
+            seeds = np.arange(self.next_seed, self.next_seed + self.n, dtype=np.uint64)
+            self.next_seed += self.n
+        seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
+        return [half.reset(seeds[sl]) for half, sl in zip(self.halves, self.slices)]
+
+    def step_half(self, h, actions, cards=None, reset_seeds=None):
+        if reset_seeds is None:
+            reset_seeds = self.alloc_seeds(h)
+        return self.halves[h].step(actions, cards, reset_seeds=reset_seeds)
+
+    def reset(self, seeds=None):
+        res = self.reset_halves(seeds)
+        o = {k: np.concatenate([res[0][0][k], res[1][0][k]], 0) for k in res[0][0]}
+        info = {k: np.concatenate([res[0][1][k], res[1][1][k]], 0) for k in res[0][1]}
+        return o, info
+
+    def step(self, actions, cards=None, reset_seeds=None):
+        if isinstance(actions, tuple):
+            actions, cards = actions
+        if reset_seeds is None:
+            s0, s1 = self.alloc_seeds(0), self.alloc_seeds(1)
+        else:
+            self.reset_seeds[:] = reset_seeds
+            s0, s1 = self.reset_seeds[self.slices[0]], self.reset_seeds[self.slices[1]]
+        c0 = None if cards is None else cards[self.slices[0]]
+        c1 = None if cards is None else cards[self.slices[1]]
+        r0 = self.halves[0].step(actions[self.slices[0]], c0, reset_seeds=s0)
+        r1 = self.halves[1].step(actions[self.slices[1]], c1, reset_seeds=s1)
+        o = {k: np.concatenate([r0[0][k], r1[0][k]], 0) for k in r0[0]}
+        rew = np.concatenate([r0[1], r1[1]], 0)
+        term = np.concatenate([r0[2], r1[2]], 0)
+        trunc = np.concatenate([r0[3], r1[3]], 0)
+        info = {k: np.concatenate([r0[4][k], r1[4][k]], 0) for k in r0[4]}
+        return o, rew, term, trunc, info
+
+    def close(self):
+        for half in self.halves:
+            half.close()
+
+
 def env_kwargs(cfg):
     """The BalatroEnv / BalatroVecEnv settings of a run (a config dict; training, evaluation and replays use the
     same)."""
@@ -385,6 +475,7 @@ def target_kwargs(cfg):
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
     cfgd = dataclasses.asdict(cfg)
-    return BalatroVecEnv(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
-                         seed_start=cfg.seed * 1_000_000_000,
-                         **env_kwargs(cfgd), **target_kwargs(cfgd))
+    cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
+    return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
+               seed_start=cfg.seed * 1_000_000_000,
+               **env_kwargs(cfgd), **target_kwargs(cfgd))

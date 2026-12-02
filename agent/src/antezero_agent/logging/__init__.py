@@ -31,35 +31,36 @@ class Trackers:
         self.endless_ante = cfg.endless_ante
         self.fresh_games = 0
 
-    def before_step(self, o, a_np, fresh):
+    def before_step(self, o, a_np, fresh, sl=slice(None), slot=0):
         """fresh: which envs play a new run (not a start-pool game)."""
-        self.cons.before(o, a_np, fresh)
-        self.jok.observe(o)
-        self.hands.observe(o)
+        self.cons.before(o, a_np, fresh, slot=slot)
+        self.jok.observe(o, sl=sl)
+        self.hands.observe(o, sl=sl)
         self.acts.add(a_np)
 
-    def after_step(self, r, info, ok, fresh):
+    def after_step(self, r, info, ok, fresh, sl=slice(None), slot=0):
         self.plays.add(info, ok)
-        self.cons.after(info["illegal"])
-        self.games.step(r, info)
-        self.jok.blinds_beaten(info["blinds"] * fresh)
+        self.cons.after(info["illegal"], slot=slot)
+        self.games.step(r, info, sl=sl)
+        self.jok.blinds_beaten(info["blinds"] * fresh, sl=sl)
 
-    def game_over(self, i, won, info, combo, start_ante, records, update, steps=0):
+    def game_over(self, i, won, info, combo, start_ante, records, update, steps=0, info_i=None):
         """Env i's game of `combo` ended (start_ante: the ante it started at from the pool; None: a new run)."""
+        j = i if info_i is None else info_i
         if start_ante is None:
             self.fresh_games += 1
-            t_idx = int(info["target"][i]) if "target" in info else -1
+            t_idx = int(info["target"][j]) if "target" in info else -1
             if won:
                 self.completion.won(combo[1], self.jok.last[i])
                 if t_idx < 0:
-                    self.best.won(i, combo, info["score"][i], records, update)
+                    self.best.won(i, combo, info["score"][j], records, update)
             if t_idx >= 0:
                 self.target_replays.maybe_save(i, combo, JOKER_KEYS[t_idx], records, steps)
-            self.jok.game_over(i, won, int(info["ante"][i]))
-            self.hands.game_over(i, won, int(info["hand_played"][i]))
+            self.jok.game_over(i, won, int(info["ante"][j]))
+            self.hands.game_over(i, won, int(info["hand_played"][j]))
         else:
             self.jok.forget(i)
-        self.games.game_over(i, info, start_ante, self.endless_ante)
+        self.games.game_over(i, info, start_ante, self.endless_ante, info_i=j)
 
 
 def new_completion():
