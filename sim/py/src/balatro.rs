@@ -14,7 +14,7 @@ use pyo3::types::PyDict;
 use rayon::prelude::*;
 use sim::balatro::{
 	self, BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_GROUPS,
-	OBS_SIZE, SEL_F, StartPoint, load_starts,
+	OBS_SIZE, SEL_F, StartPoint, default_target_jokers, load_starts, parse_target_jokers,
 };
 use sim::data::{Back, HandType};
 use sim::game::{Game, State};
@@ -39,7 +39,8 @@ fn make_config(
 	reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
 	reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
 	reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-	obs_hide_face_down: bool, record: bool,
+	obs_hide_face_down: bool, record: bool, target_frac: f32, target_jokers: Option<&str>,
+	target_sold_penalty: f32,
 ) -> PyResult<BalConfig> {
 	let (back, stake) = parse_deck(deck, stake)?;
 	if max_steps <= 0 {
@@ -52,6 +53,18 @@ fn make_config(
 			"reward_money needs a positive, finite money_per_reward, got {money_per_reward}"
 		)));
 	}
+	if !(target_frac.is_finite() && (0.0..=1.0).contains(&target_frac)) {
+		return Err(PyValueError::new_err(format!(
+			"target_frac must be in [0, 1], got {target_frac}"
+		)));
+	}
+	if !(target_sold_penalty.is_finite() && target_sold_penalty >= 0.0) {
+		return Err(PyValueError::new_err(format!(
+			"target_sold_penalty must be finite and >= 0, got {target_sold_penalty}"
+		)));
+	}
+	let target_jokers =
+		parse_target_jokers(target_jokers.unwrap_or("")).map_err(PyValueError::new_err)?;
 	Ok(BalConfig {
 		back,
 		stake,
@@ -74,6 +87,9 @@ fn make_config(
 		disable_softlocks,
 		hide_face_down: obs_hide_face_down,
 		record,
+		target_frac,
+		target_jokers,
+		target_sold_penalty,
 	})
 }
 
@@ -202,6 +218,10 @@ fn step_info_to_dict<'py>(py: Python<'py>, s: &BalStepInfo) -> PyResult<Bound<'p
 	d.set_item("deck_drop", s.deck_drop)?;
 	d.set_item("round_start", s.round_start != 0)?;
 	d.set_item("deck_metrics", s.deck_metrics.to_vec())?;
+	d.set_item("target", s.target)?;
+	d.set_item("target_taken", s.target_taken != 0)?;
+	d.set_item("target_sold", s.target_sold != 0)?;
+	d.set_item("target_held", s.target_held != 0)?;
 	Ok(d)
 }
 
@@ -439,6 +459,9 @@ impl PyBalatroEnv {
 		disable_softlocks = false,
 		obs_hide_face_down = false,
 		record = false,
+		target_frac = 0.0,
+		target_jokers = None,
+		target_sold_penalty = 1.0,
 	))]
 	#[expect(
 		clippy::too_many_arguments,
@@ -450,7 +473,8 @@ impl PyBalatroEnv {
 		reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
 		reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
 		reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-		obs_hide_face_down: bool, record: bool,
+		obs_hide_face_down: bool, record: bool, target_frac: f32, target_jokers: Option<&str>,
+		target_sold_penalty: f32,
 	) -> PyResult<PyBalatroEnv> {
 		let cfg = make_config(
 			deck,
@@ -472,6 +496,9 @@ impl PyBalatroEnv {
 			disable_softlocks,
 			obs_hide_face_down,
 			record,
+			target_frac,
+			target_jokers,
+			target_sold_penalty,
 		)?;
 		Ok(PyBalatroEnv {
 			env: BalEnv::new(cfg),
@@ -665,6 +692,9 @@ impl PyBalatroVecEnv {
 		disable_softlocks = false,
 		obs_hide_face_down = false,
 		record = false,
+		target_frac = 0.0,
+		target_jokers = None,
+		target_sold_penalty = 1.0,
 	))]
 	#[expect(
 		clippy::too_many_arguments,
@@ -676,7 +706,8 @@ impl PyBalatroVecEnv {
 		reward_win: f32, reward_win_log: bool, endless_ante: i32, reward_lose: f32,
 		reward_lose_partial: bool, reward_money: bool, money_per_reward: f32, reward_chips: f32,
 		reward_blue_seal: f32, reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32,
-		disable_softlocks: bool, obs_hide_face_down: bool, record: bool,
+		disable_softlocks: bool, obs_hide_face_down: bool, record: bool, target_frac: f32,
+		target_jokers: Option<&str>, target_sold_penalty: f32,
 	) -> PyResult<PyBalatroVecEnv> {
 		if num_envs == 0 {
 			return Err(PyValueError::new_err("num_envs must be > 0"));
@@ -701,6 +732,9 @@ impl PyBalatroVecEnv {
 			disable_softlocks,
 			obs_hide_face_down,
 			record,
+			target_frac,
+			target_jokers,
+			target_sold_penalty,
 		)?;
 		if threads == 0 {
 			return Err(PyValueError::new_err("threads must be > 0"));
@@ -900,6 +934,10 @@ fn infos_vec_to_dict<'py>(py: Python<'py>, infos: &[BalStepInfo]) -> PyResult<Bo
 		"deck_metrics",
 		PyArray1::from_vec(py, metrics).reshape([infos.len(), 5])?,
 	)?;
+	d.set_item("target", i32_col(|s| s.target))?;
+	d.set_item("target_taken", u8_col(|s| s.target_taken))?;
+	d.set_item("target_sold", u8_col(|s| s.target_sold))?;
+	d.set_item("target_held", u8_col(|s| s.target_held))?;
 	Ok(d)
 }
 
@@ -939,6 +977,13 @@ pub fn balatro_obs_layout() -> (Vec<(&'static str, usize, usize, usize)>, usize)
 #[pyfunction]
 pub fn balatro_joker_keys() -> Vec<&'static str> {
 	balatro::jokers_by_key().iter().map(|j| j.key()).collect()
+}
+
+/// The keys of the default target jokers (all 145 non-legendary jokers that
+/// can appear in Buffoon packs, in alphabetical order).
+#[pyfunction]
+pub fn balatro_default_target_jokers() -> Vec<&'static str> {
+	default_target_jokers().iter().map(|j| j.key()).collect()
 }
 
 /// The keys of the 32 vouchers in the order of the owned-voucher flags of

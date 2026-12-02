@@ -39,11 +39,11 @@ def test_return_is_log10_of_the_best_hand():
                        endless_ante=16, reward_win_log=True)
         hands = 0
         for ep in range(15):
-            _, info = e.reset(seed=100 * stake + ep)
+            o, info = e.reset(seed=100 * stake + ep)
             ret, best, done = 0.0, 0.0, False
-            assert e.obs_buffer[-1] == 0.0
+            assert o["round_ctx"][-1] == 0.0
             while not done:
-                _, r, term, trunc, info = e.step(random_action(e, rng))
+                o, r, term, trunc, info = e.step(random_action(e, rng))
                 hs = float(info["hand_score"]) if info["hand_score"] > 0 else 0.0
                 want = lg(max(best, hs)) - lg(best)
                 assert abs(r - want) < 1e-4, (stake, ep, r, want)
@@ -51,7 +51,7 @@ def test_return_is_log10_of_the_best_hand():
                 best = max(best, hs)
                 ret += r
                 if not (term or trunc):
-                    assert math.isclose(float(e.obs_buffer[-1]), math.log1p(best), rel_tol=1e-6)
+                    assert math.isclose(float(o["round_ctx"][-1]), math.log1p(best), rel_tol=1e-6)
                 done = term or trunc
             assert abs(ret - lg(best)) < 1e-3, (stake, ep, ret, lg(best))
         assert hands > 50  # the random games did play hands

@@ -6,7 +6,8 @@ import numpy as np
 
 from .. import speed as SP
 from ..config import as_dict
-from .games import BestGames, GameRecords, GameStats
+from ..env import JOKER_KEYS
+from .games import BestGames, GameRecords, GameStats, TargetReplays
 from .run_logger import RunLogger
 from .trackers import ActionShares, CompletionTracker, ConsTracker, HandTracker, JokerTracker, PlayStats
 
@@ -24,7 +25,9 @@ class Trackers:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
         self.plays, self.games, self.acts = PlayStats(), GameStats(E), ActionShares(env.actions)
-        self.best = BestGames(run_dir, as_dict(cfg), cfg.resume)
+        cfgd = as_dict(cfg)
+        self.best = BestGames(run_dir, cfgd, cfg.resume)
+        self.target_replays = TargetReplays(run_dir, cfgd, cfg.resume)
         self.endless_ante = cfg.endless_ante
         self.fresh_games = 0
 
@@ -41,13 +44,17 @@ class Trackers:
         self.games.step(r, info)
         self.jok.blinds_beaten(info["blinds"] * fresh)
 
-    def game_over(self, i, won, info, combo, start_ante, records, update):
+    def game_over(self, i, won, info, combo, start_ante, records, update, steps=0):
         """Env i's game of `combo` ended (start_ante: the ante it started at from the pool; None: a new run)."""
         if start_ante is None:
             self.fresh_games += 1
+            t_idx = int(info["target"][i]) if "target" in info else -1
             if won:
                 self.completion.won(combo[1], self.jok.last[i])
-                self.best.won(i, combo, info["score"][i], records, update)
+                if t_idx < 0:
+                    self.best.won(i, combo, info["score"][i], records, update)
+            if t_idx >= 0:
+                self.target_replays.maybe_save(i, combo, JOKER_KEYS[t_idx], records, steps)
             self.jok.game_over(i, won, int(info["ante"][i]))
             self.hands.game_over(i, won, int(info["hand_played"][i]))
         else:
@@ -101,7 +108,10 @@ class Logger:
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,
                "jokers_won1": comp.coverage(self.stake, 1), "jokers_won100": comp.coverage(self.stake, 100),
                **tr.plays.row(), "start_frac": self.starts.frac}
-        self.out.write(row, {**tr.plays.wandb(), **tr.acts.wandb()} if self.out.wb else None)
+        self.out.write(
+            row,
+            {**tr.plays.wandb(), **tr.acts.wandb(), **tr.games.target_wandb()} if self.out.wb else None,
+        )
         tr.plays.reset()
         tr.acts.reset()
         if self.cfg.compile and state.update <= 2:
@@ -126,4 +136,6 @@ class Logger:
         self.out.finish(stopped=stopped)
 
 
-__all__ = ["BestGames", "GameRecords", "GameStats", "Logger", "RunLogger", "Trackers", "new_completion"]
+__all__ = [
+    "BestGames", "GameRecords", "GameStats", "Logger", "RunLogger", "TargetReplays", "Trackers", "new_completion",
+]
