@@ -7,10 +7,8 @@
 //! context are its `match` arms, in the chain's order.
 
 use super::card_scoring::{individual_held, individual_played};
-use super::effect::{
-	Call, CardArea, Effect, JokerEvent, Scoring, ScoringCtx, ease_and_pay, queue_consumable,
-	schedule_self_destruct,
-};
+use super::effect::{Call, CardArea, Effect, Scoring, ScoringCtx, ease_and_pay, queue_consumable};
+use super::event::{JokerEvent, schedule_self_destruct};
 use crate::card::{Ability, Card, Kind, SuitTest};
 use crate::data::{Enhancement, HandType, Joker, Rank, Rarity, Suit, SuitSet};
 use crate::event::{Event, EventQueue};

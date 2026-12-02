@@ -12,8 +12,8 @@ use crate::game::Game;
 
 /// A `calculate_joker` context of either kind.
 #[derive(Clone, Copy)]
-enum Ctx<'a> {
-	Scoring(ScoringCtx, &'a Scoring),
+enum Ctx<'sc> {
+	Scoring(ScoringCtx, &'sc Scoring),
 	Lifecycle(LifecycleCtx),
 }
 

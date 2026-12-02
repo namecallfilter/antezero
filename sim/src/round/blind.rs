@@ -1,12 +1,10 @@
-//! Active blind state, ante blind selection, and port of `blind.lua`.
+//! The active blind (`G.GAME.blind`) and the port of `blind.lua`.
 
-use std::ops::{Index, IndexMut};
-use std::slice;
-
+use super::blind_select::BlindSlot;
 use super::state::Round;
 use crate::areas::Pile;
 use crate::card::{Card, Forced, PlayingCard, SuitTest};
-use crate::data::{ALL_BLINDS, BlindKind, HandSet, HandType, Joker, Suit, TagKind};
+use crate::data::{BlindKind, HandSet, HandType, Joker, Suit};
 use crate::event::{Blocks, Event, EventQueue, Trigger};
 use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels};
@@ -14,158 +12,33 @@ use crate::rng::{Key, PseudoRandom};
 use crate::run::Run;
 use crate::{areas, card, flow, num, rng};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BlindStatus {
-	Select,
-	Upcoming,
-	Current,
-	Defeated,
-	Skipped,
-}
-
-impl BlindStatus {
-	/// Every status, in the order above.
-	pub const ALL: [BlindStatus; 5] = [
-		BlindStatus::Select,
-		BlindStatus::Upcoming,
-		BlindStatus::Current,
-		BlindStatus::Defeated,
-		BlindStatus::Skipped,
-	];
-
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			BlindStatus::Select => "Select",
-			BlindStatus::Upcoming => "Upcoming",
-			BlindStatus::Current => "Current",
-			BlindStatus::Defeated => "Defeated",
-			BlindStatus::Skipped => "Skipped",
-		}
-	}
-
-	/// Whether the blind is behind the player: defeated or skipped.
-	#[must_use]
-	pub fn is_done(self) -> bool {
-		matches!(self, BlindStatus::Defeated | BlindStatus::Skipped)
-	}
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BlindSlot {
-	Small = 0,
-	Big = 1,
-	Boss = 2,
-}
-
-impl BlindSlot {
-	pub const ALL: [BlindSlot; 3] = [BlindSlot::Small, BlindSlot::Big, BlindSlot::Boss];
-
-	/// The slot's position in [`BlindSlot::ALL`].
-	#[inline]
-	#[must_use]
-	pub const fn index(self) -> usize {
-		self as usize
-	}
-
-	#[must_use]
-	pub fn of(kind: BlindKind) -> BlindSlot {
-		match kind {
-			BlindKind::Small => BlindSlot::Small,
-			BlindKind::Big => BlindSlot::Big,
-			_ => BlindSlot::Boss,
-		}
-	}
-
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			BlindSlot::Small => "Small",
-			BlindSlot::Big => "Big",
-			BlindSlot::Boss => "Boss",
-		}
-	}
-}
-
-/// One value for each blind of an ante.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct PerBlind<T>(pub(crate) [T; BlindSlot::ALL.len()]);
-
-impl<T: Copy> PerBlind<T> {
-	/// `value` for every blind.
-	#[must_use]
-	pub fn all(value: T) -> PerBlind<T> {
-		PerBlind([value; BlindSlot::ALL.len()])
-	}
-}
-
-impl<T> PerBlind<T> {
-	/// The values, from the small blind to the boss.
-	pub fn iter(&self) -> slice::Iter<'_, T> {
-		self.0.iter()
-	}
-}
-
-impl<'table, T> IntoIterator for &'table PerBlind<T> {
-	type IntoIter = slice::Iter<'table, T>;
-	type Item = &'table T;
-
-	fn into_iter(self) -> slice::Iter<'table, T> {
-		self.iter()
-	}
-}
-
-impl<T> Index<BlindSlot> for PerBlind<T> {
-	type Output = T;
-
-	#[inline]
-	fn index(&self, slot: BlindSlot) -> &T {
-		&self.0[slot.index()]
-	}
-}
-
-impl<T> IndexMut<BlindSlot> for PerBlind<T> {
-	#[inline]
-	fn index_mut(&mut self, slot: BlindSlot) -> &mut T {
-		&mut self.0[slot.index()]
-	}
-}
-
-/// The tags for skipping the ante's small and big blind
-/// (`G.GAME.round_resets.blind_tags`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SkipTags {
-	pub small: Option<TagKind>,
-	pub big: Option<TagKind>,
-}
-
-impl SkipTags {
-	/// The tag for skipping the blind at `slot`: the boss has none.
-	#[must_use]
-	pub fn of(self, slot: BlindSlot) -> Option<TagKind> {
-		match slot {
-			BlindSlot::Small => self.small,
-			BlindSlot::Big => self.big,
-			BlindSlot::Boss => None,
-		}
-	}
-}
-
 /// The active blind (`G.GAME.blind`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blind {
 	pub kind: Option<BlindKind>,
 	pub chips: f64,
 	pub dollars: f64,
+	/// The blind's size in multiples of the ante's base amount
+	/// (`G.GAME.blind.mult`).
 	pub mult: f64,
+	/// Whether the blind's effect is off (`G.GAME.blind.disabled`).
 	pub disabled: bool,
+	/// Whether the boss's effect hit the hand being played
+	/// (`G.GAME.blind.triggered`), which Matador pays for.
 	pub triggered: bool,
+	/// Whether The Fish and The Crimson Heart act on the next draw
+	/// (`G.GAME.blind.prepped`): set by a play and by setting The Crimson
+	/// Heart, cleared by the draw.
 	pub prepped: bool,
 	/// The Eye: hands already played this round.
 	pub eye_hands: HandSet,
 	/// The Mouth: the only allowed hand.
 	pub only_hand: Option<HandType>,
+	/// The Water: the discards it took, given back if it is disabled
+	/// (`G.GAME.blind.discards_sub`).
 	pub discards_sub: f64,
+	/// The Needle: the hands it took, given back if it is disabled
+	/// (`G.GAME.blind.hands_sub`).
 	pub hands_sub: f64,
 }
 
@@ -196,89 +69,11 @@ impl Blind {
 		self.kind.is_some_and(BlindKind::is_boss)
 	}
 
+	/// Whether the blind is `k` and not disabled.
 	#[inline]
 	#[must_use]
 	pub fn active(&self, k: BlindKind) -> bool {
 		self.kind == Some(k) && !self.disabled
-	}
-}
-
-/// How often each blind has been the boss (`G.GAME.bosses_used`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BossesUsed([u32; ALL_BLINDS.len()]);
-
-impl Index<BlindKind> for BossesUsed {
-	type Output = u32;
-
-	#[inline]
-	fn index(&self, blind: BlindKind) -> &u32 {
-		&self.0[blind.index()]
-	}
-}
-
-impl IndexMut<BlindKind> for BossesUsed {
-	#[inline]
-	fn index_mut(&mut self, blind: BlindKind) -> &mut u32 {
-		&mut self.0[blind.index()]
-	}
-}
-
-/// The ante's blinds (`G.GAME.round_resets`' blind fields).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BlindSelect {
-	pub states: PerBlind<BlindStatus>,
-	/// The ante's boss.
-	pub boss: BlindKind,
-	pub skip_tags: SkipTags,
-	pub boss_rerolled: bool,
-	pub selected: Option<BlindKind>,
-	pub on_deck: Option<BlindSlot>,
-	pub bosses_used: BossesUsed,
-}
-
-impl Default for BlindSelect {
-	fn default() -> BlindSelect {
-		BlindSelect {
-			states: PerBlind([
-				BlindStatus::Select,
-				BlindStatus::Upcoming,
-				BlindStatus::Upcoming,
-			]),
-			boss: BlindKind::Small,
-			skip_tags: SkipTags::default(),
-			boss_rerolled: false,
-			selected: None,
-			on_deck: None,
-			bosses_used: BossesUsed::default(),
-		}
-	}
-}
-
-impl BlindSelect {
-	/// The ante's blind in `slot`.
-	#[must_use]
-	pub fn kind(&self, slot: BlindSlot) -> BlindKind {
-		match slot {
-			BlindSlot::Small => BlindKind::Small,
-			BlindSlot::Big => BlindKind::Big,
-			BlindSlot::Boss => self.boss,
-		}
-	}
-
-	/// The blind the "select" button refers to.
-	#[must_use]
-	pub fn on_deck_kind(&self) -> Option<BlindKind> {
-		self.on_deck.map(|slot| self.kind(slot))
-	}
-
-	/// The ante's next blind: the small or the big blind if not done, else
-	/// the boss.
-	#[must_use]
-	pub fn next_slot(&self) -> BlindSlot {
-		[BlindSlot::Small, BlindSlot::Big]
-			.into_iter()
-			.find(|&slot| !self.states[slot].is_done())
-			.unwrap_or(BlindSlot::Boss)
 	}
 }
 
@@ -384,20 +179,15 @@ pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 /// (the loops of `Blind:set_blind` and `Blind:disable`).
 fn refresh_debuffs(g: &mut Game) {
 	flow::refresh_playing_debuffs(&mut g.areas, &g.blind);
+	// The Crimson Heart picks the debuffed joker itself.
+	if g.blind.active(BlindKind::FinalHeart) {
+		return;
+	}
 	// By index: lifting a joker's debuff can bring Chicot back, which
 	// disables the blind (the whole game).
 	for i in 0..g.areas.jokers.len() {
-		lift_joker_debuff(g, i);
+		flow::set_debuff_joker(g, i, false);
 	}
-}
-
-/// `Blind:debuff_card(joker)`, which lifts the joker's debuff unless The
-/// Crimson Heart is active (it picks the debuffed joker itself).
-fn lift_joker_debuff(g: &mut Game, i: usize) {
-	if g.blind.kind == Some(BlindKind::FinalHeart) && !g.blind.disabled {
-		return;
-	}
-	flow::set_debuff_joker(g, i, false);
 }
 
 /// `Blind:disable()`.
@@ -595,7 +385,7 @@ pub(crate) fn defeat(jokers: &mut [Card], blind: &Blind, events: &mut EventQueue
 	for c in jokers {
 		c.core.face_down = false;
 	}
-	if blind.kind == Some(BlindKind::Manacle) && !blind.disabled {
+	if blind.active(BlindKind::Manacle) {
 		flow::change_hand_size(events, 1.0);
 	}
 	// `set_blind(nil)` runs at the end of the defeat animation.

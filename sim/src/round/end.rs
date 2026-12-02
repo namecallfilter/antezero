@@ -1,7 +1,7 @@
 //! End of round, round evaluation and cash out (`state_events.lua`
 //! `end_round`, `button_callbacks.lua` `evaluate_round` / `cash_out`).
 
-use super::blind::{BlindSelect, BlindSlot, BlindStatus, PerBlind};
+use super::blind_select::{BlindSlot, BlindStatus};
 use super::scoring;
 use super::state::{JokerTargets, Round};
 use crate::areas::Pile;
@@ -12,7 +12,7 @@ use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels, State};
 use crate::joker::LifecycleCtx;
 use crate::pools::{NewCard, OwnedArea, VoucherRoll};
-use crate::rng::{PseudoRandom, trace};
+use crate::rng::trace;
 use crate::run::TagEvent;
 use crate::{flow, joker, num, pools, run, shop};
 
@@ -275,23 +275,7 @@ pub(crate) fn do_cash_out(g: &mut Game) {
 		g.blind_select.skip_tags.small = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 		g.blind_select.skip_tags.big = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 	}
-	reset_blinds(
-		g.setup.win_ante,
-		g.run.ante,
-		&mut g.blind_select,
-		&mut g.rng,
-	);
+	g.blind_select
+		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
 	g.events.delay(0.6);
-}
-
-/// `reset_blinds()`.
-pub(crate) fn reset_blinds(
-	win_ante: i32, ante: i32, blind_select: &mut BlindSelect, rng: &mut PseudoRandom,
-) {
-	if blind_select.states[BlindSlot::Boss] == BlindStatus::Defeated {
-		blind_select.states = PerBlind::all(BlindStatus::Upcoming);
-		blind_select.on_deck = Some(BlindSlot::Small);
-		blind_select.boss = pools::roll_boss(win_ante, ante, blind_select, rng);
-		blind_select.boss_rerolled = false;
-	}
 }

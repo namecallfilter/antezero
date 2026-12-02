@@ -24,7 +24,7 @@ pub use crate::run::{
 	History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag, Tags,
 };
 pub use crate::shop::{BOOSTER_SLOTS, OpenPack, PackSlot, PackState, Shop};
-use crate::{round, run};
+use crate::{joker, run};
 
 /// `G.GAME.hands`: every poker hand's level and play counts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -249,7 +249,7 @@ impl Game {
 	/// frame (Steel / Stone tallies, Stencil, Swashbuckler, Temperance, ...).
 	/// Observers call it before reading a state.
 	pub fn update_derived(&mut self) {
-		round::update_derived(&mut self.areas, self.run.skips);
+		joker::update_derived(&mut self.areas, self.run.skips);
 	}
 
 	/// Replaces everything a player cannot know with a fresh sample, keeping

@@ -446,12 +446,8 @@ fn start_run(g: &mut Game) {
 	g.round
 		.reset_joker_targets(&g.areas, &g.run, &mut g.rng, JokerTargets::RunStart);
 	round::set_blind(g, None);
-	round::reset_blinds(
-		g.setup.win_ante,
-		g.run.ante,
-		&mut g.blind_select,
-		&mut g.rng,
-	);
+	g.blind_select
+		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
 	// unlock_notify
 	g.events.push(Event::Wait);
 
