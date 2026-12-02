@@ -109,8 +109,9 @@ class Policy(nn.Module):
 
     Joker conditioning (both off by default, and then the model is exactly the one without them):
     - target_token: one more token, the target joker (target_offset): its center embedding (the table the joker
-      cards use) + a learned type vector target_type, or a learned target_null with no target. It is appended after
-      the packed tokens (attention has no positions, so where does not matter) and attends like every other token.
+      cards use) + a learned type vector target_type, or a learned target_null with no target. It is a regular slot,
+      the last one (n_slots / row_lens count it, always present), so it is packed and length-bucketed like every other
+      token (attention has no positions, so where it lands does not matter).
     - joker_experts "lora": JokerLoRA adapters on the MLPs of joker_expert_layers, routed by joker id: every card
       token of a joker in the jokers / shop / pack groups (JOKER_TOKEN_GROUPS) and the target token go through
       the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only."""
@@ -258,7 +259,7 @@ class Policy(nn.Module):
         return hist / 13.0
 
     def row_lens(self, x):
-        """(B,) each row's real tokens: 4 + present cards + tags + draw-pile tokens."""
+        """(B,) each row's real tokens: 4 + present cards + tags + draw-pile tokens (+ the target token)."""
         Bn = x.shape[0]
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         n = 4 + (f_cards[..., 0] > 0).sum(1) + (self.part(x, "tags")[..., 0].long() > 0).sum(1)
@@ -270,11 +271,12 @@ class Policy(nn.Module):
             n = n + sum((pres & (seals == s)).any(1).long() for s in range(1, 5))
         else:
             n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
-        return n
+        return n + int(self.target_token)
 
     def n_slots(self):
-        """Token slots before packing: 4 + card rows + tags + draw-pile slots."""
-        return 4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
+        """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ the target token's, last)."""
+        return (4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
+                + int(self.target_token))
 
     def forward(self, x, extra=False):
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
@@ -340,6 +342,8 @@ class Policy(nn.Module):
             deck = self.deck(self.deck_counts(fdeck, keep=~special))
             keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
             all_cards = torch.cat([f_cards, fdeck], 1)
+        if self.target_token:   # the target token's slot: the last, always present
+            keep = torch.cat([keep, torch.ones(Bn, 1, dtype=torch.bool, device=x.device)], 1)
         S = keep.shape[1]
         if L is None:
             L = int(keep.sum(1).max())
@@ -356,6 +360,8 @@ class Policy(nn.Module):
         else:
             c_idx = torch.where(sub < self.card_rows, sub,
                                 torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
+            if self.target_token:   # (the target slot, past the draw pile, reads card 0 and is replaced below)
+                c_idx = torch.where(c_idx < all_cards.shape[1], c_idx, 0)
         fc = all_cards.gather(1, c_idx[..., None].expand(-1, -1, self.cf))
         ids = fc.long()
         cid = ids[..., 1].clamp(0, N_CENTER)
@@ -373,11 +379,15 @@ class Policy(nn.Module):
             s_idx = (sub - self.card_rows - tg.shape[1]).clamp(0, 3)
             st = seal_toks.gather(1, s_idx[..., None].expand(-1, -1, self.d))
             ct = torch.where(is_seal_deck[..., None], st, ct)
+        if self.target_token:
+            tid = self.target_ids(x)
+            te = torch.where((tid > 0)[:, None], self.center(tid) + self.target_type, self.target_null)
+            ct = torch.where((sub == S - 5)[..., None], te[:, None].to(ct.dtype), ct)
         seq = torch.cat([self.readout.expand(Bn, -1)[:, None], glob[:, None], blind[:, None], deck[:, None], ct], 1)
         if not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
         else:
-            h = self._joker_encode(x, seq, keep, inv, all_cards)
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S)
         ro = h[:, 0]
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
@@ -403,15 +413,9 @@ class Policy(nn.Module):
             return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         return x[:, self.tgt_off].long().clamp(0, N_CENTER)
 
-    def _joker_encode(self, x, seq, keep, inv, all_cards):
-        """The encoder with the target token (appended last; dropped from the output) and / or the joker experts."""
+    def _joker_encode(self, x, seq, keep, inv, all_cards, S):
+        """The encoder with the joker experts (and / or the target token, packed in seq at slot S - 1)."""
         Bn = x.shape[0]
-        n = seq.shape[1]
-        if self.target_token:
-            tid = self.target_ids(x)
-            te = torch.where((tid > 0)[:, None], self.center(tid) + self.target_type, self.target_null)
-            seq = torch.cat([seq, te[:, None].to(seq.dtype)], 1)
-            keep = torch.cat([keep, torch.ones(Bn, 1, dtype=torch.bool, device=x.device)], 1)
         route = None
         if self.jexp is not None:
             L = seq.shape[1]
@@ -420,13 +424,12 @@ class Policy(nn.Module):
             eid = torch.where((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER), jid, -1)
             pos = inv[:, 4 + self.jcand]
             if self.target_token:
-                jt = tid - J_FIRST
+                jt = self.target_ids(x) - J_FIRST
                 eid = torch.cat([eid, torch.where((jt >= 0) & (jt < N_JOKER), jt, -1)[:, None]], 1)
-                pos = torch.cat([pos, torch.full((Bn, 1), L - 1, dtype=pos.dtype, device=x.device)], 1)
+                pos = torch.cat([pos, inv[:, S - 1:S]], 1)
             tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
             route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
-        h = self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route)
-        return self.norm(h[:, :n])
+        return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
 
     @torch.no_grad()
     def joker_stats(self, x):
@@ -444,7 +447,7 @@ class Policy(nn.Module):
             n = ((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER)).sum(1)
             if self.target_token:
                 n = n + ((tid >= J_FIRST) & (tid < J_FIRST + N_JOKER)).long()
-            tot = self.row_lens(x) + (1 if self.target_token else 0)
+            tot = self.row_lens(x)
             m["jexp_routed_mean"], m["jexp_routed_max"] = float(n.float().mean()), int(n.max())
             m["jexp_routed_frac"] = float(n.sum() / tot.sum().clamp(min=1))
             m.update(self.jexp.norms())

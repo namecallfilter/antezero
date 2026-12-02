@@ -398,3 +398,34 @@ def test_deck_seal_tokens_bounded_and_compile():
     x_alt[:, d_off:d_off + d_rows * d_cols].view(4, d_rows, d_cols)[:, 25, 2] = 13.0
     _, ev2 = m_new._rows(x_alt, False, L)
     assert not torch.allclose(ev, ev2)
+
+
+@pytest.mark.parametrize("name", ["none", "lora", "seal"])
+def test_target_token_packed_matches_appended(name):
+    """The target token is a regular packed slot (counted in n_slots / row_lens, so length buckets include it). The
+    outputs match those of the earlier version that appended it after the padded sequence (tests/data reference,
+    made by that version), as attention is permutation-equivariant apart from the masked padding; also at any L."""
+    ref = torch.load(Path(__file__).parent / "data" / "target_token_appended_ref.pt", weights_only=False)
+    x, groups, r = ref["x"].to_dense(), ref["groups"], ref[name]
+    torch.manual_seed(0)
+    m = Policy(groups, d=32, layers=2, heads=2, target_token=True, **r["kw"]).eval()
+    if m.jexp is not None:
+        with torch.no_grad():
+            m.jexp.B1.normal_(0, 0.05)
+            m.jexp.B2.normal_(0, 0.05)
+    if abs(float(sum(p.detach().double().sum() for p in m.parameters())) - r["init_sum"]) > 1e-6:
+        pytest.skip("this torch draws different initial weights than the reference's")
+    m_off = Policy(groups, d=32, layers=2, heads=2, target_token=False, **r["kw"])
+    assert m.n_slots() == m_off.n_slots() + 1
+    assert (m.row_lens(x) == m_off.row_lens(x) + 1).all()
+    L = int(m.row_lens(x).max())
+    # hand / joker states of absent cards read whatever token sits in their place (padding, or the readout once past
+    # L): don't-cares that change with L, so only present cards are compared
+    present = [None, None, m.part(x, "hand")[..., 0] > 0, None, m.part(x, "jokers")[..., 0] > 0]
+    with torch.no_grad():
+        for out in (m(x, extra=True), m._rows(x, True, L), m._rows(x, True, L + 5)):
+            got = [o for o in out[:4]] + [out[5]]
+            for g, e, keep in zip(got, r["out"], present):
+                if keep is not None:
+                    g, e = g[keep], e[keep]
+                assert torch.allclose(g, e, atol=1e-5, rtol=1e-5)
