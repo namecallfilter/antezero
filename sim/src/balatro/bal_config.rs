@@ -1,5 +1,8 @@
 //! The options of an environment.
 
+use std::error::Error;
+use std::fmt;
+
 use crate::Stake;
 use crate::data::Back;
 
@@ -10,7 +13,7 @@ pub struct BalConfig {
 	pub back: Back,
 	/// The stake of a new run.
 	pub stake: Stake,
-	/// The number of steps after which an episode is truncated.
+	/// The number of steps after which an episode is truncated, at least 1.
 	pub max_steps: i32,
 	/// The reward for a blind beaten. Not paid with `reward_money`.
 	pub reward_blind: f32,
@@ -32,8 +35,8 @@ pub struct BalConfig {
 	/// of `reward_blind`. The partial credit of a loss is then multiplied by
 	/// the failed blind's payout over `money_per_reward`.
 	pub reward_money: bool,
-	/// The dollars that pay a reward of 1 with `reward_money`. The rewards
-	/// are only finite if it is positive and finite.
+	/// The dollars that pay a reward of 1 with `reward_money`, which needs it
+	/// positive and finite.
 	pub money_per_reward: f32,
 	/// Pay the episode's return as `log10` of its best hand score
 	/// (`floor(chips x mult)`), as it improves: each hand that beats the best
@@ -47,7 +50,8 @@ pub struct BalConfig {
 	/// is paid times this, and the lowest moves down. The lowest starts at
 	/// the deck the episode began with, a start point's included, so adding
 	/// cards back costs nothing but pays nothing again until the deck is
-	/// fixed further than before. 0 turns it off.
+	/// fixed further than before. 0 turns it off; it is finite and never
+	/// negative.
 	pub reward_deckfix: f32,
 	/// Pay this times the share of the blind's chips that a played hand
 	/// scores, unless the hand beats the blind.
@@ -138,4 +142,58 @@ impl BalConfig {
 	pub(super) fn endless(&self) -> bool {
 		self.endless_ante > 8
 	}
+
+	/// The first option, in [`ConfigError`]'s order, that breaks the
+	/// episode or its rewards.
+	pub(super) fn check(&self) -> Result<(), ConfigError> {
+		if self.max_steps <= 0 {
+			return Err(ConfigError::MaxSteps(self.max_steps));
+		}
+		if self.reward_money && !(self.money_per_reward.is_finite() && self.money_per_reward > 0.0)
+		{
+			return Err(ConfigError::MoneyPerReward(self.money_per_reward));
+		}
+		if self.reward_best_score && self.reward_money {
+			return Err(ConfigError::BestScoreWithMoney);
+		}
+		if !(self.reward_deckfix.is_finite() && self.reward_deckfix >= 0.0) {
+			return Err(ConfigError::Deckfix(self.reward_deckfix));
+		}
+		Ok(())
+	}
 }
+
+/// Why a [`BalConfig`] was refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConfigError {
+	/// [`BalConfig::max_steps`] is below 1.
+	MaxSteps(i32),
+	/// [`BalConfig::reward_money`] is on with a
+	/// [`BalConfig::money_per_reward`] that is not positive and finite.
+	MoneyPerReward(f32),
+	/// [`BalConfig::reward_best_score`] and [`BalConfig::reward_money`] are
+	/// both on.
+	BestScoreWithMoney,
+	/// [`BalConfig::reward_deckfix`] is negative or not finite.
+	Deckfix(f32),
+}
+
+impl fmt::Display for ConfigError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			ConfigError::MaxSteps(n) => write!(f, "max_steps must be positive, got {n}"),
+			ConfigError::MoneyPerReward(x) => write!(
+				f,
+				"reward_money needs a positive, finite money_per_reward, got {x}"
+			),
+			ConfigError::BestScoreWithMoney => {
+				f.write_str("reward_best_score and reward_money are exclusive")
+			}
+			ConfigError::Deckfix(x) => {
+				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
+			}
+		}
+	}
+}
+
+impl Error for ConfigError {}

@@ -17,7 +17,7 @@ mod rewards;
 mod script;
 
 pub use self::action_ids::*;
-pub use self::bal_config::BalConfig;
+pub use self::bal_config::{BalConfig, ConfigError};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
 pub use self::deck_metrics::{DeckMetrics, deck_metrics};
@@ -25,5 +25,4 @@ pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
-pub use self::rewards::RewardError;
 pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};

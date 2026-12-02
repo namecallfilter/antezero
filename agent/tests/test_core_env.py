@@ -268,6 +268,9 @@ def test_a_start_id_the_pool_does_not_hold_is_refused():
         {"reward_money": True, "money_per_reward": -15.0},
         {"reward_money": True, "money_per_reward": float("nan")},
         {"reward_money": True, "money_per_reward": float("inf")},
+        {"reward_money": True, "reward_best_score": True},
+        {"reward_deckfix": -1.0},
+        {"reward_deckfix": float("nan")},
         {"max_steps": 0},
     ],
 )
@@ -276,6 +279,13 @@ def test_options_that_break_the_rewards_or_the_episode_are_refused(options):
         az.BalatroCoreEnv(**options)
     with pytest.raises(ValueError):
         az.BalatroCoreVecEnv(1, **options)
+
+
+def test_an_unknown_option_or_a_value_of_the_wrong_type_is_refused():
+    with pytest.raises(TypeError, match="max_step"):
+        az.BalatroCoreEnv(max_step=10)
+    with pytest.raises(TypeError, match="max_steps"):
+        az.BalatroCoreVecEnv(1, max_steps="10")
 
 
 def test_a_batch_of_no_envs_or_no_threads_is_refused():

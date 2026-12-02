@@ -2,37 +2,86 @@
 //! observation.
 
 use numpy::PyArrayDyn;
-use pyo3::exceptions::PyValueError;
+use pyo3::conversion::FromPyObjectOwned;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
-use sim::balatro::{BalConfig, BalEnv, is_script_seed};
+use sim::balatro::{BalConfig, BalEnv, ConfigError, is_script_seed};
 
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
 use super::step_info::step_info_to_dict;
-use crate::args::parse_deck;
+use crate::args::{parse_back, parse_deck, parse_stake};
 
-/// `cfg`, checked.
+/// The options of a `BalatroCoreEnv` given as the keyword arguments
+/// `options`, [`BalConfig::default`]'s for the others.
 ///
 /// # Errors
 ///
-/// Returns a `ValueError` for a `max_steps` below 1, then for `reward_money`
-/// with a `money_per_reward` that is not positive and finite.
-pub(super) fn checked(cfg: BalConfig) -> PyResult<BalConfig> {
-	if cfg.max_steps <= 0 {
-		return Err(PyValueError::new_err(format!(
-			"max_steps must be positive, got {}",
-			cfg.max_steps
-		)));
+/// Returns a `TypeError` for an unknown option or a value of the wrong type,
+/// Python's conversion error for a value out of the option's range (an
+/// `OverflowError` for a `stake` of 300), and a `ValueError` for an unknown
+/// deck or stake.
+pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig> {
+	let mut c = BalConfig::default();
+	for (key, value) in options.into_iter().flatten() {
+		let key: PyBackedStr = key.extract()?;
+		let v = &value;
+		match &*key {
+			"deck" => c.back = parse_back(&option::<PyBackedStr>(&key, v)?)?,
+			"stake" => c.stake = parse_stake(option(&key, v)?)?,
+			"max_steps" => c.max_steps = option(&key, v)?,
+			"reward_blind" => c.reward_blind = option(&key, v)?,
+			"reward_win" => c.reward_win = option(&key, v)?,
+			"reward_win_log" => c.reward_win_log = option(&key, v)?,
+			"endless_ante" => c.endless_ante = option(&key, v)?,
+			"reward_lose" => c.reward_lose = option(&key, v)?,
+			"reward_lose_partial" => c.reward_lose_partial = option(&key, v)?,
+			"reward_money" => c.reward_money = option(&key, v)?,
+			"money_per_reward" => c.money_per_reward = option(&key, v)?,
+			"reward_best_score" => c.reward_best_score = option(&key, v)?,
+			"reward_deckfix" => c.reward_deckfix = option(&key, v)?,
+			"reward_chips" => c.reward_chips = option(&key, v)?,
+			"reward_blue_seal" => c.reward_blue_seal = option(&key, v)?,
+			"reward_skip_deferred" => c.reward_skip_deferred = option(&key, v)?,
+			"step_cost" => c.step_cost = option(&key, v)?,
+			"toggle_cost" => c.toggle_cost = option(&key, v)?,
+			"disable_softlocks" => c.disable_softlocks = option(&key, v)?,
+			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
+			"record" => c.record = option(&key, v)?,
+			_ => {
+				return Err(PyTypeError::new_err(format!(
+					"unexpected keyword argument '{}'",
+					&*key
+				)));
+			}
+		}
 	}
-	if cfg.reward_money && !(cfg.money_per_reward.is_finite() && cfg.money_per_reward > 0.0) {
-		return Err(PyValueError::new_err(format!(
-			"reward_money needs a positive, finite money_per_reward, got {}",
-			cfg.money_per_reward
-		)));
-	}
-	Ok(cfg)
+	Ok(c)
+}
+
+/// The value of the option `key`. A `TypeError` names `key` and keeps the
+/// original as its cause; other errors pass through.
+fn option<'py, T: FromPyObjectOwned<'py>>(key: &str, value: &Bound<'py, PyAny>) -> PyResult<T> {
+	let py = value.py();
+	value
+		.extract::<T>()
+		.map_err(Into::into)
+		.map_err(|e: PyErr| {
+			if !e.is_instance_of::<PyTypeError>(py) {
+				return e;
+			}
+			let named = PyTypeError::new_err(format!("{key}: {}", e.value(py)));
+			named.set_cause(py, Some(e));
+			named
+		})
+}
+
+/// The `ValueError` of a refused [`BalConfig`].
+pub(super) fn config_error(e: ConfigError) -> PyErr {
+	PyValueError::new_err(e.to_string())
 }
 
 /// The seed of a new game: the seed itself, or the index it is derived from.
@@ -70,24 +119,30 @@ enum Seed<'a> {
 /// - `hctx`, int32 `(32,)`: the hand a policy computes the pick masks of
 ///   declared hands from.
 ///
-/// Options: `deck` (a deck key such as `"b_red"`) and `stake` (1 to 8) of
-/// new runs; `max_steps`, the steps after which an episode is truncated;
-/// `reward_blind` for each blind beaten; `reward_win` for a won run, or with
-/// `reward_win_log` the log10 of the chips of its last round; `endless_ante`
-/// above 8 to play on after the win until that ante's boss is beaten;
-/// `reward_lose` for a lost run, plus with `reward_lose_partial` the share of
-/// the blind's chips that was scored; `reward_money` to pay the dollars
-/// earned over `money_per_reward` in place of `reward_blind`; `reward_chips`
-/// times the share of the blind's chips a played hand scores;
-/// `reward_blue_seal` for each Blue Seal the deck gains;
-/// `reward_skip_deferred` to pay a skipped blind when the next one is
-/// beaten; `step_cost` taken from every step and `toggle_cost` from a joker
-/// reorder; `disable_softlocks` to allow skipping a pack the game would be
-/// stuck in; `obs_hide_face_down` to show nothing of face-down cards;
-/// `record` to keep the game's script.
+/// Options, all keywords: `deck` (a deck key such as `"b_red"`) and `stake`
+/// (1 to 8) of new runs; `max_steps`, the steps after which an episode is
+/// truncated; `reward_blind` for each blind beaten; `reward_win` for a won
+/// run, or with `reward_win_log` the log10 of the chips of its last round;
+/// `endless_ante` above 8 to play on after the win until that ante's boss is
+/// beaten; `reward_lose` for a lost run, plus with `reward_lose_partial` the
+/// share of the blind's chips that was scored; `reward_money` to pay the
+/// dollars earned over `money_per_reward` in place of `reward_blind`;
+/// `reward_best_score` to pay the episode's return as `log10` of its best
+/// hand score (`floor(chips x mult)`) as it improves, in place of the blind,
+/// win, loss partial credit and money rewards; `reward_deckfix` per bit the
+/// deck's card entropy falls below its lowest this episode at a round start,
+/// on top of the other rewards; `reward_chips` times the share of the
+/// blind's chips a played hand scores; `reward_blue_seal` for each Blue Seal
+/// the deck gains; `reward_skip_deferred` to pay a skipped blind when the
+/// next one is beaten; `step_cost` taken from every step and `toggle_cost`
+/// from a joker reorder; `disable_softlocks` to allow skipping a pack the
+/// game would be stuck in; `obs_hide_face_down` to show nothing of
+/// face-down cards; `record` to keep the game's script.
 ///
-/// Raises `ValueError` for an unknown deck or stake, a `max_steps` below 1,
-/// or `reward_money` with a `money_per_reward` that is not positive and
+/// Raises `TypeError` for an unknown option or a value of the wrong type, and
+/// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
+/// `reward_money` with a `money_per_reward` that is not positive and finite
+/// or with `reward_best_score`, or a `reward_deckfix` that is negative or not
 /// finite.
 #[pyclass(name = "BalatroCoreEnv", module = "antezero_sim")]
 pub(crate) struct PyBalatroEnv {
@@ -97,65 +152,10 @@ pub(crate) struct PyBalatroEnv {
 #[pymethods]
 impl PyBalatroEnv {
 	#[new]
-	#[pyo3(signature = (
-		deck = "b_red",
-		stake = 1,
-		max_steps = 5000,
-		reward_blind = 1.0,
-		reward_win = 10.0,
-		reward_win_log = false,
-		endless_ante = 0,
-		reward_lose = 0.0,
-		reward_lose_partial = true,
-		reward_money = false,
-		money_per_reward = 15.0,
-		reward_chips = 0.0,
-		reward_blue_seal = 0.0,
-		reward_skip_deferred = false,
-		step_cost = 0.0,
-		toggle_cost = 0.0,
-		disable_softlocks = false,
-		obs_hide_face_down = false,
-		record = false,
-	))]
-	#[expect(
-		clippy::too_many_arguments,
-		clippy::fn_params_excessive_bools,
-		reason = "pyo3 maps each of the 19 Python keyword options (RLBalatro's BalatroEnv options) to one parameter"
-	)]
-	fn new(
-		deck: &str, stake: u8, max_steps: i32, reward_blind: f32, reward_win: f32,
-		reward_win_log: bool, endless_ante: i32, reward_lose: f32, reward_lose_partial: bool,
-		reward_money: bool, money_per_reward: f32, reward_chips: f32, reward_blue_seal: f32,
-		reward_skip_deferred: bool, step_cost: f32, toggle_cost: f32, disable_softlocks: bool,
-		obs_hide_face_down: bool, record: bool,
-	) -> PyResult<PyBalatroEnv> {
-		let (back, stake) = parse_deck(deck, stake)?;
-		let cfg = checked(BalConfig {
-			back,
-			stake,
-			max_steps,
-			reward_blind,
-			reward_win,
-			reward_win_log,
-			endless_ante,
-			reward_lose,
-			reward_lose_partial,
-			reward_money,
-			money_per_reward,
-			reward_chips,
-			reward_blue_seal,
-			reward_skip_deferred,
-			step_cost,
-			toggle_cost,
-			disable_softlocks,
-			hide_face_down: obs_hide_face_down,
-			record,
-			..BalConfig::default()
-		})?;
-		Ok(PyBalatroEnv {
-			env: BalEnv::new(cfg),
-		})
+	#[pyo3(signature = (**options))]
+	fn new(options: Option<&Bound<'_, PyDict>>) -> PyResult<PyBalatroEnv> {
+		let env = BalEnv::try_new(config(options)?).map_err(config_error)?;
+		Ok(PyBalatroEnv { env })
 	}
 
 	/// Starts a game and writes the five arrays: the start point set with
@@ -249,16 +249,6 @@ impl PyBalatroEnv {
 		Ok(())
 	}
 
-	/// Turns on or off paying the episode's return as `log10` of its best
-	/// hand score (`floor(chips x mult)`) as it improves, in place of the
-	/// blind, win, loss partial credit and money rewards. Raises `ValueError`
-	/// when turning it on with `reward_money` set.
-	fn set_reward_best_score(&mut self, on: bool) -> PyResult<()> {
-		self.env
-			.set_reward_best_score(on)
-			.map_err(|e| PyValueError::new_err(e.to_string()))
-	}
-
 	/// Makes later resets start from point `id` of `pool`, which keeps its
 	/// own deck and stake. A `pool` of `None` or an `id` of `-1` goes back
 	/// to new runs. Raises `ValueError` for any other id the pool does not
@@ -298,16 +288,6 @@ impl PyBalatroEnv {
 	///   `n_jokers`, `dollars`.
 	fn deck_stats<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
 		deck_stats_dict(py, self.env.game())
-	}
-
-	/// Sets the deck-fixing reward per bit, paid on top of the other rewards:
-	/// at each round start, the fall of the deck's card entropy below its
-	/// lowest this episode, times `per_bit`; 0 turns it off. Raises
-	/// `ValueError` for a negative or non-finite reward.
-	fn set_reward_deckfix(&mut self, per_bit: f32) -> PyResult<()> {
-		self.env
-			.set_reward_deckfix(per_bit)
-			.map_err(|e| PyValueError::new_err(e.to_string()))
 	}
 
 	/// The deck's card entropy (bits) now, and its lowest at a round start

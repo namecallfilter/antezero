@@ -18,7 +18,7 @@ use sim::{Action, Forced, Game, Kind, PlayingCard, Stake, num};
 
 /// An environment whose episode starts in `game`.
 fn env_at(game: Game, cfg: BalConfig) -> BalEnv {
-	let mut env = BalEnv::new(cfg);
+	let mut env = BalEnv::try_new(cfg).expect("the tests' options are valid");
 	let start = StartPoint {
 		game,
 		script: String::new(),
@@ -492,8 +492,11 @@ fn a_round_start_reports_the_deck_and_pays_nothing_for_the_start_deck() {
 	for card in game.areas.deck.iter_mut().take(20) {
 		(card.rank, card.suit) = (Rank::Ace, Suit::Hearts);
 	}
-	let mut env = env_at(game, BalConfig::default());
-	env.set_reward_deckfix(1.0).expect("a positive reward");
+	let cfg = BalConfig {
+		reward_deckfix: 1.0,
+		..BalConfig::default()
+	};
+	let mut env = env_at(game, cfg);
 	let (now, low) = env.deck_entropy();
 	assert!(now < 52f64.log2() && now == low, "{now} {low}");
 	let info = env.step_select(num::id(ACT_SELECT_BLIND), &[]);
@@ -511,8 +514,38 @@ fn a_round_start_reports_the_deck_and_pays_nothing_for_the_start_deck() {
 }
 
 #[test]
-fn a_negative_deckfix_reward_is_refused() {
-	let mut env = BalEnv::new(BalConfig::default());
-	assert!(env.set_reward_deckfix(-1.0).is_err());
-	assert!(env.set_reward_deckfix(f32::NAN).is_err());
+fn options_that_break_the_episode_or_its_rewards_are_refused() {
+	let refused = |cfg: BalConfig| BalEnv::try_new(cfg).unwrap_err().to_string();
+	let money = |money_per_reward| BalConfig {
+		reward_money: true,
+		money_per_reward,
+		..BalConfig::default()
+	};
+	let deckfix = |reward_deckfix| BalConfig {
+		reward_deckfix,
+		..BalConfig::default()
+	};
+	assert_eq!(
+		refused(BalConfig {
+			max_steps: 0,
+			..BalConfig::default()
+		}),
+		"max_steps must be positive, got 0"
+	);
+	for x in [0.0, -15.0, f32::NAN, f32::INFINITY] {
+		assert!(refused(money(x)).starts_with("reward_money needs"), "{x}");
+	}
+	assert_eq!(
+		refused(BalConfig {
+			reward_best_score: true,
+			..money(15.0)
+		}),
+		"reward_best_score and reward_money are exclusive"
+	);
+	for x in [-1.0, f32::NAN, f32::INFINITY] {
+		assert!(
+			refused(deckfix(x)).starts_with("reward_deckfix must"),
+			"{x}"
+		);
+	}
 }

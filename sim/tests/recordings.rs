@@ -17,10 +17,11 @@ use sim::{Action, ActionError, Game, Stake, canon, num, obs};
 const WALK_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 
 fn recording_env() -> BalEnv {
-	BalEnv::new(BalConfig {
+	BalEnv::try_new(BalConfig {
 		record: true,
 		..BalConfig::default()
 	})
+	.expect("the default options are valid")
 }
 
 /// Cards for the selection verb `verb`, chosen at random among those the

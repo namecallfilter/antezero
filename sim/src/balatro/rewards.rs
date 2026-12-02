@@ -1,8 +1,5 @@
 //! The rewards of an episode, and what they count across its steps.
 
-use std::error::Error;
-use std::fmt;
-
 use super::bal_config::BalConfig;
 use super::bal_step_info::BalStepInfo;
 use super::deck_metrics::deck_metrics;
@@ -11,27 +8,6 @@ use crate::actions::Action;
 use crate::data::Seal;
 use crate::game::{Areas, Blind, Game, Round, Run, State};
 use crate::num;
-
-/// Why a reward setting was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RewardError {
-	/// [`BalConfig::reward_deckfix`] would be negative or not finite.
-	DeckfixNotFinite,
-	/// [`BalConfig::reward_best_score`] would be on with
-	/// [`BalConfig::reward_money`].
-	BestScoreWithMoney,
-}
-
-impl fmt::Display for RewardError {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.write_str(match self {
-			RewardError::DeckfixNotFinite => "reward_deckfix must be finite and >= 0",
-			RewardError::BestScoreWithMoney => "reward_best_score and reward_money are exclusive",
-		})
-	}
-}
-
-impl Error for RewardError {}
 
 /// The money that an environment's steps earned and the pack skips that only
 /// [`BalConfig::disable_softlocks`] allowed, added up over every episode: a

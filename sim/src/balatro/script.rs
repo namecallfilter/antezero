@@ -544,11 +544,12 @@ mod tests {
 	#[test]
 	fn a_forced_pack_skip_is_recorded_as_its_own_line_and_replays() {
 		let stuck = stuck_pack();
-		let mut env = BalEnv::new(BalConfig {
+		let mut env = BalEnv::try_new(BalConfig {
 			disable_softlocks: true,
 			record: true,
 			..BalConfig::default()
-		});
+		})
+		.unwrap();
 		let start = StartPoint {
 			game: stuck.clone(),
 			script: String::new(),

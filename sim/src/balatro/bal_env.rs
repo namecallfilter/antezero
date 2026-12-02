@@ -9,7 +9,7 @@ use super::action_ids::{
 	SEL_VERB_PICK, SEL_VERB_USE_CONS, decode_non_select_action, hand_verb_target, sel_verb_index,
 	simple_action, verb_card,
 };
-use super::bal_config::BalConfig;
+use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
 use super::hand_eval::{CoreCtx, MAX_HAND, Picks, core_ctx};
 use super::legal::{Legal, SelSpec};
@@ -17,7 +17,7 @@ use super::obs::{
 	DeckRows, MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, write_hand_ctx, write_obs,
 	write_obs_selection,
 };
-use super::rewards::{RewardError, Rewards, Tally, lose_partial, pay_chips, win_reward};
+use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
 use crate::actions::Action;
 use crate::card::{CardMask, Kind, PlayingCard};
@@ -90,8 +90,13 @@ enum Move<'a> {
 impl BalEnv {
 	/// An environment with the options `cfg`. Its game is a placeholder
 	/// until the first [`reset`](Self::reset).
-	#[must_use]
-	pub fn new(cfg: BalConfig) -> BalEnv {
+	///
+	/// # Errors
+	///
+	/// Returns the first option, in [`ConfigError`]'s order, that would
+	/// break the episode or its rewards.
+	pub fn try_new(cfg: BalConfig) -> Result<BalEnv, ConfigError> {
+		cfg.check()?;
 		let mut g = Game::new_run("11111111", cfg.back, cfg.stake);
 		g.set_tracing(false);
 		g.setup.endless = cfg.endless();
@@ -112,7 +117,7 @@ impl BalEnv {
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
-		env
+		Ok(env)
 	}
 
 	/// [`reset`](Self::reset) with the seed that `RLBalatro` derives from
@@ -186,38 +191,11 @@ impl BalEnv {
 		self.cfg.stake = stake;
 	}
 
-	/// Sets [`BalConfig::reward_deckfix`] for later steps.
-	///
-	/// # Errors
-	///
-	/// Fails, and changes nothing, for a negative or non-finite reward.
-	pub fn set_reward_deckfix(&mut self, per_bit: f32) -> Result<(), RewardError> {
-		if !(per_bit.is_finite() && per_bit >= 0.0) {
-			return Err(RewardError::DeckfixNotFinite);
-		}
-		self.cfg.reward_deckfix = per_bit;
-		Ok(())
-	}
-
 	/// The deck's card entropy now, and its lowest at a round start this
 	/// episode (see [`BalConfig::reward_deckfix`]).
 	#[must_use]
 	pub fn deck_entropy(&self) -> (f64, f64) {
 		self.rewards.deck_entropy(&self.g)
-	}
-
-	/// Sets [`BalConfig::reward_best_score`] for later steps.
-	///
-	/// # Errors
-	///
-	/// Fails, and changes nothing, when turning it on with `reward_money`
-	/// set.
-	pub fn set_reward_best_score(&mut self, on: bool) -> Result<(), RewardError> {
-		if on && self.cfg.reward_money {
-			return Err(RewardError::BestScoreWithMoney);
-		}
-		self.cfg.reward_best_score = on;
-		Ok(())
 	}
 
 	/// Makes later resets start from a copy of `start`'s game, which keeps
