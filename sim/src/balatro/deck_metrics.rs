@@ -53,13 +53,7 @@ pub fn deck_metrics(game: &Game) -> DeckMetrics {
 	let mut suits = [0u32; 5];
 	let mut idol = [0u32; 53];
 	let mut n = 0u32;
-	for card in areas
-		.deck
-		.iter()
-		.chain(&areas.hand.cards)
-		.chain(&areas.play)
-		.chain(&areas.discard)
-	{
+	for card in areas.playing_cards() {
 		if card.enhancement == Enhancement::Stone {
 			ranks[STONE_RANK] += 1;
 			suits[STONE_SUIT] += 1;
