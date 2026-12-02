@@ -17,8 +17,9 @@
 	reason = "`n` was just checked to be below 2^53, so the result is exact"
 )]
 pub const fn float(n: usize) -> f64 {
+	let bits = n.bit_width();
 	assert!(
-		n < 1 << 53,
+		bits <= f64::MANTISSA_DIGITS,
 		"a count this large is not exact as a Lua number"
 	);
 	n as f64
@@ -168,4 +169,20 @@ pub const fn pick(hash: u64, len: usize) -> usize {
 #[must_use]
 pub fn pick_of<T: Copy>(items: &[T], hash: u64) -> T {
 	items[pick(hash, items.len())]
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_largest_exact_count_converts() {
+		assert_eq!(float((1 << 53) - 1), 9_007_199_254_740_991.0);
+	}
+
+	#[test]
+	#[should_panic(expected = "not exact as a Lua number")]
+	fn a_count_of_2_pow_53_panics() {
+		let _ = float(1 << 53);
+	}
 }
