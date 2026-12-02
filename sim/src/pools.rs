@@ -537,8 +537,8 @@ pub(crate) fn roll_boss(
 	let clamped_ante = ante.max(1);
 	let eligible = |b: BlindKind| match b.boss() {
 		None => false,
-		Some(Boss::Regular) => {
-			b.def().min_ante <= clamped_ante && (clamped_ante % win_ante != 0 || ante < 2)
+		Some(Boss::Regular { min_ante }) => {
+			min_ante <= clamped_ante && (clamped_ante % win_ante != 0 || ante < 2)
 		}
 		Some(Boss::Showdown) => ante % win_ante == 0 && ante >= 2,
 	};

@@ -53,7 +53,7 @@ pub(crate) struct Highlight {
 	/// `config.max_highlighted`, capped at the hand's highlight limit
 	/// (`mod_num`).
 	pub(crate) max: usize,
-	/// `config.min_highlighted`, at least 1.
+	/// `config.min_highlighted`, 1 where the consumable has none.
 	pub(crate) min: usize,
 }
 
@@ -65,9 +65,9 @@ fn highlight(k: Kind) -> Option<Highlight> {
 		Kind::Spectral(s) => s.def(),
 		_ => return None,
 	};
-	(def.max_highlighted > 0).then(|| Highlight {
-		max: usize::from(def.max_highlighted).min(Hand::HIGHLIGHT_LIMIT),
-		min: usize::from(def.min_highlighted.max(1)),
+	def.max_highlighted.map(|max| Highlight {
+		max: usize::from(max).min(Hand::HIGHLIGHT_LIMIT),
+		min: usize::from(def.min_highlighted.unwrap_or(1)),
 	})
 }
 

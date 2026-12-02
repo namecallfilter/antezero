@@ -5,8 +5,8 @@ use super::primitives::{Enhancement, HandType, PackKind};
 use crate::data_gen::{
 	ALL_BACKS, ALL_BLINDS, ALL_BOOSTERS, ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAGS,
 	ALL_TAROTS, ALL_VOUCHERS, BACK_DEFS, BLIND_DEFS, BOOSTER_DEFS, Back, BlindKind, Booster,
-	JOKER_DEFS, Joker, PLANET_DEFS, Planet, SPECTRAL_DEFS, Spectral, TAG_DEFS, TAROT_DEFS, TagKind,
-	Tarot, VOUCHER_DEFS, Voucher,
+	JOKER_DEFS, Joker, PLANET_DEFS, PLANET_HANDS, Planet, SPECTRAL_DEFS, Spectral, TAG_DEFS,
+	TAROT_DEFS, TagKind, Tarot, VOUCHER_DEFS, Voucher,
 };
 
 /// A joker's prototype (`G.P_CENTERS.j_*`).
@@ -14,16 +14,15 @@ use crate::data_gen::{
 pub struct JokerDef {
 	pub key: &'static str,
 	pub name: &'static str,
-	/// The game's rarity code, 1 to 4 (see [`Joker::rarity`]).
-	pub rarity: u8,
+	pub rarity: Rarity,
 	pub cost: u32,
 	pub perishable_compat: bool,
 	pub eternal_compat: bool,
 	/// The joker is offered only while a playing card has this enhancement.
 	pub enhancement_gate: Option<Enhancement>,
-	/// `no_pool_flag` and `yes_pool_flag` (see [`Joker::pool_flag`]).
-	pub no_pool_flag: Option<&'static str>,
-	pub yes_pool_flag: Option<&'static str>,
+	/// What the joker's place in the shop's pool depends on beyond its
+	/// rarity, if anything (`no_pool_flag` or `yes_pool_flag`).
+	pub pool_flag: Option<PoolFlag>,
 }
 
 /// A tarot's, planet's or spectral card's prototype.
@@ -32,12 +31,10 @@ pub struct ConsumableDef {
 	pub key: &'static str,
 	pub name: &'static str,
 	pub cost: u32,
-	/// A planet's poker hand (`config.hand_type`; see [`Planet::hand`]).
-	pub hand_type: Option<HandType>,
-	/// `config.max_highlighted` and `config.min_highlighted`, 0 where the
-	/// game has none.
-	pub max_highlighted: u8,
-	pub min_highlighted: u8,
+	/// `config.max_highlighted` and `config.min_highlighted`, `None` where
+	/// the game has none.
+	pub max_highlighted: Option<u8>,
+	pub min_highlighted: Option<u8>,
 }
 
 /// A voucher's prototype.
@@ -73,7 +70,8 @@ pub struct BoosterDef {
 pub struct TagDef {
 	pub key: &'static str,
 	pub name: &'static str,
-	pub min_ante: i32,
+	/// The first ante the tag can come up in, if it has one.
+	pub min_ante: Option<i32>,
 }
 
 /// A blind's prototype.
@@ -85,10 +83,9 @@ pub struct BlindDef {
 	pub dollars: i32,
 	/// Its chips as a multiple of the ante's base amount (`get_blind_amount`).
 	pub mult: f64,
-	/// `boss` and `boss.showdown` (see [`BlindKind::boss`]).
-	pub boss: bool,
-	pub showdown: bool,
-	pub min_ante: i32,
+	/// Which antes the blind can be the boss of; `None` for the small and the
+	/// big blind.
+	pub boss: Option<Boss>,
 }
 
 /// A deck's prototype.
@@ -144,15 +141,14 @@ def_accessors!(Joker, ALL_JOKERS, JOKER_DEFS, JokerDef, {
 	#[inline]
 	#[must_use]
 	pub fn rarity(self) -> Rarity {
-		JOKER_RARITIES[self.index()]
+		self.def().rarity
 	}
 
-	/// What the joker's place in the shop's pool depends on beyond its
-	/// rarity, if anything.
+	/// See [`JokerDef::pool_flag`].
 	#[inline]
 	#[must_use]
 	pub fn pool_flag(self) -> Option<PoolFlag> {
-		JOKER_POOL_FLAGS[self.index()]
+		self.def().pool_flag
 	}
 });
 def_accessors!(Tarot, ALL_TAROTS, TAROT_DEFS, ConsumableDef);
@@ -180,24 +176,19 @@ def_accessors!(Booster, ALL_BOOSTERS, BOOSTER_DEFS, BoosterDef, {
 	}
 });
 def_accessors!(TagKind, ALL_TAGS, TAG_DEFS, TagDef, {
-	/// The first ante the tag can come up in, if it has one (`min_ante`,
-	/// which the generated table writes as 0 for `nil`).
+	/// See [`TagDef::min_ante`].
 	#[inline]
 	#[must_use]
 	pub fn min_ante(self) -> Option<i32> {
-		match self.def().min_ante {
-			0 => None,
-			ante => Some(ante),
-		}
+		self.def().min_ante
 	}
 });
 def_accessors!(BlindKind, ALL_BLINDS, BLIND_DEFS, BlindDef, {
-	/// Which antes the blind can be the boss of; `None` for the small and the
-	/// big blind.
+	/// See [`BlindDef::boss`].
 	#[inline]
 	#[must_use]
 	pub fn boss(self) -> Option<Boss> {
-		BLIND_BOSSES[self.index()]
+		self.def().boss
 	}
 
 	#[inline]
@@ -238,24 +229,6 @@ impl Rarity {
 	}
 }
 
-/// Each joker's rarity, by joker. Built when the crate compiles: a rarity
-/// code the generated table should not have does not build.
-const JOKER_RARITIES: [Rarity; ALL_JOKERS.len()] = {
-	let mut rarities = [Rarity::Common; ALL_JOKERS.len()];
-	let mut i = 0;
-	while i < rarities.len() {
-		rarities[i] = match JOKER_DEFS[i].rarity {
-			1 => Rarity::Common,
-			2 => Rarity::Uncommon,
-			3 => Rarity::Rare,
-			4 => Rarity::Legendary,
-			_ => panic!("a joker in the generated table has a rarity outside 1 to 4"),
-		};
-		i += 1;
-	}
-	rarities
-};
-
 /// A joker's pool flag: the game's only one, `gros_michel_extinct`, which
 /// Gros Michel sets when it goes extinct.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,64 +239,15 @@ pub enum PoolFlag {
 	GrosMichelExtinct,
 }
 
-/// Each joker's pool flag, by joker. Built when the crate compiles: a flag
-/// other than `gros_michel_extinct` in the generated table does not build.
-const JOKER_POOL_FLAGS: [Option<PoolFlag>; ALL_JOKERS.len()] = {
-	const fn is_gros_michel_extinct(flag: &str) -> bool {
-		let (flag, known) = (flag.as_bytes(), b"gros_michel_extinct".as_slice());
-		if flag.len() != known.len() {
-			return false;
-		}
-		let mut i = 0;
-		while i < flag.len() {
-			if flag[i] != known[i] {
-				return false;
-			}
-			i += 1;
-		}
-		true
-	}
-	let mut flags = [None; ALL_JOKERS.len()];
-	let mut i = 0;
-	while i < flags.len() {
-		flags[i] = match (JOKER_DEFS[i].no_pool_flag, JOKER_DEFS[i].yes_pool_flag) {
-			(None, None) => None,
-			(Some(flag), None) if is_gros_michel_extinct(flag) => Some(PoolFlag::GrosMichelAlive),
-			(None, Some(flag)) if is_gros_michel_extinct(flag) => Some(PoolFlag::GrosMichelExtinct),
-			_ => {
-				panic!("a joker in the generated table has a pool flag the simulator does not know")
-			}
-		};
-		i += 1;
-	}
-	flags
-};
-
-/// Each planet's poker hand (`config.hand_type`), by planet. Built when
-/// the crate compiles: a planet without a hand in the generated table does
-/// not build.
-const PLANET_HANDS: [HandType; ALL_PLANETS.len()] = {
-	let mut hands = [HandType::HighCard; ALL_PLANETS.len()];
-	let mut i = 0;
-	while i < hands.len() {
-		assert!(
-			ALL_PLANETS[i].index() == i,
-			"`ALL_PLANETS` is in discriminant order"
-		);
-		hands[i] = match PLANET_DEFS[i].hand_type {
-			Some(hand) => hand,
-			None => panic!("a planet in the generated table has no poker hand"),
-		};
-		i += 1;
-	}
-	hands
-};
-
 /// Each poker hand's planet, by hand: the inverse of [`PLANET_HANDS`].
 const HAND_PLANETS: [Planet; HandType::ALL.len()] = {
 	let mut found = [None; HandType::ALL.len()];
 	let mut i = 0;
 	while i < ALL_PLANETS.len() {
+		assert!(
+			ALL_PLANETS[i].index() == i,
+			"`ALL_PLANETS` is in discriminant order"
+		);
 		found[PLANET_HANDS[i].index()] = Some(ALL_PLANETS[i]);
 		i += 1;
 	}
@@ -342,28 +266,12 @@ const HAND_PLANETS: [Planet; HandType::ALL.len()] = {
 /// The antes a boss blind can come up in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Boss {
-	/// The antes that are not a multiple of the winning ante.
-	Regular,
+	/// The antes from `min_ante` (`boss.min`) on that are not a multiple of
+	/// the winning ante.
+	Regular { min_ante: i32 },
 	/// The final boss of every multiple of the winning ante (`boss.showdown`).
 	Showdown,
 }
-
-/// Each blind's boss kind, by blind. Built when the crate compiles: a
-/// showdown blind that is not a boss in the generated table does not build.
-const BLIND_BOSSES: [Option<Boss>; ALL_BLINDS.len()] = {
-	let mut bosses = [None; ALL_BLINDS.len()];
-	let mut i = 0;
-	while i < bosses.len() {
-		bosses[i] = match (BLIND_DEFS[i].boss, BLIND_DEFS[i].showdown) {
-			(false, false) => None,
-			(true, false) => Some(Boss::Regular),
-			(true, true) => Some(Boss::Showdown),
-			(false, true) => panic!("a blind in the generated table is a showdown but no boss"),
-		};
-		i += 1;
-	}
-	bosses
-};
 
 /// Identity of a `G.P_CENTERS` entry as far as `G.GAME.used_jokers` is
 /// concerned (the "no duplicates" bookkeeping covers every created card).
