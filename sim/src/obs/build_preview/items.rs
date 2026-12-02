@@ -6,17 +6,16 @@
 use std::hash::{Hash, Hasher};
 use std::{array, iter};
 
-use super::digest::{SipHasher13, blinds_done, card_hash, hand_digest, reads_money, state_key};
-use super::layout::PREVIEW_TOK;
-use super::preview::{
+use super::capacity::{
 	Capacity, PREVIEW_HANDS, PREVIEW_LOG_MAX, Sample, best_of, capacity, capacity_samples,
 	clamped_feat, rank_plays, settle, virtual_round,
 };
-use super::{ItemZone, Zone};
+use super::digest::{SipHasher13, blinds_done, card_hash, hand_digest, reads_money, state_key};
 use crate::card::{AnyCard, Card, Kind};
 use crate::data::{BlindKind, HandType, Joker, Spectral};
 use crate::game::{Areas, Game, Phase, Scratch};
 use crate::joker::LifecycleCtx;
+use crate::obs::{ItemZone, PREVIEW_TOK, Zone};
 use crate::shop::VoucherSource;
 use crate::{flow, joker, num, rng, shop};
 
@@ -100,8 +99,8 @@ pub fn build_preview<'cache>(
 	}
 	// The boss and the hands played so far (both visible, both fixed while a
 	// shop is open) make the sampled hands differ between games: seeded from
-	// the ante and round alone, every game with the same cards previewed its
-	// items on the same hand.
+	// the ante and round alone, every game with the same cards would preview
+	// its items on the same hand.
 	let base = {
 		let mut h = SipHasher13::new();
 		(

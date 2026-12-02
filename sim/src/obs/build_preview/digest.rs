@@ -167,9 +167,7 @@ pub(super) fn state_key(g: &Game) -> u64 {
 		g.round.idol_card.rank.id(),
 		g.round.idol_card.suit,
 		g.round.mail_rank.rank.id(),
-		// Hashed as an `Option<Suit>`: the layout the trained models' build
-		// previews were seeded with.
-		Some(g.round.ancient_suit),
+		g.round.ancient_suit,
 		g.round.castle_suit,
 		g.round.most_played_hand,
 	)

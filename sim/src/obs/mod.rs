@@ -12,25 +12,26 @@
 //! increasing index order, so each set has exactly one encoding) and an
 //! optional destination slot (for reordering).
 
+mod build_preview;
 mod candidates;
 pub mod center;
-mod digest;
 mod encode;
 mod layout;
 mod op;
 mod order;
-mod preview;
-mod preview_items;
 mod tokens;
 mod zone;
 
+pub use build_preview::{
+	BuildPreview, Capacity, ItemPreview, PREVIEW_CACHE, PREVIEW_HANDS, PREVIEW_ITEM_HANDS,
+	PREVIEW_LOG_MAX, PREVIEW_RATIO_MAX, best_play, build_preview, capacity, virtual_round,
+};
 pub use candidates::{
 	Candidate, PREVIEW_BUDGET, PREVIEW_PLAYS, PREVIEW_REFINE, PREVIEW_SAMPLES, PlayPreview,
-	Scenarios, preview_score, top_plays,
+	Scenarios, hidden_scoring_state, preview_score, top_plays,
 };
 pub use encode::{
 	CAPACITY_FLOATS, GLOB_HAS_PREVIEW, GLOB_PREVIEW, encode, encode_opts, encode_with,
-	hidden_scoring_state,
 };
 pub use layout::{
 	GLOB_FLOAT, GLOB_FLOAT_V2, GLOB_INT, GLOB_VOCAB, Layout, MAX_CANDIDATES, MAX_HAND, MAX_OPS,
@@ -39,12 +40,6 @@ pub use layout::{
 };
 pub use op::{CardArg, MAX_REARRANGES, Op, OpKind, OpOptions, decode, fallback, ops};
 pub use order::{ORDER_GAIN_SCALE, ORDER_JOKERS, order_gain, order_label};
-pub use preview::{
-	Capacity, PREVIEW_HANDS, PREVIEW_LOG_MAX, PREVIEW_RATIO_MAX, best_play, capacity, virtual_round,
-};
-pub use preview_items::{
-	BuildPreview, ItemPreview, PREVIEW_CACHE, PREVIEW_ITEM_HANDS, build_preview,
-};
 pub use tokens::hand_id;
 pub(crate) use tokens::unseen_pool;
 pub use zone::{ItemZone, Zone};

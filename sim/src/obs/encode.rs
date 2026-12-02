@@ -4,16 +4,13 @@ use std::ops::Range;
 
 use super::layout::phase_id;
 use super::tokens::{
-	TokenWriter, blind_tokens, card_tokens, flag, hand_id, hand_type_tokens, pile_tokens,
+	TokenWriter, blind_id, blind_tokens, card_tokens, flag, hand_id, hand_type_tokens, pile_tokens,
 	seen_discards, signed_log, tag_id, tag_tokens, unseen_pool,
 };
-use super::{
-	BuildPreview, GLOB_FLOAT, GLOB_FLOAT_V2, Layout, MAX_TOKENS, ObsMut, TOK_FLOAT, TOK_INT,
-	build_preview, center,
-};
+use super::{BuildPreview, GLOB_FLOAT, GLOB_FLOAT_V2, Layout, ObsMut, build_preview, center};
 use crate::card::{Kind, PlayingCard};
-use crate::data::{ALL_VOUCHERS, Edition, Enhancement, Rank, Seal};
-use crate::game::{Areas, Game, HandSort};
+use crate::data::{ALL_VOUCHERS, Edition, Enhancement, Rank, Seal, Suit};
+use crate::game::{Game, HandSort};
 use crate::num;
 
 const G_SCALARS: usize = 48;
@@ -22,7 +19,9 @@ const G_VOUCHERS: usize = G_SCALARS;
 /// Histogram of the unseen pool: suit x rank counts, then enhancement,
 /// edition and seal counts, size, stone / debuffed / face-down counts.
 const G_DECK: usize = G_VOUCHERS + ALL_VOUCHERS.len();
-const G_DECK_ENH: usize = G_DECK + 52;
+/// Columns of a suit x rank histogram.
+const SUIT_RANKS: usize = Suit::ALL.len() * Rank::ALL.len();
+const G_DECK_ENH: usize = G_DECK + SUIT_RANKS;
 const G_DECK_EDITION: usize = G_DECK_ENH + Enhancement::ALL.len();
 const G_DECK_SEAL: usize = G_DECK_EDITION + Edition::ID_COUNT;
 const G_DECK_SIZE: usize = G_DECK_SEAL + Seal::ID_COUNT;
@@ -40,15 +39,10 @@ pub const CAPACITY_FLOATS: usize = 3;
 pub const GLOB_HAS_PREVIEW: usize = 33;
 /// Suit x rank counts of the discard pile.
 const G_DISCARD: usize = GLOB_PREVIEW.end;
-const _: () = assert!(G_DECK_SIZE == 151 && G_DISCARD + 52 <= GLOB_FLOAT);
-
-/// Whether anything that affects scoring is face down (hand cards or
-/// jokers); previews would then reveal hidden information.
-#[must_use]
-pub fn hidden_scoring_state(areas: &Areas) -> bool {
-	areas.hand.cards.iter().any(|c| c.core.face_down)
-		|| areas.jokers.iter().any(|c| c.core.face_down)
-}
+const _: () = assert!(
+	G_DECK_SIZE == 151 && G_DISCARD + SUIT_RANKS <= GLOB_FLOAT,
+	"the deck and discard histograms sit where the trained checkpoints' global floats have them"
+);
 
 /// Writes the observation of `g` (deck and discard pile as histograms
 /// only); returns the token layout.
@@ -72,24 +66,20 @@ pub fn encode_with(
 	g: &Game, o: &mut ObsMut<'_>, deck_tokens: bool, mut pv: Option<&mut BuildPreview>,
 ) -> Layout {
 	let mut lay = Layout::of(&g.areas, &g.tags);
-	let mut toks = TokenWriter { obs: o, len: 0 };
+	let mut toks = TokenWriter::new(o);
 	card_tokens(&mut toks, g, &lay, pv.as_deref_mut());
 	tag_tokens(&mut toks, &g.tags);
 	blind_tokens(&mut toks, g);
 	hand_type_tokens(&mut toks, &g.hands);
 	debug_assert_eq!(
-		toks.len, lay.n_tokens,
+		toks.len(),
+		lay.n_tokens,
 		"Layout::of disagrees with the encoding"
 	);
 	if deck_tokens {
 		pile_tokens(&mut toks, &g.areas);
 	}
-	lay.n_tokens = toks.len;
-	for i in toks.len..MAX_TOKENS {
-		toks.obs.tok_i[i * TOK_INT..(i + 1) * TOK_INT].fill(0);
-		toks.obs.tok_f[i * TOK_FLOAT..(i + 1) * TOK_FLOAT].fill(0.0);
-	}
-	let o = toks.obs;
+	lay.n_tokens = toks.finish();
 	global_ints(g, o.glob_i);
 	global_floats(g, o.glob_f, pv.as_deref());
 	lay
@@ -100,8 +90,8 @@ fn global_ints(g: &Game, glob_i: &mut [i32]) {
 		phase_id(g.flow.phase),
 		i32::from(u8::from(g.setup.stake)),
 		num::id(g.setup.back.index()),
-		g.blind.kind.map_or(0, |k| num::id(k.index()) + 1),
-		num::id(g.blind_select.boss.index()) + 1,
+		blind_id(g.blind.kind),
+		blind_id(Some(g.blind_select.boss)),
 		tag_id(g.blind_select.skip_tags.small),
 		tag_id(g.blind_select.skip_tags.big),
 		hand_id(g.history.last_hand_played),

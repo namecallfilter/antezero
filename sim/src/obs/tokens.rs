@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 
 use super::layout::{SLOT_VOCAB, TokInts, shown_hand};
 use super::{
-	BuildPreview, ItemZone, Layout, MAX_TOKENS, ObsMut, TOK_FLOAT, TOK_INT, TOK_PREVIEW, Zone,
-	center,
+	BuildPreview, ItemZone, Layout, MAX_TOKENS, ObsMut, PREVIEW_TOK, TOK_FLOAT, TOK_INT,
+	TOK_PREVIEW, Zone, center,
 };
 use crate::card::{Ability, AnyCard, Card, CardCore, CardLike, Kind, PlayingCard};
 use crate::data::{BlindKind, Edition, Enhancement, HandType, Joker, Seal, Suit, TagKind};
@@ -17,12 +17,29 @@ use crate::{flow, num};
 
 /// Writes tokens into the observation, in order.
 pub(super) struct TokenWriter<'buf, 'obs> {
-	pub(super) obs: &'buf mut ObsMut<'obs>,
+	obs: &'buf mut ObsMut<'obs>,
 	/// Tokens written so far.
-	pub(super) len: usize,
+	len: usize,
 }
 
-impl TokenWriter<'_, '_> {
+impl<'buf, 'obs> TokenWriter<'buf, 'obs> {
+	/// A writer of the tokens of `obs` from the first row.
+	pub(super) fn new(obs: &'buf mut ObsMut<'obs>) -> TokenWriter<'buf, 'obs> {
+		TokenWriter { obs, len: 0 }
+	}
+
+	/// Tokens written so far.
+	pub(super) fn len(&self) -> usize {
+		self.len
+	}
+
+	/// Zeroes the rows after the last token; returns the number of tokens.
+	pub(super) fn finish(self) -> usize {
+		self.obs.tok_i[self.len * TOK_INT..MAX_TOKENS * TOK_INT].fill(0);
+		self.obs.tok_f[self.len * TOK_FLOAT..MAX_TOKENS * TOK_FLOAT].fill(0.0);
+		self.len
+	}
+
 	fn push(&mut self, ints: TokInts, floats: &[f32]) -> Option<usize> {
 		if self.len >= MAX_TOKENS {
 			return None;
@@ -38,6 +55,11 @@ impl TokenWriter<'_, '_> {
 
 	fn token(&mut self, t: &Token) -> Option<usize> {
 		self.push(t.ints, &t.floats.to_array())
+	}
+
+	/// Writes the build preview columns (`TOK_PREVIEW..`) of token `k`.
+	fn set_preview(&mut self, k: usize, columns: [f32; PREVIEW_TOK]) {
+		self.obs.tok_f[k * TOK_FLOAT + TOK_PREVIEW..(k + 1) * TOK_FLOAT].copy_from_slice(&columns);
 	}
 }
 
@@ -304,7 +326,7 @@ pub(super) fn card_tokens(
 	toks: &mut TokenWriter, g: &Game, lay: &Layout, mut pv: Option<&mut BuildPreview>,
 ) {
 	let at = |toks: &TokenWriter, start: usize| {
-		debug_assert_eq!(toks.len, start, "Layout::of puts this area elsewhere");
+		debug_assert_eq!(toks.len(), start, "Layout::of puts this area elsewhere");
 	};
 	for (i, card) in shown_hand(&g.areas.hand.cards).iter().enumerate() {
 		toks.token(&playing_token(Zone::Hand, i, card));
@@ -324,8 +346,7 @@ pub(super) fn card_tokens(
 				&& !face_down
 				&& let Some(feats) = preview.item_feats(g, z, i)
 			{
-				toks.obs.tok_f[k * TOK_FLOAT + TOK_PREVIEW..(k + 1) * TOK_FLOAT]
-					.copy_from_slice(&feats.to_columns());
+				toks.set_preview(k, feats.to_columns());
 			}
 		};
 	at(toks, lay.jokers);
@@ -496,6 +517,10 @@ pub fn hand_id(h: Option<HandType>) -> i32 {
 
 pub(super) fn tag_id(t: Option<TagKind>) -> i32 {
 	t.map_or(0, |t| num::id(t.index()) + 1)
+}
+
+pub(super) fn blind_id(b: Option<BlindKind>) -> i32 {
+	b.map_or(0, |b| num::id(b.index()) + 1)
 }
 
 /// Signed log scaling for unbounded quantities.

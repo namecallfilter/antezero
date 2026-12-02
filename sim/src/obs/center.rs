@@ -4,12 +4,16 @@ use crate::card::Kind;
 use crate::data::{ALL_BLINDS, ALL_TAGS, Center, ENHANCED_BASE, HandType};
 use crate::num;
 
+/// The center id of every playing card.
 pub const PLAYING: i32 = 1;
 /// The first card center: the other cards (jokers, consumables, vouchers,
 /// boosters) follow in [`Center::index`](crate::data::Center::index) order.
 pub const JOKER0: i32 = 2;
+/// The first tag center: the tags follow in [`ALL_TAGS`] order.
 pub const TAG0: i32 = JOKER0 + num::id(ENHANCED_BASE);
+/// The first blind center: the blinds follow in [`ALL_BLINDS`] order.
 pub const BLIND0: i32 = TAG0 + num::id(ALL_TAGS.len());
+/// The first poker hand center: the hands follow in [`HandType::ALL`] order.
 pub const HAND0: i32 = BLIND0 + num::id(ALL_BLINDS.len());
 /// A face-down card or joker.
 pub const HIDDEN: i32 = HAND0 + num::id(HandType::ALL.len());
