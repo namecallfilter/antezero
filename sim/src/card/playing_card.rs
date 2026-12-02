@@ -2,6 +2,7 @@
 
 use super::item::CardCore;
 use crate::data::{Center, Edition, Enhancement, Rank, Seal, Suit};
+use crate::num;
 
 /// How `G.hand` sorts (`G.hand.config.sort`: 'desc' by rank or 'suit desc').
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -294,14 +295,14 @@ impl CardFace {
 		let (suit, rank) = if c.is_stone() {
 			(0, 0)
 		} else {
-			(c.suit as u8, c.rank.id())
+			(num::byte(c.suit.index()), c.rank.id())
 		};
 		CardFace {
 			suit,
 			rank,
-			enhancement: c.enhancement as u8,
+			enhancement: num::byte(c.enhancement.index()),
 			edition: Edition::id(c.core.edition),
-			seal: c.seal.map_or(0, |s| s as u8 + 1),
+			seal: Seal::id(c.seal),
 			perma_bonus: c.perma_bonus.to_bits(),
 		}
 	}

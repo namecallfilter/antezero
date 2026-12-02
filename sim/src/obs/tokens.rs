@@ -363,7 +363,7 @@ pub(super) fn card_tokens(
 pub(super) fn tag_tokens(toks: &mut TokenWriter, tags: &Tags) {
 	for (i, tag) in tags.held.iter().enumerate() {
 		let ints = TokInts {
-			center: center::TAG0 + tag.kind as i32,
+			center: center::TAG0 + num::id(tag.kind.index()),
 			aux: hand_id(tag.orbital_hand),
 			..TokInts::new(Zone::Tag, i)
 		};
@@ -402,7 +402,7 @@ pub(super) fn blind_tokens(toks: &mut TokenWriter, g: &Game) {
 			_ => None,
 		};
 		let ints = TokInts {
-			center: center::BLIND0 + kind as i32,
+			center: center::BLIND0 + num::id(kind.index()),
 			rank: hand_id(hand),
 			aux: tag_id(g.blind_select.skip_tags.of(slot)),
 			..TokInts::new(Zone::Blind, i)
@@ -425,8 +425,8 @@ pub(super) fn hand_type_tokens(toks: &mut TokenWriter, hands: &HandLevels) {
 	for hand in HandType::ALL {
 		let level = &hands[hand];
 		let ints = TokInts {
-			center: center::HAND0 + hand as i32,
-			..TokInts::new(Zone::HandType, hand as usize)
+			center: center::HAND0 + num::id(hand.index()),
+			..TokInts::new(Zone::HandType, hand.index())
 		};
 		toks.push(ints, &[
 			num::feat(level.level / 10.0),
@@ -472,11 +472,11 @@ fn pile<'cards>(toks: &mut TokenWriter, z: Zone, cards: impl Iterator<Item = &'c
 
 // Categorical ids (0 = none).
 fn suit_id(s: Suit) -> i32 {
-	s as i32 + 1
+	num::id(s.index()) + 1
 }
 
 fn enhancement_id(e: Enhancement) -> i32 {
-	e as i32
+	num::id(e.index())
 }
 
 fn edition_id(e: Option<Edition>) -> i32 {
@@ -484,18 +484,18 @@ fn edition_id(e: Option<Edition>) -> i32 {
 }
 
 fn seal_id(s: Option<Seal>) -> i32 {
-	s.map_or(0, |s| s as i32 + 1)
+	i32::from(Seal::id(s))
 }
 
 /// The categorical id of a poker hand in a token or global column (0 is
 /// none).
 #[must_use]
 pub fn hand_id(h: Option<HandType>) -> i32 {
-	h.map_or(0, |h| h as i32 + 1)
+	h.map_or(0, |h| num::id(h.index()) + 1)
 }
 
 pub(super) fn tag_id(t: Option<TagKind>) -> i32 {
-	t.map_or(0, |t| t as i32 + 1)
+	t.map_or(0, |t| num::id(t.index()) + 1)
 }
 
 /// Signed log scaling for unbounded quantities.

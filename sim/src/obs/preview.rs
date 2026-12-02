@@ -172,7 +172,7 @@ pub(super) fn settle(v: &mut Game) {
 				Event::HandSize(d) => v.areas.hand.limit.change(d),
 				Event::EaseAnte(d) => v.run.ante += d,
 				Event::Flow(FlowEvent::AcornOuter) => {
-					flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::from("aajk"));
+					flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::new_with("aajk"));
 				}
 				// Round-start jokers (see `virtual_round`); disabling a blind queues its own effects.
 				Event::Joker(JokerEvent::Burglar) => {

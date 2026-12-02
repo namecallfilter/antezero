@@ -239,7 +239,7 @@ fn use_tarot(g: &mut Game, tarot: Tarot, highlighted_ids: &[u32]) {
 			return delayed_effect(&mut g.events, ConsumableEvent::JudgementSoul { which });
 		}
 		T::WheelOfFortune => {
-			let key = Key::from("wheel_of_fortune");
+			let key = Key::new_with("wheel_of_fortune");
 			if g.rng.random(&key) < g.run.probabilities / 4.0 {
 				let which = EditionGift::Wheel;
 				delayed_effect(&mut g.events, ConsumableEvent::EditionGift { which });

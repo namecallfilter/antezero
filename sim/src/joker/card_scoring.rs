@@ -43,7 +43,7 @@ pub(super) fn individual_played(
 			(first_face == Some(other)).then_some(Effect::x_mult(2.0))
 		}
 		J::J8Ball if areas.consumable_room_after_queued() && oc.has_rank(Rank::Eight) => {
-			let k = Key::from("8ball");
+			let k = Key::new_with("8ball");
 			if rng.random(&k) < prob / 4.0 {
 				areas.consumable_buffer += 1.0;
 				Some(Effect {
@@ -65,7 +65,7 @@ pub(super) fn individual_played(
 		J::Smiley if oc.is_face(areas.pareidolia()) => Some(Effect::mult(5.0)),
 		J::Ticket if oc.enhancement == Enhancement::Gold => Some(pay(run, events, 4.0)),
 		J::Business if oc.is_face(areas.pareidolia()) => {
-			let k = Key::from("business");
+			let k = Key::new_with("business");
 			if rng.random(&k) < prob / 2.0 {
 				Some(pay(run, events, 2.0))
 			} else {
@@ -136,7 +136,7 @@ fn suit_joker(
 		J::OnyxAgate if scores(Suit::Clubs) => Some(Effect::mult(7.0)),
 		J::Arrowhead if scores(Suit::Spades) => Some(Effect::chips(50.0)),
 		J::Bloodstone if scores(Suit::Hearts) => {
-			let k = Key::from("bloodstone");
+			let k = Key::new_with("bloodstone");
 			(rng.random(&k) < run.probabilities / 2.0).then_some(Effect::x_mult(1.5))
 		}
 		J::Ancient if scores(ancient_suit) => Some(Effect::x_mult(1.5)),
@@ -157,7 +157,7 @@ pub(super) fn individual_held(
 		J::ShootTheMoon if oc.has_rank(Rank::Queen) => unless_debuffed(Effect::h_mult(13.0)),
 		J::Baron if oc.has_rank(Rank::King) => unless_debuffed(Effect::x_mult(1.5)),
 		J::ReservedParking if oc.is_face(areas.pareidolia()) => {
-			let k = Key::from("parking");
+			let k = Key::new_with("parking");
 			if rng.random(&k) < run.probabilities / 2.0 {
 				if oc.core.debuff {
 					Some(Effect::EXTRA)

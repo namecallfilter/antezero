@@ -191,7 +191,7 @@ pub(crate) fn run_event(g: &mut Game, e: FlowEvent) {
 			g.events.push(Event::Flow(F::AcornShuffle));
 			g.events.delay(0.5);
 		}
-		F::AcornShuffle => shuffle_area(&mut g.areas.jokers, &mut g.rng, &Key::from("aajk")),
+		F::AcornShuffle => shuffle_area(&mut g.areas.jokers, &mut g.rng, &Key::new_with("aajk")),
 		F::SkipBlindRun => skip_blind_run(g),
 		F::RerollBossRun => reroll_boss_run(g),
 	}
@@ -218,7 +218,7 @@ fn enter_shop(flow: &mut Flow, round: &mut Round, shop: &mut Shop) {
 
 /// A new boss for the ante, with its Orbital hand and the waiting tags.
 fn reroll_boss_run(g: &mut Game) {
-	g.blind_select.boss = pools::get_new_boss(
+	g.blind_select.boss = pools::roll_boss(
 		g.setup.win_ante,
 		g.run.ante,
 		&mut g.blind_select,

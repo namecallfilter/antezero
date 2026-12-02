@@ -51,13 +51,13 @@ impl<T> Index<HandType> for HandCounts<T> {
 	type Output = T;
 
 	fn index(&self, ht: HandType) -> &T {
-		&self.0[ht as usize]
+		&self.0[ht.index()]
 	}
 }
 
 impl<T> IndexMut<HandType> for HandCounts<T> {
 	fn index_mut(&mut self, ht: HandType) -> &mut T {
-		&mut self.0[ht as usize]
+		&mut self.0[ht.index()]
 	}
 }
 
@@ -69,7 +69,7 @@ impl JokerSet {
 	pub(crate) fn mark(&mut self, g: &SimGame) {
 		for c in &g.areas.jokers {
 			if let Kind::Joker(j) = c.kind {
-				let idx = j as usize;
+				let idx = j.index();
 				self.0[idx / 64] |= 1u64 << (idx % 64);
 			}
 		}

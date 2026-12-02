@@ -55,6 +55,13 @@ pub enum BlindSlot {
 impl BlindSlot {
 	pub const ALL: [BlindSlot; 3] = [BlindSlot::Small, BlindSlot::Big, BlindSlot::Boss];
 
+	/// The slot's position in [`BlindSlot::ALL`].
+	#[inline]
+	#[must_use]
+	pub const fn index(self) -> usize {
+		self as usize
+	}
+
 	#[must_use]
 	pub fn of(kind: BlindKind) -> BlindSlot {
 		match kind {
@@ -107,14 +114,14 @@ impl<T> Index<BlindSlot> for PerBlind<T> {
 
 	#[inline]
 	fn index(&self, slot: BlindSlot) -> &T {
-		&self.0[slot as usize]
+		&self.0[slot.index()]
 	}
 }
 
 impl<T> IndexMut<BlindSlot> for PerBlind<T> {
 	#[inline]
 	fn index_mut(&mut self, slot: BlindSlot) -> &mut T {
-		&mut self.0[slot as usize]
+		&mut self.0[slot.index()]
 	}
 }
 
@@ -199,14 +206,14 @@ impl Index<BlindKind> for BossesUsed {
 
 	#[inline]
 	fn index(&self, blind: BlindKind) -> &u32 {
-		&self.0[blind as usize]
+		&self.0[blind.index()]
 	}
 }
 
 impl IndexMut<BlindKind> for BossesUsed {
 	#[inline]
 	fn index_mut(&mut self, blind: BlindKind) -> &mut u32 {
-		&mut self.0[blind as usize]
+		&mut self.0[blind.index()]
 	}
 }
 
@@ -557,7 +564,7 @@ pub(crate) fn stay_flipped(
 	}
 	match blind.kind {
 		Some(BlindKind::Wheel) => {
-			let k = Key::from("wheel");
+			let k = Key::new_with("wheel");
 			rng.random(&k) < probabilities / 7.0
 		}
 		Some(BlindKind::House) => round.hands_played == 0.0 && round.discards_used == 0.0,

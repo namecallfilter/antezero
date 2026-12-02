@@ -101,11 +101,18 @@ pub struct BackDef {
 macro_rules! def_accessors {
 	($ty:ident, $all:ident, $defs:ident, $def:ty $(, { $($extra:item)* })?) => {
 		impl $ty {
+			/// The variant's position in its `ALL_*` and `*_DEFS` tables.
+			#[inline]
+			#[must_use]
+			pub const fn index(self) -> usize {
+				self as usize
+			}
+
 			/// The prototype.
 			#[inline]
 			#[must_use]
 			pub fn def(self) -> &'static $def {
-				&$defs[self as usize]
+				&$defs[self.index()]
 			}
 
 			/// The prototype's key, e.g. `j_joker`.
@@ -137,7 +144,7 @@ def_accessors!(Joker, ALL_JOKERS, JOKER_DEFS, JokerDef, {
 	#[inline]
 	#[must_use]
 	pub fn rarity(self) -> Rarity {
-		JOKER_RARITIES[self as usize]
+		JOKER_RARITIES[self.index()]
 	}
 
 	/// What the joker's place in the shop's pool depends on beyond its
@@ -145,7 +152,7 @@ def_accessors!(Joker, ALL_JOKERS, JOKER_DEFS, JokerDef, {
 	#[inline]
 	#[must_use]
 	pub fn pool_flag(self) -> Option<PoolFlag> {
-		JOKER_POOL_FLAGS[self as usize]
+		JOKER_POOL_FLAGS[self.index()]
 	}
 });
 def_accessors!(Tarot, ALL_TAROTS, TAROT_DEFS, ConsumableDef);
@@ -154,13 +161,13 @@ def_accessors!(Planet, ALL_PLANETS, PLANET_DEFS, ConsumableDef, {
 	#[inline]
 	#[must_use]
 	pub fn hand(self) -> HandType {
-		PLANET_HANDS[self as usize]
+		PLANET_HANDS[self.index()]
 	}
 
 	#[inline]
 	#[must_use]
 	pub fn for_hand(h: HandType) -> Planet {
-		HAND_PLANETS[h as usize]
+		HAND_PLANETS[h.index()]
 	}
 });
 def_accessors!(Spectral, ALL_SPECTRALS, SPECTRAL_DEFS, ConsumableDef);
@@ -190,7 +197,7 @@ def_accessors!(BlindKind, ALL_BLINDS, BLIND_DEFS, BlindDef, {
 	#[inline]
 	#[must_use]
 	pub fn boss(self) -> Option<Boss> {
-		BLIND_BOSSES[self as usize]
+		BLIND_BOSSES[self.index()]
 	}
 
 	#[inline]
@@ -300,7 +307,7 @@ const PLANET_HANDS: [HandType; ALL_PLANETS.len()] = {
 	let mut i = 0;
 	while i < hands.len() {
 		assert!(
-			ALL_PLANETS[i] as usize == i,
+			ALL_PLANETS[i].index() == i,
 			"`ALL_PLANETS` is in discriminant order"
 		);
 		hands[i] = match PLANET_DEFS[i].hand_type {
@@ -317,7 +324,7 @@ const HAND_PLANETS: [Planet; HandType::ALL.len()] = {
 	let mut found = [None; HandType::ALL.len()];
 	let mut i = 0;
 	while i < ALL_PLANETS.len() {
-		found[PLANET_HANDS[i] as usize] = Some(ALL_PLANETS[i]);
+		found[PLANET_HANDS[i].index()] = Some(ALL_PLANETS[i]);
 		i += 1;
 	}
 	let mut planets = [Planet::Pluto; HandType::ALL.len()];
@@ -379,20 +386,23 @@ const VOUCHER_BASE: usize = SPECTRAL_BASE + ALL_SPECTRALS.len();
 const BOOSTER_BASE: usize = VOUCHER_BASE + ALL_VOUCHERS.len();
 /// The centers of cards other than playing cards come first: this many.
 pub(crate) const ENHANCED_BASE: usize = BOOSTER_BASE + ALL_BOOSTERS.len();
+/// How many [`Center::index`] values there are.
 pub const CENTER_COUNT: usize = ENHANCED_BASE + Enhancement::ALL.len();
 
 impl Center {
+	/// The center's position in a dense numbering below [`CENTER_COUNT`]:
+	/// the [`Center::all_cards`] order, then the enhancements.
 	#[inline]
 	#[must_use]
 	pub fn index(self) -> usize {
 		match self {
-			Center::Joker(j) => j as usize,
-			Center::Tarot(t) => TAROT_BASE + t as usize,
-			Center::Planet(p) => PLANET_BASE + p as usize,
-			Center::Spectral(s) => SPECTRAL_BASE + s as usize,
-			Center::Voucher(v) => VOUCHER_BASE + v as usize,
-			Center::Booster(b) => BOOSTER_BASE + b as usize,
-			Center::Enhanced(e) => ENHANCED_BASE + e as usize,
+			Center::Joker(j) => j.index(),
+			Center::Tarot(t) => TAROT_BASE + t.index(),
+			Center::Planet(p) => PLANET_BASE + p.index(),
+			Center::Spectral(s) => SPECTRAL_BASE + s.index(),
+			Center::Voucher(v) => VOUCHER_BASE + v.index(),
+			Center::Booster(b) => BOOSTER_BASE + b.index(),
+			Center::Enhanced(e) => ENHANCED_BASE + e.index(),
 		}
 	}
 

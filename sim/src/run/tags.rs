@@ -422,13 +422,8 @@ pub(crate) fn run_event(g: &mut Game, e: TagEvent) {
 			TagFn::Buffoon => shop::open_tag_pack(g, Booster::BuffoonMega1),
 			TagFn::Boss => flow::do_reroll_boss(&mut g.blind_select, &mut g.events),
 			TagFn::Voucher => {
-				let v = pools::get_next_voucher(
-					&g.areas,
-					&g.run,
-					&g.history,
-					&mut g.rng,
-					VoucherRoll::Tag,
-				);
+				let v =
+					pools::roll_voucher(&g.areas, &g.run, &g.history, &mut g.rng, VoucherRoll::Tag);
 				let c = shop::make_shop_card(g, Kind::Voucher(v));
 				g.areas.shop_vouchers.push(c);
 			}

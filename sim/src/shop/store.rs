@@ -56,7 +56,7 @@ fn shop_populate(g: &mut Game, shop_exists: bool) {
 		for i in 0..BOOSTER_SLOTS {
 			let b = match g.shop.booster_slots[i] {
 				PackSlot::Unrolled => {
-					let b = pools::get_pack(&g.run, &mut g.shop, &mut g.rng);
+					let b = pools::roll_pack(&g.run, &mut g.shop, &mut g.rng);
 					g.shop.booster_slots[i] = PackSlot::Offered(b);
 					b
 				}
@@ -113,7 +113,7 @@ fn create_card_for_shop(g: &mut Game) -> AnyCard {
 	let key = g.run.key_ante("cdt");
 	let polled = g.rng.random(&key) * total;
 	let has_illusion = g.history.used_vouchers.contains(Voucher::Illusion);
-	let illusion_key = Key::from("illusion");
+	let illusion_key = Key::new_with("illusion");
 	let illusion = has_illusion && g.rng.random(&illusion_key) > 0.6;
 	let opts = [
 		(ShopRoll::Card(CardSet::Joker), g.shop.joker_rate),

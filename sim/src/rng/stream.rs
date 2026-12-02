@@ -4,7 +4,8 @@
 use std::num::NonZeroU64;
 use std::{fmt, mem, str};
 
-use super::lua::{FNV_OFFSET_BASIS, LuaRandom, fnv1a, lua_mod, pseudohash, round13};
+use super::hash::{FNV_OFFSET_BASIS, fnv1a};
+use super::lua::{LuaRandom, lua_mod, pseudohash, round13};
 use super::trace::Trace;
 use crate::num;
 
@@ -29,6 +30,21 @@ impl Key {
 		}
 	}
 
+	/// A key holding `s`.
+	///
+	/// # Panics
+	///
+	/// Panics if `s` is longer than [`Key::CAPACITY`] bytes.
+	#[inline]
+	#[must_use]
+	pub fn new_with(s: &str) -> Self {
+		let mut k = Key::new();
+		k.push(s);
+		k
+	}
+
+	/// Appends `s` the way Lua's `..` operator does.
+	///
 	/// # Panics
 	///
 	/// Panics if the key would grow past [`Key::CAPACITY`] bytes.
@@ -37,12 +53,14 @@ impl Key {
 		self.push_bytes(s.as_bytes())
 	}
 
+	/// Appends `s` the way Lua's `..` operator does.
+	///
 	/// # Panics
 	///
 	/// Panics if the key would grow past [`Key::CAPACITY`] bytes.
 	#[inline]
 	pub fn push_bytes(&mut self, s: &[u8]) -> &mut Self {
-		let l = self.len as usize;
+		let l = usize::from(self.len);
 		// A truncated key would silently be another stream than the game's.
 		assert!(
 			l + s.len() <= self.buf.len(),
@@ -66,7 +84,7 @@ impl Key {
 		let mut u = v.unsigned_abs();
 		loop {
 			i -= 1;
-			tmp[i] = b'0' + (u % 10) as u8;
+			tmp[i] = b'0' + u8::try_from(u % 10).expect("a decimal digit fits a u8");
 			u /= 10;
 			if u == 0 {
 				break;
@@ -105,18 +123,6 @@ impl Key {
 impl Default for Key {
 	fn default() -> Self {
 		Key::new()
-	}
-}
-
-impl From<&str> for Key {
-	/// # Panics
-	///
-	/// Panics if `s` is longer than [`Key::CAPACITY`] bytes.
-	#[inline]
-	fn from(s: &str) -> Self {
-		let mut k = Key::new();
-		k.push(s);
-		k
 	}
 }
 
@@ -233,12 +239,14 @@ impl Clone for PseudoRandom {
 }
 
 impl PseudoRandom {
+	/// A new run's stream table for `seed`, with no streams yet.
+	///
 	/// # Panics
 	///
 	/// Panics if `seed` is longer than [`Key::CAPACITY`] bytes.
 	#[must_use]
 	pub fn new(seed: &str) -> Self {
-		let seed_key = Key::from(seed);
+		let seed_key = Key::new_with(seed);
 		PseudoRandom {
 			seed: seed_key,
 			hashed_seed: pseudohash(seed_key.as_bytes()),
@@ -309,6 +317,7 @@ impl PseudoRandom {
 		str::from_utf8(self.seed.as_bytes()).expect("the seed key is a whole copy of a `&str`")
 	}
 
+	/// `G.GAME.pseudorandom.hashed_seed`: [`pseudohash`] of the seed.
 	#[must_use]
 	pub fn hashed_seed(&self) -> f64 {
 		self.hashed_seed
@@ -364,6 +373,12 @@ impl PseudoRandom {
 		}
 	}
 
+	/// The key of the stream `name`, or `None` if `name` followed by the seed
+	/// does not fit a [`Key`].
+	pub(crate) fn stream_key(&self, name: &str) -> Option<Key> {
+		(name.len() + self.seed.as_bytes().len() <= Key::CAPACITY).then(|| Key::new_with(name))
+	}
+
 	/// Sets the stream `key` to `state`, creating it if needed.
 	pub(crate) fn set_state(&mut self, key: &Key, state: f64) {
 		*self.slot(key) = state;
@@ -392,7 +407,7 @@ impl PseudoRandom {
 	/// Panics if `key` is longer than [`Key::CAPACITY`] bytes.
 	#[inline]
 	pub fn seed_str(&mut self, key: &str) -> f64 {
-		self.seed_for(&Key::from(key))
+		self.seed_for(&Key::new_with(key))
 	}
 
 	/// `pseudorandom(key)` → float in `[0, 1)`.
@@ -426,7 +441,7 @@ impl PseudoRandom {
 	/// Panics if `len` is 0 or `key` is longer than [`Key::CAPACITY`] bytes.
 	#[inline]
 	pub fn element_str(&mut self, key: &str, len: usize) -> usize {
-		self.element(&Key::from(key), len)
+		self.element(&Key::new_with(key), len)
 	}
 }
 
@@ -436,7 +451,7 @@ mod tests {
 
 	#[test]
 	fn key_int_formatting() {
-		let mut k = Key::from("rarity");
+		let mut k = Key::new_with("rarity");
 		k.push_int(1).push("sho");
 		assert_eq!(k.as_bytes(), b"rarity1sho");
 		let mut k = Key::new();
@@ -459,7 +474,7 @@ mod tests {
 	#[test]
 	fn table_growth_preserves_state() {
 		let key = |i: i64| {
-			let mut k = Key::from("k");
+			let mut k = Key::new_with("k");
 			k.push_int(i);
 			k
 		};

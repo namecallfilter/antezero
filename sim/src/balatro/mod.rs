@@ -1358,7 +1358,7 @@ impl BalEnv {
 
 		if (self.g.run.hands_played - hands0).abs() > f64::EPSILON {
 			let hand = self.g.history.last_hand_played;
-			info.hand_played = i32::from(hand.expect("the game names a played hand") as u8);
+			info.hand_played = num::id(hand.expect("the game names a played hand").index());
 			info.hand_score = self.g.run.last_hand_score.floor();
 			if self.cfg.reward_best_score {
 				let sc = if info.hand_score.is_finite() {

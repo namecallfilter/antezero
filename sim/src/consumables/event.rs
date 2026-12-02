@@ -292,7 +292,7 @@ fn aura(
 	areas: &mut Areas, discount_percent: f64, rng: &mut PseudoRandom, events: &mut EventQueue,
 	target: u32,
 ) {
-	let key = Key::from("aura");
+	let key = Key::new_with("aura");
 	let e = pools::poll_guaranteed_edition(rng, &key);
 	if let Some(i) = position_of(&areas.hand.cards, target) {
 		let pricing = Pricing::new(discount_percent, &areas.jokers);
@@ -436,7 +436,7 @@ fn gift_edition(
 		EditionGift::Ectoplasm => Some(Edition::Negative),
 		EditionGift::Hex => Some(Edition::Polychrome),
 		EditionGift::Wheel => {
-			let key = Key::from("wheel_of_fortune");
+			let key = Key::new_with("wheel_of_fortune");
 			pools::poll_guaranteed_edition(rng, &key)
 		}
 	};

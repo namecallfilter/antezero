@@ -208,7 +208,7 @@ pub(super) fn hook_discard(g: &mut Game) {
 	let mut chosen = [0; 2];
 	let n = cards.len().min(chosen.len());
 	for slot in &mut chosen[..n] {
-		let k = Key::from("hook");
+		let k = Key::new_with("hook");
 		let pick = g.rng.element(&k, cards.len());
 		*slot = cards.remove(pick);
 	}

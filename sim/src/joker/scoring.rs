@@ -135,7 +135,7 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 			Some(Effect::EXTRA)
 		}
 		J::Space => {
-			let k = Key::from("space");
+			let k = Key::new_with("space");
 			(g.rng.random(&k) < g.run.probabilities / 4.0).then_some(Effect {
 				level_up: true,
 				..Effect::NONE
@@ -408,7 +408,7 @@ fn own_effect(g: &mut Game, j: Joker, ab: &Ability, sc: &Scoring) -> Option<Effe
 		J::Acrobat if g.round.hands_left == 0.0 => Some(Effect::xmult_mod(3.0)),
 		J::MysticSummit if g.round.discards_left == 0.0 => Some(Effect::mult_mod(15.0)),
 		J::Misprint => {
-			let k = Key::from("misprint");
+			let k = Key::new_with("misprint");
 			Some(Effect::mult_mod(g.rng.random_range(&k, 0.0, 23.0)))
 		}
 		J::Banner if g.round.discards_left > 0.0 => {

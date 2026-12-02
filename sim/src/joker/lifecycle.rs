@@ -387,7 +387,7 @@ fn end_of_round(g: &mut Game, ji: usize, j: Joker, game_over: bool) -> Option<Ef
 			} else {
 				("gros_michel", 6.0)
 			};
-			let key = Key::from(key);
+			let key = Key::new_with(key);
 			if g.rng.random(&key) < g.run.probabilities / odds {
 				schedule_self_destruct(&mut g.events, g.areas.jokers[ji].core.id);
 				if j == J::GrosMichel {
@@ -462,7 +462,7 @@ pub(crate) fn run_event(g: &mut Game, e: JokerEvent) {
 			g.events.start_dissolve_scaled(victim, 1.6);
 		}
 		E::MarbleStone => {
-			let (suit, rank) = pools::random_front(&mut g.rng, &Key::from("marb_fr"));
+			let (suit, rank) = pools::random_front(&mut g.rng, &Key::new_with("marb_fr"));
 			let c = card::make_playing_card(
 				&mut g.areas,
 				g.run.hands_played,
@@ -534,7 +534,7 @@ fn perkeo_copy(g: &mut Game) {
 
 /// Certificate: a random playing card with a random seal, into the hand.
 fn certificate_card(g: &mut Game) {
-	let (suit, rank) = pools::random_front(&mut g.rng, &Key::from("cert_fr"));
+	let (suit, rank) = pools::random_front(&mut g.rng, &Key::new_with("cert_fr"));
 	let mut c = card::make_playing_card(
 		&mut g.areas,
 		g.run.hands_played,
@@ -543,7 +543,7 @@ fn certificate_card(g: &mut Game) {
 		rank,
 		Enhancement::Base,
 	);
-	let key = Key::from("certsl");
+	let key = Key::new_with("certsl");
 	let st = g.rng.random(&key);
 	c.seal = Some(if st > 0.75 {
 		Seal::Red

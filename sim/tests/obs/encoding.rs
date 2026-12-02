@@ -323,7 +323,7 @@ fn blind_tokens_show_the_hand_they_name() {
 	let boss = (0..obs::MAX_TOKENS)
 		.find(|&i| {
 			let t = tok(&b, i);
-			t.zone == obs::Zone::Blind.id() && t.slot == BlindSlot::Boss as i32
+			t.zone == obs::Zone::Blind.id() && t.slot == num::id(BlindSlot::Boss.index())
 		})
 		.unwrap();
 	// The rank column of a blind names its hand.

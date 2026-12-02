@@ -48,7 +48,7 @@ fn build_tables() -> IdTables {
 	let mut backs: Vec<Back> = ALL_BACKS.to_vec();
 	backs.sort_by_key(|b| b.key());
 	for (rank, b) in backs.into_iter().enumerate() {
-		t.back_id[b as usize] = id16(rank);
+		t.back_id[b.index()] = id16(rank);
 	}
 
 	let mut c_centers: Vec<Center> = ALL_TAROTS
@@ -85,7 +85,7 @@ fn build_tables() -> IdTables {
 	let mut vouchers: Vec<Voucher> = ALL_VOUCHERS.to_vec();
 	vouchers.sort_by_key(|v| v.key());
 	for (rank, v) in vouchers.into_iter().enumerate() {
-		t.voucher_alpha[v as usize] = rank;
+		t.voucher_alpha[v.index()] = rank;
 		t.voucher_by_alpha[rank] = v;
 		t.center_id[Center::Voucher(v).index()] = id16(267 + rank);
 	}
@@ -93,13 +93,13 @@ fn build_tables() -> IdTables {
 	let mut blinds: Vec<BlindKind> = ALL_BLINDS.to_vec();
 	blinds.sort_by_key(|b| b.key());
 	for (rank, b) in blinds.into_iter().enumerate() {
-		t.blind_id[b as usize] = id16(rank);
+		t.blind_id[b.index()] = id16(rank);
 	}
 
 	let mut tags: Vec<TagKind> = ALL_TAGS.to_vec();
 	tags.sort_by_key(|tk| tk.key());
 	for (rank, tk) in tags.into_iter().enumerate() {
-		t.tag_id[tk as usize] = id16(rank);
+		t.tag_id[tk.index()] = id16(rank);
 	}
 	t
 }
@@ -132,22 +132,22 @@ pub(super) fn center_id(c: Center) -> u16 {
 
 #[inline]
 pub(super) fn back_id(b: Back) -> u16 {
-	tables().back_id[b as usize]
+	tables().back_id[b.index()]
 }
 
 #[inline]
 pub(super) fn blind_id(b: BlindKind) -> u16 {
-	tables().blind_id[b as usize]
+	tables().blind_id[b.index()]
 }
 
 #[inline]
 pub(super) fn tag_id(t: TagKind) -> u16 {
-	tables().tag_id[t as usize]
+	tables().tag_id[t.index()]
 }
 
 #[inline]
 pub(super) fn voucher_alpha(v: Voucher) -> usize {
-	tables().voucher_alpha[v as usize]
+	tables().voucher_alpha[v.index()]
 }
 
 /// Static + dynamic `(extra0, extra1)` features (`f[17]`, `f[18]`) matching
@@ -213,7 +213,11 @@ fn joker_extras(j: Joker, ab: &Ability) -> (f32, f32) {
 		J::Rocket => (num::feat(ab.dollars), 2.0),
 		J::Selzer => (num::feat(ab.extra), 0.0),
 		J::TurtleBean => (1.0, num::feat(ab.extra)),
-		J::TodoList => (4.0, ab.to_do.map_or(0.0, |h| f32::from(h as u8 + 1))),
+		J::TodoList => (
+			4.0,
+			ab.to_do
+				.map_or(0.0, |h| f32::from(num::byte(h.index()) + 1)),
+		),
 		J::Bloodstone => (1.5, 2.0),
 		J::Bootstraps | J::Faceless => (5.0, if j == J::Bootstraps { 2.0 } else { 3.0 }),
 		J::Cavendish => (3.0, 1000.0),

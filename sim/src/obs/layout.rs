@@ -61,10 +61,10 @@ pub const TOK_VOCAB: [i32; TOK_INT] = TokInts {
 	zone: Zone::COUNT,
 	center: center::COUNT,
 	suit: num::id(Suit::ALL.len()) + 1,
-	rank: Rank::Ace as i32 + 1,
+	rank: Rank::Ace.id() as i32 + 1,
 	enhancement: num::id(Enhancement::ALL.len()),
 	edition: num::id(Edition::ID_COUNT),
-	seal: num::id(Seal::ALL.len()) + 1,
+	seal: num::id(Seal::ID_COUNT),
 	slot: num::id(SLOT_VOCAB),
 	aux: 32,
 }

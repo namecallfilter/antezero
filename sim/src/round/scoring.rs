@@ -129,7 +129,7 @@ fn eval_play_card(
 	}
 	// get_chip_mult
 	let m = if c.enhancement == Enhancement::Lucky {
-		let key = Key::from("lucky_mult");
+		let key = Key::new_with("lucky_mult");
 		if rng.random(&key) < prob / 5.0 {
 			c.lucky_trigger = true;
 			c.enhancement.mult()
@@ -151,7 +151,7 @@ fn eval_play_card(
 		ret += 3.0;
 	}
 	if c.enhancement == Enhancement::Lucky {
-		let key = Key::from("lucky_money");
+		let key = Key::new_with("lucky_money");
 		if rng.random(&key) < prob / 15.0 {
 			c.lucky_trigger = true;
 			ret += c.enhancement.p_dollars();
@@ -669,7 +669,7 @@ fn destroy_scored_cards(g: &mut Game, sc: &Scoring, n_play: usize) {
 		}
 		let c = &g.areas.play[pi];
 		if c.enhancement == Enhancement::Glass && !c.core.debuff {
-			let k = Key::from("glass");
+			let k = Key::new_with("glass");
 			if g.rng.random(&k) < g.run.probabilities / 4.0 {
 				destroyed = true;
 			}

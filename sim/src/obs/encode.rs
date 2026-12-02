@@ -25,7 +25,7 @@ const G_DECK: usize = G_VOUCHERS + ALL_VOUCHERS.len();
 const G_DECK_ENH: usize = G_DECK + 52;
 const G_DECK_EDITION: usize = G_DECK_ENH + Enhancement::ALL.len();
 const G_DECK_SEAL: usize = G_DECK_EDITION + Edition::ID_COUNT;
-const G_DECK_SIZE: usize = G_DECK_SEAL + Seal::ALL.len() + 1;
+const G_DECK_SIZE: usize = G_DECK_SEAL + Seal::ID_COUNT;
 const G_DECK_STONE: usize = G_DECK_SIZE + 1;
 const G_DECK_DEBUFFED: usize = G_DECK_SIZE + 2;
 const G_FACE_DOWN: usize = G_DECK_SIZE + 3;
@@ -99,9 +99,9 @@ fn global_ints(g: &Game, glob_i: &mut [i32]) {
 	glob_i.copy_from_slice(&[
 		phase_id(g.flow.phase),
 		i32::from(u8::from(g.setup.stake)),
-		g.setup.back as i32,
-		g.blind.kind.map_or(0, |k| k as i32 + 1),
-		g.blind_select.boss as i32 + 1,
+		num::id(g.setup.back.index()),
+		g.blind.kind.map_or(0, |k| num::id(k.index()) + 1),
+		num::id(g.blind_select.boss.index()) + 1,
 		tag_id(g.blind_select.skip_tags.small),
 		tag_id(g.blind_select.skip_tags.big),
 		hand_id(g.history.last_hand_played),
@@ -187,7 +187,7 @@ fn global_scalars(
 
 /// The column of a card in a suit x rank histogram (a Stone card has none).
 fn card_index(card: &PlayingCard) -> Option<usize> {
-	(!card.is_stone()).then(|| card.suit as usize * Rank::ALL.len() + card.rank.index())
+	(!card.is_stone()).then(|| card.suit.index() * Rank::ALL.len() + card.rank.index())
 }
 
 /// The global floats: scalars, voucher bits, the histograms of the unseen
@@ -206,9 +206,9 @@ fn global_floats(g: &Game, gf: &mut [f32], pv: Option<&BuildPreview>) {
 		if let Some(i) = card_index(card) {
 			gf[G_DECK + i] += 0.5;
 		}
-		gf[G_DECK_ENH + card.enhancement as usize] += 0.1;
+		gf[G_DECK_ENH + card.enhancement.index()] += 0.1;
 		gf[G_DECK_EDITION + usize::from(Edition::id(card.core.edition))] += 0.1;
-		gf[G_DECK_SEAL + card.seal.map_or(0, |s| s as usize + 1)] += 0.1;
+		gf[G_DECK_SEAL + usize::from(Seal::id(card.seal))] += 0.1;
 		size += 1;
 		stone += usize::from(card.is_stone());
 		debuffed += usize::from(card.core.debuff);

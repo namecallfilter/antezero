@@ -65,11 +65,11 @@ pub enum Consumable {
 
 impl Consumable {
 	/// The text code's set and card numbers.
-	fn code(self) -> (u8, u8) {
+	fn code(self) -> (u8, usize) {
 		match self {
-			Consumable::Tarot(tarot) => (0, tarot as u8),
-			Consumable::Planet(planet) => (1, planet as u8),
-			Consumable::Spectral(spectral) => (2, spectral as u8),
+			Consumable::Tarot(tarot) => (0, tarot.index()),
+			Consumable::Planet(planet) => (1, planet.index()),
+			Consumable::Spectral(spectral) => (2, spectral.index()),
 		}
 	}
 
@@ -209,7 +209,7 @@ impl fmt::Display for Inject {
 				write!(
 					f,
 					"inject_joker {} {} {}",
-					joker as u8,
+					joker.index(),
 					Edition::id(edition),
 					u8::from(eternal)
 				)
@@ -228,15 +228,15 @@ impl fmt::Display for Inject {
 				write!(
 					f,
 					"inject_card {} {} {} {} {}",
-					suit as u8,
+					suit.index(),
 					rank.id(),
-					enhancement as u8,
+					enhancement.index(),
 					Edition::id(edition),
-					seal.map_or(0, |seal| seal as u8 + 1)
+					Seal::id(seal)
 				)
 			}
 			Inject::Dollars(amount) => write!(f, "inject_dollars {amount}"),
-			Inject::Voucher(voucher) => write!(f, "inject_voucher {}", voucher as u8),
+			Inject::Voucher(voucher) => write!(f, "inject_voucher {}", voucher.index()),
 		}
 	}
 }
@@ -277,10 +277,7 @@ impl FromStr for Inject {
 				let rank = Rank::from_id(n.next()?).ok_or_else(|| n.err())?;
 				let enhancement = pick(&Enhancement::ALL, n.next()?, &n)?;
 				let edition = edition(&mut n)?;
-				let seal = match n.next::<usize>()? {
-					0 => None,
-					index => Some(pick(&Seal::ALL, index - 1, &n)?),
-				};
+				let seal = Seal::from_id(n.next()?).ok_or_else(|| n.err())?;
 				Inject::Card {
 					suit,
 					rank,

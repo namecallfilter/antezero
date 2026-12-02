@@ -20,7 +20,7 @@ use crate::game::{
 	HandLevels, IdolCard, MailRank, OpenPack, OrbitalChoices, PackSlot, PackState, PerBlind, Round,
 	Setup, Shop, SkipTags, Stake, State, Tag, Tags,
 };
-use crate::rng::{Key, PseudoRandom};
+use crate::rng::PseudoRandom;
 use crate::run::{History, Run};
 use crate::shop::BOOSTER_SLOTS;
 use crate::{MAX_SEED_LEN, canon, flow, num};
@@ -160,12 +160,11 @@ fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 		if k == "seed" || k == "hashed_seed" {
 			continue;
 		}
-		// A stream's state starts from its key followed by the seed.
-		if k.len() + seed.len() > Key::CAPACITY {
-			return Err(DumpError(format!("RNG stream {k:?} is too long")));
-		}
+		let key = rng
+			.stream_key(k)
+			.ok_or_else(|| DumpError(format!("RNG stream {k:?} is too long")))?;
 		let state = v.number().ok_or_else(|| bad(k, v))?;
-		rng.set_state(&Key::from(k.as_str()), state);
+		rng.set_state(&key, state);
 	}
 	Ok(rng)
 }
@@ -555,6 +554,7 @@ mod tests {
 	use crate::data::{Center, Joker};
 	use crate::inject::Inject;
 	use crate::json::ValueExt;
+	use crate::rng::Key;
 
 	/// A dump of a new run with `change` made to its top-level fields.
 	fn changed(change: impl FnOnce(&mut Map<String, Value>)) -> Value {

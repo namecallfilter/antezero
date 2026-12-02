@@ -161,7 +161,7 @@ fn pack_create(g: &mut Game) {
 		let c: AnyCard = match pack.kind {
 			PackKind::Arcana => {
 				let omen = g.history.used_vouchers.contains(Voucher::OmenGlobe) && {
-					let k = Key::from("omen_globe");
+					let k = Key::new_with("omen_globe");
 					g.rng.random(&k) > 0.8
 				};
 				let spec = if omen {

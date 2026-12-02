@@ -9,7 +9,9 @@ use super::ids::{
 	joker_live, tag_id, voucher_alpha,
 };
 use crate::card::{AnyCard, Card, Kind, PlayingCard, SuitTest};
-use crate::data::{ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement, HandType, Joker, Suit};
+use crate::data::{
+	ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement, HandType, Joker, Seal, Suit,
+};
 use crate::game::{BlindSlot, Game, State};
 use crate::num;
 use crate::obs::unseen_pool;
@@ -166,9 +168,9 @@ fn playing_card_features(c: &PlayingCard, f: &mut [f32], x: &ObsCtx, zone: Playi
 	f[0] = 1.0;
 	f[1] = f32::from(cid + 1);
 	f[2] = f32::from(c.rank.id());
-	f[3] = f32::from(c.suit as u8 + 1);
+	f[3] = f32::from(num::byte(c.suit.index()) + 1);
 	f[4] = f32::from(Edition::id(c.core.edition));
-	f[5] = f32::from(c.seal.map_or(0, |s| s as u8 + 1));
+	f[5] = f32::from(Seal::id(c.seal));
 	f[6] = if c.core.debuff && !pack_area {
 		1.0
 	} else {
@@ -223,18 +225,18 @@ fn playing_card_features(c: &PlayingCard, f: &mut [f32], x: &ObsCtx, zone: Playi
 		0.0
 	};
 	f[34] = if (2..=5).contains(&id) { 1.0 } else { 0.0 };
-	f[35] = if x.idol && id == x.idol_id && su[x.idol_suit as usize] {
+	f[35] = if x.idol && id == x.idol_id && su[x.idol_suit.index()] {
 		1.0
 	} else {
 		0.0
 	};
 	f[36] = if x.mail && id == x.mail_id { 1.0 } else { 0.0 };
-	f[37] = if x.ancient && su[x.ancient_suit as usize] {
+	f[37] = if x.ancient && su[x.ancient_suit.index()] {
 		1.0
 	} else {
 		0.0
 	};
-	f[38] = if x.castle && su[x.castle_suit as usize] {
+	f[38] = if x.castle && su[x.castle_suit.index()] {
 		1.0
 	} else {
 		0.0
@@ -273,10 +275,10 @@ fn non_playing_card_features(g: &Game, c: &Card, f: &mut [f32], x: &ObsCtx) {
 			Joker::Mail => f[2] = f32::from(x.mail_id),
 			Joker::Idol => {
 				f[2] = f32::from(x.idol_id);
-				f[3] = f32::from(x.idol_suit as u8 + 1);
+				f[3] = f32::from(num::byte(x.idol_suit.index()) + 1);
 			}
-			Joker::Ancient => f[3] = f32::from(x.ancient_suit as u8 + 1),
-			Joker::Castle => f[3] = f32::from(x.castle_suit as u8 + 1),
+			Joker::Ancient => f[3] = f32::from(num::byte(x.ancient_suit.index()) + 1),
+			Joker::Castle => f[3] = f32::from(num::byte(x.castle_suit.index()) + 1),
 			_ => {}
 		}
 		let (jv, jc) = joker_live(g, c);
@@ -320,7 +322,7 @@ fn write_scalars(g: &Game, s: &mut [f32]) {
 	s[26] = g
 		.blind_select
 		.on_deck
-		.map_or(0.0, |b| f32::from(b as u8 + 1));
+		.map_or(0.0, |b| f32::from(num::byte(b.index()) + 1));
 	s[27] = f32::from(blind_id(g.blind_select.boss) + 1);
 	s[28] = num::feat(num::float(g.areas.deck.len()));
 	s[29] = num::feat(num::float(g.areas.playing_card_count()));
@@ -336,7 +338,7 @@ fn write_scalars(g: &Game, s: &mut [f32]) {
 	s[39] = num::feat(g.shop.free_rerolls);
 	s[40] = num::feat(g.shop.discount_percent);
 	s[41] = num::feat(g.run.interest_amount);
-	s[42] = f32::from(g.round.most_played_hand as u8);
+	s[42] = f32::from(num::byte(g.round.most_played_hand.index()));
 	s[43] = g
 		.shop
 		.voucher
@@ -376,12 +378,12 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 		if den > 0.0 {
 			p[3] = num::feat((score + 1.0).ln() - finite(den).ln());
 		}
-		p[4 + lh as usize] = 1.0;
+		p[4 + lh.index()] = 1.0;
 	}
 	let eye = g.blind.active(BlindKind::Eye);
 	let mouth = g.blind.active(BlindKind::Mouth);
 	for h in HandType::ALL {
-		let k = h as usize;
+		let k = h.index();
 		p[16 + k] = num::feat(g.hands[h].played_this_round);
 		let forbid = (eye && g.blind.eye_hands.contains(h))
 			|| (mouth && g.blind.only_hand.is_some_and(|only| only != h));
@@ -549,7 +551,7 @@ fn write_active_areas(
 fn write_deck(g: &Game, ox: &ObsCtx, ox_open: &ObsCtx, out: &mut [f32]) -> usize {
 	fn keyed(c: &PlayingCard) -> (u32, &PlayingCard) {
 		let key = (u32::from(c.rank.id() + 1) << 24)
-			| (u32::from(c.suit as u8 + 1) << 16)
+			| (u32::from(num::byte(c.suit.index()) + 1) << 16)
 			| u32::from(center_id(c.center()) + 1);
 		(key, c)
 	}
@@ -587,7 +589,9 @@ fn write_tail(g: &Game, counts: &mut [usize; 10], out: &mut [f32]) {
 	counts[8] = nt;
 	for (i, tg) in g.tags.held.iter().take(nt).enumerate() {
 		out[off + i * TAG_F] = f32::from(tag_id(tg.kind) + 1);
-		out[off + i * TAG_F + 1] = tg.orbital_hand.map_or(0.0, |h| f32::from(h as u8 + 1));
+		out[off + i * TAG_F + 1] = tg
+			.orbital_hand
+			.map_or(0.0, |h| f32::from(num::byte(h.index()) + 1));
 	}
 	off += MAX_TAGS * TAG_F;
 

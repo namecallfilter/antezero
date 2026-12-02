@@ -64,8 +64,8 @@ pub fn deck_metrics(game: &Game) -> DeckMetrics {
 			suits[STONE_SUIT] += 1;
 			idol[STONE_IDOL] += 1;
 		} else {
-			let rank = card.rank as usize - 2;
-			let suit = card.suit as usize;
+			let rank = card.rank.index();
+			let suit = card.suit.index();
 			ranks[rank] += 1;
 			suits[suit] += 1;
 			idol[suit * 13 + rank] += 1;

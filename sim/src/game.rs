@@ -196,14 +196,14 @@ impl Index<HandType> for HandLevels {
 
 	#[inline]
 	fn index(&self, hand: HandType) -> &HandLevel {
-		&self.0[hand as usize]
+		&self.0[hand.index()]
 	}
 }
 
 impl IndexMut<HandType> for HandLevels {
 	#[inline]
 	fn index_mut(&mut self, hand: HandType) -> &mut HandLevel {
-		&mut self.0[hand as usize]
+		&mut self.0[hand.index()]
 	}
 }
 

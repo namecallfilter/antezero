@@ -168,7 +168,7 @@ pub(crate) fn end_round_final(g: &mut Game) {
 	let slot = BlindSlot::of(selected);
 	g.blind_select.states[slot] = BlindStatus::Defeated;
 	if slot == BlindSlot::Boss {
-		g.shop.voucher = Some(pools::get_next_voucher(
+		g.shop.voucher = Some(pools::roll_voucher(
 			&g.areas,
 			&g.run,
 			&g.history,
@@ -272,8 +272,8 @@ pub(crate) fn do_cash_out(g: &mut Game) {
 	g.events.push(Event::Wait);
 	g.events.push(Event::EaseChips0);
 	if g.blind_select.states[BlindSlot::Boss] == BlindStatus::Defeated {
-		g.blind_select.skip_tags.small = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
-		g.blind_select.skip_tags.big = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
+		g.blind_select.skip_tags.small = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
+		g.blind_select.skip_tags.big = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 	}
 	reset_blinds(
 		g.setup.win_ante,
@@ -291,7 +291,7 @@ pub(crate) fn reset_blinds(
 	if blind_select.states[BlindSlot::Boss] == BlindStatus::Defeated {
 		blind_select.states = PerBlind::all(BlindStatus::Upcoming);
 		blind_select.on_deck = Some(BlindSlot::Small);
-		blind_select.boss = pools::get_new_boss(win_ante, ante, blind_select, rng);
+		blind_select.boss = pools::roll_boss(win_ante, ante, blind_select, rng);
 		blind_select.boss_rerolled = false;
 	}
 }

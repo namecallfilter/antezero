@@ -169,7 +169,7 @@ fn joker_pool(
 		RarityRoll::Fixed(r) => r,
 		RarityRoll::Legendary { rolled: false } => 0.0,
 		RarityRoll::Seeded | RarityRoll::Legendary { rolled: true } => {
-			let mut k = Key::from("rarity");
+			let mut k = Key::new_with("rarity");
 			k.push_int(i64::from(ante)).push(append);
 			rng.random(&k)
 		}
@@ -530,7 +530,7 @@ pub(crate) fn create_owned(g: &mut Game, spec: NewCard<OwnedArea>) {
 }
 
 /// `get_new_boss()`.
-pub(crate) fn get_new_boss(
+pub(crate) fn roll_boss(
 	win_ante: i32, ante: i32, blind_select: &mut BlindSelect, rng: &mut PseudoRandom,
 ) -> BlindKind {
 	let clamped_ante = ante.max(1);
@@ -556,7 +556,7 @@ pub(crate) fn get_new_boss(
 			n += 1;
 		}
 	}
-	let k = Key::from("boss");
+	let k = Key::new_with("boss");
 	let boss = list[rng.element(&k, n)];
 	used[boss] += 1;
 	boss
@@ -570,7 +570,7 @@ pub(crate) enum VoucherRoll {
 }
 
 /// `get_next_voucher_key(from_tag)`.
-pub(crate) fn get_next_voucher(
+pub(crate) fn roll_voucher(
 	areas: &Areas, run: &Run, history: &History, rng: &mut PseudoRandom, roll: VoucherRoll,
 ) -> Voucher {
 	let filter = PoolFilter::new(areas, history);
@@ -587,14 +587,14 @@ pub(crate) fn get_next_voucher(
 		add.then_some(v)
 	});
 	let key = match roll {
-		VoucherRoll::Tag => Key::from("Voucher_fromtag"),
+		VoucherRoll::Tag => Key::new_with("Voucher_fromtag"),
 		VoucherRoll::Ante => run.key_ante("Voucher"),
 	};
 	sample_or(rng, key, &pool, Voucher::Blank)
 }
 
 /// `get_next_tag_key()`.
-pub(crate) fn get_next_tag(run: &Run, history: &History, rng: &mut PseudoRandom) -> TagKind {
+pub(crate) fn roll_tag(run: &Run, history: &History, rng: &mut PseudoRandom) -> TagKind {
 	let pool = ALL_TAGS.map(|t| {
 		(t.min_ante().is_none_or(|m| m <= run.ante) && !history.locked_tags.contains(t))
 			.then_some(t)
@@ -610,7 +610,7 @@ pub(crate) fn get_next_tag(run: &Run, history: &History, rng: &mut PseudoRandom)
 /// where the one before it ends, and the last ends at the total weight,
 /// which is at least the poll (where none matches, the game's `get_pack`
 /// returns `nil`).
-pub(crate) fn get_pack(run: &Run, shop: &mut Shop, rng: &mut PseudoRandom) -> Booster {
+pub(crate) fn roll_pack(run: &Run, shop: &mut Shop, rng: &mut PseudoRandom) -> Booster {
 	if !shop.first_buffoon {
 		shop.first_buffoon = true;
 		// `math.random(1, 2)` on the unseeded global generator; both
@@ -685,10 +685,7 @@ mod tests {
 			"{legendary:?}"
 		);
 		for _ in 0..20 {
-			assert_eq!(
-				get_next_tag(&g.run, &g.history, &mut g.rng),
-				TagKind::Economy
-			);
+			assert_eq!(roll_tag(&g.run, &g.history, &mut g.rng), TagKind::Economy);
 		}
 	}
 }

@@ -301,7 +301,7 @@ mod tests {
 
 	#[test]
 	fn shuffling_matches_sorting_the_cards_by_id_then_fisher_yates() {
-		let key = Key::from("nr1");
+		let key = Key::new_with("nr1");
 		// Ids out of order or in order, unique or repeated as in a game resumed
 		// from a save, in areas up to past the id filter's size.
 		for (step, repeat) in [(37, 1), (1, 1), (37, 3)] {

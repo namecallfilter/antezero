@@ -73,7 +73,7 @@ fn round_with(jokers: &[Joker], cards: &[(Rank, Suit)]) -> Game {
 	game
 }
 
-const STRAIGHT_FLUSH: usize = HandType::StraightFlush as usize;
+const STRAIGHT_FLUSH: usize = HandType::StraightFlush.index();
 
 /// A straight and a flush that Four Fingers finds in five cards without one
 /// suit holding the straight.

@@ -223,7 +223,13 @@ fn deck_stats_dict<'py>(py: Python<'py>, g: &Game) -> PyResult<Bound<'py, PyDict
 		.chain(&a.hand.cards)
 		.chain(&a.play)
 		.chain(&a.discard)
-		.flat_map(|c| [c.rank as u8, c.suit as u8, c.enhancement as u8])
+		.flat_map(|c| {
+			[
+				c.rank.id(),
+				num::byte(c.suit.index()),
+				num::byte(c.enhancement.index()),
+			]
+		})
 		.collect();
 	let n = rows.len() / 3;
 	let kinds = |cs: &[Card]| {
