@@ -1,8 +1,9 @@
 -- Emits sim/src/data_gen.rs from the live game prototypes (G.P_CENTERS etc.),
 -- so that keys, ordering, costs, rarities and pool membership are exactly the
 -- game's. Codes and nils are written as the simulator's types, and a value it
--- has no type for stops the generator. Regenerate from sim/ with (ocli builds
--- on the simulator, so the output goes through a file that is not its source):
+-- has no type for stops the generator. Regenerate from sim/ in bash with (ocli
+-- builds on the simulator, so the output goes through a file that is not its
+-- source; PowerShell's mv does not replace a file):
 --   cargo run --release -p oracle --bin ocli -- "(function() dofile(HARNESS_DIR..'/gen_data.lua'); return GEN() end)()" > data_gen.rs.new
 --   mv data_gen.rs.new src/data_gen.rs && cargo +nightly fmt
 
