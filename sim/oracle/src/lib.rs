@@ -18,17 +18,18 @@
 //! with `BALATRO_LUA51` (path to `lua51.dll`) and `BALATRO_SRC` (directory
 //! with the extracted game scripts).
 
+pub mod bell;
 pub mod canon;
 pub mod command;
 pub mod difftest;
 pub mod dumpcheck;
 pub mod fingerprint;
-#[cfg(windows)]
-mod lua;
-#[cfg(not(windows))]
-#[path = "lua_unavailable.rs"]
 mod lua;
 mod oracle;
 pub mod policy;
 
-pub use oracle::{Oracle, available, default_dll, default_src, dll_available, lua_path, lua_str};
+pub use lua::{LoadError, LuaError};
+pub use oracle::{
+	InitError, Oracle, ReplyError, available, default_dll, default_src, dll_available, lua_path,
+	lua_str,
+};

@@ -143,7 +143,7 @@ fn order_matters_in_play(jokers: &[Card]) -> bool {
 			Some(Edition::Foil | Edition::Negative) | None => {}
 		}
 		// The joker pass multiplies by any joker's grown x_mult.
-		if c.ab.x_mult > 1.0 && r.mult != Some((Pass::Main, Op::Mul)) {
+		if c.ability.x_mult > 1.0 && r.mult != Some((Pass::Main, Op::Mul)) {
 			main.count(Op::Mul);
 		}
 		if baseball && j.rarity() == Rarity::Uncommon {

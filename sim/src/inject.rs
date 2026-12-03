@@ -7,16 +7,18 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::actions::{Operands, ParseError};
-use crate::card::{Card, CardLike, Kind, Pricing};
+pub use crate::card::Consumable;
+use crate::card::{Card, CardLike, Kind};
 use crate::data::{
 	ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAROTS, ALL_VOUCHERS, Edition, Enhancement, Joker,
-	Planet, Rank, Seal, Spectral, Suit, Tarot, Voucher,
+	Rank, Seal, Suit, Voucher,
 };
 use crate::event::EditionTiming;
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, Game};
 use crate::pools::OwnedArea;
 use crate::shop::VoucherSource;
-use crate::{card, event, shop};
+use crate::{event, flow, shop};
 
 /// A scenario injection applied identically to both engines.
 ///
@@ -55,43 +57,23 @@ pub enum Inject {
 	Voucher(Voucher),
 }
 
-/// The card of an [`Inject::Consumable`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Consumable {
-	Tarot(Tarot),
-	Planet(Planet),
-	Spectral(Spectral),
-}
-
-impl Consumable {
-	/// The text code's set and card numbers.
-	fn code(self) -> (u8, u8) {
-		match self {
-			Consumable::Tarot(tarot) => (0, tarot as u8),
-			Consumable::Planet(planet) => (1, planet as u8),
-			Consumable::Spectral(spectral) => (2, spectral as u8),
-		}
-	}
-
-	/// The card a text code's set and card numbers name, if any.
-	fn from_code(set: u8, card: u8) -> Option<Consumable> {
-		let card = usize::from(card);
-		match set {
-			0 => ALL_TAROTS.get(card).copied().map(Consumable::Tarot),
-			1 => ALL_PLANETS.get(card).copied().map(Consumable::Planet),
-			2 => ALL_SPECTRALS.get(card).copied().map(Consumable::Spectral),
-			_ => None,
-		}
+/// The text code's set and card numbers of an [`Inject::Consumable`].
+fn consumable_code(card: Consumable) -> (u8, usize) {
+	match card {
+		Consumable::Tarot(tarot) => (0, tarot.index()),
+		Consumable::Planet(planet) => (1, planet.index()),
+		Consumable::Spectral(spectral) => (2, spectral.index()),
 	}
 }
 
-impl From<Consumable> for Kind {
-	fn from(card: Consumable) -> Kind {
-		match card {
-			Consumable::Tarot(tarot) => Kind::Tarot(tarot),
-			Consumable::Planet(planet) => Kind::Planet(planet),
-			Consumable::Spectral(spectral) => Kind::Spectral(spectral),
-		}
+/// The card a text code's set and card numbers name, if any.
+fn consumable_from_code(set: u8, card: u8) -> Option<Consumable> {
+	let card = usize::from(card);
+	match set {
+		0 => ALL_TAROTS.get(card).copied().map(Consumable::Tarot),
+		1 => ALL_PLANETS.get(card).copied().map(Consumable::Planet),
+		2 => ALL_SPECTRALS.get(card).copied().map(Consumable::Spectral),
+		_ => None,
 	}
 }
 
@@ -133,7 +115,7 @@ pub(crate) fn inject(g: &mut Game, i: Inject) {
 			edition,
 			seal,
 		} => {
-			let mut c = card::make_playing_card(
+			let mut c = flow::make_playing_card(
 				&mut g.areas,
 				g.run.hands_played,
 				g.shop.discount_percent,
@@ -172,9 +154,9 @@ pub(crate) fn inject(g: &mut Game, i: Inject) {
 /// An injected joker or consumable: made, materialized and added to the
 /// deck, with its edition, on its way into `area`.
 fn make_owned_card(g: &mut Game, kind: Kind, edition: Option<Edition>, area: OwnedArea) -> Card {
-	let mut c = card::make_card(g, kind);
+	let mut c = flow::make_card(g, kind);
 	g.events.materialize(1.0);
-	card::add_to_deck(g, &mut c);
+	flow::add_to_deck(g, &mut c);
 	give_edition(
 		&mut c,
 		edition,
@@ -194,7 +176,7 @@ fn give_edition(
 ) {
 	if edition.is_some() {
 		let pricing = Pricing::new(discount_percent, &areas.jokers);
-		card::set_edition(c, edition, Some(area), pricing, &mut areas.limits);
+		flow::set_edition(c, edition, Some(area), pricing, &mut areas.limits);
 	}
 }
 
@@ -209,13 +191,13 @@ impl fmt::Display for Inject {
 				write!(
 					f,
 					"inject_joker {} {} {}",
-					joker as u8,
+					joker.index(),
 					Edition::id(edition),
 					u8::from(eternal)
 				)
 			}
 			Inject::Consumable { card, edition } => {
-				let (set, index) = card.code();
+				let (set, index) = consumable_code(card);
 				write!(f, "inject_cons {set} {index} {}", Edition::id(edition))
 			}
 			Inject::Card {
@@ -228,15 +210,15 @@ impl fmt::Display for Inject {
 				write!(
 					f,
 					"inject_card {} {} {} {} {}",
-					suit as u8,
+					suit.index(),
 					rank.id(),
-					enhancement as u8,
+					enhancement.index(),
 					Edition::id(edition),
-					seal.map_or(0, |seal| seal as u8 + 1)
+					Seal::id(seal)
 				)
 			}
 			Inject::Dollars(amount) => write!(f, "inject_dollars {amount}"),
-			Inject::Voucher(voucher) => write!(f, "inject_voucher {}", voucher as u8),
+			Inject::Voucher(voucher) => write!(f, "inject_voucher {}", voucher.index()),
 		}
 	}
 }
@@ -266,7 +248,7 @@ impl FromStr for Inject {
 			}
 			"inject_cons" => {
 				let set = n.next()?;
-				let card = Consumable::from_code(set, n.next()?).ok_or_else(|| n.err())?;
+				let card = consumable_from_code(set, n.next()?).ok_or_else(|| n.err())?;
 				Inject::Consumable {
 					card,
 					edition: edition(&mut n)?,
@@ -277,10 +259,7 @@ impl FromStr for Inject {
 				let rank = Rank::from_id(n.next()?).ok_or_else(|| n.err())?;
 				let enhancement = pick(&Enhancement::ALL, n.next()?, &n)?;
 				let edition = edition(&mut n)?;
-				let seal = match n.next::<usize>()? {
-					0 => None,
-					index => Some(pick(&Seal::ALL, index - 1, &n)?),
-				};
+				let seal = Seal::from_id(n.next()?).ok_or_else(|| n.err())?;
 				Inject::Card {
 					suit,
 					rank,

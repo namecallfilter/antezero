@@ -30,7 +30,7 @@ fn main() -> ExitCode {
 				Ok(l) => match o.command(&l) {
 					Ok(s) => println!("{s}"),
 					Err(e) => {
-						println!("ERROR: {}", e.replace(['\r', '\n'], " | "));
+						println!("ERROR: {}", e.to_string().replace(['\r', '\n'], " | "));
 						failed = true;
 					}
 				},

@@ -19,7 +19,6 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 
-
 @dataclass
 class Config:
     # ---- run ---------------------------------------------------------------------------------------------------------
@@ -119,6 +118,13 @@ class Config:
     kl_ema: float = 0.1               # EMA weight of the measured KL
     gamma: float = 1.0                # discount
     gae_lambda: float = 0.95          # GAE lambda
+    # 0: a scalar value trained on half the squared error | > 1: an HL-Gauss categorical value head (Farebrother et
+    # al. 2024) of this many bins over [value_min, value_max], trained on cross-entropy with a Gaussian of 0.75 bin
+    # widths around the return (returns outside the range count as its ends). At the same vf_coef its value gradient
+    # is smaller than the squared error's: it was tested with vf_coef 1.0.
+    value_bins: int = 0
+    value_min: float = -2.0
+    value_max: float = 78.0
     clip: float = 0.2                 # PPO ratio clip
     epochs: int = 1                   # passes over each rollout
     minibatch_size: int = 4096        # rows per optimizer step
@@ -169,6 +175,12 @@ class Config:
             bad("challenge: only none (this sim plays no challenge runs)")
         if self.epochs < 1:
             bad("epochs: >= 1")
+        if self.value_bins == 1 or self.value_bins < 0:
+            bad("value_bins: 0 (scalar) or > 1")
+        if self.value_bins:
+            from .models.policy import value_grid   # (the value head's own bins; the import brings torch in)
+            if value_grid(self.value_min, self.value_max, self.value_bins) is None:
+                bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
         if self.eval_every < 0 or self.eval_games < 1:
             bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):

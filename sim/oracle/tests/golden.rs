@@ -27,18 +27,18 @@ const STEPS: usize = 300;
 
 fn play(n: u64) -> Vec<Fingerprint> {
 	let backs: Vec<Back> = Back::simulated().collect();
-	let back = backs[num::pick(n, backs.len())];
-	let stake = Stake::ALL[num::pick(n, Stake::ALL.len())];
+	let back = num::pick_of(&backs, n);
+	let stake = num::pick_of(&Stake::ALL, n);
 	let mut g = Game::new_run(&format!("GOLD{n:04}"), back, stake);
 	let mut policy = Policy::for_game(n, 0.1);
 	let mut out = vec![fingerprint(&mut g, "start")];
 	for _ in 0..STEPS {
-		let Some(command) = policy.next(&g) else {
+		let Some(command) = policy
+			.advance(&mut g)
+			.unwrap_or_else(|e| panic!("game {n}: {e}"))
+		else {
 			break;
 		};
-		command
-			.apply(&mut g)
-			.unwrap_or_else(|e| panic!("game {n}: {command:?} rejected: {e}"));
 		out.push(fingerprint(&mut g, &command.to_string()));
 	}
 	out

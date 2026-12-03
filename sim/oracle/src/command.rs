@@ -1,6 +1,7 @@
 //! The commands both engines run, as the simulator's codes and as the Lua
 //! the harness evaluates.
 
+use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
@@ -8,7 +9,7 @@ use sim::actions::{Action, ActionError};
 use sim::data::{Back, Edition};
 use sim::game::{Game, HandSort};
 use sim::inject::Inject;
-use sim::{CardMask, Kind, MAX_SEED_LEN, Stake};
+use sim::{CardMask, InvalidStake, Kind, MAX_SEED_LEN, ParseError, Stake};
 
 use crate::lua_str;
 
@@ -21,13 +22,46 @@ pub struct Start<'seed> {
 	pub stake: Stake,
 }
 
-impl<'seed> Start<'seed> {
+/// Why a start code is malformed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParseStartError {
+	/// Not `start <seed> <back> <stake>`.
+	Shape(String),
+	/// The seed is longer than [`MAX_SEED_LEN`] bytes.
+	SeedTooLong(String),
+	/// No back has this key.
+	UnknownBack(String),
+	/// The stake is not a number.
+	BadStake(String),
+	Stake(InvalidStake),
+}
+
+impl fmt::Display for ParseStartError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			ParseStartError::Shape(code) => {
+				write!(
+					f,
+					"bad start {code:?} (expected `start <seed> <back> <stake>`)"
+				)
+			}
+			ParseStartError::SeedTooLong(seed) => {
+				write!(f, "seed {seed:?} is longer than {MAX_SEED_LEN} bytes")
+			}
+			ParseStartError::UnknownBack(back) => write!(f, "unknown back {back:?}"),
+			ParseStartError::BadStake(stake) => write!(f, "bad stake {stake:?}"),
+			ParseStartError::Stake(e) => fmt::Display::fmt(e, f),
+		}
+	}
+}
+
+impl Error for ParseStartError {}
+
+impl<'seed> TryFrom<&'seed str> for Start<'seed> {
+	type Error = ParseStartError;
+
 	/// Parses a start code.
-	///
-	/// # Errors
-	///
-	/// Returns what is malformed.
-	pub fn parse(code: &'seed str) -> Result<Start<'seed>, String> {
+	fn try_from(code: &'seed str) -> Result<Start<'seed>, ParseStartError> {
 		let mut words = code.split_whitespace();
 		let (Some("start"), Some(seed), Some(back), Some(stake), None) = (
 			words.next(),
@@ -36,19 +70,22 @@ impl<'seed> Start<'seed> {
 			words.next(),
 			words.next(),
 		) else {
-			return Err(format!(
-				"bad start {code:?} (expected `start <seed> <back> <stake>`)"
-			));
+			return Err(ParseStartError::Shape(code.to_string()));
 		};
 		if seed.len() > MAX_SEED_LEN {
-			return Err(format!("seed {seed:?} is longer than {MAX_SEED_LEN} bytes"));
+			return Err(ParseStartError::SeedTooLong(seed.to_string()));
 		}
-		let back = Back::from_key(back).ok_or_else(|| format!("unknown back {back:?}"))?;
-		let stake: u8 = stake.parse().map_err(|_| format!("bad stake {stake:?}"))?;
-		let stake = Stake::try_from(stake).map_err(|e| e.to_string())?;
+		let back =
+			Back::from_key(back).ok_or_else(|| ParseStartError::UnknownBack(back.to_string()))?;
+		let stake: u8 = stake
+			.parse()
+			.map_err(|_| ParseStartError::BadStake(stake.to_string()))?;
+		let stake = Stake::try_from(stake).map_err(ParseStartError::Stake)?;
 		Ok(Start { seed, back, stake })
 	}
+}
 
+impl Start<'_> {
 	/// The run in the simulator.
 	///
 	/// # Panics
@@ -127,16 +164,43 @@ impl fmt::Display for Command {
 	}
 }
 
+/// A code that is neither an action nor an injection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseCommandError {
+	pub code: String,
+	/// Why it is not an action.
+	pub action: ParseError,
+	/// Why it is not an injection.
+	pub inject: ParseError,
+}
+
+impl fmt::Display for ParseCommandError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(
+			f,
+			"{:?} is neither an action ({}) nor an injection ({})",
+			self.code, self.action, self.inject
+		)
+	}
+}
+
+impl Error for ParseCommandError {}
+
 impl FromStr for Command {
-	type Err = String;
+	type Err = ParseCommandError;
 
 	/// Parses an action code or an injection code.
-	fn from_str(code: &str) -> Result<Command, String> {
+	fn from_str(code: &str) -> Result<Command, ParseCommandError> {
 		match code.parse::<Action>() {
 			Ok(a) => Ok(Command::Act(a)),
-			Err(action_error) => code.parse::<Inject>().map(Command::Inject).map_err(|e| {
-				format!("{code:?} is neither an action ({action_error}) nor an injection ({e})")
-			}),
+			Err(action) => code
+				.parse::<Inject>()
+				.map(Command::Inject)
+				.map_err(|inject| ParseCommandError {
+					code: code.to_string(),
+					action,
+					inject,
+				}),
 		}
 	}
 }

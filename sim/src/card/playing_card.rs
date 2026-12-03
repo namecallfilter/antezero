@@ -1,13 +1,31 @@
 //! Playing cards (`c_base` or an `m_*` enhancement on a front).
 
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
 use super::item::CardCore;
 use crate::data::{Center, Edition, Enhancement, Rank, Seal, Suit};
+use crate::num;
 
 /// How `G.hand` sorts (`G.hand.config.sort`: 'desc' by rank or 'suit desc').
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HandSort {
 	Rank,
 	Suit,
+}
+
+impl HandSort {
+	/// Both orders.
+	pub const ALL: [HandSort; 2] = [HandSort::Rank, HandSort::Suit];
+
+	/// The game's name for the order (`G.hand.config.sort`).
+	#[must_use]
+	pub fn name(self) -> &'static str {
+		match self {
+			HandSort::Rank => "desc",
+			HandSort::Suit => "suit desc",
+		}
+	}
 }
 
 /// Which of `Card:is_suit`'s rule sets applies.
@@ -58,7 +76,7 @@ impl Forced {
 }
 
 /// A playing card.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayingCard {
 	pub core: CardCore,
 	/// The base suit and rank (`card.base`).
@@ -274,36 +292,87 @@ impl PlayingCard {
 pub const UNIQUE_ID_SCALE: f64 = 50.0;
 
 /// What a player sees of a playing card's face (never its id).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// It compares, orders and hashes as its [`FaceCodes`]: the canonical pool
+/// order and the build previews' digests, which reach the observation, are
+/// pinned to them.
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct CardFace {
-	/// 0 for a Stone card, which shows no suit or rank.
+	/// `None` for a Stone card, which shows no suit or rank.
+	pub(crate) pips: Option<(Suit, Rank)>,
+	pub(crate) enhancement: Enhancement,
+	pub(crate) edition: Option<Edition>,
+	pub(crate) seal: Option<Seal>,
+	/// Hiker's bonus.
+	pub(crate) perma_bonus: f64,
+}
+
+/// A [`CardFace`] as numbers.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct FaceCodes {
+	/// [`Suit::index`], 0 (Spades' index) for no suit.
 	pub(crate) suit: u8,
-	/// The rank id (0 for a Stone card).
+	/// [`Rank::id`], 0 for no rank.
 	pub(crate) rank: u8,
+	/// [`Enhancement::index`].
 	pub(crate) enhancement: u8,
 	/// [`Edition::id`].
 	pub(crate) edition: u8,
-	/// 0 for none, else 1 + the seal.
+	/// [`Seal::id`].
 	pub(crate) seal: u8,
-	/// The bits of Hiker's bonus.
+	/// The bits of the bonus.
 	pub(crate) perma_bonus: u64,
 }
 
 impl CardFace {
 	pub(crate) fn of(c: &PlayingCard) -> CardFace {
-		let (suit, rank) = if c.is_stone() {
-			(0, 0)
-		} else {
-			(c.suit as u8, c.rank.id())
-		};
 		CardFace {
+			pips: (!c.is_stone()).then_some((c.suit, c.rank)),
+			enhancement: c.enhancement,
+			edition: c.core.edition,
+			seal: c.seal,
+			perma_bonus: c.perma_bonus,
+		}
+	}
+
+	pub(crate) fn to_codes(self) -> FaceCodes {
+		let (suit, rank) = self
+			.pips
+			.map_or((0, 0), |(suit, rank)| (num::byte(suit.index()), rank.id()));
+		FaceCodes {
 			suit,
 			rank,
-			enhancement: c.enhancement as u8,
-			edition: Edition::id(c.core.edition),
-			seal: c.seal.map_or(0, |s| s as u8 + 1),
-			perma_bonus: c.perma_bonus.to_bits(),
+			enhancement: num::byte(self.enhancement.index()),
+			edition: Edition::id(self.edition),
+			seal: Seal::id(self.seal),
+			perma_bonus: self.perma_bonus.to_bits(),
 		}
+	}
+}
+
+impl PartialEq for CardFace {
+	fn eq(&self, other: &Self) -> bool {
+		self.to_codes() == other.to_codes()
+	}
+}
+
+impl Eq for CardFace {}
+
+impl PartialOrd for CardFace {
+	fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+		Some(self.cmp(other))
+	}
+}
+
+impl Ord for CardFace {
+	fn cmp(&self, other: &Self) -> Ordering {
+		self.to_codes().cmp(&other.to_codes())
+	}
+}
+
+impl Hash for CardFace {
+	fn hash<H: Hasher>(&self, state: &mut H) {
+		self.to_codes().hash(state);
 	}
 }
 

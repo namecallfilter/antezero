@@ -2,9 +2,8 @@
 //! editions, deck membership (`add_to_deck` / `remove_from_deck` /
 //! `remove`), destruction and debuffs.
 
-use super::any::CardLike;
-use super::item::{Ability, Card, CardCore, Kind, Sticker, has_joker};
-use super::playing_card::PlayingCard;
+use super::cards::change_hand_size;
+use crate::card::{Ability, Card, CardCore, CardLike, Kind, PlayingCard, Sticker, has_joker};
 use crate::data::{
 	ALL_BOOSTERS, Center, CenterSet, Edition, Enhancement, Joker, PackKind, Rank, Suit,
 };
@@ -14,7 +13,7 @@ use crate::rng::{PseudoRandom, trace};
 use crate::round::{CardDebuff, Round};
 use crate::run::{History, Run};
 use crate::shop::Shop;
-use crate::{flow, round, shop};
+use crate::{round, shop};
 
 /// Starts destroying a playing card: `Card:shatter()` (which marks it
 /// shattered) for a Glass card, else `Card:start_dissolve()`.
@@ -55,10 +54,10 @@ impl Pricing {
 			if (matches!(card.kind, Kind::Planet(_)) || celestial) && self.astronomer {
 				fixed_cost = Some(0.0);
 			}
-			if card.ab.rental {
+			if card.ability.rental {
 				fixed_cost = Some(1.0);
 			}
-			extra_value = card.ab.extra_value;
+			extra_value = card.ability.extra_value;
 		}
 		let c = c.core_mut();
 		// `G.GAME.inflation` only grows in a challenge.
@@ -100,7 +99,7 @@ pub(crate) const YORICK_DISCARDS: f64 = 23.0;
 /// `Card:set_ability(center)`'s fresh ability table for a card that is not
 /// a playing card.
 fn reset_ability(c: &mut Card, hands_played: f64) {
-	c.ab = Ability::default();
+	c.ability = Ability::default();
 	let base_cost = match c.kind {
 		Kind::Joker(j) => j.def().cost,
 		Kind::Tarot(t) => t.def().cost,
@@ -129,7 +128,7 @@ fn init_ability(
 	reset_ability(c, hands_played);
 	if let Kind::Joker(j) = c.kind {
 		use Joker as J;
-		let ab = &mut c.ab;
+		let ab = &mut c.ability;
 		match j {
 			J::Joker => ab.mult = 4.0,
 			J::Popcorn => ab.mult = 20.0,
@@ -157,18 +156,23 @@ fn init_ability(
 	mark_used(&mut history.used_jokers, c);
 }
 
-pub(crate) fn mark_used(used: &mut CenterSet, c: &Card) {
+pub(super) fn mark_used(used: &mut CenterSet, c: &Card) {
+	for_each_named_center(c, |center| used.insert(center));
+}
+
+/// Calls `f` with every center `used_jokers` tracks for `c`: its own, or for a
+/// booster each numbered variant of the pack (they share the name).
+fn for_each_named_center(c: &Card, mut f: impl FnMut(Center)) {
 	match c.kind {
 		Kind::Booster(b) => {
-			// Names are shared between the numbered variants of a pack.
 			let name = b.name();
 			for o in ALL_BOOSTERS {
 				if o.name() == name {
-					used.insert(Center::Booster(o));
+					f(Center::Booster(o));
 				}
 			}
 		}
-		_ => used.insert(c.center()),
+		_ => f(c.center()),
 	}
 }
 
@@ -187,16 +191,7 @@ pub(crate) fn unmark_used(areas: &Areas, history: &mut History, c: &impl CardLik
 	if held {
 		return;
 	}
-	match c.kind {
-		Kind::Booster(b) => {
-			for o in ALL_BOOSTERS {
-				if o.name() == b.name() {
-					history.used_jokers.remove(Center::Booster(o));
-				}
-			}
-		}
-		_ => history.used_jokers.remove(c.center()),
-	}
+	for_each_named_center(c, |center| history.used_jokers.remove(center));
 }
 
 /// A brand new non-playing card of the given kind (Card:init).
@@ -321,7 +316,7 @@ fn mark_added(c: &mut (impl CardLike + ?Sized), cause: Cause) -> Option<DeckChan
 	Some(DeckChange {
 		direction: Direction::Added,
 		joker: c.joker(),
-		hand_size: c.ab.extra,
+		hand_size: c.ability.extra,
 		negative_slot: negative && cause == Cause::Moved,
 		consumable: c.kind.is_consumable(),
 	})
@@ -367,7 +362,7 @@ fn mark_removed(c: &mut (impl CardLike + ?Sized), cause: Cause) -> Option<DeckCh
 			c.queue_negative_removal = true;
 		}
 		change.joker = c.joker();
-		change.hand_size = c.ab.extra;
+		change.hand_size = c.ability.extra;
 		change.consumable = c.kind.is_consumable();
 	}
 	Some(change)
@@ -394,7 +389,7 @@ fn joker_effects(
 	let sign = change.direction.sign();
 	let h_size = joker_hand_size(j);
 	if h_size != 0.0 {
-		flow::change_hand_size(events, sign * h_size);
+		change_hand_size(events, sign * h_size);
 	}
 	let d_size = joker_discards(j);
 	if d_size > 0.0 {
@@ -407,7 +402,7 @@ fn joker_effects(
 			shop.free_rerolls += sign;
 			shop::calculate_reroll_cost(shop);
 		}
-		J::TurtleBean => flow::change_hand_size(events, sign * change.hand_size),
+		J::TurtleBean => change_hand_size(events, sign * change.hand_size),
 		J::Oops => match change.direction {
 			Direction::Added => run.probabilities *= 2.0,
 			Direction::Removed => run.probabilities /= 2.0,
@@ -415,10 +410,10 @@ fn joker_effects(
 		J::ToTheMoon => run.interest_amount += sign,
 		J::Astronomer => events.push(Event::SetCostAll),
 		J::Troubadour => {
-			flow::change_hand_size(events, sign * 2.0);
+			change_hand_size(events, sign * 2.0);
 			round.base_hands -= sign;
 		}
-		J::Stuntman => flow::change_hand_size(events, sign * -2.0),
+		J::Stuntman => change_hand_size(events, sign * -2.0),
 		_ => {}
 	}
 }
@@ -432,7 +427,7 @@ fn slot_effects(limits: &mut Limits, events: &mut EventQueue, change: DeckChange
 }
 
 /// `Card:remove()` for a card already taken out of its area.
-pub(crate) fn destroy_card(g: &mut Game, mut c: impl CardLike) {
+pub(super) fn destroy_card(g: &mut Game, mut c: impl CardLike) {
 	remove_from_deck(
 		&mut g.areas.limits,
 		&mut g.run,
@@ -460,7 +455,7 @@ pub(crate) fn remove_owned(g: &mut Game, c: impl CardLike) {
 /// `Card:set_debuff(should_debuff)` for a joker in the joker area.
 pub(crate) fn set_debuff_joker(g: &mut Game, i: usize, should: bool) {
 	let c = &mut g.areas.jokers[i];
-	let perished = matches!(c.ab.sticker, Some(Sticker::Perishable { tally }) if tally <= 0.0);
+	let perished = matches!(c.ability.sticker, Some(Sticker::Perishable { tally }) if tally <= 0.0);
 	let should = should || perished;
 	if should == c.core.debuff {
 		return;

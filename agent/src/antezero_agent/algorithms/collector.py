@@ -92,7 +92,7 @@ class Collector:
             tr.before_step(o, a_np, fresh)
             o, r, term, trunc, info = env.step(a_np, pk_np)
             done = term | trunc
-            ok = ~info["illegal"].astype(bool)
+            ok = ~info["illegal"]
             tr.after_step(r, info, ok, fresh)
             roll["illegal"] += int((~ok).sum())
             roll["post_win"] += int((self.prev_ante > 8).sum())

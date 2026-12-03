@@ -17,7 +17,12 @@ const BELL: usize = 2;
 /// A round in which the Bell holds the hand card [`BELL`], with
 /// `consumables` in this order.
 fn bell_round(consumables: &[Consumable]) -> Game {
-	let mut g = Game::new_run("BELLCOPY", Back::Red, Stake::White);
+	bell_round_seeded("BELLCOPY", consumables)
+}
+
+/// [`bell_round`] of the run with the given seed.
+fn bell_round_seeded(seed: &str, consumables: &[Consumable]) -> Game {
+	let mut g = Game::new_run(seed, Back::Red, Stake::White);
 	for &card in consumables {
 		g.inject(Inject::Consumable {
 			card,
@@ -299,20 +304,11 @@ fn a_held_card_moves_up_when_the_one_before_it_is_destroyed() {
 	// A run in which Familiar destroys the first of the two held cards.
 	let (g, copy) = (0..200)
 		.find_map(|n| {
-			let mut g = Game::new_run(&format!("BELLGAP{n}"), Back::Red, Stake::White);
-			for card in [
+			let mut g = bell_round_seeded(&format!("BELLGAP{n}"), &[
 				CRYPTID,
 				Consumable::Tarot(Tarot::Magician),
 				Consumable::Spectral(Spectral::Familiar),
-			] {
-				g.inject(Inject::Consumable {
-					card,
-					edition: Some(Edition::Negative),
-				});
-			}
-			g.step(Action::SelectBlind)
-				.expect("the first blind can be played");
-			g.areas.hand.cards[BELL].forced = Forced::Locked { place: 0 };
+			]);
 			use_on(&mut g, &[BELL]);
 			let copy = held(&g, |f| f == Forced::Flagged)[0];
 			use_on(&mut g, &[BELL, copy]);

@@ -18,14 +18,14 @@ pub(crate) fn resample(
 	rng.reseed(seed);
 	let order = |c: &PlayingCard| (canon_key(c), c.core.id);
 	redeal_unseen(areas, order, |pool| {
-		shuffle(pool, rng.seed_for(&Key::from("resample_hand")));
+		shuffle(pool, rng.seed_for(&Key::new_with("resample_hand")));
 	});
 	areas.deck.sort_by_key(order);
-	let s = rng.seed_for(&Key::from("resample"));
+	let s = rng.seed_for(&Key::new_with("resample"));
 	shuffle(&mut areas.deck, s);
 	permute_face_down_jokers(&mut areas.jokers, rng);
 	if !shop.voucher_seen && shop.voucher.is_some() && !shop.open {
-		shop.voucher = Some(pools::get_next_voucher(
+		shop.voucher = Some(pools::roll_voucher(
 			areas,
 			run,
 			history,
@@ -44,10 +44,10 @@ fn permute_face_down_jokers(jokers: &mut [Card], rng: &mut PseudoRandom) {
 	let mut down: Vec<Card> = jokers
 		.iter()
 		.filter(|c| c.core.face_down)
-		.cloned()
+		.copied()
 		.collect();
 	down.sort_by_key(|c| c.core.id);
-	shuffle(&mut down, rng.seed_for(&Key::from("resample_jokers")));
+	shuffle(&mut down, rng.seed_for(&Key::new_with("resample_jokers")));
 	let slots = jokers.iter_mut().filter(|c| c.core.face_down);
 	for (slot, c) in slots.zip(down) {
 		*slot = c;

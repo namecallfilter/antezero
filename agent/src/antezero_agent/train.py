@@ -41,6 +41,7 @@ def main(argv=None):
     state, saved = run.resume(net, algo, env, dev)
     if saved is None and cfg.init_from:
         net.init_from(run.init_source(), env.groups, dev)
+    run.save_config()
     params = sum(p.numel() for p in net.model.parameters())
     print(f"{cfg.name}: {params / 1e6:.2f}M params on {dev}, {cfg.num_envs} envs x {cfg.num_steps} steps, reward "
           f"{cfg.reward_mode}, algo {cfg.algo}", flush=True)

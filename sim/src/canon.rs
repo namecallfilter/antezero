@@ -9,9 +9,7 @@ use crate::card::{AnyCard, Card, CardCore, Forced, Kind, PlayingCard, Sticker};
 use crate::data::{
 	ALL_VOUCHERS, BlindKind, Center, Edition, HandType, Joker, Seal, TagKind, Voucher,
 };
-use crate::game::{
-	Area, Areas, Blind, BlindSelect, BlindSlot, Game, Hand, HandLevels, HandSort, Tag,
-};
+use crate::game::{Area, Areas, Blind, BlindSelect, BlindSlot, Game, HandLevels, HandSort, Tag};
 use crate::round::Round;
 use crate::run::{History, Run};
 use crate::shop::{PackState, Shop};
@@ -148,6 +146,13 @@ impl JokerField {
 		JokerField::Couponed,
 	];
 
+	/// The common fields, then `j`'s own.
+	pub fn all_of(j: Joker) -> impl Iterator<Item = JokerField> {
+		JokerField::COMMON
+			.into_iter()
+			.chain(JokerField::of(j).iter().copied())
+	}
+
 	/// The fields compared for `j` beyond the common ones.
 	#[must_use]
 	pub fn of(j: Joker) -> &'static [JokerField] {
@@ -207,31 +212,46 @@ impl JokerField {
 	}
 
 	/// The simulator's value of the field for the joker `c`.
-	fn value(self, c: &Card) -> String {
-		let a = &c.ab;
+	pub(crate) fn get(self, c: &Card) -> JokerValue {
+		let a = &c.ability;
 		match self {
-			JokerField::Mult => canon_number(a.mult),
-			JokerField::XMult => canon_number(a.x_mult),
-			JokerField::ExtraValue => canon_number(a.extra_value),
-			JokerField::Eternal => a.eternal().to_string(),
-			JokerField::Rental => a.rental.to_string(),
-			JokerField::Couponed => c.core.couponed.to_string(),
-			JokerField::ExtraChips => canon_number(a.chips),
-			JokerField::ExtraDollars => canon_number(a.dollars),
-			JokerField::Extra | JokerField::ExtraHandSize => canon_number(a.extra),
-			JokerField::InvisRounds => canon_number(a.invis_rounds),
-			JokerField::YorickDiscards => canon_number(a.yorick_discards),
-			JokerField::CainoXmult => canon_number(a.caino_xmult),
-			JokerField::LoyaltyRemaining => canon_number(a.loyalty_remaining),
-			JokerField::ToDoPokerHand => a
-				.to_do
-				.map_or_else(|| "nil".into(), |h| h.name().to_string()),
-			JokerField::SteelTally => canon_number(a.steel_tally),
-			JokerField::StoneTally => canon_number(a.stone_tally),
-			JokerField::DriverTally => canon_number(a.driver_tally),
-			JokerField::NineTally => canon_number(a.nine_tally),
+			JokerField::Mult => JokerValue::Number(a.mult),
+			JokerField::XMult => JokerValue::Number(a.x_mult),
+			JokerField::ExtraValue => JokerValue::Number(a.extra_value),
+			JokerField::Eternal => JokerValue::Flag(a.eternal()),
+			JokerField::Rental => JokerValue::Flag(a.rental),
+			JokerField::Couponed => JokerValue::Flag(c.core.couponed),
+			JokerField::ExtraChips => JokerValue::Number(a.chips),
+			JokerField::ExtraDollars => JokerValue::Number(a.dollars),
+			JokerField::Extra | JokerField::ExtraHandSize => JokerValue::Number(a.extra),
+			JokerField::InvisRounds => JokerValue::Number(a.invis_rounds),
+			JokerField::YorickDiscards => JokerValue::Number(a.yorick_discards),
+			JokerField::CainoXmult => JokerValue::Number(a.caino_xmult),
+			JokerField::LoyaltyRemaining => JokerValue::Number(a.loyalty_remaining),
+			JokerField::ToDoPokerHand => JokerValue::Hand(a.to_do),
+			JokerField::SteelTally => JokerValue::Number(a.steel_tally),
+			JokerField::StoneTally => JokerValue::Number(a.stone_tally),
+			JokerField::DriverTally => JokerValue::Number(a.driver_tally),
+			JokerField::NineTally => JokerValue::Number(a.nine_tally),
 		}
 	}
+
+	/// The field's value for the joker `c` as the canonical state writes it.
+	fn value(self, c: &Card) -> String {
+		match self.get(c) {
+			JokerValue::Number(x) => canon_number(x),
+			JokerValue::Flag(b) => b.to_string(),
+			JokerValue::Hand(h) => h.map_or("nil", HandType::name).into(),
+		}
+	}
+}
+
+/// The value of a [`JokerField`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum JokerValue {
+	Number(f64),
+	Flag(bool),
+	Hand(Option<HandType>),
 }
 
 /// Whether `k` is one of the game's placeholder centers, the faces it shows
@@ -256,9 +276,9 @@ pub fn normalize_key(k: &str) -> &str {
 	}
 }
 
-/// The canonical `facing` of a card.
-fn facing(face_down: bool) -> String {
-	(if face_down { "back" } else { "front" }).into()
+/// A card's `facing`, as the game spells it.
+pub(crate) fn facing(face_down: bool) -> &'static str {
+	if face_down { "back" } else { "front" }
 }
 
 /// What every card shows, `key` being its center's.
@@ -287,7 +307,7 @@ fn sim_playing_card(out: &mut Canon, p: &str, c: &PlayingCard, area: CanonArea) 
 		out.insert(format!("{p}.debuff"), c.core.debuff.to_string());
 	}
 	if area.shows_facing() {
-		out.insert(format!("{p}.facing"), facing(c.core.face_down));
+		out.insert(format!("{p}.facing"), facing(c.core.face_down).into());
 		let forced = match c.forced {
 			Forced::No => "false",
 			Forced::Flagged => "flagged",
@@ -306,19 +326,19 @@ fn sim_card(out: &mut Canon, p: &str, c: &Card, area: CanonArea) {
 	if let Kind::Joker(j) = c.kind {
 		out.insert(format!("{p}.debuff"), c.core.debuff.to_string());
 		if area.shows_facing() {
-			out.insert(format!("{p}.facing"), facing(c.core.face_down));
+			out.insert(format!("{p}.facing"), facing(c.core.face_down).into());
 		}
-		for field in JokerField::COMMON.iter().chain(JokerField::of(j)) {
+		for field in JokerField::all_of(j) {
 			out.insert(format!("{p}.ab.{}", field.path()), field.value(c));
 		}
-		if let Some(Sticker::Perishable { tally }) = c.ab.sticker {
+		if let Some(Sticker::Perishable { tally }) = c.ability.sticker {
 			out.insert(format!("{p}.ab.perish_tally"), canon_number(tally));
 		}
 	}
 	if c.kind.is_consumable() {
 		out.insert(
 			format!("{p}.ab.extra_value"),
-			canon_number(c.ab.extra_value),
+			canon_number(c.ability.extra_value),
 		);
 	}
 }
@@ -341,16 +361,16 @@ fn sim_area<C>(
 	}
 }
 
-/// Canonical view of the simulator's state (refreshes the per-frame derived
-/// joker values first, like the game does every frame).
+/// Canonical view of the simulator's state, with the per-frame derived
+/// joker values refreshed, as the game refreshes them every frame.
 #[must_use]
-pub fn from_sim(g: &mut Game) -> Canon {
-	g.update_derived();
+pub fn from_sim(g: &Game) -> Canon {
+	let areas = g.derived_areas();
 	let mut o = Canon::new();
 	o.insert("state".into(), g.flow.state.name().into());
-	game_numbers(&g.areas, &g.run, &g.round, &g.shop, g.pack, &mut o);
+	game_numbers(&areas, &g.run, &g.round, &g.shop, g.pack, &mut o);
 	run_flags(
-		&g.areas.hand,
+		areas.hand.order,
 		g.run.won,
 		&g.history,
 		g.round.most_played_hand,
@@ -364,7 +384,7 @@ pub fn from_sim(g: &mut Game) -> Canon {
 	tags(&g.tags.held, &mut o);
 	used_keys(&g.history, &mut o);
 	for area in CanonArea::ALL {
-		match g.areas.cards(area.area()) {
+		match areas.cards(area.area()) {
 			Cards::Playing(cards) => sim_area(&mut o, area, cards, sim_playing_card),
 			Cards::Other(cards) => sim_area(&mut o, area, cards, sim_card),
 			Cards::Any(cards) => sim_area(&mut o, area, cards, sim_any_card),
@@ -428,7 +448,7 @@ fn game_numbers(
 
 /// Flags and last-used facts of the run, and the hand's sort mode.
 fn run_flags(
-	hand: &Hand, run_won: bool, history: &History, most_played_hand: HandType,
+	order: HandSort, run_won: bool, history: &History, most_played_hand: HandType,
 	blind_select: &BlindSelect, o: &mut Canon,
 ) {
 	o.insert("won".into(), run_won.to_string());
@@ -452,15 +472,7 @@ fn run_flags(
 		history.last_tarot_planet.map_or("nil", Kind::key).into(),
 	);
 	o.insert("most_played".into(), most_played_hand.name().into());
-	o.insert(
-		"sort_mode".into(),
-		(if hand.order == HandSort::Suit {
-			"suit desc"
-		} else {
-			"desc"
-		})
-		.into(),
-	);
+	o.insert("sort_mode".into(), order.name().into());
 }
 
 /// `G.GAME.blind`.
@@ -561,17 +573,27 @@ fn tags(tags: &[Tag], o: &mut Canon) {
 
 /// `used_vouchers` and `used_jokers` as sorted key lists.
 fn used_keys(history: &History, o: &mut Canon) {
-	let mut uv: Vec<&str> = ALL_VOUCHERS
+	let used_vouchers = ALL_VOUCHERS
 		.iter()
-		.filter(|v| history.used_vouchers.contains(**v))
-		.map(|v| v.key())
-		.collect();
-	uv.sort_unstable();
-	o.insert("used_vouchers".into(), uv.join(","));
-	let mut uj: Vec<&str> = Center::all_cards()
-		.filter(|&c| history.used_jokers.contains(c))
-		.map(Center::key)
-		.collect();
-	uj.sort_unstable();
-	o.insert("used_jokers".into(), uj.join(","));
+		.copied()
+		.filter(|&v| history.used_vouchers.contains(v));
+	o.insert(
+		"used_vouchers".into(),
+		sorted_keys(used_vouchers, Voucher::key).join(","),
+	);
+	let used_jokers = Center::all_cards().filter(|&c| history.used_jokers.contains(c));
+	o.insert(
+		"used_jokers".into(),
+		sorted_keys(used_jokers, Center::key).join(","),
+	);
+}
+
+/// The keys of `items` in the order the game's dump and the canonical state
+/// list them.
+pub(crate) fn sorted_keys<T>(
+	items: impl Iterator<Item = T>, key: fn(T) -> &'static str,
+) -> Vec<&'static str> {
+	let mut keys: Vec<&'static str> = items.map(key).collect();
+	keys.sort_unstable();
+	keys
 }

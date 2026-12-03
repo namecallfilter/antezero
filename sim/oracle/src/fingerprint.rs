@@ -56,7 +56,9 @@ pub fn fingerprint(g: &mut Game, action: &str) -> Fingerprint {
 }
 
 /// The fingerprint of the observation of `g` (with the deck's tokens) and
-/// of its ops (with four play candidates and the joker-order gains).
+/// of its ops (with four play candidates and the joker-order gains), after
+/// refreshing the joker values the game recomputes every frame, as the env
+/// does.
 ///
 /// # Panics
 ///
@@ -74,6 +76,7 @@ pub fn obs_fingerprint(g: &mut Game) -> u64 {
 ///
 /// If `obs::Layout::of` disagrees with the layout the encoder produced.
 pub fn obs_fingerprint_with(g: &mut Game, deck_tokens: bool, options: obs::OpOptions) -> u64 {
+	g.update_derived();
 	let mut h = Fnv::new();
 	let mut buf = ObsBuf::new();
 	let lay = obs::encode_opts(g, &mut buf.as_mut(), deck_tokens);

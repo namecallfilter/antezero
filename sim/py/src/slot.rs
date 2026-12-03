@@ -1,5 +1,5 @@
-//! Per-env episode stepping, reward shaping, seeding, and ante-start snapshot
-//! reservoirs used by `VecEnv`.
+//! Per-env episode stepping, seeding, and ante-start snapshot reservoirs
+//! used by `VecEnv`.
 
 use std::ops::RangeInclusive;
 
@@ -11,7 +11,8 @@ use sim::obs::{self, BuildPreview, Op};
 use sim::rng::splitmix64;
 use sim::{Action, CardMask, SEED_CHARS, Stake, num};
 
-use crate::interval::{ConsEvent, EpisodeStatsOut, HandCounts, JokerSet, consumable_event};
+use crate::interval::{ConsumableUse, Episode, HandCounts, JokerSet, consumable_event};
+use crate::reward::{Before, Reward};
 use crate::rows::{ObsOptions, Rows};
 
 /// Seed string `n` in the game's seed alphabet (8 characters).
@@ -34,125 +35,6 @@ fn seed_string(n: u64) -> String {
 )]
 fn unit(n: u64) -> f32 {
 	(splitmix64(n) >> 40) as f32 / 16_777_216.0
-}
-
-/// The shaping potential `w_blind * progress + w_score * fraction of the
-/// current blind's chips scored`, with progress = the run position in blinds
-/// (the blinds of every finished ante plus this ante's defeated ones). The
-/// lost blind's fraction is kept at game over: if losing dropped it,
-/// delaying a loss would pay (stalling).
-// Counting blinds cleared instead would pay for skipping blinds and for
-// Hieroglyph/Petroglyph (which add an ante of blinds to beat), and policies
-// exploit both.
-pub(crate) fn potential(g: &SimGame, w_blind: f32, w_score: f32) -> f32 {
-	let in_round = matches!(g.flow.phase, Phase::Round | Phase::GameOver);
-	let round = if in_round && g.blind.chips > 0.0 {
-		num::feat((g.round.chips / g.blind.chips).min(1.0))
-	} else {
-		0.0
-	};
-	let defeated = num::id(
-		g.blind_select
-			.states
-			.iter()
-			.filter(|&&s| s == BlindStatus::Defeated)
-			.count(),
-	);
-	let progress = num::id(BlindSlot::ALL.len()) * (g.run.ante - 1).max(0) + defeated;
-	w_blind * num::feat(f64::from(progress)) + w_score * round
-}
-
-/// The reward. The true objective is `r_win` for winning the run (plus
-/// `r_endless` per blind cleared after the win, for endless training, and
-/// `-r_loss` for losing). Progress is rewarded through the shaping
-/// `F = gamma * Phi(s') - Phi(s)` ([`potential`]). `Phi` is *not* zeroed at
-/// terminal states: with `Phi(terminal) = 0` a lost game would hand back all
-/// its progress, every loss would return the same, and a policy that never
-/// wins would get no learning signal. So the episode return is the true
-/// return plus `gamma^T * Phi(s_T)`, the discounted shaping potential of the
-/// final state. With `terminal_phi = false` Phi *is* zeroed there (classic
-/// shaping: exactly P(win)).
-///
-/// With [`RewardMode::Blinds`], there is no shaping potential: each blind
-/// beaten pays 1 (skipped blinds are paid with the next beaten one), a win
-/// pays `log10` of the final round's chips, and a loss pays the fraction of
-/// the lost blind's chips scored.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Reward {
-	pub(crate) mode: RewardMode,
-	pub(crate) gamma: f32,
-	pub(crate) r_win: f32,
-	pub(crate) r_endless: f32,
-	pub(crate) r_loss: f32,
-	pub(crate) w_blind: f32,
-	pub(crate) w_score: f32,
-	pub(crate) terminal_phi: bool,
-}
-
-/// Which reward [`Reward`] pays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RewardMode {
-	/// The true objective plus potential shaping.
-	Shaping,
-	/// Blinds beaten, with no shaping.
-	Blinds,
-}
-
-impl Reward {
-	fn potential(&self, g: &SimGame) -> f32 {
-		match self.mode {
-			RewardMode::Shaping => potential(g, self.w_blind, self.w_score),
-			RewardMode::Blinds => 0.0,
-		}
-	}
-
-	fn true_reward(&self, blinds_before: u32, won_before: bool, g: &SimGame) -> f32 {
-		let mut r = 0.0;
-		if g.run_won() && !won_before {
-			r += self.r_win;
-		} else if won_before {
-			r += self.r_endless
-				* num::feat(f64::from(
-					g.run.blinds_cleared.saturating_sub(blinds_before),
-				));
-		}
-		if g.flow.phase == Phase::GameOver || g.is_stuck() {
-			r -= self.r_loss;
-		}
-		r
-	}
-
-	fn blinds_reward(
-		blinds_before: u32, skips_before: f64, won_before: bool, deferred_skips: &mut u32,
-		g: &SimGame,
-	) -> f32 {
-		let delta_cleared = g
-			.run
-			.blinds_cleared
-			.checked_sub(blinds_before)
-			.expect("the count of cleared blinds only grows");
-		let delta_skips = num::whole(g.run.skips - skips_before)
-			.and_then(|skips| u32::try_from(skips).ok())
-			.expect("the count of skipped blinds is whole and only grows");
-		let delta_beaten = delta_cleared
-			.checked_sub(delta_skips)
-			.expect("a skipped blind counts as cleared");
-		let mut r = 0.0f32;
-		if delta_skips > 0 {
-			*deferred_skips += delta_skips;
-		}
-		if delta_beaten > 0 {
-			r += num::feat(f64::from(delta_beaten + *deferred_skips));
-			*deferred_skips = 0;
-		}
-		if g.run_won() && !won_before {
-			r += num::feat(g.round.chips.max(1.0).log10());
-		}
-		if (g.flow.phase == Phase::GameOver || g.is_stuck()) && g.blind.chips > 0.0 {
-			r += num::feat((g.round.chips / g.blind.chips).clamp(0.0, 1.0));
-		}
-		r
-	}
 }
 
 #[derive(Clone, Copy)]
@@ -262,18 +144,41 @@ pub(crate) struct Slot {
 	g: SimGame,
 	/// The ops of the current observation (to decode the next choice).
 	ops: Vec<Op>,
+	resets: u64,
+	/// Recent build previews (reused while the build is unchanged).
+	previews: Vec<BuildPreview>,
+	ep: EpisodeState,
+}
+
+/// What a slot keeps of its current episode; each episode starts it anew.
+struct EpisodeState {
+	origin: Origin,
 	steps: u32,
+	/// The true (unshaped) return so far.
 	ret: f32,
 	phi: f32,
 	/// Skipped blinds not yet paid (`RewardMode::Blinds`).
 	deferred_skips: u32,
-	resets: u64,
-	origin: Origin,
-	/// Recent build previews (reused while the build is unchanged).
-	previews: Vec<BuildPreview>,
 	jokers_seen: JokerSet,
 	hand_plays: HandCounts<u32>,
 	best_hand_score: f64,
+}
+
+impl EpisodeState {
+	fn new(g: &SimGame, origin: Origin, reward: &Reward) -> EpisodeState {
+		let mut jokers_seen = JokerSet::default();
+		jokers_seen.mark(&g.areas.jokers);
+		EpisodeState {
+			origin,
+			steps: 0,
+			ret: 0.0,
+			phi: reward.potential(g),
+			deferred_skips: 0,
+			jokers_seen,
+			hand_plays: HandCounts::default(),
+			best_hand_score: 0.0,
+		}
+	}
 }
 
 pub(crate) struct StepCtx<'a> {
@@ -316,36 +221,19 @@ impl Choices<'_> {
 
 impl Slot {
 	fn new(g: SimGame, origin: Origin, reward: &Reward) -> Slot {
-		let mut jokers_seen = JokerSet::default();
-		jokers_seen.mark(&g);
 		Slot {
-			phi: reward.potential(&g),
+			ep: EpisodeState::new(&g, origin, reward),
 			g,
 			ops: Vec::with_capacity(obs::MAX_OPS),
-			steps: 0,
-			ret: 0.0,
-			deferred_skips: 0,
 			resets: 0,
-			origin,
 			previews: Vec::new(),
-			jokers_seen,
-			hand_plays: HandCounts::default(),
-			best_hand_score: 0.0,
 		}
 	}
 
 	/// Starts the slot's next episode on `g`.
 	fn install(&mut self, g: SimGame, origin: Origin, reward: &Reward) {
+		self.ep = EpisodeState::new(&g, origin, reward);
 		self.g = g;
-		self.origin = origin;
-		self.steps = 0;
-		self.ret = 0.0;
-		self.phi = reward.potential(&self.g);
-		self.deferred_skips = 0;
-		self.jokers_seen = JokerSet::default();
-		self.jokers_seen.mark(&self.g);
-		self.hand_plays = HandCounts::default();
-		self.best_hand_score = 0.0;
 	}
 
 	/// Starts the slot's next episode on `g`, a game handed in from outside,
@@ -375,7 +263,7 @@ impl Slot {
 	/// and its step count: no RNG is consumed.
 	fn roll(&self, seed: u64, i: usize) -> f32 {
 		let n = splitmix64(seed ^ num::index64(i));
-		unit(n ^ (self.resets << 20) ^ u64::from(self.steps))
+		unit(n ^ (self.resets << 20) ^ u64::from(self.ep.steps))
 	}
 
 	/// Applies the choice of env `i`. If the episode ended, the env is reset;
@@ -386,9 +274,7 @@ impl Slot {
 	) -> StepOut {
 		let (cfg, rw) = (ctx.cfg, ctx.cfg.reward);
 		let mut res = StepOut::default();
-		let blinds_before = self.g.run.blinds_cleared;
-		let skips_before = self.g.run.skips;
-		let won_before = self.g.run_won();
+		let before = Before::of(&self.g);
 		let was_ante_start = ante_start(&self.g, cfg.endless);
 		let a = usize::try_from(choice.op)
 			.ok()
@@ -409,7 +295,7 @@ impl Slot {
 			res.invalid = true;
 			obs::fallback(&self.g, &self.ops)
 		};
-		let pending_cons = a.and_then(|act| consumable_event(&self.g, act));
+		let pending_cons = a.and_then(|act| consumable_event(&self.g.areas, act));
 		// The known state without a legal action (the game's own pack softlock) is
 		// terminal via `is_stuck`. Any other one is a simulator bug, as is an
 		// offered action the game then rejects: dump the state and truncate the
@@ -417,7 +303,7 @@ impl Slot {
 		let dead_end = if let Some(act) = a {
 			match self.g.step(act) {
 				Ok(()) => {
-					self.steps += 1;
+					self.ep.steps += 1;
 					res.cons_event = pending_cons;
 					self.record_action(act);
 					false
@@ -438,21 +324,12 @@ impl Slot {
 			true
 		};
 		let g = &self.g;
-		let r_true = match rw.mode {
-			RewardMode::Shaping => rw.true_reward(blinds_before, won_before, g),
-			RewardMode::Blinds => Reward::blinds_reward(
-				blinds_before,
-				skips_before,
-				won_before,
-				&mut self.deferred_skips,
-				g,
-			),
-		};
+		let r_true = rw.step_reward(before, &mut self.ep.deferred_skips, g);
 		let terminal = g.is_terminal();
 		let end = if terminal {
 			Some(End::Terminal)
 		} else if dead_end
-			|| self.steps >= cfg.step_limit
+			|| self.ep.steps >= cfg.step_limit
 			|| (cfg.endless && g.run.ante > cfg.max_ante)
 		{
 			Some(End::Truncated)
@@ -464,13 +341,14 @@ impl Slot {
 		} else {
 			rw.potential(g)
 		};
-		res.reward = r_true + rw.gamma * phi - self.phi;
-		self.phi = phi;
-		self.ret += r_true;
+		res.reward = r_true + rw.gamma * phi - self.ep.phi;
+		self.ep.phi = phi;
+		self.ep.ret += r_true;
 		res.end = end;
 		if end.is_none()
 			&& ctx.p_offer > 0.0
-			&& let Some(pool) = snapshot_pool(g, &cfg, self.origin, !was_ante_start)
+			&& let Some(pool) =
+				snapshot_pool(g, &cfg, self.ep.origin, /* arrived= */ !was_ante_start)
 			&& self.roll(ctx.base_seed, i) < ctx.p_offer
 		{
 			res.snapshot = Some(Snapshot {
@@ -487,12 +365,12 @@ impl Slot {
 	fn record_action(&mut self, act: Action) {
 		if matches!(act, Action::Play(_)) {
 			let played = self.g.history.last_hand_played;
-			self.hand_plays[played.expect("the game names a played hand")] += 1;
-			if self.g.run.last_hand_score > self.best_hand_score {
-				self.best_hand_score = self.g.run.last_hand_score;
+			self.ep.hand_plays[played.expect("the game names a played hand")] += 1;
+			if self.g.run.last_hand_score > self.ep.best_hand_score {
+				self.ep.best_hand_score = self.g.run.last_hand_score;
 			}
 		}
-		self.jokers_seen.mark(&self.g);
+		self.ep.jokers_seen.mark(&self.g.areas.jokers);
 	}
 
 	/// Reports the episode that just ended and starts the slot's next one.
@@ -501,17 +379,6 @@ impl Slot {
 		res: &mut StepOut,
 	) {
 		let g = &self.g;
-		res.ep_stats = Some(EpisodeStatsOut {
-			back: g.setup.back,
-			stake: g.setup.stake.into(),
-			ante: g.run.ante,
-			won: g.run_won(),
-			truncated: end == End::Truncated,
-			blinds_cleared: g.run.blinds_cleared,
-			jokers_seen: self.jokers_seen,
-			hand_plays: self.hand_plays,
-			best_hand_score: self.best_hand_score,
-		});
 		res.episode = Some(Episode {
 			slot: i,
 			seed: g.rng.seed().to_string(),
@@ -520,10 +387,13 @@ impl Slot {
 			ante: g.run.ante,
 			won: g.run_won(),
 			blinds_cleared: g.run.blinds_cleared,
-			steps: self.steps,
-			ret: self.ret,
+			steps: self.ep.steps,
+			ret: self.ep.ret,
 			truncated: end == End::Truncated,
-			from_snapshot: self.origin != Origin::Fresh,
+			from_snapshot: self.ep.origin != Origin::Fresh,
+			jokers_seen: self.ep.jokers_seen,
+			hand_plays: self.ep.hand_plays,
+			best_hand_score: self.ep.best_hand_score,
 		});
 		if end == End::Truncated {
 			self.observe(final_row, ctx.cfg.obs);
@@ -540,23 +410,6 @@ impl Slot {
 		);
 		self.install(g, origin, &ctx.cfg.reward);
 	}
-}
-
-pub(crate) struct Episode {
-	pub(crate) slot: usize,
-	pub(crate) seed: String,
-	pub(crate) back: Back,
-	pub(crate) stake: u8,
-	pub(crate) ante: i32,
-	/// The run was won (not the game's `won` flag, which is also set when
-	/// the final boss is lost).
-	pub(crate) won: bool,
-	pub(crate) blinds_cleared: u32,
-	pub(crate) steps: u32,
-	/// The true (unshaped) return.
-	pub(crate) ret: f32,
-	pub(crate) truncated: bool,
-	pub(crate) from_snapshot: bool,
 }
 
 /// How an episode ended.
@@ -583,8 +436,7 @@ pub(crate) struct StepOut {
 	/// The choice was illegal and replaced by a fallback.
 	pub(crate) invalid: bool,
 	pub(crate) episode: Option<Episode>,
-	pub(crate) ep_stats: Option<EpisodeStatsOut>,
-	pub(crate) cons_event: Option<((&'static str, &'static str), ConsEvent)>,
+	pub(crate) cons_event: Option<ConsumableUse>,
 	pub(crate) snapshot: Option<Snapshot>,
 	/// The joker-order label of the play taken (`obs::order_label`), if
 	/// sampled.

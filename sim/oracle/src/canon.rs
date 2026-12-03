@@ -8,7 +8,6 @@ use serde_json::Value;
 pub use sim::canon::{Canon, from_sim};
 use sim::canon::{CanonArea, JokerField, canon_number, normalize_key, placeholder_center};
 use sim::data::{HandType, Joker};
-use sim::game::Game;
 use sim::json::ValueExt;
 
 /// The game's value at `path` of a joker's `ability` table, `absent` if it
@@ -418,14 +417,14 @@ fn lua_trace(lua: &Value) -> Vec<&str> {
 }
 
 /// Compares the current action's timeline (`<frame> <entry>`) in both
-/// engines: first the order of the entries, then their frames. Nothing is
-/// compared once the game is over (the game pauses there).
+/// engines, the simulator's `sim` with the game's in the dump `lua`: first
+/// the order of the entries, then their frames. Nothing is compared once the
+/// game is over (the game pauses there).
 #[must_use]
-pub fn timeline_diff(g: &Game, lua: &Value) -> Option<TimelineDiff> {
+pub fn timeline_diff(sim: &[String], lua: &Value) -> Option<TimelineDiff> {
 	if lua["state"].as_str() == Some("GAME_OVER") {
 		return None;
 	}
-	let sim = g.timeline();
 	let game = lua_trace(lua);
 	let n = sim.len().max(game.len());
 	for i in 0..n {
@@ -469,11 +468,10 @@ fn entry_frame(entry: &str) -> Option<&str> {
 	entry.split_once(' ').map(|(frame, _)| frame)
 }
 
-/// Both timelines side by side, `!` marking entries on different frames
-/// (diagnostics).
+/// Both timelines, the simulator's `sim` and the game's in the dump `lua`,
+/// side by side, `!` marking entries on different frames (diagnostics).
 #[must_use]
-pub fn timeline_frames(g: &Game, lua: &Value) -> Vec<String> {
-	let sim = g.timeline();
+pub fn timeline_frames(sim: &[String], lua: &Value) -> Vec<String> {
 	let game = lua_trace(lua);
 	(0..sim.len().max(game.len()))
 		.map(|i| {

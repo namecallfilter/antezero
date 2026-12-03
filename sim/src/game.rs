@@ -13,6 +13,7 @@ pub use crate::card::HandSort;
 use crate::data::{Back, HandType};
 use crate::dump::{self, DumpError};
 use crate::event::EventQueue;
+pub use crate::flow::{Flow, Phase, State};
 use crate::inject::{self, Inject};
 use crate::rng::PseudoRandom;
 pub use crate::round::{
@@ -23,114 +24,7 @@ pub use crate::run::{
 	History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag, Tags,
 };
 pub use crate::shop::{BOOSTER_SLOTS, OpenPack, PackSlot, PackState, Shop};
-use crate::{round, run};
-
-/// Decision points exposed to the agent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Phase {
-	BlindSelect,
-	Round,
-	Shop,
-	Pack,
-	RoundEval,
-	GameOver,
-}
-
-impl Phase {
-	/// Every phase, in the order above.
-	pub const ALL: [Phase; 6] = [
-		Phase::BlindSelect,
-		Phase::Round,
-		Phase::Shop,
-		Phase::Pack,
-		Phase::RoundEval,
-		Phase::GameOver,
-	];
-
-	/// The phase's name, as the Python bindings show it.
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			Phase::BlindSelect => "blind_select",
-			Phase::Round => "round",
-			Phase::Shop => "shop",
-			Phase::Pack => "pack",
-			Phase::RoundEval => "round_eval",
-			Phase::GameOver => "game_over",
-		}
-	}
-}
-
-/// `G.STATE`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum State {
-	SelectingHand,
-	HandPlayed,
-	DrawToHand,
-	GameOver,
-	Shop,
-	PlayTarot,
-	BlindSelect,
-	RoundEval,
-	TarotPack,
-	PlanetPack,
-	SpectralPack,
-	StandardPack,
-	BuffoonPack,
-	NewRound,
-}
-
-impl State {
-	/// Every state, in the order above.
-	pub const ALL: [State; 14] = [
-		State::SelectingHand,
-		State::HandPlayed,
-		State::DrawToHand,
-		State::GameOver,
-		State::Shop,
-		State::PlayTarot,
-		State::BlindSelect,
-		State::RoundEval,
-		State::TarotPack,
-		State::PlanetPack,
-		State::SpectralPack,
-		State::StandardPack,
-		State::BuffoonPack,
-		State::NewRound,
-	];
-
-	#[must_use]
-	pub fn is_pack(self) -> bool {
-		matches!(
-			self,
-			State::TarotPack
-				| State::PlanetPack
-				| State::SpectralPack
-				| State::StandardPack
-				| State::BuffoonPack
-		)
-	}
-
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			State::SelectingHand => "SELECTING_HAND",
-			State::HandPlayed => "HAND_PLAYED",
-			State::DrawToHand => "DRAW_TO_HAND",
-			State::GameOver => "GAME_OVER",
-			State::Shop => "SHOP",
-			State::PlayTarot => "PLAY_TAROT",
-			State::BlindSelect => "BLIND_SELECT",
-			State::RoundEval => "ROUND_EVAL",
-			State::TarotPack => "TAROT_PACK",
-			State::PlanetPack => "PLANET_PACK",
-			State::SpectralPack => "SPECTRAL_PACK",
-			State::StandardPack => "STANDARD_PACK",
-			State::BuffoonPack => "BUFFOON_PACK",
-			State::NewRound => "NEW_ROUND",
-		}
-	}
-}
+use crate::{joker, run};
 
 /// `G.GAME.hands`: every poker hand's level and play counts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +36,7 @@ impl HandLevels {
 		self.0.iter()
 	}
 
+	/// The levels to change, in [`HandType::ALL`] order.
 	pub fn iter_mut(&mut self) -> slice::IterMut<'_, HandLevel> {
 		self.0.iter_mut()
 	}
@@ -196,17 +91,19 @@ impl Index<HandType> for HandLevels {
 
 	#[inline]
 	fn index(&self, hand: HandType) -> &HandLevel {
-		&self.0[hand as usize]
+		&self.0[hand.index()]
 	}
 }
 
 impl IndexMut<HandType> for HandLevels {
 	#[inline]
 	fn index_mut(&mut self, hand: HandType) -> &mut HandLevel {
-		&mut self.0[hand as usize]
+		&mut self.0[hand.index()]
 	}
 }
 
+/// One poker hand's entry in `G.GAME.hands`: level, base chips and mult,
+/// plays in the run and this round, and whether the hand list shows it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HandLevel {
 	pub level: f64,
@@ -234,40 +131,6 @@ impl CardSet {
 			CardSet::Tarot => "Tarot",
 			CardSet::Planet => "Planet",
 			CardSet::Spectral => "Spectral",
-		}
-	}
-}
-
-/// Where the run is: the decision point, `G.STATE`, and flags that last for
-/// one action.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Flow {
-	pub phase: Phase,
-	pub state: State,
-	/// `G.STATE_COMPLETE`.
-	pub state_complete: bool,
-	/// Set by `evaluate_play` (used by `preview_play` to stop early).
-	pub(crate) scored: bool,
-	/// The hand-name text was cleared since the cards were selected (The
-	/// Hook's discard), so scoring re-announces the hand.
-	pub(crate) hand_text_cleared: bool,
-	pub(crate) end_round_pending: bool,
-	/// Free reorders (hand moves / sorts, joker moves) since the last other
-	/// action (observation only): [`crate::obs`] stops offering them at a
-	/// cap, else a policy can stall a game forever.
-	pub rearranges: u8,
-}
-
-impl Default for Flow {
-	fn default() -> Flow {
-		Flow {
-			phase: Phase::BlindSelect,
-			state: State::BlindSelect,
-			state_complete: false,
-			scored: false,
-			hand_text_cleared: false,
-			end_round_pending: false,
-			rearranges: 0,
 		}
 	}
 }
@@ -317,11 +180,10 @@ impl Game {
 	}
 
 	/// The state dump the game would give in this state, a decision point
-	/// (see [`crate::dump`]); refreshes the per-frame derived joker values
-	/// first, like the game does every frame.
+	/// (see [`crate::dump`]), with the per-frame derived joker values
+	/// refreshed, as the game refreshes them every frame.
 	#[must_use]
-	pub fn to_dump(&mut self) -> Value {
-		self.update_derived();
+	pub fn to_dump(&self) -> Value {
 		dump::write(self)
 	}
 
@@ -386,7 +248,15 @@ impl Game {
 	/// frame (Steel / Stone tallies, Stencil, Swashbuckler, Temperance, ...).
 	/// Observers call it before reading a state.
 	pub fn update_derived(&mut self) {
-		round::update_derived(&mut self.areas, self.run.skips);
+		joker::update_derived(&mut self.areas, self.run.skips);
+	}
+
+	/// A copy of the areas with the values [`Game::update_derived`]
+	/// refreshes brought up to date, for observers that only read.
+	pub(crate) fn derived_areas(&self) -> Areas {
+		let mut areas = self.areas.clone();
+		joker::update_derived(&mut areas, self.run.skips);
+		areas
 	}
 
 	/// Replaces everything a player cannot know with a fresh sample, keeping
@@ -441,7 +311,7 @@ impl Game {
 	/// Makes this game a copy of `source` that draws from a copy of `rng`,
 	/// in the buffers it has: what a search makes for each candidate in place
 	/// of a fresh clone.
-	pub(crate) fn copy_from(&mut self, source: &Game, rng: &PseudoRandom) {
+	fn copy_from(&mut self, source: &Game, rng: &PseudoRandom) {
 		let Game {
 			rng: own_rng,
 			events,

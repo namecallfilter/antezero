@@ -1,7 +1,7 @@
 //! End of round, round evaluation and cash out (`state_events.lua`
 //! `end_round`, `button_callbacks.lua` `evaluate_round` / `cash_out`).
 
-use super::blind::{BlindSelect, BlindSlot, BlindStatus, PerBlind};
+use super::blind_select::{BlindSlot, BlindStatus};
 use super::scoring;
 use super::state::{JokerTargets, Round};
 use crate::areas::Pile;
@@ -12,9 +12,9 @@ use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels, State};
 use crate::joker::LifecycleCtx;
 use crate::pools::{NewCard, OwnedArea, VoucherRoll};
-use crate::rng::{PseudoRandom, trace};
+use crate::rng::trace;
 use crate::run::TagEvent;
-use crate::{card, flow, joker, num, pools, run, shop};
+use crate::{flow, joker, num, pools, run, shop};
 
 pub(crate) fn end_round(g: &mut Game) {
 	let mut game_over = !g.round.beats(g.blind.chips);
@@ -25,12 +25,12 @@ pub(crate) fn end_round(g: &mut Game) {
 			}
 			joker::effect_status(&mut g.events, &e);
 		}
-		let ab = &mut g.areas.jokers[i].ab;
+		let ab = &mut g.areas.jokers[i].ability;
 		calculate_rental(ab, &mut g.events, g.run.rental_rate);
 		if calculate_perishable(ab, &mut g.events) {
 			// The game calls `set_debuff()` without an argument here, which
 			// debuffs a perished joker all the same.
-			card::set_debuff_joker(g, i, /* should= */ true);
+			flow::set_debuff_joker(g, i, /* should= */ true);
 		}
 	}
 	let is_boss = g.blind.is_boss();
@@ -168,7 +168,7 @@ pub(crate) fn end_round_final(g: &mut Game) {
 	let slot = BlindSlot::of(selected);
 	g.blind_select.states[slot] = BlindStatus::Defeated;
 	if slot == BlindSlot::Boss {
-		g.shop.voucher = Some(pools::get_next_voucher(
+		g.shop.voucher = Some(pools::roll_voucher(
 			&g.areas,
 			&g.run,
 			&g.history,
@@ -248,7 +248,7 @@ fn dollar_bonus(c: &Card, areas: &Areas, planets_used: PlanetSet, round: &Round)
 			);
 			if count > 0.0 { Some(count) } else { None }
 		}
-		Joker::Rocket => Some(c.ab.dollars),
+		Joker::Rocket => Some(c.ability.dollars),
 		Joker::Satellite => {
 			let count = f64::from(planets_used.count());
 			if count == 0.0 { None } else { Some(count) }
@@ -272,26 +272,10 @@ pub(crate) fn do_cash_out(g: &mut Game) {
 	g.events.push(Event::Wait);
 	g.events.push(Event::EaseChips0);
 	if g.blind_select.states[BlindSlot::Boss] == BlindStatus::Defeated {
-		g.blind_select.skip_tags.small = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
-		g.blind_select.skip_tags.big = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
+		g.blind_select.skip_tags.small = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
+		g.blind_select.skip_tags.big = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 	}
-	reset_blinds(
-		g.setup.win_ante,
-		g.run.ante,
-		&mut g.blind_select,
-		&mut g.rng,
-	);
+	g.blind_select
+		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
 	g.events.delay(0.6);
-}
-
-/// `reset_blinds()`.
-pub(crate) fn reset_blinds(
-	win_ante: i32, ante: i32, blind_select: &mut BlindSelect, rng: &mut PseudoRandom,
-) {
-	if blind_select.states[BlindSlot::Boss] == BlindStatus::Defeated {
-		blind_select.states = PerBlind::all(BlindStatus::Upcoming);
-		blind_select.on_deck = Some(BlindSlot::Small);
-		blind_select.boss = pools::get_new_boss(win_ante, ante, blind_select, rng);
-		blind_select.boss_rerolled = false;
-	}
 }

@@ -35,20 +35,31 @@ pub struct Round {
 	pub discards_used: f64,
 	/// The cash-out total (`G.GAME.current_round.dollars`).
 	pub cash_out: f64,
-	/// The hands and discards a round starts with
-	/// (`G.GAME.round_resets.hands` / `.discards`).
+	/// The hands a round starts with (`G.GAME.round_resets.hands`).
 	pub base_hands: f64,
+	/// The discards a round starts with (`G.GAME.round_resets.discards`).
 	pub base_discards: f64,
+	/// The Juggle Tag's extra hand size for this round
+	/// (`G.GAME.round_resets.temp_handsize`).
 	pub temp_handsize: Option<f64>,
-	/// `G.GAME.round_bonus`: added to the next round's hands and discards.
+	/// Hands added to the next round (`G.GAME.round_bonus.next_hands`).
 	pub bonus_next_hands: f64,
+	/// Discards added to the next round (`G.GAME.round_bonus.discards`).
 	pub bonus_discards: f64,
 	pub idol_card: IdolCard,
 	pub mail_rank: MailRank,
+	/// Ancient Joker's suit (`G.GAME.current_round.ancient_card.suit`).
 	pub ancient_suit: Suit,
+	/// Castle's suit (`G.GAME.current_round.castle_card.suit`).
 	pub castle_suit: Suit,
+	/// The most played poker hand, which The Ox punishes
+	/// (`G.GAME.current_round.most_played_poker_hand`).
 	pub most_played_hand: HandType,
+	/// Whether a blind is being played (`G.GAME.facing_blind`): set when one
+	/// is selected, cleared at the round evaluation.
 	pub facing_blind: bool,
+	/// Whether the last blind set was a boss (`G.GAME.last_blind.boss`), for
+	/// the Anaglyph Deck.
 	pub last_blind_boss: bool,
 }
 

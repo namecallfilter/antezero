@@ -1,0 +1,109 @@
+//! What a step did, as a Python dict: one env's values, or a column per
+//! key for many envs.
+
+use numpy::{PyArray1, PyArrayMethods};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use sim::balatro::BalStepInfo;
+use sim::num;
+
+/// The width of a `deck_metrics` row.
+const DECK_METRICS: usize = 5;
+
+/// The played hand's position in `balatro_hands()`, or -1.
+fn hand_played_id(s: &BalStepInfo) -> i32 {
+	s.hand_played.map_or(-1, |h| num::id(h.index()))
+}
+
+/// The declared hand, or -1.
+fn hs_declared_id(s: &BalStepInfo) -> i32 {
+	s.hs_declared.map_or(-1, num::id)
+}
+
+/// The deck's rank, suit and card entropy, its unreachable cards and its
+/// size at a round start; all 0 on any other step.
+fn deck_metrics_row(s: &BalStepInfo) -> [f32; DECK_METRICS] {
+	s.deck_metrics.map_or([0.0; DECK_METRICS], |m| {
+		[
+			num::feat(m.rank_entropy),
+			num::feat(m.suit_entropy),
+			num::feat(m.idol_entropy),
+			num::feat(m.unreachable),
+			num::feat(num::float(m.cards)),
+		]
+	})
+}
+
+/// How a key's value is read from a step, and its type.
+#[derive(Clone, Copy)]
+enum Field {
+	F32(fn(&BalStepInfo) -> f32),
+	F64(fn(&BalStepInfo) -> f64),
+	I32(fn(&BalStepInfo) -> i32),
+	Bool(fn(&BalStepInfo) -> bool),
+}
+
+/// Every key but `deck_metrics`, in the order the dicts hold them.
+const FIELDS: [(&str, Field); 25] = [
+	("reward", Field::F32(|s| s.reward)),
+	("terminated", Field::Bool(|s| s.terminated)),
+	("truncated", Field::Bool(|s| s.truncated)),
+	("won", Field::Bool(|s| s.won)),
+	("illegal", Field::Bool(|s| s.illegal)),
+	("ante", Field::I32(|s| s.ante)),
+	("round", Field::I32(|s| s.round)),
+	("dollars", Field::I32(|s| s.dollars)),
+	("steps", Field::I32(|s| s.steps)),
+	("score", Field::F64(|s| s.score)),
+	("earned", Field::F32(|s| s.earned)),
+	("blinds", Field::I32(|s| s.blinds)),
+	("softlocks_avoided", Field::I32(|s| s.softlocks_avoided)),
+	("dead_end", Field::Bool(|s| s.dead_end)),
+	("reorder_unneeded", Field::Bool(|s| s.reorder_unneeded)),
+	("hand_played", Field::I32(hand_played_id)),
+	("blue_seals", Field::I32(|s| s.blue_seals)),
+	("played_cards", Field::I32(|s| s.played_cards)),
+	("played_scoring", Field::I32(|s| s.played_scoring)),
+	("blue_held", Field::I32(|s| s.blue_held)),
+	("blue_played", Field::I32(|s| s.blue_played)),
+	("hs_declared", Field::I32(hs_declared_id)),
+	("hand_score", Field::F64(|s| s.hand_score)),
+	("deck_drop", Field::F32(|s| s.deck_drop)),
+	("round_start", Field::Bool(|s| s.deck_metrics.is_some())),
+];
+
+pub(super) fn step_info_to_dict<'py>(
+	py: Python<'py>, s: &BalStepInfo,
+) -> PyResult<Bound<'py, PyDict>> {
+	let d = PyDict::new(py);
+	for (key, field) in FIELDS {
+		match field {
+			Field::F32(f) => d.set_item(key, f(s)),
+			Field::F64(f) => d.set_item(key, f(s)),
+			Field::I32(f) => d.set_item(key, f(s)),
+			Field::Bool(f) => d.set_item(key, f(s)),
+		}?;
+	}
+	d.set_item("deck_metrics", deck_metrics_row(s))?;
+	Ok(d)
+}
+
+pub(super) fn infos_vec_to_dict<'py>(
+	py: Python<'py>, infos: &[BalStepInfo],
+) -> PyResult<Bound<'py, PyDict>> {
+	let d = PyDict::new(py);
+	for (key, field) in FIELDS {
+		match field {
+			Field::F32(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::F64(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::I32(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+			Field::Bool(f) => d.set_item(key, PyArray1::from_iter(py, infos.iter().map(f))),
+		}?;
+	}
+	let metrics: Vec<f32> = infos.iter().flat_map(deck_metrics_row).collect();
+	d.set_item(
+		"deck_metrics",
+		PyArray1::from_vec(py, metrics).reshape([infos.len(), DECK_METRICS])?,
+	)?;
+	Ok(d)
+}

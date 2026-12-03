@@ -107,8 +107,9 @@ fn collect_states(games: usize) -> Vec<Game> {
 		states.len(),
 		by_phase.join(", ")
 	);
-	let max_ante = states.iter().map(|g| g.run.ante).max().unwrap_or(0);
-	println!("max ante reached {max_ante}");
+	if let Some(max_ante) = states.iter().map(|g| g.run.ante).max() {
+		println!("max ante reached {max_ante}");
+	}
 	states
 }
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sim::balatro::{
 	ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
 	BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F,
-	StartPoint, sel_verb_index,
+	SPEC_WIDTH, SelSpec, StartPoint, sel_verb_index,
 };
 use sim::canon::{self, Canon};
 use sim::data::{ALL_JOKERS, Back, Edition, Joker, Rarity};
@@ -54,14 +54,15 @@ const INTERACTING: [Joker; 26] = {
 };
 
 fn env_at(game: Game, reorder_mask: bool) -> BalEnv {
-	let mut env = BalEnv::new(BalConfig {
+	let mut env = BalEnv::try_new(BalConfig {
 		reorder_mask,
 		..BalConfig::default()
-	});
+	})
+	.expect("the default options with the mask are valid");
 	let start = StartPoint {
 		game,
 		script: String::new(),
-		id: 0,
+		id: Some(0),
 	};
 	env.set_start(Some(Arc::new(start)), false);
 	env.reset("START");
@@ -72,7 +73,7 @@ fn env_at(game: Game, reorder_mask: bool) -> BalEnv {
 /// specs.
 struct Allowed {
 	mask: [u8; N_ACTIONS],
-	specs: [i32; N_SEL_VERBS * 3],
+	specs: [i32; N_SEL_VERBS * SPEC_WIDTH],
 }
 
 fn allowed(env: &mut BalEnv) -> Allowed {
@@ -80,7 +81,7 @@ fn allowed(env: &mut BalEnv) -> Allowed {
 	let (mut sel, mut hctx) = ([0.0; SEL_F], [0; HS_CTX]);
 	let mut next = Allowed {
 		mask: [0; N_ACTIONS],
-		specs: [0; N_SEL_VERBS * 3],
+		specs: [0; N_SEL_VERBS * SPEC_WIDTH],
 	};
 	env.write_all_obs(
 		&mut obs,
@@ -304,11 +305,11 @@ fn a_reorder_the_mask_would_hide_is_reported() {
 	let order = [1, 0];
 	let unneeded = |game: Game| {
 		let info = env_at(game, false).step_select(num::id(ACT_REORDER_JOKERS), &order);
-		assert_eq!(info.illegal, 0);
+		assert!(!info.illegal);
 		info.reorder_unneeded
 	};
-	assert_eq!(unneeded(with(shop(), &[J::Joker, J::Jolly])), 1);
-	assert_eq!(unneeded(with(shop(), &[J::Ceremonial, J::Joker])), 0);
+	assert!(unneeded(with(shop(), &[J::Joker, J::Jolly])));
+	assert!(!unneeded(with(shop(), &[J::Ceremonial, J::Joker])));
 }
 
 #[test]
@@ -325,16 +326,9 @@ fn every_action_but_a_reorder_opens_the_reorder_again() {
 		let order: Vec<i32> = (0..game.areas.jokers.len()).rev().map(num::id).collect();
 		let mut env = env_at(game, false);
 		let state = env.game().flow.state;
-		assert_eq!(
-			env.step_select(num::id(ACT_REORDER_JOKERS), &order).illegal,
-			0
-		);
+		assert!(!env.step_select(num::id(ACT_REORDER_JOKERS), &order).illegal);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 0, "{state:?}");
-		assert_eq!(
-			env.step_select(num::id(action), &[]).illegal,
-			0,
-			"{state:?}"
-		);
+		assert!(!env.step_select(num::id(action), &[]).illegal, "{state:?}");
 		assert_eq!(env.game().flow.state, state);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 1, "{state:?}");
 	}
@@ -343,12 +337,17 @@ fn every_action_but_a_reorder_opens_the_reorder_again() {
 /// Cards for the selection verb `verb`, chosen at random among those the
 /// environment allows next, until it allows stopping.
 fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i32> {
-	let (lo, hi) = (specs[verb * 3], specs[verb * 3 + 1]);
-	let eligible = specs[verb * 3 + 2].cast_unsigned();
+	let row = &specs[verb * SPEC_WIDTH..][..SPEC_WIDTH];
 	let mut picked = Vec::new();
-	if hi < 0 {
+	// The most is -1 for a verb that takes no cards.
+	let (Ok(lo), Ok(hi)) = (usize::try_from(row[0]), usize::try_from(row[1])) else {
 		return picked;
-	}
+	};
+	let spec = SelSpec {
+		lo,
+		hi,
+		eligible: row[2].cast_unsigned(),
+	};
 	let mut chosen = 0u32;
 	if sel_verb_index(ACT_REORDER_JOKERS) != Some(verb) {
 		for (i, card) in env.game().areas.hand.cards.iter().enumerate() {
@@ -356,8 +355,9 @@ fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i3
 		}
 	}
 	loop {
-		let (cards, stop) = env.pick_rule(verb, lo, hi, eligible, chosen, num::id(picked.len()));
-		if cards == 0 || (stop && rng.chance(0.5)) {
+		let rule = env.pick_rule(verb, &spec, chosen, picked.len());
+		let cards = rule.cards;
+		if cards == 0 || (rule.can_stop && rng.chance(0.5)) {
 			return picked;
 		}
 		let choices: Vec<i32> = (0..32).filter(|i| cards >> i & 1 != 0).collect();
@@ -379,7 +379,7 @@ fn outcome(env: &BalEnv, info: &BalStepInfo) -> Outcome {
 	let mut game = env.game().clone();
 	game.areas.jokers.sort_by_key(|c| c.core.id);
 	Outcome {
-		game: canon::from_sim(&mut game),
+		game: canon::from_sim(&game),
 		info: format!("{info:?}"),
 	}
 }
@@ -391,7 +391,7 @@ fn after(game: &Game, order: &[usize], action: usize, cards: &[i32]) -> Outcome 
 	let mut env = env_at(game.clone(), false);
 	let picks: Vec<i32> = order.iter().map(|&i| num::id(i)).collect();
 	let reorder = env.step_select(num::id(ACT_REORDER_JOKERS), &picks);
-	assert_eq!(reorder.illegal, 0, "the reorder {order:?} is legal");
+	assert!(!reorder.illegal, "the reorder {order:?} is legal");
 	let action = if (ACT_SELL_JOKER..ACT_SELL_CONS).contains(&action) {
 		let id = game.areas.jokers[action - ACT_SELL_JOKER].core.id;
 		let jokers = &env.game().areas.jokers;
@@ -532,7 +532,7 @@ fn a_masked_reorder_changes_nothing_the_next_action_does() {
 				(action, cards)
 			};
 			let info = env.step_select(num::id(action), &cards);
-			if info.terminated != 0 || info.truncated != 0 {
+			if info.terminated || info.truncated {
 				break;
 			}
 		}

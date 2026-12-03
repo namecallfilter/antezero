@@ -1,5 +1,7 @@
 """The native port of RLBalatro's environment: BalatroCoreEnv, BalatroCoreVecEnv and their start points."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -117,17 +119,22 @@ def test_a_declared_pair_is_played_with_the_cards_picked():
     assert all(card in left for k, card in enumerate(cards) if k not in (i, j))
 
 
-@pytest.mark.parametrize("output", ["strided", "short"])
+@pytest.mark.parametrize("output", ["strided", "short", "fortran"])
 def test_a_step_refused_for_an_output_array_is_not_taken(output):
     env = az.BalatroCoreEnv(record=True)
     arrays = core_env_arrays()
     env.reset_into(None, "REFUSED", *arrays)
     before = [a.copy() for a in arrays]
-    obs = np.zeros(2 * OBS_SIZE, dtype=np.float32)[::2] if output == "strided" else np.zeros(10, dtype=np.float32)
+    i, bad = {
+        "strided": (0, np.zeros(2 * OBS_SIZE, dtype=np.float32)[::2]),
+        "short": (0, np.zeros(10, dtype=np.float32)),
+        "fortran": (3, np.asfortranarray(np.zeros((32, 3), dtype=np.int32))),
+    }[output]
+    outputs = [*arrays[:i], bad, *arrays[i + 1 :]]
     with pytest.raises(ValueError):
-        env.step_into(SELECT_BLIND, [], obs, *arrays[1:])
+        env.step_into(SELECT_BLIND, [], *outputs)
     with pytest.raises(ValueError):
-        env.reset_into(None, "OTHER", obs, *arrays[1:])
+        env.reset_into(None, "OTHER", *outputs)
     assert env.script() == "seed REFUSED deck b_red stake 1\n"
     assert all(np.array_equal(a, b) for a, b in zip(arrays, before))
 
@@ -153,7 +160,7 @@ def test_a_reset_takes_exactly_one_seed(seeds):
     assert env.script() == "seed ONE deck b_red stake 1\n"
 
 
-def test_a_batch_call_with_an_array_of_the_wrong_shape_changes_no_env():
+def test_a_batch_call_with_an_array_of_the_wrong_shape_or_order_changes_no_env():
     n = 2
     env = az.BalatroCoreVecEnv(n, threads=2)
     arrays = vec_env_arrays(n)
@@ -167,11 +174,14 @@ def test_a_batch_call_with_an_array_of_the_wrong_shape_changes_no_env():
         (actions, picks[:1], seeds),
         (actions, picks[:, :3], seeds),
         (actions, picks, seeds[:1]),
+        (actions, np.asfortranarray(picks), seeds),
     ]:
         with pytest.raises(ValueError):
             env.step_all(*bad, *arrays)
     with pytest.raises(ValueError):
         env.step_all(actions, picks, seeds, arrays[0][:1], *arrays[1:])
+    with pytest.raises(ValueError, match="C-contiguous"):
+        env.step_all(actions, picks, seeds, *arrays[:3], np.asfortranarray(arrays[3]), arrays[4])
     with pytest.raises(ValueError):
         env.reset_all(seeds[:1], *arrays)
     with pytest.raises(ValueError):
@@ -181,6 +191,22 @@ def test_a_batch_call_with_an_array_of_the_wrong_shape_changes_no_env():
     infos = env.step_all(actions, picks, seeds, *arrays)
     assert infos["steps"].tolist() == [1] * n and not infos["illegal"].any()
     assert not np.array_equal(arrays[2], before[2])
+
+
+def test_one_env_and_a_batch_give_the_same_keys_with_bool_flags():
+    env = az.BalatroCoreEnv()
+    arrays = core_env_arrays()
+    env.reset_into(None, "FLAGS", *arrays)
+    one = env.step_into(SELECT_BLIND, [], *arrays)
+    vec = az.BalatroCoreVecEnv(1, threads=1)
+    batch_arrays = vec_env_arrays(1)
+    vec.reset_all(np.zeros(1, dtype=np.uint64), *batch_arrays)
+    actions = np.full(1, SELECT_BLIND, dtype=np.int32)
+    batch = vec.step_all(actions, np.full((1, 5), -1, dtype=np.int32), np.zeros(1, dtype=np.uint64), *batch_arrays)
+    assert list(one) == list(batch)
+    flags = ["terminated", "truncated", "won", "illegal", "dead_end", "reorder_unneeded", "round_start"]
+    assert [k for k, v in batch.items() if v.dtype == np.bool_] == flags
+    assert all(type(one[k]) is bool for k in flags)
 
 
 def test_a_refused_set_deck_changes_neither_the_deck_nor_the_stake():
@@ -206,10 +232,15 @@ def test_a_start_id_the_pool_does_not_hold_is_refused():
         env.reset_into(1, None, *arrays)
         return env.episode_start()
 
+    assert json.loads(pool.state_json(0))["round"] == 1
     env.set_start(pool, 0, False)
     for bad in (1, 5, -2):
         with pytest.raises(ValueError, match="not in the pool"):
             env.set_start(pool, bad, True)
+        with pytest.raises(ValueError, match="not in the pool"):
+            pool.state_json(bad)
+        with pytest.raises(ValueError, match="not in the pool"):
+            pool.deck_stats(bad)
     assert started_from() == 0
     for no_start in [(pool, -1), (None, -1), (None, 0)]:
         env.set_start(pool, 0, False)
@@ -237,6 +268,9 @@ def test_a_start_id_the_pool_does_not_hold_is_refused():
         {"reward_money": True, "money_per_reward": -15.0},
         {"reward_money": True, "money_per_reward": float("nan")},
         {"reward_money": True, "money_per_reward": float("inf")},
+        {"reward_money": True, "reward_best_score": True},
+        {"reward_deckfix": -1.0},
+        {"reward_deckfix": float("nan")},
         {"max_steps": 0},
     ],
 )
@@ -245,6 +279,13 @@ def test_options_that_break_the_rewards_or_the_episode_are_refused(options):
         az.BalatroCoreEnv(**options)
     with pytest.raises(ValueError):
         az.BalatroCoreVecEnv(1, **options)
+
+
+def test_an_unknown_option_or_a_value_of_the_wrong_type_is_refused():
+    with pytest.raises(TypeError, match="max_step"):
+        az.BalatroCoreEnv(max_step=10)
+    with pytest.raises(TypeError, match="max_steps"):
+        az.BalatroCoreVecEnv(1, max_steps="10")
 
 
 def test_a_batch_of_no_envs_or_no_threads_is_refused():

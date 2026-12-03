@@ -1,3 +1,5 @@
+//! Token zones: where a token's subject is.
+
 /// Where a token's subject is; the discriminant is the token's zone
 /// feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

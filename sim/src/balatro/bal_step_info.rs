@@ -1,0 +1,94 @@
+//! What a step did.
+
+use super::deck_metrics::DeckMetrics;
+use super::hand_eval::{sel_ctx, sel_eval};
+use crate::card::CardMask;
+use crate::data::{HandType, Seal};
+use crate::game::Areas;
+use crate::num;
+
+/// What a step did, see [`BalEnv::step_select`](super::BalEnv::step_select).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BalStepInfo {
+	/// The reward of the step, as the [`BalConfig`](super::BalConfig) rewards add up.
+	pub reward: f32,
+	/// The episode is over: the run was won, lost or got stuck.
+	pub terminated: bool,
+	/// The episode reached [`BalConfig::max_steps`](super::BalConfig::max_steps) without ending.
+	pub truncated: bool,
+	/// The run was won (on a terminal step).
+	pub won: bool,
+	/// The action or its cards were not allowed, and the game did not
+	/// change.
+	pub illegal: bool,
+	/// The ante after the step.
+	pub ante: i32,
+	/// The round after the step.
+	pub round: i32,
+	/// The money after the step, in whole dollars. Negative in debt.
+	pub dollars: i32,
+	/// The steps of the episode so far, illegal ones included.
+	pub steps: i32,
+	/// On a terminal step, the chips scored in the run's last round (in the
+	/// round that won it, if the run was then lost in Endless Mode); 0 on
+	/// any other step.
+	pub score: f64,
+	/// The dollars the step earned. Spending does not count, and a sale
+	/// counts only what the card's sell value had gained.
+	pub earned: f32,
+	/// The blinds the step beat.
+	pub blinds: i32,
+	/// The step reordered the jokers where their order cannot change what
+	/// the next action does: a reorder
+	/// [`BalConfig::reorder_mask`](super::BalConfig::reorder_mask) masks.
+	pub reorder_unneeded: bool,
+	/// The pack skips of the step that only
+	/// [`BalConfig::disable_softlocks`](super::BalConfig::disable_softlocks) allowed.
+	pub softlocks_avoided: i32,
+	/// The run ended because no action was left, or none that leaves a pack.
+	pub dead_end: bool,
+	/// The poker hand the step played, as the game named it.
+	pub hand_played: Option<HandType>,
+	/// The Blue Seals in the deck after the step.
+	pub blue_seals: i32,
+	/// The number of cards the step played; 0 if it played no hand, like the
+	/// three counts below.
+	pub played_cards: i32,
+	/// How many of the played cards score.
+	pub played_scoring: i32,
+	/// The Blue Seal cards that were in the hand before the play.
+	pub blue_held: i32,
+	/// How many of those were played.
+	pub blue_played: i32,
+	/// The hand a play declared: its position in `HandType::ALL`, or 12 for
+	/// [`ACT_PLAY`](super::ACT_PLAY).
+	pub hs_declared: Option<usize>,
+	/// The score of the hand the step played; 0 if it played none.
+	pub hand_score: f64,
+	/// The bits of card entropy by which the deck fell below the episode's
+	/// lowest at a round start this step, paid or not; 0 otherwise.
+	pub deck_drop: f32,
+	/// The deck's metrics if a round started this step (its first hand was
+	/// drawn).
+	pub deck_metrics: Option<DeckMetrics>,
+}
+
+impl BalStepInfo {
+	/// Writes the counts of a play of the hand cards `mask` that declares hand
+	/// `ht`, taken from `areas` before the play.
+	pub(super) fn record_play(&mut self, areas: &Areas, mask: CardMask, ht: usize) {
+		let x = sel_ctx(areas);
+		let bits = mask.bits();
+		let n_played = mask.len();
+		self.played_cards = num::id(n_played);
+		let scoring = sel_eval(&x, bits, n_played);
+		self.played_scoring = scoring.count_ones().cast_signed();
+		for (i, pc) in areas.hand.cards.iter().take(x.nh).enumerate() {
+			if pc.seal == Some(Seal::Blue) {
+				self.blue_held += 1;
+				self.blue_played += i32::from(mask.contains(i));
+			}
+		}
+		self.hs_declared = Some(ht);
+	}
+}
