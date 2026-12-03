@@ -71,7 +71,8 @@ epochs: 1
 minibatch_size: 4096
 microbatch_size: 4096
 ent_coef: 0.01
-vf_coef: 0.5
+vf_coef: 1.0                   # CHANGED from 0.5 (the HL-Gauss value head's gradient is smaller at the same vf_coef)
+value_bins: 64                 # CHANGED from 0: HL-Gauss value head over [-2, 78] (+5.0 greedy, see README.md)
 max_grad_norm: 0.5
 
 # ---- speed ----
