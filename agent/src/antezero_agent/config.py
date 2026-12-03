@@ -36,6 +36,7 @@ class Config:
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     wandb: str = ""                   # Weights & Biases project ("" = off)
     wandb_entity: str = ""            # W&B entity ("" = your default)
+    wandb_id: str = ""                # W&B run id ("" = balatro-<name>); set it to reuse a name whose run was deleted
 
     # ---- environment -------------------------------------------------------------------------------------------------
     num_envs: int = 512               # games played in parallel

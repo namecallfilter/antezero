@@ -72,7 +72,7 @@ class RunLogger:
             import wandb
             name = cfg_dict["name"]
             self.wb = wandb.init(entity=cfg_dict.get("wandb_entity") or None, project=cfg_dict["wandb"],
-                                 name=f"balatro-{name}", id=f"balatro-{name}", resume="allow", config=cfg_dict,
+                                 name=f"balatro-{name}", id=cfg_dict.get("wandb_id") or f"balatro-{name}", resume="allow", config=cfg_dict,
                                  dir=str(run_dir))
         self.w_groups = [("weights/rms_muon" if isinstance(o, torch.optim.Muon) else "weights/rms_adam",
                           [q for g in o.param_groups for q in g["params"]]) for o in opt.opts]
