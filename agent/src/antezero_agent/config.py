@@ -143,6 +143,7 @@ class Config:
     moe_balance: str = "bias"         # bias | aux | none
     moe_bias_rate: float = 1e-3
     moe_aux_coef: float = 1e-2
+    moe_impl: str = "routed"          # routed (sparse, default) | dense (all experts, gate-masked; a reference)
     deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
@@ -251,6 +252,8 @@ class Config:
             bad("moe: experts >= 1, 1 <= top_k <= experts, d_ff >= 1, capacity_factor / bias_rate / aux_coef >= 0")
         if self.moe_router not in ("plain", "joker") or self.moe_balance not in ("bias", "aux", "none"):
             bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
+        if self.moe_impl not in ("dense", "routed"):
+            bad("moe_impl: dense or routed")
         if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
             bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:

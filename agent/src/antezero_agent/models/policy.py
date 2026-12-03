@@ -137,7 +137,7 @@ class Policy(nn.Module):
                  target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
                  joker_expert_layers="all", joker_expert_cap=16, deck_seal_tokens=False, moe_experts=16, moe_top_k=2,
                  moe_d_ff=64, moe_capacity_factor=2.0, moe_router="plain", moe_balance="bias", moe_bias_rate=1e-3,
-                 moe_aux_coef=1e-2):
+                 moe_aux_coef=1e-2, moe_impl="routed"):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -255,7 +255,8 @@ class Policy(nn.Module):
         self.jexp = None
         if joker_experts == "moe":
             self.jexp = TokenMoE(d, layers, expert_layers(joker_expert_layers, layers), moe_experts, moe_top_k,
-                                 moe_d_ff, moe_capacity_factor, moe_router, moe_balance, moe_bias_rate, moe_aux_coef)
+                                 moe_d_ff, moe_capacity_factor, moe_router, moe_balance, moe_bias_rate, moe_aux_coef,
+                                 moe_impl)
         elif joker_experts != "none":
             el = expert_layers(joker_expert_layers, layers)
             if joker_experts == "lora":

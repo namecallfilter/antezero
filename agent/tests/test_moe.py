@@ -59,7 +59,9 @@ def test_defaults_off_and_model_config():
     assert not any(k.startswith("moe_") for k in models.model_config(parse(["target_token=1"])))
     mc = models.model_config(parse(["joker_experts=moe", "moe_router=joker", "moe_experts=4"]))
     assert mc["moe_router"] == "joker" and mc["moe_experts"] == 4 and set(models.MOE_KEYS) <= set(mc)
-    for bad in (["moe_top_k=0"], ["moe_top_k=17"], ["moe_router=x"], ["moe_balance=x"], ["moe_capacity_factor=-1"]):
+    assert cfg.moe_impl == "routed" and models.model_config(parse(["joker_experts=moe"]))["moe_impl"] == "routed"
+    for bad in (["moe_top_k=0"], ["moe_top_k=17"], ["moe_router=x"], ["moe_balance=x"], ["moe_capacity_factor=-1"],
+                ["moe_impl=x"]):
         with pytest.raises(SystemExit):
             parse(["joker_experts=moe", *bad]).check()
 
@@ -79,12 +81,13 @@ def test_moe_at_init_equals_plain_model(router):
         assert torch.equal(lb, lm) and torch.equal(vb, vm)
 
 
+@pytest.mark.parametrize("impl", ["dense", "routed"])
 @pytest.mark.parametrize("E", [4, 16, 64])
 @pytest.mark.parametrize("k", [1, 2, 4])
-def test_shapes_gates_and_reference(E, k):
+def test_shapes_gates_and_reference(E, k, impl):
     torch.manual_seed(E * 10 + k)
     d, Bn, L = 16, 3, 7
-    moe = TokenMoE(d, 2, [0, 1], n_experts=E, top_k=k, d_ff=8, capacity_factor=0)
+    moe = TokenMoE(d, 2, [0, 1], n_experts=E, top_k=k, d_ff=8, capacity_factor=0, impl=impl)
     with torch.no_grad():
         moe.W2.normal_(0, 0.1)
     enc_l = FastEncoderLayer(d, 2)
@@ -109,10 +112,11 @@ def test_shapes_gates_and_reference(E, k):
     assert torch.equal(out[~keep], shared[~keep])
 
 
-def test_capacity_drops_from_that_expert_only():
+@pytest.mark.parametrize("impl", ["dense", "routed"])
+def test_capacity_drops_from_that_expert_only(impl):
     torch.manual_seed(1)
     d, E, k, Bn, L = 16, 4, 2, 2, 20
-    moe = TokenMoE(d, 1, [0], n_experts=E, top_k=k, d_ff=8, capacity_factor=1.0)
+    moe = TokenMoE(d, 1, [0], n_experts=E, top_k=k, d_ff=8, capacity_factor=1.0, impl=impl)
     with torch.no_grad():
         moe.W2.normal_(0, 0.1)
         moe.Wr.zero_()
@@ -126,7 +130,8 @@ def test_capacity_drops_from_that_expert_only():
     cap = math.ceil(1.0 * k * n_real / E)
     probs, idx, g = moe.gates(z, 0, (keep, None, None))
     assert (idx[:, 0] == 0).all()
-    row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt = moe.route(idx, keep.reshape(-1), keep.sum())
+    row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt, dest = moe.route(idx, keep.reshape(-1), keep.sum())
+    assert int((dest < row_ok.shape[0]).sum()) == int(cnt.sum())
     assert int(cnt_all[0]) == n_real and int(cnt[0]) == cap and int(cnt_all.sum()) == n_real * k
     assert int(row_ok.sum()) == int(cnt.sum())
     # reference: each expert keeps its first `cap` real tokens in token order; a dropped selection loses only that
@@ -151,6 +156,70 @@ def test_capacity_drops_from_that_expert_only():
     st = moe.norms()
     assert st["moe_drop_l0"] == pytest.approx(n_drop / (n_real * k))
     assert st["moe_load_max_l0"] == pytest.approx(0.5)
+
+
+def _impl_pair(dev, cf, router="plain", E=16, k=2, d=32, seed=5):
+    torch.manual_seed(seed)
+    a = TokenMoE(d, 2, [0, 1], n_experts=E, top_k=k, d_ff=16, capacity_factor=cf, router=router, impl="dense")
+    with torch.no_grad():
+        a.W2.normal_(0, 0.1)
+        a.bias.normal_(0, 0.3)
+        if router == "joker":
+            a.Wj.normal_(0, 0.1), a.Wc.normal_(0, 0.1)
+    b = TokenMoE(d, 2, [0, 1], n_experts=E, top_k=k, d_ff=16, capacity_factor=cf, router=router, impl="routed")
+    b.load_state_dict(a.state_dict())
+    return a.to(dev), b.to(dev)
+
+
+DEVS = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+
+
+@pytest.fixture
+def no_tf32():
+    """fp32 references in full precision (train.main, run by other tests, turns TF32 matmuls on)."""
+    old = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    yield
+    torch.backends.cuda.matmul.allow_tf32 = old
+
+
+@pytest.mark.parametrize("dev", DEVS)
+@pytest.mark.parametrize("cf", [0.0, 0.6, 2.0])
+@pytest.mark.parametrize("router", ["plain", "joker"])
+def test_dense_equals_routed(dev, cf, router, no_tf32):
+    """moe_impl dense and routed: the same outputs, gradients, loads, drops and stats (cf 0.6: many drops), in
+    fp32 and (CUDA) under bf16 autocast."""
+    d, Bn, L = 32, 37, 23
+    for amp in ([False, True] if dev == "cuda" else [False]):
+        a, b = _impl_pair(dev, cf, router, d=d)
+        enc_l = FastEncoderLayer(d, 2).to(dev)
+        torch.manual_seed(7)
+        z = torch.randn(Bn, L, d, device=dev)
+        keep = torch.rand(Bn, L, device=dev) < 0.7
+        keep[:, 0] = True
+        ctx = (keep, torch.randn(Bn, L, d, device=dev), torch.randn(Bn, d, device=dev))
+        outs = []
+        for m in (a, b):
+            m.train()
+            zz = z.clone().requires_grad_(True)
+            with torch.autocast("cuda", torch.bfloat16, enabled=amp):
+                o = m.apply_mlp(enc_l, zz, 1, ctx)
+            (o.float() * torch.linspace(-1, 1, d, device=dev)).sum().backward()
+            outs.append((o.float(), zz.grad, m.W1.grad, m.W2.grad, m.Wr.grad, m.acc.clone()))
+        tol = dict(atol=3e-2, rtol=3e-2) if amp else dict(atol=1e-5, rtol=1e-4)
+        for x, y in zip(outs[0][:5], outs[1][:5]):
+            assert torch.allclose(x, y, **tol), (amp, (x - y).abs().max())
+        assert torch.equal(outs[0][5], outs[1][5])   # loads, drops, real tokens, top-1 gate sums
+        if cf == 0.6:
+            assert outs[0][5][1, 16] > 0   # (some selections were dropped)
+
+
+@pytest.mark.parametrize("k", [1, 2, 3, 4, 6])
+def test_topk_idx_matches_topk(k):
+    from antezero_agent.models.layers import _topk_idx
+    torch.manual_seed(k)
+    s = torch.randn(500, 16)
+    assert torch.equal(_topk_idx(s, k), s.topk(k, -1).indices)
 
 
 def test_bias_balancer_converges_to_uniform():
@@ -306,3 +375,31 @@ def test_ppo_smoke_moe_aux(tmp_path):
     main(args)
     rows = list(csv.DictReader(open(tmp_path / "997" / "log.csv")))
     assert float(rows[-1]["moe_aux_l0"]) >= 1.0 - 1e-6 and float(rows[-1]["moe_bias_norm_l0"]) == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA (the Triton indexed-bmm op)")
+@pytest.mark.parametrize("G", [1, 7, 8, 9, 203])
+def test_indexed_bmm_grads_cuda(G, no_tf32):
+    """The Triton indexed bmm (forward, dx, chunked dw) against torch.bmm on gathered weights: tiles grouped by
+    expert with runs that cross dw chunk borders, and empty (skipped) tiles."""
+    from antezero_agent.models.layers import _indexed_bmm
+    torch.manual_seed(G)
+    E, T, K, M = 16, 32, 128, 64
+    te = torch.sort(torch.randint(0, E, (G,))).values.cuda()
+    ok = torch.rand(G) > 0.2
+    ok[0] = True
+    ok = ok.cuda()
+    for dt in (torch.float32, torch.bfloat16):
+        x = (torch.randn(G, T, K, device="cuda") * ok[:, None, None]).to(dt).requires_grad_(True)
+        w = torch.randn(E, K, M, device="cuda").to(dt).requires_grad_(True)
+        y = _indexed_bmm(x, w, te, ok)
+        dy = torch.randn_like(y)
+        (y.float() * dy.float()).sum().backward()
+        x2 = x.detach().float().requires_grad_(True)
+        w2 = w.detach().float().requires_grad_(True)
+        y2 = torch.bmm(x2, w2.index_select(0, te)) * ok[:, None, None]
+        (y2 * dy.float()).sum().backward()
+        tol = dict(atol=2e-3, rtol=2e-3) if dt == torch.float32 else dict(atol=0.5, rtol=5e-2)
+        assert torch.allclose(y.float(), y2, **tol)
+        assert torch.allclose(x.grad.float() * ok[:, None, None], x2.grad * ok[:, None, None], **tol)
+        assert torch.allclose(w.grad.float(), w2.grad, **tol)

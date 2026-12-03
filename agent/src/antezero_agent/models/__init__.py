@@ -37,7 +37,7 @@ def model_config(cfg):
 JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_mlp_dim",
               "joker_expert_layers", "joker_expert_cap")
 MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_router", "moe_balance",
-            "moe_bias_rate", "moe_aux_coef")
+            "moe_bias_rate", "moe_aux_coef", "moe_impl")
 EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS
 
 

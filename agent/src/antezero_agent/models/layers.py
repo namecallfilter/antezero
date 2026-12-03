@@ -135,12 +135,12 @@ if _HAS_TRITON:
         sx_g, sx_t, sx_k,
         sdy_g, sdy_t, sdy_m,
         sdw_e, sdw_k, sdw_m,
-        BK: tl.constexpr, BM: tl.constexpr,
+        BK: tl.constexpr, BM: tl.constexpr, CH: tl.constexpr,
     ):
+        """dw[te[g]] += x[g]^T dy[g] over a chunk of CH consecutive tiles: tiles come grouped by expert, so the
+        partial sum stays in registers and is flushed (one atomic add) only when the expert changes and at the end."""
         pid_km = tl.program_id(0)
-        pid_g = tl.program_id(1)
-        if tl.load(ok_ptr + pid_g) == 0:
-            return
+        g0 = tl.program_id(1) * CH
         num_m = tl.cdiv(M, BM)
         pid_k = pid_km // num_m
         pid_m = pid_km % num_m
@@ -149,14 +149,28 @@ if _HAS_TRITON:
         t_offs = tl.arange(0, T)
         k_mask = k_offs < K
         m_mask = m_offs < M
-        a = tl.load(x_ptr + pid_g * sx_g + t_offs[:, None] * sx_t + k_offs[None, :] * sx_k,
-                    mask=k_mask[None, :], other=0.0)
-        b = tl.load(dy_ptr + pid_g * sdy_g + t_offs[:, None] * sdy_t + m_offs[None, :] * sdy_m,
-                    mask=m_mask[None, :], other=0.0)
-        acc = tl.dot(tl.trans(a), b, input_precision="ieee")
-        e = tl.load(te_ptr + pid_g).to(tl.int64)
-        dw_ptrs = dw_ptr + e * sdw_e + k_offs[:, None] * sdw_k + m_offs[None, :] * sdw_m
-        tl.atomic_add(dw_ptrs, acc, mask=k_mask[:, None] & m_mask[None, :])
+        km_mask = k_mask[:, None] & m_mask[None, :]
+        acc = tl.zeros((BK, BM), dtype=tl.float32)
+        e_cur = tl.load(te_ptr + g0).to(tl.int64)
+        for i in range(CH):
+            g = g0 + i
+            live = g < G
+            gl = tl.minimum(g, G - 1)
+            e = tl.load(te_ptr + gl).to(tl.int64)
+            new = live & (e != e_cur)
+            tl.atomic_add(dw_ptr + e_cur * sdw_e + k_offs[:, None] * sdw_k + m_offs[None, :] * sdw_m, acc,
+                          mask=km_mask & new)
+            acc = tl.where(new, tl.zeros((BK, BM), dtype=tl.float32), acc)
+            e_cur = tl.where(new, e, e_cur)
+            use = live & (tl.load(ok_ptr + gl) != 0)
+            a = tl.load(x_ptr + gl * sx_g + t_offs[:, None] * sx_t + k_offs[None, :] * sx_k,
+                        mask=k_mask[None, :] & use, other=0.0)
+            b = tl.load(dy_ptr + gl * sdy_g + t_offs[:, None] * sdy_t + m_offs[None, :] * sdy_m,
+                        mask=m_mask[None, :] & use, other=0.0)
+            acc = tl.dot(tl.trans(a), b, acc, input_precision="ieee")
+        tl.atomic_add(dw_ptr + e_cur * sdw_e + k_offs[:, None] * sdw_k + m_offs[None, :] * sdw_m, acc, mask=km_mask)
+
+    _IBMM_DW_CH = 8   # tiles per dw program (fewer atomics; tiles are grouped by expert)
 
     def _ibmm_blk(n):
         return 16 if n <= 16 else (32 if n <= 32 else 64)
@@ -199,12 +213,12 @@ if _HAS_TRITON:
                 BM=BK_x, BK=BM_x,
             )
             BK_w, BM_w = _ibmm_blk(K), _ibmm_blk(M)
-            _ibmm_dw_kernel[(triton.cdiv(K, BK_w) * triton.cdiv(M, BM_w), G)](
+            _ibmm_dw_kernel[(triton.cdiv(K, BK_w) * triton.cdiv(M, BM_w), triton.cdiv(G, _IBMM_DW_CH))](
                 x, dy, dw, te, ok, G, T, K, M,
                 x.stride(0), x.stride(1), x.stride(2),
                 dy.stride(0), dy.stride(1), dy.stride(2),
                 dw.stride(0), dw.stride(1), dw.stride(2),
-                BK=BK_w, BM=BM_w,
+                BK=BK_w, BM=BM_w, CH=_IBMM_DW_CH,
             )
         return dx, dw.to(w.dtype)
 
@@ -347,6 +361,58 @@ class JokerMLP(_JokerExpertBase):
         return {f"jexp_b_norm_l{l}": float(self.W2[i].float().norm()) for i, l in enumerate(self.layers)}
 
 
+def _topk_idx(score, k):
+    """score.topk(k, -1).indices (descending) as k argmax passes, which inductor fuses into a few small reductions
+    (torch.topk is a separate sort-based kernel pair); ties may break differently."""
+    if k > 4:
+        return score.topk(k, -1).indices
+    out, s = [], score
+    for j in range(k):
+        i = s.argmax(-1, keepdim=True)
+        out.append(i)
+        if j + 1 < k:
+            s = s.scatter(1, i, float("-inf"))
+    return torch.cat(out, 1)
+
+
+class _Dispatch(torch.autograd.Function):
+    """xr[r] = z[row_tok[r]] (0 for unused rows), with a gather backward: dz[t] = sum_j dxr[dest[t, j]] (each token's
+    k rows; dest = R: none), not the scatter-add (index_add) of index_select's backward."""
+
+    @staticmethod
+    def forward(ctx, z, row_tok, row_ok, dest):
+        ctx.save_for_backward(dest)
+        return z.index_select(0, row_tok) * row_ok[:, None].to(z.dtype)
+
+    @staticmethod
+    def backward(ctx, gx):
+        (dest,) = ctx.saved_tensors
+        gxz = torch.cat([gx, gx.new_zeros(1, gx.shape[1])])
+        return gxz[dest].sum(1), None, None, None
+
+
+class _Combine(torch.autograd.Function):
+    """out[t] = sum_j g[t, j] * dy[dest[t, j]] (dest = R: a dropped / padding selection, contributes 0), with a
+    gather in both directions: a tile row belongs to at most one selection (row_asg), so the gradient of dy is
+    gout[row's token] * its gate, not a scatter-add (whose atomics all collide on the dropped selections' row)."""
+
+    @staticmethod
+    def forward(ctx, dy, g, dest, row_asg):
+        dyz = torch.cat([dy, dy.new_zeros(1, dy.shape[1])])
+        ctx.save_for_backward(dyz, g, dest, row_asg)
+        return (dyz[dest] * g[..., None]).sum(1)
+
+    @staticmethod
+    def backward(ctx, gout):
+        dyz, g, dest, row_asg = ctx.saved_tensors
+        A, k = g.numel(), g.shape[1]
+        a = row_asg.clamp(max=A - 1)
+        gr = g.reshape(-1)[a] * (row_asg < A).to(g.dtype)
+        d_dy = gout[a // k] * gr[:, None].to(gout.dtype)
+        d_g = (gout[:, None, :].to(dyz.dtype) * dyz[dest]).sum(-1).to(g.dtype)
+        return d_dy, d_g, None, None
+
+
 class _AuxLossGrad(torch.autograd.Function):
     """Identity on y; in the backward, gives the auxiliary loss `aux` the gradient w (a scalar tensor), so a
     load-balance loss reaches the router without being plumbed out of the (compiled) forward as an output."""
@@ -381,15 +447,28 @@ class TokenMoE(nn.Module):
     Capacity: an expert takes at most ceil(capacity_factor * k * real tokens / N) tokens per forward (in token order);
     the rest are dropped from that expert only (they keep the shared MLP and their other experts). 0: no limit.
 
+    Implementations (moe_impl; the same function, parameters and stats, outputs equal up to float rounding):
+    routed (default, sparse): each token computes only its k experts. Sort-free static-shape routing (no host sync,
+    shapes depend only on the padded token count): top-k as k fused argmax passes; a selection's slot in its expert's
+    queue is the exclusive cumsum of the one-hot selections over tokens (token order, as before); tiles of 32 rows
+    per expert run through the indexed-bmm Triton op; dispatch and combine are gathers in both directions
+    (_Dispatch, _Combine), no scatter-add atomics.
+    dense (reference): every token through all N experts as two matmuls (d x N*d_ff, N*d_ff x d) with the hidden
+    units of its unselected / dropped / padding experts multiplied by 0, the capacity applied exactly as in routed.
+    N / k times the expert FLOPs and activation memory; slower at d128 x 16 x 64 too. For tests and comparison.
+
     W2 starts at zero, so at init the model equals the one without experts. Parameters are 3-D / 4-D (Adam)."""
     TILE = 32
     NS = 5   # stats columns after the N loads: dropped, real tokens, top-1 gate sum, aux sum, forwards
 
     def __init__(self, d, n_layers, layers, n_experts=16, top_k=2, d_ff=64, capacity_factor=2.0, router="plain",
-                 balance="bias", bias_rate=1e-3, aux_coef=1e-2):
+                 balance="bias", bias_rate=1e-3, aux_coef=1e-2, impl="routed"):
         super().__init__()
         if not 1 <= top_k <= n_experts:
             raise ValueError(f"moe_top_k {top_k}: 1 .. moe_experts ({n_experts})")
+        if impl not in ("dense", "routed"):
+            raise ValueError(f"moe_impl {impl!r}: dense or routed")
+        self.impl = impl
         self.layers, self.E, self.k, self.d_ff = list(layers), n_experts, top_k, d_ff
         self.slot = [self.layers.index(i) if i in self.layers else -1 for i in range(n_layers)]
         self.cf, self.router, self.balance = float(capacity_factor), router, balance
@@ -423,42 +502,70 @@ class TokenMoE(nn.Module):
                 logits = (lj.view(Bn, L, -1) + lc[:, None] + logits.view(Bn, L, -1)).view(Bn * L, -1)
         probs = logits.softmax(-1)
         score = logits + self.bias[layer] if self.balance == "bias" else logits
-        idx = score.topk(self.k, -1).indices
+        idx = _topk_idx(score, self.k)
         top = probs.gather(1, idx)
         g = top / top.sum(-1, keepdim=True) if self.k > 1 else top
         return probs, idx, g
 
     def route(self, idx, keep_f, n_real):
-        """Static-shape tiled routing of the selections idx (B*L, k) of the real tokens keep_f (B*L,): (row_tok,
-        row_ok, row_asg (the flat selection of each row; B*L*k: none), tile_e, tile_ok, loads before capacity (N,),
-        loads kept (N,))."""
+        """Static-shape tiled routing of the selections idx (B*L, k) of the real tokens keep_f (B*L,), sort-free: a
+        selection's place in its expert's queue is the number of earlier real tokens that chose that expert (an
+        exclusive cumsum of the one-hot selections over tokens: token order, as a stable sort by expert would give).
+        Returns (row_tok, row_ok, row_asg (the flat selection of each row; B*L*k: none), tile_e, tile_ok, loads before
+        capacity (N,), loads kept (N,), dest (B*L, k): each selection's row, R if dropped or padding)."""
         E, T, k = self.E, self.TILE, self.k
         dev = idx.device
         n_tok = idx.shape[0]
         A = n_tok * k
         R = (A + E * (T - 1) + T - 1) // T * T
-        key = torch.where(keep_f[:, None], idx, E).reshape(-1)
-        ks, order = torch.sort(key, stable=True)
-        cnt_all = torch.zeros(E + 1, dtype=torch.long, device=dev).scatter_add_(0, ks, torch.ones_like(ks))[:E]
-        kc = ks.clamp(max=E - 1)
-        start = cnt_all.cumsum(0) - cnt_all
-        pos = torch.arange(A, device=dev) - start[kc]
-        if self.cf > 0:
-            cap = torch.ceil(n_real.float() * (self.cf * k / E)).long()
-            cnt = cnt_all.clamp(max=cap)
-        else:
-            cnt = cnt_all
-        ok = (ks < E) & (pos < cnt[kc])
+        sel = torch.zeros(n_tok, E, dtype=torch.int32, device=dev).scatter_(1, idx, 1) * keep_f[:, None].to(torch.int32)
+        cs = sel.cumsum(0)
+        cnt_all = cs[-1].long()
+        pos = (cs - sel).gather(1, idx)
+        cap = self.capacity(n_real)
+        cnt = cnt_all if cap is None else cnt_all.clamp(max=cap)
+        ok = keep_f[:, None] & (pos < cnt[idx])
         pc = (cnt + T - 1) // T * T
         pend = pc.cumsum(0)
-        dest = torch.where(ok, pend[kc] - pc[kc] + pos, R)
-        row_asg = torch.full((R + 1,), A, dtype=torch.long, device=dev).scatter_(0, dest, order)[:R]
+        dest = torch.where(ok, (pend - pc)[idx] + pos, R)
+        row_asg = torch.full((R + 1,), A, dtype=torch.long, device=dev).scatter_(
+            0, dest.reshape(-1), torch.arange(A, device=dev))[:R]
         row_ok = row_asg < A
         # unused rows point at spread-out tokens (no atomicAdd contention on token 0); their outputs are zeroed
         row_tok = torch.where(row_ok, row_asg // k, torch.arange(R, device=dev) % n_tok)
         tile_e = torch.searchsorted(pend, torch.arange(0, R, T, device=dev), right=True).clamp(max=E - 1)
         tile_ok = row_ok.view(-1, T).any(1)
-        return row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt
+        return row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt, dest
+
+    def capacity(self, n_real):
+        """The per-expert capacity of a forward with n_real real tokens (a 0-d tensor; None: no limit)."""
+        return torch.ceil(n_real.float() * (self.cf * self.k / self.E)).long() if self.cf > 0 else None
+
+    def _dense(self, z, layer, idx, g, keep_f, n_real):
+        """moe_impl=dense: (the experts' summed gated outputs (B*L, d), loads before capacity (N,), loads kept (N,))."""
+        N, d = z.shape[0] * z.shape[1], z.shape[2]
+        E, F_ = self.E, self.d_ff
+        sel = torch.zeros(N, E, dtype=torch.int32, device=z.device).scatter_(1, idx, 1) * keep_f[:, None].to(torch.int32)
+        cnt_all = sel.sum(0).long()
+        cap = self.capacity(n_real)
+        if cap is not None:   # (a token's place in an expert's queue: the earlier real tokens that selected it)
+            sel = sel * ((sel.cumsum(0) - sel) < cap).to(torch.int32)
+        cnt = sel.sum(0).long() if cap is not None else cnt_all
+        gate = torch.zeros(N, E, dtype=g.dtype, device=z.device).scatter(1, idx, g) * sel.to(g.dtype)
+        dt = self._mm_dtype(z)
+        w1 = self.W1[layer].to(dt).permute(1, 0, 2).reshape(d, E * F_)
+        h = F.relu(z.reshape(N, d).to(dt) @ w1).view(N, E, F_) * gate.to(dt)[..., None]
+        return h.view(N, E * F_) @ self.W2[layer].to(dt).reshape(E * F_, d), cnt_all, cnt
+
+    def _routed(self, z, layer, idx, g, keep_f, n_real):
+        """moe_impl=routed: as _dense, through the tiled routing and the indexed-bmm op."""
+        N, d = z.shape[0] * z.shape[1], z.shape[2]
+        row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt, dest = self.route(idx, keep_f, n_real)
+        dt = self._mm_dtype(z)
+        xr = _Dispatch.apply(z.reshape(N, d).to(dt), row_tok, row_ok, dest).view(tile_e.shape[0], self.TILE, d)
+        h = F.relu(_indexed_bmm(xr, self.W1[layer].to(dt), tile_e, tile_ok))
+        dy = _indexed_bmm(h, self.W2[layer].to(dt), tile_e, tile_ok).view(-1, d)
+        return _Combine.apply(dy, g.to(dt), dest, row_asg), cnt_all, cnt
 
     def apply_mlp(self, enc_layer, z, layer, ctx):
         y = enc_layer.linear2(F.relu(enc_layer.linear1(z)))
@@ -467,15 +574,9 @@ class TokenMoE(nn.Module):
         keep_f = keep.reshape(-1)
         n_real = keep_f.sum()
         probs, idx, g = self.gates(z, layer, ctx)
-        row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt = self.route(idx, keep_f, n_real)
-        dt = self._mm_dtype(z)
-        g_ext = torch.cat([g.reshape(-1), g.new_zeros(1)])
-        row_g = g_ext.index_select(0, row_asg)
-        xr = (z.reshape(Bn * L, d).index_select(0, row_tok).to(dt) * row_ok[:, None].to(dt)).view(
-            tile_e.shape[0], self.TILE, d)
-        h = F.relu(_indexed_bmm(xr, self.W1[layer].to(dt), tile_e, tile_ok))
-        dy = _indexed_bmm(h, self.W2[layer].to(dt), tile_e, tile_ok).view(-1, d) * row_g[:, None].to(dt)
-        out = y.reshape(Bn * L, d).index_add(0, row_tok, dy.to(y.dtype)).view(Bn, L, d)
+        f = self._dense if self.impl == "dense" else self._routed
+        dy, cnt_all, cnt = f(z, layer, idx, g, keep_f, n_real)
+        out = (y.reshape(Bn * L, d) + dy.to(y.dtype)).view(Bn, L, d)
         if self.training:
             kf = keep_f.float()
             nr = n_real.float().clamp(min=1)
