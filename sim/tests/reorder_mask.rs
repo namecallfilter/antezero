@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sim::balatro::{
 	ACT_PICK, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND,
 	ACT_USE_CONS, BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS,
-	OBS_SIZE, SEL_F, SPEC_WIDTH, SelSpec, StartPoint, sel_verb_index,
+	OBS_SIZE, SEL_F, SPEC_WIDTH, SelSpec, StartPoint, load_starts, sel_verb_index,
 };
 use sim::canon::{self, Canon};
 use sim::data::{ALL_JOKERS, Back, Edition, Enhancement, Joker, Rarity, TagKind};
@@ -421,6 +421,79 @@ fn every_action_but_a_reorder_opens_the_reorder_again() {
 		assert_eq!(env.game().flow.state, state);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 1, "{state:?}");
 	}
+}
+
+/// A game played from a new run to the boss of ante 2, The Club, with
+/// Pareidolia, Ride the Bus and Midas Mask and a Stone Three of Clubs in hand.
+const A_STONE_CLUB_AGAINST_THE_CLUB: &str = "seed Q021222 deck b_plasma stake 1
+select
+play 0 1 2 3 4
+play 0 1 2 3 4
+cash_out
+end_shop
+select
+play 0 1 2 3 4
+play 0 1 2 4 5
+cash_out
+reroll
+buy 1
+end_shop
+select
+play 0 1 2 3 4
+cash_out
+buy 0
+open 1
+pick 1
+end_shop
+select
+play 0 2 3 6 7
+play 0 1 2 5 6
+play 1 2 3 4 5
+cash_out
+reroll
+buy 1
+end_shop
+select
+play 0 1 2 3 4
+play 0 1 2 3 5
+play 2 3 4 5 7
+cash_out
+buy 1
+end_shop
+select
+use 0 7
+discard 0 1 2 3 4
+play 1
+";
+
+/// Pareidolia makes the Stone card a face card. Midas Mask turns it Gold, The
+/// Club then debuffs it, and a Ride the Bus to the right of the mask no
+/// longer sees a face card.
+#[test]
+fn the_mask_keeps_ride_the_bus_beside_a_joker_that_changes_the_played_cards() {
+	let game = load_starts(A_STONE_CLUB_AGAINST_THE_CLUB, &[38])
+		.expect("the recording replays")
+		.pop()
+		.expect("one start point was asked for")
+		.game;
+	let jokers: Vec<Option<Joker>> = game.areas.jokers.iter().map(Card::joker).collect();
+	assert_eq!(
+		jokers,
+		[Joker::Pareidolia, Joker::RideTheBus, Joker::MidasMask].map(Some)
+	);
+	let stone = game
+		.areas
+		.hand
+		.cards
+		.iter()
+		.position(|c| c.enhancement == Enhancement::Stone)
+		.expect("the Stone card is in hand");
+	assert!(reorder_offered(&game, true));
+	let play = [num::id(stone)];
+	assert!(
+		after(&game, &[0, 1, 2], ACT_PLAY, &play) != after(&game, &[0, 2, 1], ACT_PLAY, &play),
+		"the bus counts the hand when it comes after the mask"
+	);
 }
 
 #[test]

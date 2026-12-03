@@ -140,8 +140,8 @@ impl PassOps {
 }
 
 /// Playing a hand: mult operations of one pass that do not commute, jokers
-/// that change the played cards one after another, a payout the joker pass
-/// reads, consumables competing for the room, or odds that change between
+/// that change the played cards one after another or before another reads
+/// them, a payout the joker pass reads, consumables competing for the room, or odds that change between
 /// two jokers of the round's end. Discards, consumables and sales leave
 /// nothing that depends on the order.
 fn order_matters_in_play(g: &Game, jokers: &[Card]) -> bool {
@@ -191,6 +191,7 @@ fn order_matters_in_play(g: &Game, jokers: &[Card]) -> bool {
 		|| held.order_matters(scaled_held)
 		|| main.order_matters(scaled_main)
 		|| edits >= 2
+		|| (edits >= 1 && has_special(jokers, Special::ReadsPlayed))
 		|| creators >= 2
 		|| (pays && reads)
 		|| (has_special(jokers, Special::DoublesOdds)

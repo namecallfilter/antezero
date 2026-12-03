@@ -63,6 +63,10 @@ pub(crate) enum Special {
 	BoostsUncommon,
 	/// It changes the played cards before they score.
 	EditsPlayed,
+	/// It reads the played cards before they score, as a joker to its left
+	/// has changed them: a card whose enhancement changes can become
+	/// debuffed, and so stop being a face card (Ride the Bus).
+	ReadsPlayed,
 	/// It creates a consumable when a hand is played, if there is room.
 	CreatesConsumable,
 	/// It doubles the odds while it lasts, and a perishable one can run out
@@ -147,11 +151,14 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::FortuneTeller
 		| J::Swashbuckler
 		| J::Trousers
-		| J::RideTheBus
 		| J::Flash
 		| J::Popcorn
 		| J::GreenJoker
 		| J::RedCard => OrderRole::mult(Main, Add),
+		J::RideTheBus => OrderRole {
+			special: Some(Special::ReadsPlayed),
+			..OrderRole::mult(Main, Add)
+		},
 		J::GrosMichel => OrderRole {
 			special: Some(Special::RollsAtRoundEnd),
 			..OrderRole::mult(Main, Add)
