@@ -345,3 +345,185 @@ class JokerMLP(_JokerExpertBase):
     def norms(self):
         """Per adapted layer: the Frobenius norm of its W2 over all experts (0 at init; grows as they learn)."""
         return {f"jexp_b_norm_l{l}": float(self.W2[i].float().norm()) for i, l in enumerate(self.layers)}
+
+
+class _AuxLossGrad(torch.autograd.Function):
+    """Identity on y; in the backward, gives the auxiliary loss `aux` the gradient w (a scalar tensor), so a
+    load-balance loss reaches the router without being plumbed out of the (compiled) forward as an output."""
+
+    @staticmethod
+    def forward(ctx, y, aux, w):
+        ctx.save_for_backward(w)
+        return y.view_as(y)
+
+    @staticmethod
+    def backward(ctx, g):
+        (w,) = ctx.saved_tensors
+        return g, w.to(torch.float32).expand(()), None
+
+
+class TokenMoE(nn.Module):
+    """Token-routed mixture of experts on the MLP of some encoder layers (joker_experts=moe, DeepSeekMoE style):
+    every real (non-padding) token gets shared_mlp(z) + sum over its top-k routed experts of gate_e * expert_e(z),
+    expert_e(z) = relu(z W1[e]) W2[e] (hidden moe_d_ff). Padding tokens are never routed.
+
+    Router: per layer, logits = z Wr (fp32; z = the MLP input norm2(x)); router=joker adds tok_j Wj (tok_j: the
+    token's own joker's center embedding if it is a joker card, else 0) + ctx Wc (ctx: the mean center embedding of
+    the held jokers, per row), both zero-initialised (so at init it is the plain router) and fed with detached
+    embeddings (the router does not move the shared embedding table).
+    Gates: softmax over the N logits, the top-k kept and renormalised to sum 1 (k = 1: the raw top-1 probability,
+    Switch style, so the router still gets a gradient).
+    Balance: bias (loss-free, DeepSeek-V3): a per-layer, per-expert buffer added to the logits for the top-k selection
+    only; after each optimizer step (after_step, eager, outside the compiled forward) bias += rate * sign(mean load -
+    load) over the real-token selections since the previous step. aux: the Switch loss N * sum_e f_e P_e of each
+    forward (f_e: the share of the real tokens' selections, P_e: the mean router probability), given the gradient
+    aux_w * rows (aux_w = moe_aux_coef / minibatch rows, set by PPO), i.e. moe_aux_coef * its row-weighted mean.
+    Capacity: an expert takes at most ceil(capacity_factor * k * real tokens / N) tokens per forward (in token order);
+    the rest are dropped from that expert only (they keep the shared MLP and their other experts). 0: no limit.
+
+    W2 starts at zero, so at init the model equals the one without experts. Parameters are 3-D / 4-D (Adam)."""
+    TILE = 32
+    NS = 5   # stats columns after the N loads: dropped, real tokens, top-1 gate sum, aux sum, forwards
+
+    def __init__(self, d, n_layers, layers, n_experts=16, top_k=2, d_ff=64, capacity_factor=2.0, router="plain",
+                 balance="bias", bias_rate=1e-3, aux_coef=1e-2):
+        super().__init__()
+        if not 1 <= top_k <= n_experts:
+            raise ValueError(f"moe_top_k {top_k}: 1 .. moe_experts ({n_experts})")
+        self.layers, self.E, self.k, self.d_ff = list(layers), n_experts, top_k, d_ff
+        self.slot = [self.layers.index(i) if i in self.layers else -1 for i in range(n_layers)]
+        self.cf, self.router, self.balance = float(capacity_factor), router, balance
+        self.bias_rate, self.aux_coef = float(bias_rate), float(aux_coef)
+        nl, E = len(self.layers), n_experts
+        self.Wr = nn.Parameter((torch.rand(nl, E, d) * 2 - 1) / d ** 0.5)
+        self.W1 = nn.Parameter((torch.rand(nl, E, d, d_ff) * 2 - 1) / d ** 0.5)
+        self.W2 = nn.Parameter(torch.zeros(nl, E, d_ff, d))
+        if router == "joker":
+            self.Wj = nn.Parameter(torch.zeros(nl, E, d))
+            self.Wc = nn.Parameter(torch.zeros(nl, E, d))
+        self.register_buffer("bias", torch.zeros(nl, E))
+        self.register_buffer("acc", torch.zeros(nl, E + self.NS), persistent=False)   # since the last step
+        self.register_buffer("log_acc", torch.zeros(nl, E + self.NS), persistent=False)   # since the last stats()
+        self.register_buffer("aux_w", torch.zeros(()), persistent=False)
+
+    def _mm_dtype(self, x):
+        if x.is_cuda and torch.is_autocast_enabled("cuda"):
+            return torch.get_autocast_dtype("cuda")
+        return x.dtype
+
+    def gates(self, z, layer, ctx):
+        """Router of layer `layer` on z (B, L, d): (probs (B*L, N) fp32, top-k experts (B*L, k), gates (B*L, k))."""
+        keep, jtok, jctx = ctx
+        Bn, L, d = z.shape
+        with torch.autocast(z.device.type, enabled=False):
+            logits = z.reshape(-1, d).float() @ self.Wr[layer].float().t()
+            if self.router == "joker":
+                lj = jtok.reshape(-1, d).float() @ self.Wj[layer].float().t()
+                lc = jctx.float() @ self.Wc[layer].float().t()
+                logits = (lj.view(Bn, L, -1) + lc[:, None] + logits.view(Bn, L, -1)).view(Bn * L, -1)
+        probs = logits.softmax(-1)
+        score = logits + self.bias[layer] if self.balance == "bias" else logits
+        idx = score.topk(self.k, -1).indices
+        top = probs.gather(1, idx)
+        g = top / top.sum(-1, keepdim=True) if self.k > 1 else top
+        return probs, idx, g
+
+    def route(self, idx, keep_f, n_real):
+        """Static-shape tiled routing of the selections idx (B*L, k) of the real tokens keep_f (B*L,): (row_tok,
+        row_ok, row_asg (the flat selection of each row; B*L*k: none), tile_e, tile_ok, loads before capacity (N,),
+        loads kept (N,))."""
+        E, T, k = self.E, self.TILE, self.k
+        dev = idx.device
+        n_tok = idx.shape[0]
+        A = n_tok * k
+        R = (A + E * (T - 1) + T - 1) // T * T
+        key = torch.where(keep_f[:, None], idx, E).reshape(-1)
+        ks, order = torch.sort(key, stable=True)
+        cnt_all = torch.zeros(E + 1, dtype=torch.long, device=dev).scatter_add_(0, ks, torch.ones_like(ks))[:E]
+        kc = ks.clamp(max=E - 1)
+        start = cnt_all.cumsum(0) - cnt_all
+        pos = torch.arange(A, device=dev) - start[kc]
+        if self.cf > 0:
+            cap = torch.ceil(n_real.float() * (self.cf * k / E)).long()
+            cnt = cnt_all.clamp(max=cap)
+        else:
+            cnt = cnt_all
+        ok = (ks < E) & (pos < cnt[kc])
+        pc = (cnt + T - 1) // T * T
+        pend = pc.cumsum(0)
+        dest = torch.where(ok, pend[kc] - pc[kc] + pos, R)
+        row_asg = torch.full((R + 1,), A, dtype=torch.long, device=dev).scatter_(0, dest, order)[:R]
+        row_ok = row_asg < A
+        # unused rows point at spread-out tokens (no atomicAdd contention on token 0); their outputs are zeroed
+        row_tok = torch.where(row_ok, row_asg // k, torch.arange(R, device=dev) % n_tok)
+        tile_e = torch.searchsorted(pend, torch.arange(0, R, T, device=dev), right=True).clamp(max=E - 1)
+        tile_ok = row_ok.view(-1, T).any(1)
+        return row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt
+
+    def apply_mlp(self, enc_layer, z, layer, ctx):
+        y = enc_layer.linear2(F.relu(enc_layer.linear1(z)))
+        keep = ctx[0]
+        Bn, L, d = z.shape
+        keep_f = keep.reshape(-1)
+        n_real = keep_f.sum()
+        probs, idx, g = self.gates(z, layer, ctx)
+        row_tok, row_ok, row_asg, tile_e, tile_ok, cnt_all, cnt = self.route(idx, keep_f, n_real)
+        dt = self._mm_dtype(z)
+        g_ext = torch.cat([g.reshape(-1), g.new_zeros(1)])
+        row_g = g_ext.index_select(0, row_asg)
+        xr = (z.reshape(Bn * L, d).index_select(0, row_tok).to(dt) * row_ok[:, None].to(dt)).view(
+            tile_e.shape[0], self.TILE, d)
+        h = F.relu(_indexed_bmm(xr, self.W1[layer].to(dt), tile_e, tile_ok))
+        dy = _indexed_bmm(h, self.W2[layer].to(dt), tile_e, tile_ok).view(-1, d) * row_g[:, None].to(dt)
+        out = y.reshape(Bn * L, d).index_add(0, row_tok, dy.to(y.dtype)).view(Bn, L, d)
+        if self.training:
+            kf = keep_f.float()
+            nr = n_real.float().clamp(min=1)
+            aux = torch.zeros((), device=z.device)
+            if self.balance == "aux":
+                f = cnt_all.float() / (nr * self.k)
+                P = (probs * kf[:, None]).sum(0) / nr
+                aux = self.E * (f * P).sum()
+                out = _AuxLossGrad.apply(out, aux * Bn, self.aux_w)
+            with torch.no_grad():
+                st = torch.stack([(cnt_all - cnt).sum().float(), n_real.float(), (g.max(-1).values * kf).sum(),
+                                  aux.detach(), torch.ones((), device=z.device)])
+                self.acc[layer].add_(torch.cat([cnt_all.float(), st]))
+        return out
+
+    @torch.no_grad()
+    def after_step(self):
+        """After an optimizer step (eager, no CPU-GPU sync): the bias balancer's update from the loads since the
+        previous step, and those loads into the logging accumulator."""
+        load = self.acc[:, :self.E]
+        if self.balance == "bias" and self.bias_rate > 0:
+            self.bias.add_(self.bias_rate * torch.sign(load.mean(1, keepdim=True) - load))
+        self.log_acc.add_(self.acc)
+        self.acc.zero_()
+
+    @torch.no_grad()
+    def norms(self):
+        """Per MoE layer, over the training forwards since the last call: the expert load distribution (entropy in
+        nats, max and min share), the share of selections dropped by the capacity, the mean top-1 gate, the bias
+        norm, the norm of W2 (and the aux loss with balance=aux); the full load vectors of the first and last MoE
+        layers when N <= 16. Resets the accumulator."""
+        a = self.log_acc.double().cpu()
+        self.log_acc.zero_()
+        E, m = self.E, {}
+        bn = self.bias.float().norm(dim=1).cpu()
+        w2 = self.W2.float().flatten(1).norm(dim=1).cpu()
+        for i, l in enumerate(self.layers):
+            load, (drop, n, g1, aux, nf) = a[i, :E], a[i, E:].tolist()
+            tot = float(load.sum())
+            p = load / tot if tot > 0 else torch.full((E,), float("nan"), dtype=torch.float64)
+            m[f"moe_load_ent_l{l}"] = float(-(p * p.clamp(min=1e-12).log()).sum()) if tot > 0 else float("nan")
+            m[f"moe_load_max_l{l}"], m[f"moe_load_min_l{l}"] = float(p.max()), float(p.min())
+            m[f"moe_drop_l{l}"] = drop / tot if tot > 0 else float("nan")
+            m[f"moe_gate1_l{l}"] = g1 / n if n > 0 else float("nan")
+            m[f"moe_bias_norm_l{l}"] = float(bn[i])
+            m[f"jexp_b_norm_l{l}"] = float(w2[i])
+            if self.balance == "aux":
+                m[f"moe_aux_l{l}"] = aux / nf if nf > 0 else float("nan")
+            if E <= 16 and i in (0, len(self.layers) - 1):
+                m.update({f"moe_load_l{l}_e{e}": float(p[e]) for e in range(E)})
+        return m

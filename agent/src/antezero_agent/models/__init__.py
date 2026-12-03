@@ -27,6 +27,8 @@ def model_config(cfg):
           "value_range": (cfg.value_min, cfg.value_max)}
     if cfg.target_token or cfg.joker_experts != "none":   # (joker conditioning; absent: off)
         mc.update({k: getattr(cfg, k) for k in JOKER_KEYS})
+    if cfg.joker_experts == "moe":
+        mc.update({k: getattr(cfg, k) for k in MOE_KEYS})
     if cfg.deck_seal_tokens:
         mc["deck_seal_tokens"] = True
     return mc
@@ -34,7 +36,9 @@ def model_config(cfg):
 
 JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_mlp_dim",
               "joker_expert_layers", "joker_expert_cap")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",)
+MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_router", "moe_balance",
+            "moe_bias_rate", "moe_aux_coef")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS
 
 
 def value_spec(mc):

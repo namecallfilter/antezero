@@ -32,6 +32,7 @@ class PPO:
         else:
             self.opt, self.emb_ids = opt, set()
         self.pick_train = net.pick_train or net.model.pick_cards
+        self.moe = getattr(net.model, "moe", None) is not None
         self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
         self.share = bool(getattr(cfg, "share_ctl", False))
         self._share_active = True   # step() sets it each update (False before share_start)
@@ -141,6 +142,8 @@ class PPO:
                     b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
+                if self.moe:
+                    self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
@@ -197,6 +200,8 @@ class PPO:
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
+        if self.moe:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
+            self.model.moe_aux_weight(getattr(c, "moe_aux_coef", 0.0) / nb)
         acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
             pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
@@ -207,6 +212,8 @@ class PPO:
                 kl = (ratio - 1 - d).sum() / nb
                 clipped = (ratio != ratio.clamp(1 - c.clip, 1 + c.clip)).sum()
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
+        if self.moe:
+            self.model.moe_aux_weight(0.0)
         return acc
 
     def _grad_split(self, b, j, a_, ent_coef, vf_coef):

@@ -121,11 +121,28 @@ class Config:
     # jokers / shop / pack + the target token); at most joker_expert_cap routed tokens per row on average in a
     # forward (0: no limit; extra tokens get only the shared MLP). Adapters are trained by Adam.
     target_token: bool = False
-    joker_experts: str = "none"       # none | lora | mlp (residual DeepSeekMoE-style per-joker MLP)
+    joker_experts: str = "none"       # none | lora | mlp (residual DeepSeekMoE-style per-joker MLP) | moe (below)
     joker_lora_rank: int = 16
     joker_mlp_dim: int = 0            # hidden dim for joker_experts=mlp (0: full 4 * d_model)
     joker_expert_layers: str = "all"
     joker_expert_cap: int = 16
+    # joker_experts=moe: a learned-router token MoE on the MLPs of joker_expert_layers (models/layers.py TokenMoE).
+    # Every real token gets the always-on shared MLP + gate-weighted outputs of its top-moe_top_k of moe_experts
+    # routed MLPs (hidden moe_d_ff; output matrices start at zero, so at init it is the plain model). Gates: softmax
+    # over the experts, top-k kept and renormalised (k=1: the raw top-1 probability). moe_router plain: logits = Wr z;
+    # joker: + Wj (the token's own joker's center embedding) + Wc (the held jokers' mean center embedding), both
+    # zero-initialised, on detached embeddings. moe_balance bias: DeepSeek-V3 loss-free balancing, a per-expert bias
+    # on the selection logits only, bias += moe_bias_rate * sign(mean load - load) after each optimizer step | aux:
+    # the Switch load-balance loss times moe_aux_coef | none. moe_capacity_factor: an expert takes at most
+    # ceil(factor * k * real tokens / experts) tokens per forward, the rest are dropped from it (0: no limit).
+    moe_experts: int = 16
+    moe_top_k: int = 2
+    moe_d_ff: int = 64
+    moe_capacity_factor: float = 2.0
+    moe_router: str = "plain"         # plain | joker
+    moe_balance: str = "bias"         # bias | aux | none
+    moe_bias_rate: float = 1e-3
+    moe_aux_coef: float = 1e-2
     deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
@@ -227,8 +244,13 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
-        if self.joker_experts not in ("none", "lora", "mlp"):
-            bad("joker_experts: none, lora, or mlp")
+        if self.joker_experts not in ("none", "lora", "mlp", "moe"):
+            bad("joker_experts: none, lora, mlp, or moe")
+        if not (self.moe_experts >= 1 and 1 <= self.moe_top_k <= self.moe_experts and self.moe_d_ff >= 1
+                and self.moe_capacity_factor >= 0 and self.moe_bias_rate >= 0 and self.moe_aux_coef >= 0):
+            bad("moe: experts >= 1, 1 <= top_k <= experts, d_ff >= 1, capacity_factor / bias_rate / aux_coef >= 0")
+        if self.moe_router not in ("plain", "joker") or self.moe_balance not in ("bias", "aux", "none"):
+            bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
         if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
             bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:
