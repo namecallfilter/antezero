@@ -72,6 +72,8 @@ class GameStats:
                     "taken": bool(info["target_taken"][j]),
                     "sold": bool(info["target_sold"][j]),
                     "held": bool(info["target_held"][j]),
+                    "trigger_antes": (float(info["target_trigger_antes"][j]) if "target_trigger_antes" in info
+                                      else float("nan")),
                 })
             else:
                 self.untargeted.append({"win": won, "ante": ante})
@@ -89,6 +91,7 @@ class GameStats:
                 "take_rate": nan,
                 "sell_rate": nan,
                 "held_rate": nan,
+                "trigger_antes": nan,
                 "win": nan,
                 "ante": nan,
                 "untargeted_win": _mean([g["win"] for g in self.untargeted]),
@@ -99,6 +102,7 @@ class GameStats:
             "take_rate": _mean([g["taken"] for g in self.targeted]),
             "sell_rate": _mean([g["sold"] for g in taken]) if taken else nan,
             "held_rate": _mean([g["held"] for g in taken]) if taken else nan,
+            "trigger_antes": _mean([g["trigger_antes"] for g in self.targeted]),
             "win": _mean([g["win"] for g in self.targeted]),
             "ante": _mean([g["ante"] for g in self.targeted]),
             "untargeted_win": _mean([g["win"] for g in self.untargeted]),
@@ -121,6 +125,7 @@ class GameStats:
         out["target_take_rate"] = ts["take_rate"]
         out["target_sell_rate"] = ts["sell_rate"]
         out["target_held_rate"] = ts["held_rate"]
+        out["target_trigger_antes"] = ts["trigger_antes"]
         out["target_win"] = ts["win"]
         out["target_ante"] = ts["ante"]
         out["untargeted_win"] = ts["untargeted_win"]

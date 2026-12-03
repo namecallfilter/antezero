@@ -95,7 +95,15 @@ class Config:
     # ---- target joker curriculum -------------------------------------------------------------------------------------
     target_frac: float = 0.0          # share of fresh episodes given a target joker (0: off, bitwise identical)
     target_jokers: str = ""           # comma list or single joker key ("": all 145 non-legendary Buffoon-pack jokers)
-    target_sold_penalty: float = 1.0  # reward penalty applied once if the target joker is sold
+    target_sold_penalty: float = 1.0  # reward penalty applied once if the target joker is sold (sell mode "flat")
+    target_sell_reward_mode: str = "flat"  # "flat": -target_sold_penalty on the first sale; "trigger": that sale pays
+    target_sold_penalty_notrigger: float = 2.0  #   +target_sold_trigger_reward if it fired the joker's sell ability
+    target_sold_trigger_reward: float = 1.0     #   (Luchador in a boss, Diet Cola, Invisible >= 2 rounds), else
+    #                                             -target_sold_penalty_notrigger
+    target_trigger_reward: float = 0.0  # paid once per ante in which the target had a real effect (passive jokers: held
+    #                                     at the ante's end); 0: off. The rule is in sim/src/joker/trigger.rs
+    target_weights: str = ""          # JSON {joker_key: weight} for the target draw ("": uniform; missing keys get the
+    #                                   median weight); made by scripts/target_weights.py
     target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
     target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
 
@@ -264,6 +272,22 @@ class Config:
             bad("target_frac: a share in [0, 1]")
         if not (0 <= self.target_sold_penalty < float("inf")):
             bad("target_sold_penalty: finite and >= 0")
+        if self.target_sell_reward_mode not in ("flat", "trigger"):
+            bad('target_sell_reward_mode: "flat" or "trigger"')
+        if not (0 <= self.target_sold_penalty_notrigger < float("inf")):
+            bad("target_sold_penalty_notrigger: finite and >= 0")
+        for k in ("target_sold_trigger_reward", "target_trigger_reward"):
+            if not abs(getattr(self, k)) < float("inf"):
+                bad(f"{k}: finite")
+        if self.target_weights:
+            if not Path(self.target_weights).exists():
+                bad(f"target_weights: {self.target_weights} does not exist (paths are relative to the working "
+                    f"directory, {Path.cwd()})")
+            from .env import load_target_weights
+            try:
+                load_target_weights(self.target_weights)
+            except ValueError as e:
+                bad(f"target_weights: {e}")
         if self.target_replays_per_joker < 0:
             bad("target_replays_per_joker: >= 0")
         if not (0 <= self.target_replays_from <= 1):

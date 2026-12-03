@@ -75,6 +75,11 @@ def test_vec_env_target_and_eval_default():
         "target_frac": 0.5,
         "target_jokers": "j_joker,j_baron",
         "target_sold_penalty": 1.5,
+        "target_sell_reward_mode": "flat",
+        "target_sold_penalty_notrigger": 2.0,
+        "target_sold_trigger_reward": 1.0,
+        "target_trigger_reward": 0.0,
+        "target_weights": None,
     }
 
     vec = BalatroVecEnv(16, threads=4, target_frac=1.0, target_jokers="j_joker,j_baron")
@@ -192,3 +197,129 @@ def test_eval_jokers_script_smoke(tmp_path):
         assert 0.0 <= float(r["take_rate"]) <= 1.0
         assert 0.0 <= float(r["win_rate"]) <= 1.0
         assert float(r["mean_ante"]) >= 1.0
+
+
+# ---- trigger reward, weighted draw, sell modes ----------------------------------------------------------------------
+
+AGENT = Path(__file__).resolve().parents[1]
+WEIGHTS_109D = AGENT / "data" / "target_weights_109d.json"
+
+
+def _rollout(n_steps=150, **opts):
+    """Rewards and target infos of a seeded random-legal-action rollout (no card picks) of 16 envs."""
+    vec = BalatroVecEnv(16, threads=4, seed_start=5, max_steps=200, **opts)
+    vec.reset()
+    rng = np.random.default_rng(0)
+    out = []
+    for _ in range(n_steps):
+        m = vec._masks
+        acts = np.array([rng.choice(np.flatnonzero(row)) if row.any() else 0 for row in m], dtype=np.int32)
+        _, r, _, _, info = vec.step(acts)
+        out.append((r.copy(), info["target"].copy(), info["target_taken"].copy(), info["target_trigger_antes"].copy()))
+    vec.close()
+    return out
+
+
+def test_default_new_options_leave_rollouts_unchanged():
+    """The new options at their defaults are the same env as leaving them out (the Rust test target_defaults.rs
+    checks the defaults against 7cf66ff's digests)."""
+    base = _rollout(target_frac=0.5)
+    explicit = _rollout(target_frac=0.5, **{k: v for k, v in target_kwargs({}).items() if k != "target_frac"})
+    for (r0, t0, k0, a0), (r1, t1, k1, a1) in zip(base, explicit):
+        assert np.array_equal(r0.view(np.uint32), r1.view(np.uint32))
+        assert np.array_equal(t0, t1) and np.array_equal(k0, k1) and np.array_equal(a0, a1)
+
+
+def test_new_options_reach_the_env_and_are_validated():
+    env = BalatroEnv(target_frac=1.0, target_jokers="j_four_fingers", target_trigger_reward=0.5,
+                     target_sell_reward_mode="trigger", target_sold_penalty_notrigger=2.0,
+                     target_sold_trigger_reward=1.0, target_weights={"j_four_fingers": 1.0})
+    env.reset(seed=3)
+    _, _, _, _, info = env.step(2)
+    assert info["trigger_antes"] == 0
+    with pytest.raises(ValueError):
+        BalatroEnv(target_sell_reward_mode="sometimes")
+    with pytest.raises(ValueError):
+        BalatroEnv(target_weights={"j_not_a_joker": 1.0})
+    with pytest.raises(ValueError):
+        BalatroEnv(target_weights={"j_joker": -1.0})
+    with pytest.raises(ValueError):
+        BalatroEnv(target_trigger_reward=float("nan"))
+
+    for bad in (["target_sell_reward_mode=sometimes"], ["target_sold_penalty_notrigger=-1"],
+                ["target_trigger_reward=inf"], ["target_weights=no/such/file.json"]):
+        with pytest.raises(SystemExit):
+            parse([*bad, "embed_from=", "start_frac=0"])
+
+
+def test_weighted_draw_follows_the_weights_file(tmp_path):
+    path = tmp_path / "w.json"
+    path.write_text('{"j_joker": 1, "j_baron": 3, "j_blackboard": 6}')
+    cfg = parse([f"target_weights={path}", "target_frac=1.0", "target_jokers=j_joker,j_baron,j_blackboard",
+                 "embed_from=", "start_frac=0"])
+    kw = target_kwargs(as_dict(cfg))
+    assert kw["target_weights"] == {"j_joker": 1.0, "j_baron": 3.0, "j_blackboard": 6.0}
+    n = 3000
+    vec = BalatroVecEnv(n, threads=8, **kw)
+    obs, _ = vec.reset(seeds=np.arange(n, dtype=np.uint64))
+    first = obs["target"][:, 0].copy()
+    obs, _ = vec.reset(seeds=np.arange(n, dtype=np.uint64))
+    assert np.array_equal(first, obs["target"][:, 0]), "the same seed draws the same target"
+    vec.close()
+    ids = [IDS["center"][k] + 1 for k in ("j_joker", "j_baron", "j_blackboard")]
+    seen = np.array([(first == i).sum() for i in ids], dtype=float)
+    want = n * np.array([0.1, 0.3, 0.6])
+    assert seen.sum() == n
+    assert ((seen - want) ** 2 / want).sum() < 13.8   # chi-square, 2 dof, p = 0.001
+
+
+def test_game_stats_logs_trigger_antes():
+    gs = GameStats(1)
+
+    def mk(target, antes):
+        return {"won": np.array([0], np.uint8), "ante": np.array([3], np.int32), "score": np.array([0.0]),
+                "steps": np.array([10], np.int32), "target": np.array([target], np.int32),
+                "target_taken": np.array([1], np.uint8), "target_sold": np.array([0], np.uint8),
+                "target_held": np.array([1], np.uint8), "target_trigger_antes": np.array([antes], np.int32)}
+
+    assert math.isnan(gs.row()["target_trigger_antes"])
+    gs.game_over(0, mk(4, 3), None, 16)
+    gs.game_over(0, mk(4, 1), None, 16)
+    gs.game_over(0, mk(-1, 0), None, 16)   # untargeted: not in the mean
+    assert math.isclose(gs.row()["target_trigger_antes"], 2.0)
+    assert math.isclose(gs.target_wandb()["target/trigger_antes"], 2.0)
+
+
+def test_target_weights_script(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("target_weights", AGENT / "scripts" / "target_weights.py")
+    tw = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tw)
+
+    run = tmp_path / "run"
+    run.mkdir()
+    rows = ["update,steps,games,interval_games,joker,runs,wins,losses,ante_sum,blinds"]
+    # Update 100 is before --from-update and ignored. At 200 and 300: 1000 games each; "joker" held in 400 + 400,
+    # "baron" in 40 + 40, "glass" in 4 at 200 only (no row at 300), "perkeo" (legendary) left out.
+    rows += ["100,1,1,500,joker,500,0,0,0,0", "100,1,1,500,baron,1,0,0,0,0"]
+    for u, glass in ((200, True), (300, False)):
+        rows += [f"{u},1,1,1000,joker,400,0,0,0,0", f"{u},1,1,1000,baron,40,0,0,0,0", f"{u},1,1,1000,perkeo,1,0,0,0,0"]
+        if glass:
+            rows.append(f"{u},1,1,1000,glass,4,0,0,0,0")
+    (run / "jokers.csv").write_text("\n".join(rows) + "\n")
+    out = tw.main([str(run), "--from-update", "200", "--clip", "100", "--out", str(tmp_path / "w.json")])
+    assert set(out) == {"j_joker", "j_baron", "j_glass"}
+    # shares 0.4, 0.04, 0.002 -> 1/share 2.5, 25, 500 (ratio 200 > clip 100). Kept within [g / 10, g * 10] for g
+    # their geometric mean (31250 ** (1/3) = 31.5): joker g / 10, baron 25, glass g * 10, then scaled to mean 1.
+    g = 31250 ** (1 / 3)
+    assert math.isclose(out["j_baron"] / out["j_joker"], 25 / (g / 10), rel_tol=1e-4)
+    assert math.isclose(out["j_glass"] / out["j_joker"], 100, rel_tol=1e-4)
+    assert math.isclose(sum(out.values()) / 3, 1.0, rel_tol=1e-5)
+
+
+def test_109d_weights_file_covers_the_default_targets():
+    from antezero_agent.env import load_target_weights
+    w = load_target_weights(WEIGHTS_109D)
+    assert set(w) == set(DEFAULT_TARGET_JOKERS)
+    assert math.isclose(np.mean(list(w.values())), 1.0, rel_tol=1e-4)
+    assert max(w.values()) / min(w.values()) <= 10 + 1e-4

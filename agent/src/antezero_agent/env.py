@@ -212,6 +212,7 @@ class BalatroEnv(gym.Env if gym else object):
         info["taken"] = bool(info["target_taken"])
         info["sold"] = bool(info["target_sold"])
         info["held_at_end"] = bool(info["target_held"])
+        info["trigger_antes"] = int(info["target_trigger_antes"])
         return self._obs(), float(info["reward"]), bool(info["terminated"]), bool(info["truncated"]), info
 
     def script(self):
@@ -411,13 +412,36 @@ def env_kwargs(cfg):
     return options
 
 
+def load_target_weights(path):
+    """The {joker_key: weight} of a target weights file (scripts/target_weights.py). Raises ValueError for an
+    unknown key or a weight that is not a finite number >= 0."""
+    w = json.loads(Path(path).read_text())
+    if not isinstance(w, dict):
+        raise ValueError(f"{path}: a JSON object of joker key to weight")
+    out = {}
+    for k, v in w.items():
+        if k not in JOKER_INDEX:
+            raise ValueError(f"{path}: unknown joker key {k!r}")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < float("inf"):
+            raise ValueError(f"{path}: weight of {k} must be a finite number >= 0, got {v!r}")
+        out[k] = float(v)
+    return out
+
+
 def target_kwargs(cfg):
     """The target-joker curriculum settings of a run (a config dict). Kept separate from `env_kwargs` so natural-seed
-    evaluation paths default to `target_frac=0.0`."""
+    evaluation paths default to `target_frac=0.0`. A config without the later options gets their defaults, which
+    leave the curriculum as it was (no trigger reward, uniform draw, flat sale penalty)."""
+    weights = cfg.get("target_weights", "")
     return dict(
         target_frac=cfg.get("target_frac", 0.0),
         target_jokers=cfg.get("target_jokers", ""),
         target_sold_penalty=cfg.get("target_sold_penalty", 1.0),
+        target_sell_reward_mode=cfg.get("target_sell_reward_mode", "flat"),
+        target_sold_penalty_notrigger=cfg.get("target_sold_penalty_notrigger", 2.0),
+        target_sold_trigger_reward=cfg.get("target_sold_trigger_reward", 1.0),
+        target_trigger_reward=cfg.get("target_trigger_reward", 0.0),
+        target_weights=load_target_weights(weights) if weights else None,
     )
 
 
