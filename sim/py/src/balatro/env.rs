@@ -1,6 +1,8 @@
 //! `BalatroCoreEnv`: one game with `RLBalatro`'s lean actions and
 //! observation.
 
+use std::collections::HashMap;
+
 use numpy::PyArrayDyn;
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -8,7 +10,10 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
-use sim::balatro::{BalConfig, BalEnv, ConfigError, is_script_seed, parse_target_jokers};
+use sim::balatro::{
+	BalConfig, BalEnv, ConfigError, TargetSellMode, is_script_seed, parse_target_jokers,
+	target_weights_for,
+};
 
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
@@ -26,6 +31,7 @@ use crate::args::{parse_back, parse_deck, parse_stake};
 /// deck or stake.
 pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig> {
 	let mut c = BalConfig::default();
+	let mut weights: Option<HashMap<String, f64>> = None;
 	for (key, value) in options.into_iter().flatten() {
 		let key: PyBackedStr = key.extract()?;
 		let v = &value;
@@ -59,6 +65,15 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 					.map_err(PyValueError::new_err)?;
 			}
 			"target_sold_penalty" => c.target_sold_penalty = option(&key, v)?,
+			"target_weights" => weights = option(&key, v)?,
+			"target_sell_reward_mode" => {
+				let mode: PyBackedStr = option(&key, v)?;
+				c.target_sell_reward_mode =
+					TargetSellMode::parse(&mode).map_err(PyValueError::new_err)?;
+			}
+			"target_sold_penalty_notrigger" => c.target_sold_penalty_notrigger = option(&key, v)?,
+			"target_sold_trigger_reward" => c.target_sold_trigger_reward = option(&key, v)?,
+			"target_trigger_reward" => c.target_trigger_reward = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -66,6 +81,11 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 				)));
 			}
 		}
+	}
+	if let Some(w) = weights.filter(|w| !w.is_empty()) {
+		let pairs: Vec<(String, f64)> = w.into_iter().collect();
+		c.target_weights =
+			target_weights_for(&c.target_jokers, &pairs).map_err(PyValueError::new_err)?;
 	}
 	Ok(c)
 }
@@ -149,15 +169,24 @@ enum Seed<'a> {
 /// to show nothing of face-down cards; `record` to keep the game's script;
 /// `target_frac`, the share of new runs that get a target joker (the
 /// target-joker curriculum), drawn from `target_jokers` (comma-separated
-/// joker keys, or `None` or `""` for every non-legendary joker), whose sale
-/// costs `target_sold_penalty` once.
+/// joker keys, or `None` or `""` for every non-legendary joker), uniformly
+/// or by `target_weights` (a dict of joker key to weight, `None` or empty
+/// for uniform; a target joker it does not name gets the median of the
+/// weights it gives the target jokers); `target_sell_reward_mode` `"flat"`,
+/// where the target's first sale costs `target_sold_penalty`, or
+/// `"trigger"`, where it pays `target_sold_trigger_reward` if it fired the
+/// joker's sell ability and costs `target_sold_penalty_notrigger` if not;
+/// `target_trigger_reward` paid once per ante in which the target had a
+/// real effect (or, for a passive joker, was held at the ante's end).
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
 /// or with `reward_best_score`, a `reward_deckfix` that is negative or not
 /// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key, or
-/// a `target_sold_penalty` that is negative or not finite.
+/// a `target_sold_penalty` that is negative or not finite, an unknown
+/// `target_sell_reward_mode`, a bad target weight, or a target reward that
+/// is not finite.
 #[pyclass(name = "BalatroCoreEnv", module = "antezero_sim")]
 pub(crate) struct PyBalatroEnv {
 	env: BalEnv,
@@ -235,7 +264,8 @@ impl PyBalatroEnv {
 	/// for action 0, else `-1`), `hand_score`, `played_cards`,
 	/// `played_scoring`, `blue_held` and `blue_played`; `target` (the
 	/// episode's target joker's position in `balatro_joker_keys()`, `-1` if
-	/// untargeted) and `target_taken`, `target_sold`, `target_held` (bool).
+	/// untargeted) and `target_taken`, `target_sold`, `target_held` (bool),
+	/// `target_trigger_antes` (the antes the target triggered in so far).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or

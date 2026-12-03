@@ -19,7 +19,7 @@ mod script;
 mod target;
 
 pub use self::action_ids::*;
-pub use self::bal_config::{BalConfig, ConfigError};
+pub use self::bal_config::{BalConfig, ConfigError, TargetSellMode};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
 pub use self::deck_metrics::{DeckMetrics, deck_metrics};
@@ -28,4 +28,5 @@ pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
 pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
-pub use self::target::{default_target_jokers, parse_target_jokers};
+pub use self::target::{default_target_jokers, parse_target_jokers, target_weights_for};
+pub use crate::joker::{PASSIVE_JOKERS, is_passive};

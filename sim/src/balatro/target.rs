@@ -4,7 +4,9 @@
 //!
 //! - **Draw.** At a reset into a new run (never a start point), the episode
 //!   is targeted with probability [`BalConfig::target_frac`] and its target
-//!   is drawn uniformly from [`BalConfig::target_jokers`]. Both draws come
+//!   is drawn from [`BalConfig::target_jokers`], uniformly or in proportion
+//!   to [`BalConfig::target_weights`] (see [`target_weights_for`] for a
+//!   weights file's keys). Both draws come
 //!   from a hash of the episode's seed, never from the game's random
 //!   streams, so the game is the untargeted game of the same seed until the
 //!   spawn, and the same seed and settings always give the same target.
@@ -21,8 +23,28 @@
 //!   the seed made it and the target waits for the next Buffoon pack. Once
 //!   the target is owned by any means (bought from the shop, say) nothing is
 //!   spawned or forced any more.
-//! - **Reward.** Selling the target costs [`BalConfig::target_sold_penalty`],
-//!   once per episode. Taking it pays nothing.
+//! - **Sale.** The first sale of the target, once per episode: with
+//!   [`TargetSellMode::Flat`] (the default) it costs
+//!   [`BalConfig::target_sold_penalty`]; with [`TargetSellMode::Trigger`]
+//!   it pays [`BalConfig::target_sold_trigger_reward`] if the sale fired
+//!   the joker's sell ability (Luchador disabling an active boss blind that
+//!   is not disabled yet, Diet Cola's Double Tag, an Invisible Joker of two
+//!   rounds or more copying a joker) and costs
+//!   [`BalConfig::target_sold_penalty_notrigger`] if not. A joker that
+//!   destroys itself (Gros Michel, Popcorn, ...) is not sold. Taking the
+//!   target pays nothing.
+//! - **Trigger.** The game watches the target's kind (`joker::trigger` has
+//!   the rule: a real effect on the score, money, cards, consumables, tags
+//!   or hand levels by a card of that kind acting for itself, not a
+//!   Blueprint or Brainstorm copying it, and not bookkeeping such as a
+//!   scaling counter or a decaying joker running down). An ante in which it
+//!   triggered at least once, or, for a joker of
+//!   [`PASSIVE_JOKERS`](crate::balatro::PASSIVE_JOKERS), at whose end it is
+//!   held, counts as a triggered ante: it pays
+//!   [`BalConfig::target_trigger_reward`] once, when the ante number changes
+//!   (an effect in the step that changes it belongs to the ante that ends),
+//!   and for the last ante when the episode ends. The step info counts
+//!   these antes whatever the reward.
 //!
 //! The spawn is recorded in the episode's script as `dbg_pack_joker SLOT
 //! KEY` after the line that opened the pack, so the script replays it.
@@ -30,11 +52,13 @@
 use std::mem;
 
 use super::BalConfig;
+use super::bal_config::TargetSellMode;
 use super::ids::{center_id, jokers_by_key};
 use crate::card::{AnyCard, CardLike, Kind};
 use crate::data::{Center, Joker, RARITY_POOL_4};
 use crate::flow::{make_card, unmark_used};
 use crate::game::{Game, State};
+use crate::joker::is_passive;
 use crate::num;
 use crate::rng::{PseudoRandom, splitmix64};
 
@@ -86,8 +110,67 @@ pub(super) fn draw(seed: &str, cfg: &BalConfig) -> Option<Joker> {
 	if x >= f64::from(cfg.target_frac) {
 		return None;
 	}
-	let i = num::pick(splitmix64(u) >> 11, cfg.target_jokers.len());
+	let i = if cfg.target_weights.is_empty() {
+		num::pick(splitmix64(u) >> 11, cfg.target_jokers.len())
+	} else {
+		#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
+		let y = (splitmix64(u) >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+		weighted_pick(&cfg.target_weights, y)
+	};
 	Some(cfg.target_jokers[i])
+}
+
+/// The index `i` whose share of the cumulative weights holds `y` in
+/// `[0, 1)`; never one of weight 0.
+fn weighted_pick(weights: &[f64], y: f64) -> usize {
+	let total: f64 = weights.iter().sum();
+	let mut at = y * total;
+	let mut last = 0;
+	for (i, &w) in weights.iter().enumerate() {
+		if w <= 0.0 {
+			continue;
+		}
+		if at < w {
+			return i;
+		}
+		at -= w;
+		last = i;
+	}
+	last
+}
+
+/// The weights of `jokers` for [`BalConfig::target_weights`] from
+/// `(key, weight)` pairs (a weights file): a joker the pairs do not name
+/// gets the median of the weights they give the jokers of `jokers`, or 1
+/// if they name none.
+///
+/// # Errors
+///
+/// Returns an error naming an unknown key or a weight that is negative or
+/// not finite.
+pub fn target_weights_for(jokers: &[Joker], pairs: &[(String, f64)]) -> Result<Vec<f64>, String> {
+	let mut named = vec![None; jokers.len()];
+	for (key, w) in pairs {
+		let Some(j) = Joker::from_key(key) else {
+			return Err(format!("unknown target weight joker key {key:?}"));
+		};
+		if !(w.is_finite() && *w >= 0.0) {
+			return Err(format!(
+				"target weight of {key} must be finite and >= 0, got {w}"
+			));
+		}
+		if let Some(i) = jokers.iter().position(|&k| k == j) {
+			named[i] = Some(*w);
+		}
+	}
+	let mut given: Vec<f64> = named.iter().flatten().copied().collect();
+	given.sort_by(f64::total_cmp);
+	let median = match given.len() {
+		0 => 1.0,
+		n if n % 2 == 1 => given[n / 2],
+		n => f64::midpoint(given[n / 2 - 1], given[n / 2]),
+	};
+	Ok(named.into_iter().map(|w| w.unwrap_or(median)).collect())
 }
 
 /// The value of the observation's `target` column for `j`: the `center_id`
@@ -136,15 +219,50 @@ pub(super) struct Target {
 	pub(super) taken: bool,
 	/// The target has been sold this episode.
 	pub(super) sold: bool,
+	/// The ante whose triggers are being counted.
+	pub(super) ante: i32,
+	/// The target triggered in [`ante`](Self::ante).
+	pub(super) triggered: bool,
+	/// The antes counted as triggered this episode.
+	pub(super) trigger_antes: i32,
 }
 
 impl Target {
-	pub(super) fn new(joker: Option<Joker>) -> Target {
+	pub(super) fn new(joker: Option<Joker>, ante: i32) -> Target {
 		Target {
 			joker,
 			pending: joker.is_some(),
+			ante,
 			..Target::default()
 		}
+	}
+
+	/// The reward of the first sale of the target, `fired` if it fired its
+	/// sell ability.
+	pub(super) fn sale_reward(cfg: &BalConfig, fired: bool) -> f32 {
+		match cfg.target_sell_reward_mode {
+			TargetSellMode::Flat => -cfg.target_sold_penalty,
+			TargetSellMode::Trigger if fired => cfg.target_sold_trigger_reward,
+			TargetSellMode::Trigger => -cfg.target_sold_penalty_notrigger,
+		}
+	}
+
+	/// After a step: takes the game's trigger flag into the current ante,
+	/// and closes the ante if the game's ante changed or `over` (the episode
+	/// ended). Returns how many antes it closed as triggered (0 or 1).
+	pub(super) fn after_step(&mut self, g: &mut Game, over: bool) -> i32 {
+		if mem::take(&mut g.watch.fired) {
+			self.triggered = true;
+		}
+		let ante = g.run.ante;
+		if ante == self.ante && !over {
+			return 0;
+		}
+		self.ante = ante;
+		let passive = self.joker.is_some_and(is_passive) && self.held(g);
+		let n = i32::from(mem::take(&mut self.triggered) || passive);
+		self.trigger_antes += n;
+		n
 	}
 
 	/// After an action changed `g`: notes the target owned, and returns the

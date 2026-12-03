@@ -49,7 +49,7 @@ enum Field {
 }
 
 /// Every key but `deck_metrics`, in the order the dicts hold them.
-const FIELDS: [(&str, Field); 29] = [
+const FIELDS: [(&str, Field); 30] = [
 	("reward", Field::F32(|s| s.reward)),
 	("terminated", Field::Bool(|s| s.terminated)),
 	("truncated", Field::Bool(|s| s.truncated)),
@@ -79,6 +79,10 @@ const FIELDS: [(&str, Field); 29] = [
 	("target_taken", Field::Bool(|s| s.target_taken)),
 	("target_sold", Field::Bool(|s| s.target_sold)),
 	("target_held", Field::Bool(|s| s.target_held)),
+	(
+		"target_trigger_antes",
+		Field::I32(|s| s.target_trigger_antes),
+	),
 ];
 
 pub(super) fn step_info_to_dict<'py>(

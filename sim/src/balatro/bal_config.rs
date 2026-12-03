@@ -112,11 +112,59 @@ pub struct BalConfig {
 	/// target-joker curriculum, see the `target` module), in `[0, 1]`. 0
 	/// turns it off.
 	pub target_frac: f32,
-	/// The jokers a target is drawn from, uniformly.
+	/// The jokers a target is drawn from: uniformly, or by
+	/// [`target_weights`](Self::target_weights).
 	pub target_jokers: Vec<Joker>,
-	/// Taken from the reward the first time the target is sold; finite and
-	/// never negative.
+	/// The weight of each of [`target_jokers`](Self::target_jokers) in the
+	/// target draw, in its order; empty (the default) draws uniformly.
+	/// Finite, never negative, not all 0.
+	pub target_weights: Vec<f64>,
+	/// With [`TargetSellMode::Flat`], taken from the reward the first time
+	/// the target is sold; finite and never negative.
 	pub target_sold_penalty: f32,
+	/// How the first sale of the target is rewarded.
+	pub target_sell_reward_mode: TargetSellMode,
+	/// With [`TargetSellMode::Trigger`], taken from the reward when the
+	/// first sale of the target does not fire its sell ability; finite and
+	/// never negative.
+	pub target_sold_penalty_notrigger: f32,
+	/// With [`TargetSellMode::Trigger`], paid when the first sale of the
+	/// target fires its sell ability (Luchador disabling a boss blind, Diet
+	/// Cola's tag, Invisible Joker's copy); finite.
+	pub target_sold_trigger_reward: f32,
+	/// Paid once for each ante in which the target triggered (had a real
+	/// effect, see the `target` module); 0, the default, pays nothing.
+	/// Finite.
+	pub target_trigger_reward: f32,
+}
+
+/// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TargetSellMode {
+	/// Take [`BalConfig::target_sold_penalty`].
+	#[default]
+	Flat,
+	/// Pay [`BalConfig::target_sold_trigger_reward`] if the sale fired the
+	/// target's sell ability, else take
+	/// [`BalConfig::target_sold_penalty_notrigger`].
+	Trigger,
+}
+
+impl TargetSellMode {
+	/// The mode named `s`: `"flat"` or `"trigger"`.
+	///
+	/// # Errors
+	///
+	/// Returns an error naming `s` if it is neither.
+	pub fn parse(s: &str) -> Result<TargetSellMode, String> {
+		match s {
+			"flat" => Ok(TargetSellMode::Flat),
+			"trigger" => Ok(TargetSellMode::Trigger),
+			_ => Err(format!(
+				"target_sell_reward_mode must be \"flat\" or \"trigger\", got {s:?}"
+			)),
+		}
+	}
 }
 
 impl Default for BalConfig {
@@ -146,7 +194,12 @@ impl Default for BalConfig {
 			record: false,
 			target_frac: 0.0,
 			target_jokers: super::default_target_jokers(),
+			target_weights: Vec::new(),
 			target_sold_penalty: 1.0,
+			target_sell_reward_mode: TargetSellMode::Flat,
+			target_sold_penalty_notrigger: 2.0,
+			target_sold_trigger_reward: 1.0,
+			target_trigger_reward: 0.0,
 		}
 	}
 }
@@ -182,6 +235,33 @@ impl BalConfig {
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
 		}
+		if !self.target_weights.is_empty()
+			&& (self.target_weights.len() != self.target_jokers.len()
+				|| !self
+					.target_weights
+					.iter()
+					.all(|w| w.is_finite() && *w >= 0.0)
+				|| self.target_weights.iter().sum::<f64>() <= 0.0)
+		{
+			return Err(ConfigError::TargetWeights);
+		}
+		for (name, x, signed) in [
+			(
+				"target_sold_penalty_notrigger",
+				self.target_sold_penalty_notrigger,
+				false,
+			),
+			(
+				"target_sold_trigger_reward",
+				self.target_sold_trigger_reward,
+				true,
+			),
+			("target_trigger_reward", self.target_trigger_reward, true),
+		] {
+			if !(x.is_finite() && (signed || x >= 0.0)) {
+				return Err(ConfigError::TargetReward(name, x));
+			}
+		}
 		Ok(())
 	}
 }
@@ -203,6 +283,12 @@ pub enum ConfigError {
 	TargetFrac(f32),
 	/// [`BalConfig::target_sold_penalty`] is negative or not finite.
 	TargetSoldPenalty(f32),
+	/// [`BalConfig::target_weights`] is not empty and not one finite,
+	/// non-negative weight per target joker with a positive sum.
+	TargetWeights,
+	/// A target reward option (named) is not finite, or a penalty is
+	/// negative.
+	TargetReward(&'static str, f32),
 }
 
 impl fmt::Display for ConfigError {
@@ -222,6 +308,12 @@ impl fmt::Display for ConfigError {
 			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
 			ConfigError::TargetSoldPenalty(x) => {
 				write!(f, "target_sold_penalty must be finite and >= 0, got {x}")
+			}
+			ConfigError::TargetWeights => f.write_str(
+				"target_weights must be empty or one finite weight >= 0 per target joker, not all 0",
+			),
+			ConfigError::TargetReward(name, x) => {
+				write!(f, "{name} must be finite (and >= 0 for a penalty), got {x}")
 			}
 		}
 	}

@@ -20,6 +20,7 @@ use crate::game::{
 	HandLevels, IdolCard, MailRank, OpenPack, OrbitalChoices, PackSlot, PackState, PerBlind, Round,
 	Setup, Shop, SkipTags, Stake, State, Tag, Tags,
 };
+use crate::joker::Watch;
 use crate::rng::PseudoRandom;
 use crate::run::{History, Run};
 use crate::shop::BOOSTER_SLOTS;
@@ -62,6 +63,7 @@ pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 		pack: read_pack(j, state)?,
 		hands: read_hands(object(j, "hands")?)?,
 		tags: read_tags(j)?,
+		watch: Watch::default(),
 	};
 	g.update_derived();
 	Ok(g)

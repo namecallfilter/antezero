@@ -15,6 +15,7 @@ use crate::dump::{self, DumpError};
 use crate::event::EventQueue;
 pub use crate::flow::{Flow, Phase, State};
 use crate::inject::{self, Inject};
+pub use crate::joker::Watch;
 use crate::rng::PseudoRandom;
 pub use crate::round::{
 	Blind, BlindScaling, BlindSelect, BlindSlot, BlindStatus, BossesUsed, IdolCard, MailRank,
@@ -155,6 +156,9 @@ pub struct Game {
 	/// `G.GAME.hands`.
 	pub hands: HandLevels,
 	pub tags: Tags,
+	/// The joker the target-joker curriculum watches for real effects
+	/// (`balatro::target`); watches nothing outside it.
+	pub watch: Watch,
 }
 
 impl Game {
@@ -327,6 +331,7 @@ impl Game {
 			pack,
 			hands,
 			tags,
+			watch,
 		} = self;
 		own_rng.clone_from(rng);
 		events.clone_from(&source.events);
@@ -342,6 +347,7 @@ impl Game {
 		*shop = source.shop;
 		*pack = source.pack;
 		*hands = source.hands;
+		*watch = source.watch;
 	}
 
 	/// Turns timeline recording on or off (a no-op without `trace-keys`).

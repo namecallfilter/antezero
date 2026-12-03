@@ -9,6 +9,7 @@
 use super::card_scoring::{individual_held, individual_played};
 use super::effect::{Call, CardArea, Effect, Scoring, ScoringCtx, ease_and_pay, queue_consumable};
 use super::event::{JokerEvent, schedule_self_destruct};
+use super::trigger;
 use crate::card::{Ability, Card, Kind, SuitTest};
 use crate::data::{Enhancement, HandType, Joker, Rank, Rarity, Suit, SuitSet};
 use crate::event::{Event, EventQueue};
@@ -22,13 +23,45 @@ use crate::{flow, num, rng};
 pub(super) fn calculate(
 	g: &mut Game, ji: usize, j: Joker, ctx: ScoringCtx, sc: &Scoring, copier: Option<usize>,
 ) -> Option<Effect> {
-	use Joker as J;
 	let call = Call {
 		index: ji,
 		joker: j,
 		blueprinted: copier.is_some(),
 		scoring: sc,
 	};
+	let r = calculate_call(g, call, ctx);
+	if g.watch.joker.is_some() && r.is_some() && extra_is_real(j, ctx) {
+		trigger::note(g, copier.unwrap_or(ji));
+	}
+	r
+}
+
+/// Whether `j` returning a table in `ctx` means a real effect that the
+/// table (only `extra`) does not show: Hiker's chips on the card, Midas
+/// Mask's Gold cards, the consumables of Vagabond, Superposition and Séance
+/// (see `trigger`).
+fn extra_is_real(j: Joker, ctx: ScoringCtx) -> bool {
+	use Joker as J;
+	match ctx {
+		ScoringCtx::Individual {
+			area: CardArea::Play,
+			..
+		} => j == J::Hiker,
+		ScoringCtx::Before => j == J::MidasMask,
+		ScoringCtx::Main => matches!(j, J::Vagabond | J::Superposition | J::Seance),
+		_ => false,
+	}
+}
+
+/// [`calculate`] for the call `call`.
+fn calculate_call(g: &mut Game, call: Call<'_>, ctx: ScoringCtx) -> Option<Effect> {
+	use Joker as J;
+	let Call {
+		index: ji,
+		joker: j,
+		scoring: sc,
+		..
+	} = call;
 	match ctx {
 		ScoringCtx::DestroyingCard { play_idx, full_len }
 			if j == J::SixthSense

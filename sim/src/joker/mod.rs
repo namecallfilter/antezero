@@ -9,6 +9,7 @@ mod event;
 mod lifecycle;
 mod order_role;
 mod scoring;
+mod trigger;
 
 pub(crate) use calculate::{calc_joker, calc_jokers, calc_scoring};
 pub(crate) use derived::update_derived;
@@ -18,3 +19,4 @@ pub(crate) use effect::{
 };
 pub(crate) use event::{JokerEvent, run_event};
 pub(crate) use order_role::{BlindAct, Money, Op, OrderRole, Pass, Special, order_role};
+pub use trigger::{PASSIVE as PASSIVE_JOKERS, Watch, is_passive};

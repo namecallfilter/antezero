@@ -81,6 +81,10 @@ pub struct BalStepInfo {
 	pub target_sold: bool,
 	/// The target is among the jokers after the step.
 	pub target_held: bool,
+	/// The antes of the episode so far counted as triggered by the target
+	/// (see the `target` module): the antes closed, by a change of the ante
+	/// or the episode's end.
+	pub target_trigger_antes: i32,
 }
 
 impl BalStepInfo {

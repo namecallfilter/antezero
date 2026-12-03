@@ -20,7 +20,7 @@ use super::target::{Target, draw, put_pack_joker, target_feature};
 use crate::actions::Action;
 use crate::card::{CardLike, CardMask, Kind, PlayingCard};
 use crate::data::{Back, Joker, Tarot};
-use crate::game::{Game, Phase, State};
+use crate::game::{Game, Phase, State, Watch};
 use crate::{SEED_CHARS, Stake, num};
 
 fn seed_from_index(i: u64) -> String {
@@ -57,7 +57,8 @@ pub struct BalEnv {
 	recorder: Recorder,
 	/// The episode's target joker (see the `target` module).
 	target: Target,
-	/// The sale penalty not yet added to a step's reward.
+	/// The target's rewards (its sale, its triggers) not yet added to a
+	/// step's reward.
 	target_reward: f32,
 }
 
@@ -154,11 +155,15 @@ impl BalEnv {
 		}
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
-		self.target = Target::new(if self.start.is_none() {
-			draw(seed, &self.cfg)
-		} else {
-			None
-		});
+		self.target = Target::new(
+			if self.start.is_none() {
+				draw(seed, &self.cfg)
+			} else {
+				None
+			},
+			self.g.run.ante,
+		);
+		self.g.watch = Watch::new(self.target.joker);
 		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
@@ -350,6 +355,7 @@ impl BalEnv {
 		} else {
 			Step::Act(act)
 		};
+		self.g.watch.sell_fired = false;
 		let ok = self.rewards.apply(&mut self.g, act, step);
 		if ok {
 			self.recorder.push(step);
@@ -366,7 +372,7 @@ impl BalEnv {
 	fn target_after_action(&mut self, sold_it: bool) {
 		if sold_it && !self.target.sold {
 			self.target.sold = true;
-			self.target_reward -= self.cfg.target_sold_penalty;
+			self.target_reward += Target::sale_reward(&self.cfg, self.g.watch.sell_fired);
 		}
 		let Some(slot) = self.target.after_action(&self.g) else {
 			return;
@@ -733,9 +739,17 @@ impl BalEnv {
 		}
 
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
+		if self.target.joker.is_some() {
+			let over = info.terminated || info.truncated;
+			let closed = self.target.after_step(&mut self.g, over);
+			if closed > 0 && self.cfg.target_trigger_reward != 0.0 {
+				self.target_reward += self.cfg.target_trigger_reward;
+			}
+		}
 		info.reward += mem::take(&mut self.target_reward);
 		if let Some(index) = self.target.index() {
 			info.target = Some(index);
+			info.target_trigger_antes = self.target.trigger_antes;
 			info.target_taken = self.target.taken;
 			info.target_sold = self.target.sold;
 			info.target_held = self.target.held(&self.g);

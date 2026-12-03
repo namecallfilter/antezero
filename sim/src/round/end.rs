@@ -220,6 +220,9 @@ pub(crate) fn evaluate_round(g: &mut Game) {
 	for c in &g.areas.jokers {
 		if let Some(d) = dollar_bonus(c, &g.areas, g.history.planets_used, &g.round) {
 			dollars += d;
+			if d != 0.0 && g.watch.watches(c) {
+				g.watch.fired = true;
+			}
 		}
 	}
 	dollars += run::apply_eval(&g.round, &mut g.tags, &mut g.events);
