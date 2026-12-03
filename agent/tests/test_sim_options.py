@@ -70,7 +70,8 @@ def test_the_blinds_reward_pays_a_lost_blind_by_the_share_scored():
         if done[0]:
             break
     (episode,) = env.pop_episodes()
-    assert not episode[5]  # won
+    assert not episode.won
+    assert (episode.slot, episode.back, episode.stake, episode.from_snapshot) == (0, "b_red", 1, False)
     assert 0.0 < total < 1.0
 
 

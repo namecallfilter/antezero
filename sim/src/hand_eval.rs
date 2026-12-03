@@ -6,6 +6,7 @@
 
 use crate::card::{HandSort, PlayingCard, SuitTest};
 use crate::data::{HandSet, HandType, Rank, Suit};
+use crate::num;
 
 /// The most cards [`evaluate`] takes: one bit of a `u8` mask per card.
 pub const MAX_EVAL_CARDS: usize = 8;
@@ -21,6 +22,7 @@ pub struct TopHand {
 	pub mask: u8,
 }
 
+/// The poker hands a set of cards contains (`evaluate_poker_hand`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PokerHands {
 	/// The hands whose `poker_hands[h]` is non-empty.
@@ -37,7 +39,9 @@ impl PokerHands {
 	}
 }
 
-#[derive(Clone, Copy, Debug)]
+/// The jokers that change how hands are evaluated: Four Fingers, Shortcut
+/// and Smeared Joker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EvalFlags {
 	pub four_fingers: bool,
 	pub shortcut: bool,
@@ -96,7 +100,7 @@ fn same_rank(by_rank: &[u8; RANK_IDS]) -> Groups {
 		counts: [0; GROUP_SIZE_COUNT],
 	};
 	for &mask in by_rank.iter().rev() {
-		let size = mask.count_ones() as usize;
+		let size = num::index(mask.count_ones());
 		if (SMALLEST_GROUP..=LARGEST_GROUP).contains(&size) {
 			let s = size - SMALLEST_GROUP;
 			groups.masks[s][groups.counts[s]] = mask;
@@ -186,11 +190,11 @@ struct Found {
 impl Found {
 	fn set(&mut self, h: HandType, mask: u8) {
 		self.present.insert(h);
-		self.masks[h as usize] = mask;
+		self.masks[h.index()] = mask;
 	}
 
 	fn mask(&self, h: HandType) -> u8 {
-		self.masks[h as usize]
+		self.masks[h.index()]
 	}
 }
 

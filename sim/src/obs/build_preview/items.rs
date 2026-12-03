@@ -6,19 +6,18 @@
 use std::hash::{Hash, Hasher};
 use std::{array, iter};
 
-use super::digest::{SipHasher13, blinds_done, card_hash, hand_digest, reads_money, state_key};
-use super::layout::PREVIEW_TOK;
-use super::preview::{
+use super::capacity::{
 	Capacity, PREVIEW_HANDS, PREVIEW_LOG_MAX, Sample, best_of, capacity, capacity_samples,
 	clamped_feat, rank_plays, settle, virtual_round,
 };
-use super::{ItemZone, Zone};
+use super::digest::{SipHasher13, blinds_done, card_hash, hand_digest, reads_money, state_key};
 use crate::card::{AnyCard, Card, Kind};
 use crate::data::{BlindKind, HandType, Joker, Spectral};
-use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game, Phase, Scratch};
+use crate::game::{Areas, Game, Phase, Scratch};
 use crate::joker::LifecycleCtx;
+use crate::obs::{ItemZone, PREVIEW_TOK, Zone};
 use crate::shop::VoucherSource;
-use crate::{card, joker, num, rng, shop};
+use crate::{flow, joker, num, rng, shop};
 
 /// Recent build previews kept per env (a shop visit returns to the same
 /// build after joker moves, rerolls and packs).
@@ -26,18 +25,6 @@ pub const PREVIEW_CACHE: usize = 4;
 /// Hands (of `PREVIEW_HANDS`) an item is previewed on (the first ones; the
 /// next blind is previewed on as many).
 pub const PREVIEW_ITEM_HANDS: usize = 1;
-
-fn next_blind(blind_select: &BlindSelect) -> BlindKind {
-	BlindSlot::ALL
-		.into_iter()
-		.find(|&slot| {
-			!matches!(
-				blind_select.states[slot],
-				BlindStatus::Defeated | BlindStatus::Skipped
-			)
-		})
-		.map_or(blind_select.boss, |slot| blind_select.kind(slot))
-}
 
 /// An item's build preview: the build with the item acquired (a joker:
 /// sold) against the boss, on the same hands as without it.
@@ -112,8 +99,8 @@ pub fn build_preview<'cache>(
 	}
 	// The boss and the hands played so far (both visible, both fixed while a
 	// shop is open) make the sampled hands differ between games: seeded from
-	// the ante and round alone, every game with the same cards previewed its
-	// items on the same hand.
+	// the ante and round alone, every game with the same cards would preview
+	// its items on the same hand.
 	let base = {
 		let mut h = SipHasher13::new();
 		(
@@ -131,7 +118,7 @@ pub fn build_preview<'cache>(
 	let seeds: [u64; PREVIEW_HANDS] =
 		array::from_fn(|k| rng::splitmix64(base ^ (num::index64(k) + 1)));
 	let boss = g.blind_select.boss;
-	let next = next_blind(&g.blind_select);
+	let next = g.blind_select.kind(g.blind_select.next_slot());
 	let (cap_boss, samples) = capacity_samples(g, boss, &seeds);
 	let cap_next = if next == boss {
 		cap_boss
@@ -175,7 +162,7 @@ fn react(v: &mut Game, j: Joker, ctx: LifecycleCtx) {
 fn acquire(v: &mut Game, mut c: Card) -> Option<()> {
 	match c.kind {
 		Kind::Joker(_) => {
-			card::add_to_deck(v, &mut c);
+			flow::add_to_deck(v, &mut c);
 			v.areas.jokers.push(c);
 		}
 		Kind::Planet(p) => {
@@ -248,7 +235,7 @@ fn with_item(g: &Game, zone: ItemZone, index: usize) -> Option<Game> {
 		}
 		ItemZone::Joker => {
 			let mut c = v.areas.jokers.remove(index);
-			card::remove_from_deck(
+			flow::remove_from_deck(
 				&mut v.areas.limits,
 				&mut v.run,
 				&mut v.round,

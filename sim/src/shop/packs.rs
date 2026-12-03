@@ -1,23 +1,22 @@
 //! Booster packs: opening (`Card:open`), contents, picking and skipping
 //! (`G.FUNCS.skip_booster` / `end_consumeable`).
 
-use std::mem;
-
 use super::state::Shop;
 use crate::areas::Pile;
-use crate::card::{AnyCard, Kind, PlayingCard, Pricing};
+use crate::card::{AnyCard, Kind, PlayingCard};
 use crate::data::{Booster, HandType, PackKind, Planet, Seal, Voucher};
 use crate::event::{Blocks, Draw, EditionTiming, Event, EventQueue, GAMESPEED, Trigger};
+use crate::flow::Pricing;
 use crate::game::{Area, Areas, CardSet, Flow, Game, State};
 use crate::joker::LifecycleCtx;
 use crate::pools::{EditionPool, NewCard, PlayingSet};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::Run;
-use crate::{card, flow, joker, pools, run};
+use crate::{flow, joker, pools, run};
 
 /// Booster packs: the open one, and `G.GAME.pack_size` / `pack_choices`,
 /// which keep the values of the last pack opened.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PackState {
 	pub open: Option<OpenPack>,
 	pub size: u8,
@@ -36,7 +35,7 @@ impl Default for PackState {
 }
 
 /// An open booster pack.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OpenPack {
 	pub kind: PackKind,
 	/// The state the pack was opened in, to return to.
@@ -102,10 +101,10 @@ pub(crate) fn run_event(g: &mut Game, e: PackEvent) {
 			g.events.push(Event::Wait);
 		}
 		PackEvent::Remove => {
-			let cards = mem::take(&mut g.areas.pack_cards);
-			for c in cards {
-				card::unmark_used(&g.areas, &mut g.history, &c);
+			for c in &g.areas.pack_cards {
+				flow::unmark_used(&g.areas, &mut g.history, c);
 			}
+			g.areas.pack_cards.clear();
 		}
 	}
 }
@@ -118,13 +117,7 @@ pub(super) fn open_booster(
 ) {
 	let d = b.def();
 	flow.state_complete = false;
-	flow.state = match d.kind {
-		PackKind::Arcana => State::TarotPack,
-		PackKind::Celestial => State::PlanetPack,
-		PackKind::Spectral => State::SpectralPack,
-		PackKind::Standard => State::StandardPack,
-		PackKind::Buffoon => State::BuffoonPack,
-	};
+	flow.state = State::of_pack(d.kind);
 	pack.size = d.extra;
 	pack.choices = Some(d.choose);
 	pack.open = Some(OpenPack {
@@ -161,7 +154,7 @@ fn pack_create(g: &mut Game) {
 		let c: AnyCard = match pack.kind {
 			PackKind::Arcana => {
 				let omen = g.history.used_vouchers.contains(Voucher::OmenGlobe) && {
-					let k = Key::from("omen_globe");
+					let k = Key::new_with("omen_globe");
 					g.rng.random(&k) > 0.8
 				};
 				let spec = if omen {
@@ -222,7 +215,7 @@ fn standard_card(
 	let mut c = pools::create_playing_card(areas, run, shop.discount_percent, rng, set, "sta");
 	let k = run.key_ante("standard_edition");
 	let edition = pools::poll_edition(rng, shop.edition_rate, &k, 2.0, EditionPool::NoNegative);
-	card::set_edition(
+	flow::set_edition(
 		&mut c,
 		edition,
 		None,

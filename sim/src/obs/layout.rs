@@ -1,3 +1,6 @@
+//! Observation and op sizes, the token and global vocabularies, the
+//! observation buffers and the token layout.
+
 use super::{Zone, center};
 use crate::card::PlayingCard;
 use crate::data::{
@@ -19,6 +22,8 @@ pub const PREVIEW_TOK: usize = 4;
 /// Continuous features per token: 26 card features, then the item's build
 /// preview (`TOK_PREVIEW..`, see `BuildPreview::item_feats`).
 pub const TOK_FLOAT: usize = TOK_PREVIEW + PREVIEW_TOK;
+/// The first token float column of an item's build preview (the card
+/// features come before it).
 pub const TOK_PREVIEW: usize = 26;
 /// Categorical global features: phase, stake, back, current blind, boss of
 /// the ante, small-blind tag, big-blind tag, last hand played, last Tarot /
@@ -35,6 +40,7 @@ pub const GLOB_FLOAT: usize = 216;
 /// the blind that is up, or of the blind it was played against while none
 /// is; at most 4).
 pub const GLOB_FLOAT_V2: usize = 220;
+/// Maximum ops per decision.
 pub const MAX_OPS: usize = 96;
 /// Maximum scored play candidates per decision (the bindings reject larger
 /// requests; [`ops`](fn@super::ops) also never lets them crowd out other ops).
@@ -57,18 +63,22 @@ pub const MAX_HAND: usize = 32;
 /// Slot ids a token can have (later tokens of a long pile share the last).
 pub(super) const SLOT_VOCAB: usize = 256;
 
+/// The vocabulary size of each `TOK_INT` column (its ids run from 0 to one
+/// less), in the column order of [`TokInts::to_array`].
 pub const TOK_VOCAB: [i32; TOK_INT] = TokInts {
 	zone: Zone::COUNT,
 	center: center::COUNT,
 	suit: num::id(Suit::ALL.len()) + 1,
-	rank: Rank::Ace as i32 + 1,
+	rank: Rank::Ace.id() as i32 + 1,
 	enhancement: num::id(Enhancement::ALL.len()),
 	edition: num::id(Edition::ID_COUNT),
-	seal: num::id(Seal::ALL.len()) + 1,
+	seal: num::id(Seal::ID_COUNT),
 	slot: num::id(SLOT_VOCAB),
 	aux: 32,
 }
 .to_array();
+/// The vocabulary size of each `GLOB_INT` column (its ids run from 0 to one
+/// less).
 pub const GLOB_VOCAB: [i32; GLOB_INT] = [
 	num::id(Phase::ALL.len()),
 	*STAKES.end() as i32 + 1,
@@ -175,6 +185,7 @@ pub(super) fn shown_hand(cards: &[PlayingCard]) -> &[PlayingCard] {
 }
 
 /// Observation buffers for one state (flat, row-major).
+#[derive(Debug)]
 pub struct ObsMut<'a> {
 	/// `[MAX_TOKENS * TOK_INT]`.
 	pub tok_i: &'a mut [i32],
@@ -182,7 +193,8 @@ pub struct ObsMut<'a> {
 	pub tok_f: &'a mut [f32],
 	/// `[GLOB_INT]`.
 	pub glob_i: &'a mut [i32],
-	/// `[GLOB_FLOAT]`.
+	/// `[GLOB_FLOAT]`, or `[GLOB_FLOAT_V2]` for `obs_v2` (the extra columns
+	/// are written when there is room).
 	pub glob_f: &'a mut [f32],
 }
 

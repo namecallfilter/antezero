@@ -104,6 +104,18 @@ def action_table(actions=ACTIONS):
     return verb, slot, glob
 
 
+def value_grid(lo, hi, bins):
+    """(edges, centers, sigma) of the HL-Gauss value head's `bins` bins over [lo, hi], in its float32 arithmetic:
+    the bin edges, the bin centers and the target's standard deviation of 0.75 bin widths. None where the edges
+    or the centers are not finite and distinct, or sigma is not finite and above 0."""
+    edges = torch.linspace(lo, hi, bins + 1, dtype=torch.float32)
+    centers = (edges[1:] + edges[:-1]) / 2
+    sigma = torch.tensor(0.75 * (hi - lo) / bins, dtype=torch.float32)
+    ok = (torch.isfinite(edges).all() and torch.isfinite(centers).all() and (edges.diff() > 0).all()
+          and (centers.diff() > 0).all() and torch.isfinite(sigma) and sigma > 0)
+    return (edges, centers, sigma.item()) if ok else None
+
+
 class Policy(nn.Module):
     """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
 
@@ -165,9 +177,12 @@ class Policy(nn.Module):
         self.value_spec = (value_bins, tuple(value_range) if value_bins else None)
         if value_bins:
             lo, hi = value_range
-            self.register_buffer("v_edges", torch.linspace(lo, hi, value_bins + 1), persistent=False)
-            self.register_buffer("v_centers", (self.v_edges[1:] + self.v_edges[:-1]) / 2, persistent=False)
-            self.v_sigma = 0.75 * (hi - lo) / value_bins
+            grid = value_grid(lo, hi, value_bins)
+            if grid is None:
+                raise ValueError(f"value_range {value_range}: no {value_bins} finite, distinct float32 bins")
+            self.register_buffer("v_edges", grid[0], persistent=False)
+            self.register_buffer("v_centers", grid[1], persistent=False)
+            self.v_sigma = grid[2]
             # (a fresh head reads every value near 0, the return of a game that is lost at once)
             nn.init.orthogonal_(self.v[2].weight, gain=0.01)
             with torch.no_grad():

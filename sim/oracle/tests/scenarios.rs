@@ -8,15 +8,13 @@
 use oracle::command::{Command, Start};
 use oracle::difftest::{Checks, Comparison, compare};
 use oracle::policy::{highest_scoring_play, unused_cards};
-use oracle::{Oracle, dumpcheck};
+use oracle::{Oracle, bell, dumpcheck};
 use serde_json::Value;
 use sim::actions::Action;
-use sim::data::{
-	Back, BlindKind, Edition, Enhancement, Joker, Rank, Spectral, Suit, TagKind, Tarot,
-};
+use sim::data::{Back, BlindKind, Enhancement, Joker, Rank, Spectral, Suit, TagKind, Tarot};
 use sim::game::{Game, Phase, Scratch};
 use sim::inject::{Consumable, Inject};
-use sim::{CardMask, Forced, Stake, num};
+use sim::{CardMask, Forced, PlayingCard, Stake};
 
 struct Both {
 	o: Oracle,
@@ -33,13 +31,9 @@ struct Both {
 
 impl Both {
 	fn start(start: Start<'_>) -> Both {
-		assert!(
-			oracle::available(),
-			"the oracle needs the game's lua51.dll and scripts (see oracle/src/lib.rs)"
-		);
-		let mut o = Oracle::new().expect("the harness loads (`oracle::available()` holds)");
+		let mut o = Oracle::require();
 		let lua = o
-			.command(&start.to_lua())
+			.command_json(&start.to_lua())
 			.expect("the oracle starts the run");
 		let mut b = Both {
 			o,
@@ -53,15 +47,14 @@ impl Both {
 		b
 	}
 
-	fn check(&mut self, lua: &str) {
-		let j: Value = serde_json::from_str(lua).expect("the oracle returns JSON");
+	fn check(&mut self, j: &Value) {
 		let checks = if self.known_frame_offset.is_some() {
 			Checks::Timeline
 		} else {
 			Checks::TimelineAndFrames
 		};
 		let recent = self.log[self.log.len().saturating_sub(6)..].join("\n  ");
-		match compare(&mut self.g, &j, checks) {
+		match compare(&self.g, j, checks) {
 			Comparison::Match => {}
 			Comparison::FrameOffset(offset) => {
 				assert_eq!(
@@ -84,7 +77,7 @@ impl Both {
 			.unwrap_or_else(|e| panic!("sim rejected {command:?}: {e}"));
 		let lua = self
 			.o
-			.command(&command.to_lua())
+			.command_json(&command.to_lua())
 			.expect("the oracle runs the command");
 		self.check(&lua);
 	}
@@ -95,9 +88,8 @@ impl Both {
 
 	/// The game's state, read by the simulator from its dump.
 	fn dumped(&mut self) -> Game {
-		let state = self.o.command("H.state()");
+		let state = self.o.command_json("H.state()");
 		let state = state.expect("the game dumps its state");
-		let state: Value = serde_json::from_str(&state).expect("the oracle returns JSON");
 		Game::from_dump(&state).expect("the simulator reads the dump")
 	}
 
@@ -135,10 +127,10 @@ impl Both {
 }
 
 /// First seed (from a fixed list) whose new run satisfies `ok`.
-fn find_seed(ok: impl Fn(&Game) -> bool) -> String {
+fn find_seed(ok: impl Fn(&mut Game) -> bool) -> String {
 	(0..20_000)
 		.map(|i| format!("SC{i:05}"))
-		.find(|s| ok(&Game::new_run(s, Back::Red, Stake::White)))
+		.find(|s| ok(&mut Game::new_run(s, Back::Red, Stake::White)))
 		.expect("some seed among the first 20,000 has the wanted run")
 }
 
@@ -170,6 +162,10 @@ fn tag_created_shop_joker() {
 	assert!(b.win_round(), "big blind not won");
 	b.act(Action::CashOut);
 	assert_eq!(b.g.flow.phase, Phase::Shop);
+	assert!(
+		!b.g.areas.shop_jokers.is_empty(),
+		"the Uncommon or Rare tag made no shop joker"
+	);
 	b.act(Action::EndShop);
 }
 
@@ -267,24 +263,26 @@ fn vampire_midas_vampire() {
 	assert!(gold > 0, "Midas Mask gilded nothing");
 }
 
-/// The hand positions of the cards Cerulean Bell holds in a given way.
-fn held(g: &Game, how: impl Fn(Forced) -> bool) -> Vec<usize> {
-	let hand = g.areas.hand.cards.iter().enumerate();
-	hand.filter(|(_, c)| how(c.forced))
-		.map(|(i, _)| i)
-		.collect()
+/// Whether the run's first two blinds only give tags that leave the game at
+/// the next blind.
+fn quiet_skips(g: &Game) -> bool {
+	let tags = &g.blind_select.skip_tags;
+	bell::quiet_skips(tags.small, tags.big)
 }
 
-/// Whether skipping the run's first two blinds only gives tags that leave
-/// the game at the next blind.
-fn quiet_skips(g: &Game) -> bool {
-	let quiet = |tag| {
-		matches!(
-			tag,
-			Some(TagKind::Economy | TagKind::Handy | TagKind::Garbage | TagKind::Skip)
-		)
-	};
-	quiet(g.blind_select.skip_tags.small) && quiet(g.blind_select.skip_tags.big)
+/// A run for [`bell_round`] whose first two skips leave nothing to deal with.
+fn quiet_seed() -> String {
+	find_seed(|g| quiet_skips(g))
+}
+
+/// A simulator at the Final Bell boss, with a Joker and `consumables`, ready
+/// for its first round.
+fn bell_sim(g: &mut Game, consumables: &[Consumable]) {
+	g.blind_select.boss = BlindKind::FinalBell;
+	g.inject(Inject::joker(Joker::Joker));
+	for command in bell::approach(consumables) {
+		command.apply(g).expect("the run reaches the boss");
+	}
 }
 
 /// Both engines in a first round against Cerulean Bell, which holds one
@@ -295,18 +293,15 @@ fn bell_round(seed: &str, consumables: &[Consumable]) -> Both {
 	b.o.exec("G.GAME.round_resets.blind_choices.Boss = 'bl_final_bell'")
 		.expect("the game takes the boss");
 	b.inject(Inject::joker(Joker::Joker));
-	for &card in consumables {
-		b.inject(Inject::Consumable {
-			card,
-			edition: Some(Edition::Negative),
-		});
-	}
-	for action in [Action::SkipBlind, Action::SkipBlind, Action::SelectBlind] {
-		act_on_highlights(&mut b, action);
+	for command in bell::approach(consumables) {
+		match command {
+			Command::Act(action) => act_on_highlights(&mut b, action),
+			Command::Inject(_) => b.run(command),
+		}
 	}
 	assert_eq!(b.g.blind.kind, Some(BlindKind::FinalBell));
 	assert_eq!(
-		held(&b.g, Forced::is_locked).len(),
+		bell::held(&b.g.areas.hand.cards, Forced::is_locked).len(),
 		1,
 		"the Bell holds a card"
 	);
@@ -315,18 +310,9 @@ fn bell_round(seed: &str, consumables: &[Consumable]) -> Both {
 
 /// Moves the one card the Bell holds to the hand position `to`.
 fn move_held_card(b: &mut Both, to: usize) {
-	let bell = held(&b.g, Forced::is_locked)[0];
+	let bell = bell::held(&b.g.areas.hand.cards, Forced::is_locked)[0];
 	if bell != to {
-		let [from, to] = [bell, to].map(num::byte);
-		act_on_highlights(b, Action::MoveHand { from, to });
-	}
-}
-
-/// Using the first consumable on the hand cards `cards`.
-fn use_on(cards: &[usize]) -> Action {
-	Action::UseConsumable {
-		index: 0,
-		targets: cards.iter().copied().collect(),
+		act_on_highlights(b, bell::move_hand(bell, to));
 	}
 }
 
@@ -337,39 +323,44 @@ fn use_on(cards: &[usize]) -> Action {
 #[test]
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn cerulean_bell_holds_only_the_highlighted_card() {
-	let mut b = bell_round(&find_seed(quiet_skips), &[
+	let mut b = bell_round(&quiet_seed(), &[
 		Consumable::Spectral(Spectral::Cryptid),
 		Consumable::Spectral(Spectral::Cryptid),
 		Consumable::Tarot(Tarot::Magician),
 		Consumable::Tarot(Tarot::HangedMan),
 	]);
-	let bell = held(&b.g, Forced::is_locked);
+	let bell = bell::held(&b.g.areas.hand.cards, Forced::is_locked);
 
 	// Two Cryptids on the held card: the second needs the copies to be free.
-	act_on_highlights(&mut b, use_on(&bell));
-	act_on_highlights(&mut b, use_on(&bell));
-	assert_eq!(held(&b.g, Forced::is_locked), bell);
-	let copies = held(&b.g, |f| f == Forced::Flagged);
+	act_on_highlights(&mut b, bell::use_first(&bell));
+	act_on_highlights(&mut b, bell::use_first(&bell));
+	assert_eq!(bell::held(&b.g.areas.hand.cards, Forced::is_locked), bell);
+	let copies = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged);
 	assert_eq!(copies.len(), 4, "the copies have the flag");
 
 	// The Magician on the held card and a copy: the copy is held from now on.
-	act_on_highlights(&mut b, use_on(&[bell[0], copies[0]]));
-	assert_eq!(held(&b.g, Forced::is_locked), [bell[0], copies[0]]);
+	act_on_highlights(&mut b, bell::use_first(&[bell[0], copies[0]]));
+	assert_eq!(bell::held(&b.g.areas.hand.cards, Forced::is_locked), [
+		bell[0], copies[0]
+	]);
 
 	// The Hanged Man destroys the two held cards: the first copy left is held.
-	act_on_highlights(&mut b, use_on(&[bell[0], copies[0]]));
-	let next = held(&b.g, Forced::is_locked);
+	act_on_highlights(&mut b, bell::use_first(&[bell[0], copies[0]]));
+	let next = bell::held(&b.g.areas.hand.cards, Forced::is_locked);
 	assert_eq!(next.len(), 1, "one copy is held: {next:?}");
-	assert_eq!(held(&b.g, |f| f == Forced::Flagged).len(), 2);
+	assert_eq!(
+		bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged).len(),
+		2
+	);
 
 	// A discard of the held card alone, then the Bell holds a new card.
 	act_on_highlights(&mut b, Action::Discard(next.iter().copied().collect()));
-	assert_eq!(held(&b.g, Forced::is_locked).len(), 1);
 	assert_eq!(
-		held(&b.g, |f| f == Forced::Flagged),
-		[0; 0],
-		"no card has the flag"
+		bell::held(&b.g.areas.hand.cards, Forced::is_locked).len(),
+		1
 	);
+	let flagged = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged);
+	assert!(flagged.is_empty(), "{flagged:?} have the flag");
 	b.win_round();
 }
 
@@ -379,17 +370,18 @@ fn cerulean_bell_holds_only_the_highlighted_card() {
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn death_keeps_and_passes_on_the_bells_hold() {
 	let death = Consumable::Tarot(Tarot::Death);
-	let mut b = bell_round(&find_seed(quiet_skips), &[death, death]);
+	let mut b = bell_round(&quiet_seed(), &[death, death]);
 	move_held_card(&mut b, 3);
 
 	// The held card becomes the free card to its right, and is still held.
-	act_on_highlights(&mut b, use_on(&[3, 5]));
-	assert_eq!(held(&b.g, Forced::is_locked), [3]);
-	assert_eq!(held(&b.g, |f| f == Forced::Flagged), [0; 0]);
+	act_on_highlights(&mut b, bell::use_first(&[3, 5]));
+	assert_eq!(bell::held(&b.g.areas.hand.cards, Forced::is_locked), [3]);
+	let flagged = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged);
+	assert!(flagged.is_empty(), "{flagged:?} have the flag");
 
 	// The free card to its left becomes the held card, and is held too.
-	act_on_highlights(&mut b, use_on(&[0, 3]));
-	assert_eq!(held(&b.g, Forced::is_locked), [0, 3]);
+	act_on_highlights(&mut b, bell::use_first(&[0, 3]));
+	assert_eq!(bell::held(&b.g.areas.hand.cards, Forced::is_locked), [0, 3]);
 }
 
 /// What is done with the last consumable in
@@ -412,30 +404,20 @@ fn seed_in_which_familiar_destroys_the_held_card() -> String {
 		if !quiet_skips(g) {
 			return false;
 		}
-		let mut g = g.clone();
-		g.blind_select.boss = BlindKind::FinalBell;
-		g.inject(Inject::joker(Joker::Joker));
-		for card in [CRYPTID, FAMILIAR] {
-			g.inject(Inject::Consumable {
-				card,
-				edition: Some(Edition::Negative),
-			});
-		}
-		for action in [Action::SkipBlind, Action::SkipBlind, Action::SelectBlind] {
-			g.step(action).expect("the run reaches the boss");
-		}
-		let bell = held(&g, Forced::is_locked);
+		bell_sim(g, &[CRYPTID, FAMILIAR]);
+		let bell = bell::held(&g.areas.hand.cards, Forced::is_locked);
 		let id = g.areas.hand.cards[bell[0]].core.id;
 		for cards in [&bell[..], &[]] {
-			g.step(use_on(cards)).expect("Cryptid, then Familiar");
+			g.step(bell::use_first(cards))
+				.expect("Cryptid, then Familiar");
 		}
 		g.areas.hand.cards.iter().all(|c| c.core.id != id)
 	})
 }
 
 /// The first hand card without the forced flag.
-fn free(g: &Game) -> usize {
-	held(g, |f| f == Forced::No)[0]
+fn free(hand: &[PlayingCard]) -> usize {
+	bell::held(hand, |f| f == Forced::No)[0]
 }
 
 /// Both engines with a hand a player left with a free card highlighted
@@ -444,19 +426,23 @@ fn free(g: &Game) -> usize {
 /// `consumables` are left.
 fn round_with_free_copies(seed: &str, consumables: &[Consumable]) -> Both {
 	let mut b = bell_round(seed, &[&[CRYPTID, FAMILIAR], consumables].concat());
-	let bell = held(&b.g, Forced::is_locked);
-	act_on_highlights(&mut b, use_on(&bell));
+	let bell = bell::held(&b.g.areas.hand.cards, Forced::is_locked);
+	act_on_highlights(&mut b, bell::use_first(&bell));
 	// The player highlights a free card and uses Familiar.
 	let click = format!(
 		"G.hand:add_to_highlighted(G.hand.cards[{}])
 		G.FUNCS.use_card({{config = {{ref_table = G.consumeables.cards[1]}}}})
 		H.settle()",
-		free(&b.g) + 1
+		free(&b.g.areas.hand.cards) + 1
 	);
 	b.o.exec(&click).expect("the game takes the clicks");
 	b.g = b.dumped();
-	assert_eq!(held(&b.g, Forced::is_locked), [0; 0], "no card is held");
-	assert_eq!(held(&b.g, |f| f == Forced::Flagged).len(), 2);
+	let locked = bell::held(&b.g.areas.hand.cards, Forced::is_locked);
+	assert!(locked.is_empty(), "{locked:?} are held");
+	assert_eq!(
+		bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged).len(),
+		2
+	);
 	b
 }
 
@@ -486,19 +472,19 @@ fn a_copy_takes_over_when_the_highlights_run_out() {
 		let action = match next {
 			Next::SellJoker => Action::SellJoker(0),
 			Next::SellConsumable => Action::SellConsumable(0),
-			Next::UseOnAFreeCard => use_on(&[free(&b.g)]),
-			Next::UseOnNoCard => use_on(&[]),
+			Next::UseOnAFreeCard => bell::use_first(&[free(&b.g.areas.hand.cards)]),
+			Next::UseOnNoCard => bell::use_first(&[]),
 		};
 		act_on_highlights(&mut b, action);
-		let now = held(&b.g, Forced::is_locked).len();
+		let now = bell::held(&b.g.areas.hand.cards, Forced::is_locked).len();
 		assert_eq!(now, held_after, "after {last:?} and {action:?}");
 	}
 }
 
 /// The hand positions of the cards the Bell holds, in the order of the
 /// simulator's highlight list.
-fn highlights(g: &Game) -> Vec<usize> {
-	let hand = g.areas.hand.cards.iter().enumerate();
+fn highlights(hand: &[PlayingCard]) -> Vec<usize> {
+	let hand = hand.iter().enumerate();
 	let mut held: Vec<(u8, usize)> = hand
 		.filter_map(|(i, c)| match c.forced {
 			Forced::Locked { place } => Some((place, i)),
@@ -514,8 +500,8 @@ fn highlights(g: &Game) -> Vec<usize> {
 /// highlight list.
 fn act_on_highlights(b: &mut Both, action: Action) {
 	b.act(action);
-	let differences = dumpcheck::part_diffs(&mut b.dumped(), &mut b.g);
-	assert_eq!(differences, [""; 0], "after {action:?}");
+	let differences = dumpcheck::part_diffs(&b.dumped(), &b.g);
+	assert!(differences.is_empty(), "after {action:?}: {differences:?}");
 }
 
 /// The Hanged Man destroys its cards from the end of the game's highlight
@@ -526,12 +512,12 @@ fn act_on_highlights(b: &mut Both, action: Action) {
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn the_hanged_man_destroys_its_cards_from_the_end_of_the_highlight_list() {
 	let hanged_man = Consumable::Tarot(Tarot::HangedMan);
-	let seed = find_seed(quiet_skips);
+	let seed = quiet_seed();
 
 	// The held card and a free card to its left.
 	let mut b = bell_round(&seed, &[hanged_man]);
 	move_held_card(&mut b, 3);
-	act_on_highlights(&mut b, use_on(&[0, 3]));
+	act_on_highlights(&mut b, bell::use_first(&[0, 3]));
 
 	// Two held cards, the later one moved to the left of the earlier one,
 	// in a simulator that has the hand from the game's dump.
@@ -540,24 +526,23 @@ fn the_hanged_man_destroys_its_cards_from_the_end_of_the_highlight_list() {
 		Consumable::Tarot(Tarot::Magician),
 		hanged_man,
 	]);
-	let bell = held(&b.g, Forced::is_locked)[0];
-	act_on_highlights(&mut b, use_on(&[bell]));
-	let copy = held(&b.g, |f| f == Forced::Flagged)[0];
-	act_on_highlights(&mut b, use_on(&[bell, copy]));
+	let bell = bell::held(&b.g.areas.hand.cards, Forced::is_locked)[0];
+	act_on_highlights(&mut b, bell::use_first(&[bell]));
+	let copy = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged)[0];
+	act_on_highlights(&mut b, bell::use_first(&[bell, copy]));
 	assert!(bell < copy, "the copies are added at the end of the hand");
-	let [from, to] = [copy, bell].map(num::byte);
-	act_on_highlights(&mut b, Action::MoveHand { from, to });
-	assert_eq!(highlights(&b.g), [bell + 1, bell]);
+	act_on_highlights(&mut b, bell::move_hand(copy, bell));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [bell + 1, bell]);
 	b.g = b.dumped();
-	assert_eq!(highlights(&b.g), [bell + 1, bell]);
-	act_on_highlights(&mut b, use_on(&[bell, bell + 1]));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [bell + 1, bell]);
+	act_on_highlights(&mut b, bell::use_first(&[bell, bell + 1]));
 
 	// The held card and the card to its left that Death gave its hold to.
 	let mut b = bell_round(&seed, &[Consumable::Tarot(Tarot::Death), hanged_man]);
 	move_held_card(&mut b, 3);
-	act_on_highlights(&mut b, use_on(&[0, 3]));
-	assert_eq!(highlights(&b.g), [3, 0]);
-	act_on_highlights(&mut b, use_on(&[0, 3]));
+	act_on_highlights(&mut b, bell::use_first(&[0, 3]));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [3, 0]);
+	act_on_highlights(&mut b, bell::use_first(&[0, 3]));
 }
 
 /// Death on a free card and a copy to its right while no card is held: the
@@ -571,16 +556,22 @@ fn death_on_a_free_card_and_a_copy_holds_them_by_hand_position() {
 		Consumable::Tarot(Tarot::Death),
 		Consumable::Tarot(Tarot::HangedMan),
 	]);
-	let (plain, copy) = (free(&b.g), held(&b.g, |f| f == Forced::Flagged)[0]);
+	let (plain, copy) = (
+		free(&b.g.areas.hand.cards),
+		bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged)[0],
+	);
 	assert!(plain < copy, "the copies are added at the end of the hand");
-	act_on_highlights(&mut b, use_on(&[plain, copy]));
-	assert_eq!(highlights(&b.g), [plain, copy]);
+	act_on_highlights(&mut b, bell::use_first(&[plain, copy]));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [plain, copy]);
 
-	let [from, to] = [plain, copy].map(num::byte);
-	act_on_highlights(&mut b, Action::MoveHand { from, to });
-	assert_eq!(highlights(&b.g), [copy, copy - 1]);
-	act_on_highlights(&mut b, use_on(&[copy - 1, copy]));
-	assert_eq!(highlights(&b.g).len(), 1, "the other copy took over");
+	act_on_highlights(&mut b, bell::move_hand(plain, copy));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [copy, copy - 1]);
+	act_on_highlights(&mut b, bell::use_first(&[copy - 1, copy]));
+	assert_eq!(
+		highlights(&b.g.areas.hand.cards).len(),
+		1,
+		"the other copy took over"
+	);
 }
 
 /// The game closes its highlight list up when a card leaves it: a free card
@@ -592,57 +583,48 @@ fn the_held_cards_close_up_when_a_card_leaves_the_highlight_list() {
 	let magician = Consumable::Tarot(Tarot::Magician);
 
 	// The Sun on a free card, the held card and a copy right of them.
-	let mut b = bell_round(&find_seed(quiet_skips), &[
-		CRYPTID,
-		Consumable::Tarot(Tarot::Sun),
-	]);
+	let mut b = bell_round(&quiet_seed(), &[CRYPTID, Consumable::Tarot(Tarot::Sun)]);
 	move_held_card(&mut b, 3);
-	act_on_highlights(&mut b, use_on(&[3]));
-	let copy = held(&b.g, |f| f == Forced::Flagged)[0];
-	act_on_highlights(&mut b, use_on(&[0, 3, copy]));
-	assert_eq!(highlights(&b.g), [3, copy]);
+	act_on_highlights(&mut b, bell::use_first(&[3]));
+	let copy = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged)[0];
+	act_on_highlights(&mut b, bell::use_first(&[0, 3, copy]));
+	assert_eq!(highlights(&b.g.areas.hand.cards), [3, copy]);
 
 	// Familiar destroys the first of two held cards.
 	let seed = find_seed(|g| {
 		if !quiet_skips(g) {
 			return false;
 		}
-		let mut g = g.clone();
-		g.blind_select.boss = BlindKind::FinalBell;
-		g.inject(Inject::joker(Joker::Joker));
-		for card in [CRYPTID, magician, FAMILIAR] {
-			g.inject(Inject::Consumable {
-				card,
-				edition: Some(Edition::Negative),
-			});
-		}
-		for action in [Action::SkipBlind, Action::SkipBlind, Action::SelectBlind] {
-			g.step(action).expect("the run reaches the boss");
-		}
-		let bell = held(&g, Forced::is_locked)[0];
-		g.step(use_on(&[bell])).expect("Cryptid");
-		let copy = held(&g, |f| f == Forced::Flagged)[0];
+		bell_sim(g, &[CRYPTID, magician, FAMILIAR]);
+		let bell = bell::held(&g.areas.hand.cards, Forced::is_locked)[0];
+		g.step(bell::use_first(&[bell])).expect("Cryptid");
+		let copy = bell::held(&g.areas.hand.cards, |f| f == Forced::Flagged)[0];
 		let ids = [bell, copy].map(|i| g.areas.hand.cards[i].core.id);
 		for cards in [&[bell, copy][..], &[]] {
-			g.step(use_on(cards)).expect("The Magician, then Familiar");
+			g.step(bell::use_first(cards))
+				.expect("The Magician, then Familiar");
 		}
 		let left = |id| g.areas.hand.cards.iter().any(|c| c.core.id == id);
 		!left(ids[0]) && left(ids[1])
 	});
 	let mut b = bell_round(&seed, &[CRYPTID, magician, FAMILIAR]);
-	let bell = held(&b.g, Forced::is_locked)[0];
-	act_on_highlights(&mut b, use_on(&[bell]));
-	let copy = held(&b.g, |f| f == Forced::Flagged)[0];
-	act_on_highlights(&mut b, use_on(&[bell, copy]));
-	act_on_highlights(&mut b, use_on(&[]));
-	assert_eq!(highlights(&b.g).len(), 1, "the copy is still held");
+	let bell = bell::held(&b.g.areas.hand.cards, Forced::is_locked)[0];
+	act_on_highlights(&mut b, bell::use_first(&[bell]));
+	let copy = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged)[0];
+	act_on_highlights(&mut b, bell::use_first(&[bell, copy]));
+	act_on_highlights(&mut b, bell::use_first(&[]));
+	assert_eq!(
+		highlights(&b.g.areas.hand.cards).len(),
+		1,
+		"the copy is still held"
+	);
 
 	// A player highlights a free card, a copy, a free card and the other
 	// copy; then The Hermit is used, which takes no cards.
 	let seed = seed_in_which_familiar_destroys_the_held_card();
 	let mut b = round_with_free_copies(&seed, &[Consumable::Tarot(Tarot::Hermit)]);
-	let copies = held(&b.g, |f| f == Forced::Flagged);
-	let other_free = held(&b.g, |f| f == Forced::No)[1];
+	let copies = bell::held(&b.g.areas.hand.cards, |f| f == Forced::Flagged);
+	let other_free = bell::held(&b.g.areas.hand.cards, |f| f == Forced::No)[1];
 	let clicks: Vec<String> = [copies[0], other_free, copies[1]]
 		.iter()
 		.map(|i| format!("G.hand:add_to_highlighted(G.hand.cards[{}])", i + 1))
@@ -650,7 +632,7 @@ fn the_held_cards_close_up_when_a_card_leaves_the_highlight_list() {
 	b.o.exec(&clicks.join("\n"))
 		.expect("the game takes the clicks");
 	b.g = b.dumped();
-	assert_eq!(highlights(&b.g), copies);
-	act_on_highlights(&mut b, use_on(&[]));
-	assert_eq!(highlights(&b.g), copies);
+	assert_eq!(highlights(&b.g.areas.hand.cards), copies);
+	act_on_highlights(&mut b, bell::use_first(&[]));
+	assert_eq!(highlights(&b.g.areas.hand.cards), copies);
 }

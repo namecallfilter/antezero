@@ -8,16 +8,23 @@ use crate::{flow, round, shop};
 
 /// See [`Game::step`].
 pub(crate) fn step(g: &mut Game, a: Action) -> Result<(), ActionError> {
+	g.check(a)?;
+	run(g, a);
+	Ok(())
+}
+
+/// [`step`] for `a` without its check: counts rearranges, queues the
+/// action's events and runs them.
+pub(crate) fn run(g: &mut Game, a: Action) {
 	use Action as A;
 
-	g.check(a)?;
-	event::begin_action(&mut g.rng, &mut g.events);
 	let reorder = matches!(a, A::MoveJoker { .. } | A::MoveHand { .. } | A::SortHand(_));
 	g.flow.rearranges = if reorder {
 		g.flow.rearranges.saturating_add(1)
 	} else {
 		0
 	};
+	event::begin_action(&mut g.rng, &mut g.events);
 	match a {
 		A::SelectBlind => flow::do_select_blind(&g.blind_select, &mut g.round, &mut g.events),
 		A::SkipBlind => {
@@ -77,12 +84,10 @@ pub(crate) fn step(g: &mut Game, a: Action) -> Result<(), ActionError> {
 		A::SkipPack => shop::do_skip_pack(g),
 	}
 	event::run_queue(g);
-	Ok(())
 }
 
-/// See [`Game::preview_play`]: [`step`] for `Action::Play(mask)` up to the
-/// scoring.
-pub(crate) fn preview_play(g: &mut Game, mask: CardMask) -> Result<f64, ActionError> {
+/// [`step`] for `Action::Play(mask)` up to queueing the play.
+fn begin_play(g: &mut Game, mask: CardMask) -> Result<(), ActionError> {
 	g.check(Action::Play(mask))?;
 	event::begin_action(&mut g.rng, &mut g.events);
 	flow::do_play(
@@ -93,6 +98,13 @@ pub(crate) fn preview_play(g: &mut Game, mask: CardMask) -> Result<f64, ActionEr
 		mask,
 		g.setup.steamodded,
 	);
+	Ok(())
+}
+
+/// See [`Game::preview_play`]: [`step`] for `Action::Play(mask)` up to the
+/// scoring.
+pub(crate) fn preview_play(g: &mut Game, mask: CardMask) -> Result<f64, ActionError> {
+	begin_play(g, mask)?;
 	event::run_until_scored(g);
 	Ok(g.run.last_hand_score)
 }
@@ -100,16 +112,7 @@ pub(crate) fn preview_play(g: &mut Game, mask: CardMask) -> Result<f64, ActionEr
 /// See [`Game::preview_hand`]: [`step`] for `Action::Play(mask)` up to the
 /// end of the hand's own chain.
 pub(crate) fn preview_hand(g: &mut Game, mask: CardMask) -> Result<f64, ActionError> {
-	g.check(Action::Play(mask))?;
-	event::begin_action(&mut g.rng, &mut g.events);
-	flow::do_play(
-		&mut g.flow,
-		&mut g.areas,
-		&mut g.blind,
-		&mut g.events,
-		mask,
-		g.setup.steamodded,
-	);
+	begin_play(g, mask)?;
 	event::run_until_played(g);
 	Ok(g.run.last_hand_score)
 }

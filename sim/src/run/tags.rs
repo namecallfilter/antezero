@@ -1,35 +1,42 @@
 //! Port of `tag.lua` (`Tag:apply_to_run`) and `add_tag`.
 
 use super::setup::Run;
-use crate::card::{Card, CardLike, Kind, Pricing};
+use crate::card::{Card, CardLike, Kind};
 use crate::data::{Booster, Edition, HandType, Joker, RARITY_POOL_3, Rarity, TagKind};
 use crate::event::{EditionTiming, Event, EventQueue};
-use crate::game::{Area, Areas, Game, HandLevels, PerBlind};
+use crate::flow::Pricing;
+use crate::game::{Area, Areas, BlindSlot, Game, HandLevels, PerBlind};
 use crate::pools::{NewCard, OwnedArea, RarityRoll, VoucherRoll};
+use crate::rng::PseudoRandom;
 use crate::round::Round;
 use crate::shop::Shop;
-use crate::{card, event, flow, pools, shop};
+use crate::{flow, pools, shop};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A held skip tag (tag.lua `Tag`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Tag {
 	pub kind: TagKind,
+	/// `Tag:apply_to_run` has fired; the tag waits for its removal.
 	pub triggered: bool,
+	/// The hand an Orbital Tag levels up (`ability.orbital_hand`).
 	pub orbital_hand: Option<HandType>,
+	/// Unique within the run.
 	pub id: u32,
 }
 
 /// The Orbital Tag hands rolled for an ante's three blinds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OrbitalChoices {
 	pub ante: i32,
 	pub hands: PerBlind<Option<HandType>>,
 }
 
 /// The tags the player holds (`G.GAME.tags`) and the Orbital Tag's hands.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Eq, Hash)]
 pub struct Tags {
 	pub held: Vec<Tag>,
-	pub next_id: u32,
+	/// The id of the last tag added (ids start at 1).
+	pub last_id: u32,
 	pub orbital_choices: Vec<OrbitalChoices>,
 }
 
@@ -37,7 +44,7 @@ impl Clone for Tags {
 	fn clone(&self) -> Tags {
 		Tags {
 			held: self.held.clone(),
-			next_id: self.next_id,
+			last_id: self.last_id,
 			orbital_choices: self.orbital_choices.clone(),
 		}
 	}
@@ -45,12 +52,58 @@ impl Clone for Tags {
 	fn clone_from(&mut self, source: &Tags) {
 		let Tags {
 			held,
-			next_id,
+			last_id,
 			orbital_choices,
 		} = self;
 		held.clone_from(&source.held);
-		*next_id = source.next_id;
+		*last_id = source.last_id;
 		orbital_choices.clone_from(&source.orbital_choices);
+	}
+}
+
+impl Tags {
+	/// Whether a held tag has yet to open its pack or reroll the boss: what
+	/// [`apply_new_blind_choice`] makes the first such tag do.
+	#[must_use]
+	pub(crate) fn blind_choice_pending(&self) -> bool {
+		self.held
+			.iter()
+			.any(|&t| matches!(pending_effect(t), Some(TagEffect::NewBlindChoice(_))))
+	}
+
+	/// The Orbital Tag hand rolled for the blind at `slot` of `ante`, if any.
+	#[must_use]
+	pub fn orbital(&self, ante: i32, slot: BlindSlot) -> Option<HandType> {
+		self.orbital_choices
+			.iter()
+			.find(|o| o.ante == ante)
+			.and_then(|o| o.hands[slot])
+	}
+
+	/// Rolls the Orbital Tag hand for the blind at `slot` of `ante` unless it
+	/// has one.
+	pub(crate) fn ensure_orbital(
+		&mut self, ante: i32, slot: BlindSlot, hands: &HandLevels, rng: &mut PseudoRandom,
+	) {
+		let choice = &mut self.orbital_slot_mut(ante)[slot];
+		if choice.is_none() {
+			*choice = Some(hands.random_visible(rng, "orbital", None));
+		}
+	}
+
+	fn orbital_slot_mut(&mut self, ante: i32) -> &mut PerBlind<Option<HandType>> {
+		let choices = &mut self.orbital_choices;
+		let i = choices
+			.iter()
+			.position(|o| o.ante == ante)
+			.unwrap_or_else(|| {
+				choices.push(OrbitalChoices {
+					ante,
+					hands: PerBlind::default(),
+				});
+				choices.len() - 1
+			});
+		&mut choices[i].hands
 	}
 }
 
@@ -205,12 +258,12 @@ pub(crate) fn add_tag(
 			}
 		}
 	}
-	tags.next_id += 1;
+	tags.last_id += 1;
 	tags.held.push(Tag {
 		kind,
 		triggered: false,
 		orbital_hand: orbital,
-		id: tags.next_id,
+		id: tags.last_id,
 	});
 }
 
@@ -259,7 +312,7 @@ pub(crate) fn apply_immediate(
 			Immediate::Orbital => {
 				if let Some(h) = t.orbital_hand {
 					events.hand_text(0.3);
-					event::level_up_hand(hands, events, h, 3.0);
+					flow::level_up_hand(hands, events, h, 3.0);
 					events.hand_text(0.0);
 				}
 				yep(t, events, TagFn::Noop);
@@ -422,13 +475,8 @@ pub(crate) fn run_event(g: &mut Game, e: TagEvent) {
 			TagFn::Buffoon => shop::open_tag_pack(g, Booster::BuffoonMega1),
 			TagFn::Boss => flow::do_reroll_boss(&mut g.blind_select, &mut g.events),
 			TagFn::Voucher => {
-				let v = pools::get_next_voucher(
-					&g.areas,
-					&g.run,
-					&g.history,
-					&mut g.rng,
-					VoucherRoll::Tag,
-				);
+				let v =
+					pools::roll_voucher(&g.areas, &g.run, &g.history, &mut g.rng, VoucherRoll::Tag);
 				let c = shop::make_shop_card(g, Kind::Voucher(v));
 				g.areas.shop_vouchers.push(c);
 			}
@@ -445,11 +493,10 @@ pub(crate) fn run_event(g: &mut Game, e: TagEvent) {
 					let pricing = Pricing::new(g.shop.discount_percent, &g.areas.jokers);
 					let (cards, limits) = g.areas.cards_and_limits_mut(area);
 					let c = cards.at_mut(i);
-					card::set_edition(c, Some(edition), Some(area), pricing, limits);
+					flow::set_edition(c, Some(edition), Some(area), pricing, limits);
 					g.events.edition_fx(Some(edition), EditionTiming::Immediate);
-					let c = g.areas.card_at_mut(area, i);
-					if let Some(c) = c.as_card_mut() {
-						c.temp_edition = false;
+					if let Some(joker) = c.as_card_mut() {
+						joker.temp_edition = false;
 					}
 					make_free(pricing, c, area);
 				}

@@ -11,8 +11,8 @@ use super::read_cards::{any_cards, cards, playing_cards};
 use crate::areas::{Hand, Limit, Limits};
 use crate::card::{HandSort, Kind};
 use crate::data::{
-	Back, BlindKind, CenterSet, Enhancement, HandSet, HandType, PackKind, Planet, PlanetSet, Rank,
-	Suit, TagKind, TagSet, Voucher, VoucherSet,
+	Back, BlindKind, CenterSet, Enhancement, HandSet, HandType, Planet, PlanetSet, Rank, Suit,
+	TagKind, TagSet, Voucher, VoucherSet,
 };
 use crate::event::EventQueue;
 use crate::game::{
@@ -20,10 +20,10 @@ use crate::game::{
 	HandLevels, IdolCard, MailRank, OpenPack, OrbitalChoices, PackSlot, PackState, PerBlind, Round,
 	Setup, Shop, SkipTags, Stake, State, Tag, Tags,
 };
-use crate::rng::{Key, PseudoRandom};
+use crate::rng::PseudoRandom;
 use crate::run::{History, Run};
 use crate::shop::BOOSTER_SLOTS;
-use crate::{MAX_SEED_LEN, canon, flow, num};
+use crate::{MAX_SEED_LEN, canon, num};
 
 /// The game in the state dump `j`.
 ///
@@ -34,27 +34,21 @@ use crate::{MAX_SEED_LEN, canon, flow, num};
 /// rules, or a state that is not a decision point.
 pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 	let state = named(j, "state", state_of_name)?;
-	if matches!(
+	let phase = state
+		.phase()
+		.ok_or_else(|| DumpError(format!("{} is not a decision point", state.name())))?;
+	let flow = Flow {
 		state,
-		State::HandPlayed | State::DrawToHand | State::NewRound | State::PlayTarot
-	) {
-		return Err(DumpError(format!(
-			"{} is not a decision point",
-			state.name()
-		)));
-	}
-	let mut flow = Flow {
-		state,
+		phase,
 		state_complete: true,
 		..Flow::default()
 	};
-	flow::sync_phase(&mut flow);
 	let run = read_run(j, state)?;
 	let blind_select = read_blind_select(j)?;
 	let mut shop = read_shop(j)?;
 	shop.voucher_seen = voucher_seen(state, run.round, blind_select.states[BlindSlot::Boss]);
 	let mut g = Game {
-		rng: read_rng(object(j, "rng")?)?,
+		rng: read_rng(at(j, "rng")?)?,
 		events: EventQueue::new(),
 		setup: read_setup(j)?,
 		flow,
@@ -108,15 +102,16 @@ fn read_setup(j: &Value) -> Result<Setup, DumpError> {
 	// Steamodded's card limits (vanilla has none) as the simulator's.
 	let p = object(j, "starting_params")?;
 	let sp = &setup.starting_params;
-	let mut limits = Vec::new();
-	for key in ["play_limit", "discard_limit"] {
-		limits.extend(opt_number(p, key)?);
-	}
+	let limits = [
+		opt_number(p, "play_limit")?,
+		opt_number(p, "discard_limit")?,
+	];
 	if number(p, "ante_scaling")? != sp.ante_scaling
 		|| flag(p, "no_faces")? != sp.no_faces
 		|| flag(p, "erratic_suits_and_ranks")? != sp.erratic_suits_and_ranks
 		|| limits
 			.into_iter()
+			.flatten()
 			.any(|n| n != num::float(Hand::HIGHLIGHT_LIMIT))
 	{
 		return Err(bad("starting_params", p));
@@ -147,6 +142,7 @@ fn read_setup(j: &Value) -> Result<Setup, DumpError> {
 fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 	use crate::json::ValueExt;
 
+	let streams = j.as_object().ok_or_else(|| bad("rng", j))?;
 	let seed = text(j, "seed")?;
 	if seed.len() > MAX_SEED_LEN {
 		return Err(bad("seed", &j["seed"]));
@@ -155,17 +151,15 @@ fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 	if number(j, "hashed_seed")? != rng.hashed_seed() {
 		return Err(bad("hashed_seed", &j["hashed_seed"]));
 	}
-	let streams = j.as_object().ok_or_else(|| bad("rng", j))?;
 	for (k, v) in streams {
 		if k == "seed" || k == "hashed_seed" {
 			continue;
 		}
-		// A stream's state starts from its key followed by the seed.
-		if k.len() + seed.len() > Key::CAPACITY {
-			return Err(DumpError(format!("RNG stream {k:?} is too long")));
-		}
+		let key = rng
+			.stream_key(k)
+			.ok_or_else(|| DumpError(format!("RNG stream {k:?} is too long")))?;
 		let state = v.number().ok_or_else(|| bad(k, v))?;
-		rng.set_state(&Key::from(k.as_str()), state);
+		rng.set_state(&key, state);
 	}
 	Ok(rng)
 }
@@ -173,19 +167,20 @@ fn read_rng(j: &Value) -> Result<PseudoRandom, DumpError> {
 fn read_run(j: &Value, state: State) -> Result<Run, DumpError> {
 	let round = int(j, "round")?;
 	let skips = number(j, "skips")?;
+	let skipped: u32 = whole(j, "skips", skips)?;
 	// Blinds beaten or skipped: every round started was beaten but one being
 	// played or lost (none before the first).
 	let unfinished = u32::from(matches!(state, State::SelectingHand | State::GameOver));
 	let blinds_cleared = u32::try_from(round)
 		.ok()
 		.map(|r| r.saturating_sub(unfinished))
-		.and_then(|beaten| beaten.checked_add(whole(j, "skips", skips).ok()?))
+		.and_then(|beaten| beaten.checked_add(skipped))
 		.ok_or_else(|| bad("round", &j["round"]))?;
 	Ok(Run {
 		ante: int(j, "ante")?,
 		round,
 		dollars: number(j, "dollars")?,
-		dollar_buffer: opt_number(j, "dollar_buffer")?.unwrap_or(0.0),
+		dollar_buffer: opt_number(j, "dollar_buffer")?,
 		interest_cap: number(j, "interest_cap")?,
 		interest_amount: number(j, "interest_amount")?,
 		bankrupt_at: number(j, "bankrupt_at")?,
@@ -212,14 +207,14 @@ fn read_history(j: &Value) -> Result<History, DumpError> {
 	use crate::json::ValueExt;
 
 	let mut used_jokers = CenterSet::default();
-	for k in list(j, "used_jokers")? {
-		let k = k.as_str().ok_or_else(|| bad("used_jokers", k))?;
+	for v in list(j, "used_jokers")? {
+		let k = v.as_str().ok_or_else(|| bad("used_jokers", v))?;
 		// The game also marks centers that are in no pool: the playing
 		// cards' (`c_base`, the enhancements) and its placeholders.
 		if k == "c_base" || Enhancement::from_key(k).is_some() || canon::placeholder_center(k) {
 			continue;
 		}
-		let kind = kind_of(k).ok_or_else(|| bad("used_jokers", &Value::String(k.into())))?;
+		let kind = kind_of(k).ok_or_else(|| bad("used_jokers", v))?;
 		used_jokers.insert(kind.center());
 	}
 	let mut used_vouchers = VoucherSet::default();
@@ -364,6 +359,16 @@ fn read_blind(j: &Value) -> Result<Blind, DumpError> {
 	} else {
 		None
 	};
+	let discards_sub = opt_number(j, "discards_sub")?;
+	let hands_sub = opt_number(j, "hands_sub")?;
+	let taken = match kind {
+		Some(BlindKind::Water) => Some(("discards_sub", discards_sub)),
+		Some(BlindKind::Needle) => Some(("hands_sub", hands_sub)),
+		_ => None,
+	};
+	if let Some((key, None)) = taken {
+		return Err(bad(key, &j[key]));
+	}
 	Ok(Blind {
 		kind,
 		chips: number(j, "chips")?,
@@ -374,8 +379,8 @@ fn read_blind(j: &Value) -> Result<Blind, DumpError> {
 		prepped: flag(j, "prepped")?,
 		eye_hands,
 		only_hand,
-		discards_sub: opt_number(j, "discards_sub")?.unwrap_or(0.0),
-		hands_sub: opt_number(j, "hands_sub")?.unwrap_or(0.0),
+		discards_sub,
+		hands_sub,
 	})
 }
 
@@ -422,20 +427,12 @@ fn read_shop(j: &Value) -> Result<Shop, DumpError> {
 
 fn read_pack(j: &Value, state: State) -> Result<PackState, DumpError> {
 	at(j, "pack_interrupt")?;
-	let open = if state.is_pack() {
-		let kind = match state {
-			State::TarotPack => PackKind::Arcana,
-			State::PlanetPack => PackKind::Celestial,
-			State::SpectralPack => PackKind::Spectral,
-			State::StandardPack => PackKind::Standard,
-			_ => PackKind::Buffoon,
-		};
-		Some(OpenPack {
+	let open = match state.pack_kind() {
+		Some(kind) => Some(OpenPack {
 			kind,
 			interrupted: named(j, "pack_interrupt", state_of_name)?,
-		})
-	} else {
-		None
+		}),
+		None => None,
 	};
 	Ok(PackState {
 		open,
@@ -499,7 +496,7 @@ fn read_tags(j: &Value) -> Result<Tags, DumpError> {
 		});
 	}
 	Ok(Tags {
-		next_id: num::index32(held.len()),
+		last_id: num::index32(held.len()),
 		held,
 		orbital_choices,
 	})
@@ -513,11 +510,9 @@ fn read_areas(j: &Value) -> Result<Areas, DumpError> {
 			real: opt_number(j, real)?.unwrap_or(limit),
 		})
 	};
-	let order = match text(j, "sort_mode")? {
-		"desc" => HandSort::Rank,
-		"suit desc" => HandSort::Suit,
-		_ => return Err(bad("sort_mode", &j["sort_mode"])),
-	};
+	let order = named(j, "sort_mode", |s| {
+		by_name(&HandSort::ALL, HandSort::name, s)
+	})?;
 	Ok(Areas {
 		deck: playing_cards(j, "deck")?,
 		hand: Hand {
@@ -542,7 +537,7 @@ fn read_areas(j: &Value) -> Result<Areas, DumpError> {
 		},
 		joker_buffer: number(j, "joker_buffer")?,
 		consumable_buffer: number(j, "consumeable_buffer")?,
-		next_sort_id: int(j, "sort_id")?,
+		last_id: int(j, "sort_id")?,
 		..Areas::default()
 	})
 }
@@ -555,6 +550,8 @@ mod tests {
 	use crate::data::{Center, Joker};
 	use crate::inject::Inject;
 	use crate::json::ValueExt;
+	use crate::rng::Key;
+	use crate::round;
 
 	/// A dump of a new run with `change` made to its top-level fields.
 	fn changed(change: impl FnOnce(&mut Map<String, Value>)) -> Value {
@@ -720,7 +717,7 @@ mod tests {
 				Value::Array(vec![Value::String("tag_rare".into())]),
 			);
 		});
-		let mut g = read(&dump).expect("another mod's locked card is in no pool anyway");
+		let g = read(&dump).expect("another mod's locked card is in no pool anyway");
 		assert!(g.history.locked.contains(Center::Joker(Joker::Blueprint)));
 		assert!(g.history.locked_tags.contains(TagKind::Rare));
 		let back = read(&g.to_dump()).expect("written back");
@@ -749,5 +746,59 @@ mod tests {
 			f.insert("round".into(), Value::from(-1.0));
 		});
 		assert!(read(&dump).is_err());
+	}
+
+	#[test]
+	fn a_bad_skip_count_is_named_in_the_error() {
+		let dump = changed(|f| {
+			f.insert("skips".into(), Value::from(1.5));
+		});
+		let err = read(&dump).expect_err("half a skip");
+		assert!(err.to_string().contains("bad skips"), "{err}");
+	}
+
+	#[test]
+	fn a_joker_both_eternal_and_perishable_is_refused() {
+		let mut g = Game::new_run("TESTSEED", Back::Red, Stake::White);
+		g.inject(Inject::joker(Joker::Joker));
+		let mut dump = g.to_dump();
+		let ability = &mut dump["jokers"][0]["ability"];
+		ability["eternal"] = Value::Bool(true);
+		ability["perishable"] = Value::Bool(true);
+		ability["perish_tally"] = Value::from(5.0);
+		let err = read(&dump).expect_err("the game never makes such a joker");
+		assert!(err.to_string().contains("eternal and perishable"), "{err}");
+		dump["jokers"][0]["ability"]["perishable"] = Value::Bool(false);
+		assert!(read(&dump).is_ok(), "an eternal joker alone reads");
+	}
+
+	#[test]
+	fn what_the_game_leaves_nil_is_written_null_and_read_back() {
+		let dump = changed(|_| {});
+		for v in [
+			&dump["dollar_buffer"],
+			&dump["blind"]["discards_sub"],
+			&dump["blind"]["hands_sub"],
+		] {
+			assert_eq!(*v, Value::Null);
+		}
+		let g = read(&dump).expect("a new run");
+		assert_eq!(g.run.dollar_buffer, None);
+		assert_eq!((g.blind.discards_sub, g.blind.hands_sub), (None, None));
+	}
+
+	#[test]
+	fn the_water_and_the_needle_are_refused_without_what_they_took() {
+		for (boss, key) in [
+			(BlindKind::Water, "discards_sub"),
+			(BlindKind::Needle, "hands_sub"),
+		] {
+			let mut g = Game::new_run("TESTSEED", Back::Red, Stake::White);
+			round::set_blind(&mut g, Some(boss));
+			let mut dump = g.to_dump();
+			assert!(read(&dump).is_ok(), "{boss:?}");
+			dump["blind"][key] = Value::Null;
+			assert!(read(&dump).is_err(), "{boss:?} without {key}");
+		}
 	}
 }

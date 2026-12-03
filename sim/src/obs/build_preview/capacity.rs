@@ -1,4 +1,4 @@
-//! Build previews: outside rounds (shops, packs, blind select), the scoring
+//! Capacities: outside rounds (shops, packs, blind select), the scoring
 //! capacity of the current build against the coming blinds.
 //!
 //! Like the play candidates, everything is estimated on worlds derived from
@@ -8,16 +8,14 @@
 //! (its boss effects included) and scored with a reseeded RNG. The best play
 //! of each of `PREVIEW_HANDS` sampled hands (over the `PREVIEW_PLAYS` plays
 //! with the highest joker-free estimate) gives the capacity; see
-//! [`super::preview_items`] for item deltas on the same hands.
+//! [`super::items`] for item deltas on the same hands.
 //!
 //! Jokers are previewed in a canonical order (additive effects before
 //! multiplicative ones, then by content: see `virtual_round`), so the
 //! preview measures the build, not its current arrangement, and moving
 //! jokers around does not change (or recompute) it.
 
-use super::candidates::{PREVIEW_PLAYS, kicker_plays, rough_score, shortlist};
 use super::digest::{card_hash, hand_digest};
-use super::layout::shown_hand;
 use crate::actions::Action;
 use crate::card::{Card, CardLike, CardMask, Forced, Kind, canon_key};
 use crate::data::{BlindKind, Edition, HandSet, HandType, Joker};
@@ -25,6 +23,10 @@ use crate::event::Event;
 use crate::flow::FlowEvent;
 use crate::game::{Areas, BlindSlot, BlindStatus, Game, Hand, Phase, Scratch, State};
 use crate::joker::{JokerEvent, LifecycleCtx};
+use crate::obs::candidates::{
+	PREVIEW_PLAYS, face_down_jokers, kicker_plays, rough_score, shortlist,
+};
+use crate::obs::layout::shown_hand;
 use crate::rng::{self, Key, PseudoRandom};
 use crate::{actions, areas, flow, joker, num, round};
 
@@ -44,6 +46,7 @@ pub struct Capacity {
 	pub mean: f64,
 	/// Hands the round would start with (after the blind's effect).
 	pub hands: f64,
+	/// The blind's chips.
 	pub chips: f64,
 	/// Fraction of sampled hands whose best play times `hands` reaches `chips`.
 	pub p_clear: f64,
@@ -56,6 +59,8 @@ impl Capacity {
 		self.hands * self.mean / self.chips.max(1.0)
 	}
 
+	/// Log of `hands` x `mean` plus 1 over `chips` (at least 1), as a
+	/// feature within `-PREVIEW_LOG_MAX..=PREVIEW_LOG_MAX`.
 	#[must_use]
 	pub fn log_ratio(&self) -> f32 {
 		clamped_feat(
@@ -112,8 +117,8 @@ pub(super) fn clamped_feat(x: f64, lo: f64, hi: f64) -> f32 {
 /// order, where they are worth most).
 fn multiplies(c: &Card) -> bool {
 	use Joker as J;
-	c.ab.x_mult > 1.0
-		|| c.ab.caino_xmult > 0.0
+	c.ability.x_mult > 1.0
+		|| c.ability.caino_xmult > 0.0
 		|| matches!(
 			c.kind,
 			Kind::Joker(
@@ -160,28 +165,22 @@ fn multiplies(c: &Card) -> bool {
 /// size, ante) and drops the rest: a copy that previews a round never runs
 /// its animations.
 pub(super) fn settle(v: &mut Game) {
-	loop {
-		let pending = v.events.take_pending();
-		if pending.is_empty() {
-			break;
-		}
-		for e in pending {
-			match e {
-				Event::EaseHands(d) => v.round.hands_left += d,
-				Event::EaseDiscard(d) => v.round.discards_left += d,
-				Event::HandSize(d) => v.areas.hand.limit.change(d),
-				Event::EaseAnte(d) => v.run.ante += d,
-				Event::Flow(FlowEvent::AcornOuter) => {
-					flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::from("aajk"));
-				}
-				// Round-start jokers (see `virtual_round`); disabling a blind queues its own effects.
-				Event::Joker(JokerEvent::Burglar) => {
-					v.round.hands_left += 3.0;
-					v.round.discards_left = 0.0;
-				}
-				Event::Joker(JokerEvent::ChicotOuter) => round::disable_blind(v),
-				_ => {}
+	while let Some(e) = v.events.pop_front() {
+		match e {
+			Event::EaseHands(d) => v.round.hands_left += d,
+			Event::EaseDiscard(d) => v.round.discards_left += d,
+			Event::HandSize(d) => v.areas.hand.limit.change(d),
+			Event::EaseAnte(d) => v.run.ante += d,
+			Event::Flow(FlowEvent::AcornOuter) => {
+				flow::shuffle_area(&mut v.areas.jokers, &mut v.rng, &Key::new_with("aajk"));
 			}
+			// Round-start jokers (see `virtual_round`); disabling a blind queues its own effects.
+			Event::Joker(JokerEvent::Burglar) => {
+				v.round.hands_left += 3.0;
+				v.round.discards_left = 0.0;
+			}
+			Event::Joker(JokerEvent::ChicotOuter) => round::disable_blind(v),
+			_ => {}
 		}
 	}
 }
@@ -273,10 +272,7 @@ pub fn virtual_round(mut v: Game, blind: BlindKind, seed: u64) -> Game {
 				v.areas
 					.jokers
 					.iter()
-					.filter(|c| {
-						matches!(c.kind, Kind::Joker(Joker::Blueprint | Joker::Brainstorm))
-							&& !c.core.debuff
-					})
+					.filter(|c| is_copy_joker(c.kind) && !c.core.debuff)
 					.count(),
 			);
 	}
@@ -292,18 +288,21 @@ pub fn virtual_round(mut v: Game, blind: BlindKind, seed: u64) -> Game {
 	v
 }
 
+/// Whether `kind` is a copy joker (Blueprint or Brainstorm).
+fn is_copy_joker(kind: Kind) -> bool {
+	matches!(kind, Kind::Joker(Joker::Blueprint | Joker::Brainstorm))
+}
+
 /// Moves the copy jokers of a dealt round to where its hand scores most (a
-/// player arranges them before playing; by content alone they copied a
-/// neighbour picked by a hash): Brainstorm gets the best joker to lead the
-/// row (and stays put or goes last), then each Blueprint the best joker to
-/// stand before, each tried on
-/// the hand's two best plays. Face-down jokers stay as dealt (their order is
-/// hidden).
+/// player arranges them before playing; in the canonical order alone they
+/// would copy a neighbour picked by a hash): Brainstorm gets the best joker
+/// to lead the row (and stays put or goes last), then each Blueprint the
+/// best joker to stand before, each tried on the hand's two best plays.
+/// Face-down jokers stay as dealt (their order is hidden).
 fn place_copies(v: &mut Game) {
-	let is_copy = |c: &Card| matches!(c.kind, Kind::Joker(Joker::Blueprint | Joker::Brainstorm));
-	if !v.areas.jokers.iter().any(is_copy)
+	if !v.areas.jokers.iter().any(|c| is_copy_joker(c.kind))
 		|| v.areas.jokers.len() < 2
-		|| v.areas.jokers.iter().any(|c| c.core.face_down)
+		|| face_down_jokers(&v.areas)
 	{
 		return;
 	}
@@ -315,7 +314,7 @@ fn place_copies(v: &mut Game) {
 			Some((score, m))
 		})
 		.collect();
-	plays.sort_by(|a, b| b.0.total_cmp(&a.0));
+	plays.sort_by(|(a, _), (b, _)| b.total_cmp(a));
 	plays.truncate(2);
 	// Ids name the jokers while they move; the game breaks ties by id, so a row is scored (and left) renumbered.
 	let ids: Vec<(u32, Kind)> = v.areas.jokers.iter().map(|c| (c.core.id, c.kind)).collect();
@@ -343,9 +342,12 @@ fn place_copies(v: &mut Game) {
 	};
 	// The row being tried, refreshed from the current one each time.
 	let mut row: Vec<Card> = Vec::with_capacity(v.areas.jokers.len());
-	if ids.iter().any(|x| x.1 == Kind::Joker(Joker::Brainstorm)) {
+	if ids
+		.iter()
+		.any(|&(_, kind)| kind == Kind::Joker(Joker::Brainstorm))
+	{
 		for &(t, k) in &ids {
-			if !matches!(k, Kind::Joker(Joker::Blueprint | Joker::Brainstorm)) {
+			if !is_copy_joker(k) {
 				// Its own slot matters too: a copied multiplier is worth most at the end of the row.
 				for last in [false, true] {
 					row.clone_from(&v.areas.jokers);
@@ -364,8 +366,12 @@ fn place_copies(v: &mut Game) {
 			}
 		}
 	}
-	for &(b, _) in ids.iter().filter(|x| x.1 == Kind::Joker(Joker::Blueprint)) {
-		for &(t, _) in ids.iter().filter(|x| x.0 != b) {
+	let blueprints = ids
+		.iter()
+		.filter(|&&(_, kind)| kind == Kind::Joker(Joker::Blueprint));
+	for &(b, _) in blueprints {
+		let targets = ids.iter().filter(|&&(id, _)| id != b);
+		for &(t, _) in targets {
 			row.clone_from(&v.areas.jokers);
 			let c = row.remove(pos(&row, b));
 			let at = pos(&row, t);
@@ -411,11 +417,17 @@ pub(super) fn best_of(scratch: &mut Scratch, v: &Game, plays: &[CardMask]) -> f6
 		.fold(0.0, f64::max)
 }
 
+/// The best score of the hand of `v` over the plays a build preview tries
+/// (the [`PREVIEW_PLAYS`] best by a joker-free estimate, plus the kicker plays
+/// Blackboard and Raised Fist ask for), each on a copy with the RNG of `v`;
+/// 0 if none can be played.
 #[must_use]
 pub fn best_play(v: &Game) -> f64 {
 	best_of(&mut Scratch::default(), v, &rank_plays(v))
 }
 
+/// The capacity of the build of `g` against `blind`, over a
+/// [`virtual_round`] per seed.
 #[must_use]
 pub fn capacity(g: &Game, blind: BlindKind, seeds: &[u64]) -> Capacity {
 	capacity_samples(g, blind, seeds).0
@@ -434,7 +446,7 @@ pub(super) fn capacity_samples(
 	let mut scratch = Scratch::default();
 	for &s in seeds {
 		let copy = if let Some(mut v) = spare.take() {
-			v.copy_from(g, &g.rng);
+			v.clone_from(g);
 			v
 		} else {
 			g.clone()

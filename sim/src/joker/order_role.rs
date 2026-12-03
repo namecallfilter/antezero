@@ -27,7 +27,8 @@ pub(crate) enum Pass {
 }
 
 /// How a joker changes the mult. Adding and multiplying do not commute, and
-/// two multiplications in different orders can round differently.
+/// two multiplications in different orders can round differently; so can
+/// two additions, once something has multiplied the mult.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Op {
 	Add,
@@ -62,6 +63,10 @@ pub(crate) enum Special {
 	BoostsUncommon,
 	/// It changes the played cards before they score.
 	EditsPlayed,
+	/// It reads the played cards before they score, as a joker to its left
+	/// has changed them: a card whose enhancement changes can become
+	/// debuffed, and so stop being a face card (Ride the Bus).
+	ReadsPlayed,
 	/// It creates a consumable when a hand is played, if there is room.
 	CreatesConsumable,
 	/// It doubles the odds while it lasts, and a perishable one can run out
@@ -69,6 +74,12 @@ pub(crate) enum Special {
 	DoublesOdds,
 	/// It rolls the odds at the round's end (Gros Michel, Cavendish).
 	RollsAtRoundEnd,
+	/// It acts when the first hand of a blind is drawn, and so does a
+	/// Brainstorm or Blueprint copying it (Certificate).
+	ActsAtFirstDraw,
+	/// It acts when a pack is opened, and so does a Brainstorm or Blueprint
+	/// copying it (Hallucination).
+	ActsAtPackOpen,
 }
 
 impl OrderRole {
@@ -108,6 +119,8 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		J::Blueprint | J::Brainstorm => OrderRole::special(Special::Copies),
 		J::Baseball => OrderRole::special(Special::BoostsUncommon),
 		J::Oops => OrderRole::special(Special::DoublesOdds),
+		J::Certificate => OrderRole::special(Special::ActsAtFirstDraw),
+		J::Hallucination => OrderRole::special(Special::ActsAtPackOpen),
 		J::Smiley
 		| J::Scholar
 		| J::WalkieTalkie
@@ -138,11 +151,14 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::FortuneTeller
 		| J::Swashbuckler
 		| J::Trousers
-		| J::RideTheBus
 		| J::Flash
 		| J::Popcorn
 		| J::GreenJoker
 		| J::RedCard => OrderRole::mult(Main, Add),
+		J::RideTheBus => OrderRole {
+			special: Some(Special::ReadsPlayed),
+			..OrderRole::mult(Main, Add)
+		},
 		J::GrosMichel => OrderRole {
 			special: Some(Special::RollsAtRoundEnd),
 			..OrderRole::mult(Main, Add)
@@ -263,7 +279,6 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::TurtleBean
 		| J::Mail
 		| J::ToTheMoon
-		| J::Hallucination
 		| J::Juggler
 		| J::Drunkard
 		| J::Golden
@@ -271,7 +286,6 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::Trading
 		| J::MrBones
 		| J::Troubadour
-		| J::Certificate
 		| J::Smeared
 		| J::RingMaster
 		| J::MerryAndy

@@ -18,7 +18,7 @@ use crate::pools::{NewCard, OwnedArea, VoucherRoll};
 use crate::rng::{Key, PseudoRandom};
 use crate::round::{BlindScaling, CardDebuff, JokerTargets};
 use crate::shop::VoucherSource;
-use crate::{card, event, flow, num, pools, round, shop};
+use crate::{event, flow, num, pools, round, shop};
 
 /// Longest supported seed (the game's own seeds have 8 characters; stream
 /// keys are the stream name followed by the seed).
@@ -258,8 +258,9 @@ pub struct Run {
 	pub ante: i32,
 	pub round: i32,
 	pub dollars: f64,
-	/// Dollars a joker has earned but not paid yet (`G.GAME.dollar_buffer`).
-	pub dollar_buffer: f64,
+	/// Dollars a joker has earned but not paid yet (`G.GAME.dollar_buffer`);
+	/// `None`, the game's `nil`, until a joker first pays into it.
+	pub dollar_buffer: Option<f64>,
 	pub interest_cap: f64,
 	pub interest_amount: f64,
 	pub bankrupt_at: f64,
@@ -293,7 +294,7 @@ impl Default for Run {
 			ante: 1,
 			round: 0,
 			dollars: 0.0,
-			dollar_buffer: 0.0,
+			dollar_buffer: None,
 			interest_cap: 25.0,
 			interest_amount: 1.0,
 			bankrupt_at: 0.0,
@@ -321,7 +322,7 @@ impl Run {
 	/// `base .. ante`.
 	#[inline]
 	pub(crate) fn key_ante(&self, base: &str) -> Key {
-		let mut k = Key::from(base);
+		let mut k = Key::new_with(base);
 		k.push_int(i64::from(self.ante));
 		k
 	}
@@ -329,7 +330,7 @@ impl Run {
 	/// `base .. append .. ante`.
 	#[inline]
 	pub(crate) fn key_append_ante(&self, base: &str, append: &str) -> Key {
-		let mut k = Key::from(base);
+		let mut k = Key::new_with(base);
 		k.push(append).push_int(i64::from(self.ante));
 		k
 	}
@@ -390,21 +391,21 @@ fn start_run(g: &mut Game) {
 	g.shop.base_reroll_cost = sp.reroll_cost;
 	g.shop.reroll_cost = sp.reroll_cost;
 
-	g.blind_select.boss = pools::get_new_boss(
+	g.blind_select.boss = pools::roll_boss(
 		g.setup.win_ante,
 		g.run.ante,
 		&mut g.blind_select,
 		&mut g.rng,
 	);
-	g.shop.voucher = Some(pools::get_next_voucher(
+	g.shop.voucher = Some(pools::roll_voucher(
 		&g.areas,
 		&g.run,
 		&g.history,
 		&mut g.rng,
 		VoucherRoll::Ante,
 	));
-	g.blind_select.skip_tags.small = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
-	g.blind_select.skip_tags.big = Some(pools::get_next_tag(&g.run, &g.history, &mut g.rng));
+	g.blind_select.skip_tags.small = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
+	g.blind_select.skip_tags.big = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 
 	g.areas.limits.consumables = Limit::new(sp.consumable_slots);
 	g.areas.limits.jokers = Limit::new(sp.joker_slots);
@@ -414,7 +415,7 @@ fn start_run(g: &mut Game) {
 	let mut protos: Vec<(Suit, Rank)> = Vec::with_capacity(P_CARDS_SORTED.len());
 	for &(s, r) in &P_CARDS_SORTED {
 		let (s, r) = if sp.erratic_suits_and_ranks {
-			pools::random_front(&mut g.rng, &Key::from("erratic"))
+			pools::random_front(&mut g.rng, &Key::new_with("erratic"))
 		} else {
 			(s, r)
 		};
@@ -425,7 +426,7 @@ fn start_run(g: &mut Game) {
 	}
 	protos.sort_by_key(|&(s, r)| (s.letter(), r.letter()));
 	for (s, r) in protos {
-		let mut c = card::make_playing_card(
+		let mut c = flow::make_playing_card(
 			&mut g.areas,
 			g.run.hands_played,
 			g.shop.discount_percent,
@@ -441,17 +442,13 @@ fn start_run(g: &mut Game) {
 
 	g.round.discards_left = g.round.base_discards;
 	g.round.hands_left = g.round.base_hands;
-	let k = Key::from("shuffle");
+	let k = Key::new_with("shuffle");
 	flow::shuffle_area(&mut g.areas.deck, &mut g.rng, &k);
 	g.round
 		.reset_joker_targets(&g.areas, &g.run, &mut g.rng, JokerTargets::RunStart);
 	round::set_blind(g, None);
-	round::reset_blinds(
-		g.setup.win_ante,
-		g.run.ante,
-		&mut g.blind_select,
-		&mut g.rng,
-	);
+	g.blind_select
+		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
 	// unlock_notify
 	g.events.push(Event::Wait);
 

@@ -8,25 +8,27 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::error::Error;
 use std::process::ExitCode;
 use std::str::FromStr;
 
 use oracle::command::Start;
 use oracle::difftest::GameSpec;
+use oracle::policy::CLI_SEED_MIX;
 use oracle::{Oracle, dumpcheck};
 use sim::data::Back;
 use sim::{Stake, num};
 
 const USAGE: &str = "usage: dumpcheck [games] [first_seed] [max_steps] [import_rate] [inject_rate]";
 
-fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, String> {
+fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, Box<dyn Error>> {
 	match a.get(i) {
 		None => Ok(default),
-		Some(s) => s.parse().map_err(|_| format!("bad {name} {s:?}")),
+		Some(s) => Ok(s.parse().map_err(|_| format!("bad {name} {s:?}"))?),
 	}
 }
 
-fn run() -> Result<bool, String> {
+fn run() -> Result<ExitCode, Box<dyn Error>> {
 	let a: Vec<String> = env::args().skip(1).collect();
 	if a.len() > 5 {
 		return Err("too many arguments".into());
@@ -39,11 +41,14 @@ fn run() -> Result<bool, String> {
 	if !(0.0..=1.0).contains(&import_rate) || !(0.0..=1.0).contains(&inject_rate) {
 		return Err("import_rate and inject_rate must be in [0, 1]".into());
 	}
+	let end = first
+		.checked_add(games)
+		.ok_or("first_seed + games overflows")?;
 	let backs: Vec<Back> = Back::simulated().collect();
 	let mut o = Oracle::new()?;
 	let (mut ok, mut steps, mut followed) = (0, 0, 0);
 	let mut imports: BTreeMap<&str, usize> = BTreeMap::new();
-	for id in first..first + games {
+	for id in first..end {
 		let seed = format!("D{id:07}");
 		let back = backs[num::pick(id, backs.len())];
 		let stake = Stake::ALL[num::pick(id, Stake::ALL.len())];
@@ -54,7 +59,7 @@ fn run() -> Result<bool, String> {
 				stake,
 			},
 			max_steps,
-			policy_seed: id.wrapping_mul(7919),
+			policy_seed: id.wrapping_mul(CLI_SEED_MIX),
 			inject_rate,
 		};
 		let at = format!("{seed} {} stake {}", back.key(), u8::from(stake));
@@ -79,13 +84,16 @@ fn run() -> Result<bool, String> {
 	println!(
 		"{ok}/{games} games passed: {steps} steps, {n} imports ({imports:?}), {followed} followed steps"
 	);
-	Ok(ok == games)
+	Ok(if ok == games {
+		ExitCode::SUCCESS
+	} else {
+		ExitCode::FAILURE
+	})
 }
 
 fn main() -> ExitCode {
 	match run() {
-		Ok(true) => ExitCode::SUCCESS,
-		Ok(false) => ExitCode::FAILURE,
+		Ok(code) => code,
 		Err(e) => {
 			eprintln!("dumpcheck: {e}\n{USAGE}");
 			ExitCode::from(2)

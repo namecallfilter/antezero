@@ -1,6 +1,8 @@
 //! Core card and poker-hand primitives: suits, ranks, hand types,
 //! enhancements, editions, seals and pack kinds.
 
+use crate::num;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Suit {
@@ -13,6 +15,13 @@ pub enum Suit {
 impl Suit {
 	/// Iteration order of `get_flush` (and Ancient Joker's suit list).
 	pub const ALL: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds];
+
+	/// The suit's position in [`Suit::ALL`].
+	#[inline]
+	#[must_use]
+	pub const fn index(self) -> usize {
+		self as usize
+	}
 
 	#[must_use]
 	pub fn name(self) -> &'static str {
@@ -241,6 +250,8 @@ pub const P_CARDS_SORTED: [(Suit, Rank); Suit::ALL.len() * Rank::ALL.len()] = {
 	out
 };
 
+/// A poker hand; its discriminant is its position in `G.handlist`
+/// ([`HandType::ALL`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum HandType {
@@ -290,6 +301,13 @@ impl HandType {
 		HandType::ThreeOfAKind,
 		HandType::FourOfAKind,
 	];
+
+	/// The hand's position in [`HandType::ALL`].
+	#[inline]
+	#[must_use]
+	pub const fn index(self) -> usize {
+		self as usize
+	}
 
 	#[must_use]
 	pub fn name(self) -> &'static str {
@@ -344,7 +362,7 @@ impl HandType {
 	#[inline]
 	#[must_use]
 	pub fn order(self) -> u8 {
-		self as u8 + 1
+		num::byte(self.index() + 1)
 	}
 }
 
@@ -398,6 +416,13 @@ impl Enhancement {
 		Enhancement::Gold,
 		Enhancement::Lucky,
 	];
+
+	/// The enhancement's position in [`Enhancement::ALL`].
+	#[inline]
+	#[must_use]
+	pub const fn index(self) -> usize {
+		self as usize
+	}
 
 	#[must_use]
 	pub fn key(self) -> &'static str {
@@ -512,7 +537,10 @@ impl Edition {
 		if id == 0 {
 			return Some(None);
 		}
-		Edition::ALL.into_iter().find(|&e| e as u8 == id).map(Some)
+		Edition::ALL
+			.into_iter()
+			.find(|&e| Edition::id(Some(e)) == id)
+			.map(Some)
 	}
 
 	#[must_use]
@@ -570,6 +598,27 @@ pub enum Seal {
 impl Seal {
 	/// Every seal, by discriminant.
 	pub const ALL: [Seal; 4] = [Seal::Gold, Seal::Red, Seal::Blue, Seal::Purple];
+	/// How many numbers [`Seal::id`] gives: one for no seal and one for each
+	/// seal.
+	pub const ID_COUNT: usize = Seal::ALL.len() + 1;
+
+	/// The number of a card's seal in codes and observations: 0 for none,
+	/// else 1 + the seal's position in [`Seal::ALL`].
+	#[inline]
+	#[must_use]
+	pub fn id(seal: Option<Seal>) -> u8 {
+		seal.map_or(0, |s| s as u8 + 1)
+	}
+
+	/// The card seal numbered `id` by [`Seal::id`], or `None` if no seal has
+	/// that number.
+	#[must_use]
+	pub fn from_id(id: u8) -> Option<Option<Seal>> {
+		if id == 0 {
+			return Some(None);
+		}
+		Seal::ALL.get(usize::from(id) - 1).copied().map(Some)
+	}
 
 	#[must_use]
 	pub fn name(self) -> &'static str {

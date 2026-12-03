@@ -140,45 +140,18 @@ class StartPool:
 
 
 class BalatroEnv(gym.Env if gym else object):
-    """Single Balatro environment with RLBalatro's exact observation and action layout. `max_free_actions` is
-    accepted for RLBalatro's callers and ignored: the sim allows one joker reorder until another action."""
+    """Single Balatro environment with RLBalatro's exact observation and action layout. `options` are
+    antezero_sim.BalatroCoreEnv's. `max_free_actions` is accepted for RLBalatro's callers and ignored: the sim
+    allows one joker reorder until another action."""
 
     metadata = {"render_modes": []}
 
-    def __init__(
-        self, deck="b_red", stake=1, max_steps=5000, reward_blind=1.0, reward_win=10.0,
-        reward_lose=0.0, reward_lose_partial=True, record=False, max_free_actions=0,
-        reward_win_log=False, endless_ante=0, reward_money=False, money_per_reward=15.0,
-        reward_best_score=False, reward_skip_deferred=False, disable_softlocks=False,
-        obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0, reorder_mask=False,
-        target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
-    ):
-        assert not (reward_best_score and reward_money), "reward_best_score and reward_money are exclusive"
-        assert deck in DECKS, f"unknown deck {deck!r}"
-        self.deck, self.stake, self.max_steps = deck, int(stake), int(max_steps)
+    def __init__(self, *, max_free_actions=0, **options):
         self.groups, self.obs_size = _layout()
         self.actions = ACTIONS
         self.n_actions = len(self.actions)
         self.sel_verbs = SEL_VERBS
-        self._core = antezero_sim.BalatroCoreEnv(
-            deck=deck, stake=int(stake), max_steps=int(max_steps),
-            reward_blind=float(reward_blind), reward_win=float(reward_win),
-            reward_win_log=bool(reward_win_log), endless_ante=int(endless_ante),
-            reward_lose=float(reward_lose), reward_lose_partial=bool(reward_lose_partial),
-            reward_money=bool(reward_money), money_per_reward=float(money_per_reward),
-            reward_chips=float(reward_chips), reward_blue_seal=float(reward_blue_seal),
-            reward_skip_deferred=bool(reward_skip_deferred), step_cost=float(step_cost),
-            toggle_cost=float(toggle_cost), reorder_mask=bool(reorder_mask),
-            disable_softlocks=bool(disable_softlocks),
-            obs_hide_face_down=bool(obs_hide_face_down),
-            record=bool(record),
-            target_frac=float(target_frac),
-            target_jokers=(str(target_jokers) if target_jokers else None),
-            target_sold_penalty=float(target_sold_penalty),
-        )
-        self._core.set_reward_best_score(bool(reward_best_score))
-        self._core.set_reward_deckfix(float(reward_deckfix))
+        self._core = antezero_sim.BalatroCoreEnv(**options)
         self._buf = np.zeros(self.obs_size, dtype=np.float32)
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
         self._mask = np.zeros(self.n_actions, dtype=np.uint8)
@@ -191,7 +164,6 @@ class BalatroEnv(gym.Env if gym else object):
         return self._buf
 
     def set_deck(self, deck, stake):
-        self.deck, self.stake = deck, int(stake)
         self._core.set_deck(deck, int(stake))
 
     def set_start(self, pool=None, i=-1, reseed=True):
@@ -258,17 +230,10 @@ class BalatroEnv(gym.Env if gym else object):
 
 
 class BalatroVecEnv:
-    """N environments stepped in parallel in Rust with Rayon and auto-reset on episode end."""
+    """N environments stepped in parallel in Rust with Rayon and auto-reset on episode end. `options` are
+    antezero_sim.BalatroCoreEnv's; `max_free_actions` is ignored as in BalatroEnv."""
 
-    def __init__(
-        self, n, deck="b_red", stake=1, max_steps=5000, reward_blind=1.0, reward_win=10.0,
-        reward_lose=0.0, reward_lose_partial=True, max_free_actions=0, reward_win_log=False,
-        endless_ante=0, reward_money=False, money_per_reward=15.0, reward_best_score=False,
-        reward_skip_deferred=False, threads=None, seed_start=0, disable_softlocks=False,
-        obs_hide_face_down=False, reward_chips=0.0, reward_blue_seal=0.0,
-        step_cost=0.0, toggle_cost=0.0, reward_deckfix=0.0, reorder_mask=False,
-        target_frac=0.0, target_jokers="", target_sold_penalty=1.0,
-    ):
+    def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, **options):
         self.n = int(n)
         self.num_envs = self.n
         self.threads = int(threads or 16)
@@ -276,24 +241,7 @@ class BalatroVecEnv:
         self.actions = ACTIONS
         self.n_actions = len(self.actions)
         self.sel_verbs = SEL_VERBS
-        self._core = antezero_sim.BalatroCoreVecEnv(
-            num_envs=self.n, threads=self.threads, deck=deck, stake=int(stake),
-            max_steps=int(max_steps), reward_blind=float(reward_blind), reward_win=float(reward_win),
-            reward_win_log=bool(reward_win_log), endless_ante=int(endless_ante),
-            reward_lose=float(reward_lose), reward_lose_partial=bool(reward_lose_partial),
-            reward_money=bool(reward_money), money_per_reward=float(money_per_reward),
-            reward_chips=float(reward_chips), reward_blue_seal=float(reward_blue_seal),
-            reward_skip_deferred=bool(reward_skip_deferred), step_cost=float(step_cost),
-            toggle_cost=float(toggle_cost), reorder_mask=bool(reorder_mask),
-            disable_softlocks=bool(disable_softlocks),
-            obs_hide_face_down=bool(obs_hide_face_down),
-            record=False,
-            target_frac=float(target_frac),
-            target_jokers=(str(target_jokers) if target_jokers else None),
-            target_sold_penalty=float(target_sold_penalty),
-        )
-        self._core.set_reward_best_score(bool(reward_best_score))
-        self._core.set_reward_deckfix(float(reward_deckfix))
+        self._core = antezero_sim.BalatroCoreVecEnv(self.n, self.threads, **options)
         self._obs = np.zeros((self.n, self.obs_size), dtype=np.float32)
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
@@ -454,14 +402,13 @@ class SplitBalatroVecEnv:
 def env_kwargs(cfg):
     """The BalatroEnv / BalatroVecEnv settings of a run (a config dict; training, evaluation and replays use the
     same)."""
-    return dict(max_steps=cfg["max_steps"], max_free_actions=cfg["max_free_actions"],
-                endless_ante=cfg["endless_ante"], disable_softlocks=cfg["disable_softlocks"],
-                obs_hide_face_down=cfg["obs_hide_face_down"], reorder_mask=cfg["reorder_mask"],
-                reward_blind=cfg.get("reward_blind", 1.0), reward_win=cfg.get("reward_win", 10.0),
-                reward_win_log=cfg["win_log"],
-                reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
-                money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score",
-                reward_deckfix=cfg.get("reward_deckfix", 0.0))
+    options = dict(max_steps=cfg["max_steps"], max_free_actions=cfg["max_free_actions"],
+                   endless_ante=cfg["endless_ante"], disable_softlocks=cfg["disable_softlocks"],
+                   obs_hide_face_down=cfg["obs_hide_face_down"], reward_win_log=cfg["win_log"],
+                   reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
+                   money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
+    options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
+    return options
 
 
 def target_kwargs(cfg):

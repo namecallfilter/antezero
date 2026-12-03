@@ -1,6 +1,6 @@
 //! `VecEnv`: many auto-resetting games stepped in parallel. One env's
-//! stepping, its reward shaping and the reservoirs of ante starts the
-//! episodes restart from are in `slot`.
+//! stepping and the reservoirs of ante starts the episodes restart from are
+//! in `slot`, its reward shaping in `reward`.
 
 use std::mem;
 
@@ -14,33 +14,18 @@ use sim::game::Game as SimGame;
 use sim::obs::{self, OpOptions};
 use sim::{Stake, num};
 
-use crate::game::{Game, parse_back};
-use crate::interval::IntervalStats;
+use crate::args::{at, op_options, parse_back, parse_stake};
+use crate::game::Game;
+use crate::interval::{Episode, IntervalStats};
 use crate::pool;
-use crate::rows::{ObsArrays, ObsOptions, borrow, op_options, slice};
+use crate::reward::{Reward, RewardMode};
+use crate::rows::{ObsArrays, ObsOptions, borrow, slice};
 use crate::slot::{
-	Cfg, Choices, End, Episode, PRACTICE_ANTES, Reservoirs, Reward, RewardMode, Slot, StepCtx,
-	StepOut, make_slots,
+	Cfg, Choices, End, PRACTICE_ANTES, Reservoirs, Slot, StepCtx, StepOut, make_slots,
 };
 
 /// The probability that an ante start is offered to its reservoir.
 const OFFER: f32 = 0.25;
-
-/// An [`Episode`] as Python receives it: `(slot, seed, back, stake, ante,
-/// won, blinds_cleared, steps, return, truncated, from_snapshot)`.
-type EpisodeTuple = (
-	usize,
-	String,
-	&'static str,
-	u8,
-	i32,
-	bool,
-	u32,
-	u32,
-	f32,
-	bool,
-	bool,
-);
 
 /// `step`'s result arrays: (reward, done, truncated).
 type StepArrays<'py> = (
@@ -60,7 +45,7 @@ type StepArrays<'py> = (
 /// joker-order labels of the last `step`'s actions. Do not resize the arrays
 /// or use them from other threads while a call is running.
 #[pyclass(module = "antezero_sim")]
-pub struct VecEnv {
+pub(crate) struct VecEnv {
 	slots: Vec<Slot>,
 	backs: Vec<Back>,
 	stakes: Vec<Stake>,
@@ -140,8 +125,8 @@ fn step_all(env: &mut VecEnv, py: Python<'_>, change: Change<'_>) -> PyResult<Ve
 	let mut fin = env.fin.borrow(py, n, glob_float)?;
 	let mut aux_kind = borrow(&env.aux_kind, py, &[n])?;
 	let mut aux_dest = borrow(&env.aux_dest, py, &[n, obs::ORDER_JOKERS])?;
-	let rows = cur.rows(glob_float)?;
-	let final_rows = fin.rows(glob_float)?;
+	let rows = cur.rows()?;
+	let final_rows = fin.rows()?;
 	let (dests, _) = slice(&mut aux_dest)?.as_chunks_mut::<{ obs::ORDER_JOKERS }>();
 	let labels = slice(&mut aux_kind)?.iter_mut().zip(dests);
 	let cfg = env.cfg;
@@ -197,9 +182,11 @@ fn step_all(env: &mut VecEnv, py: Python<'_>, change: Change<'_>) -> PyResult<Ve
 	}
 	for r in &mut out {
 		env.invalid += u64::from(r.invalid);
-		env.interval_stats
-			.record(r.cons_event.take(), r.ep_stats.take());
+		if let Some(event) = r.cons_event.take() {
+			env.interval_stats.record_consumable(event);
+		}
 		if let Some(ep) = r.episode.take() {
+			env.interval_stats.record_episode(&ep);
 			env.episodes.push(ep);
 		}
 		if let Some(snapshot) = r.snapshot.take() {
@@ -222,9 +209,8 @@ fn parse_backs_and_stakes(backs: &[String], stakes: Vec<u8>) -> PyResult<(Vec<Ba
 	}
 	let stakes: Vec<Stake> = stakes
 		.into_iter()
-		.map(Stake::try_from)
-		.collect::<Result<_, _>>()
-		.map_err(|e| PyValueError::new_err(e.to_string()))?;
+		.map(parse_stake)
+		.collect::<PyResult<_>>()?;
 	Ok((backs, stakes))
 }
 
@@ -457,27 +443,13 @@ impl VecEnv {
 		Ok((rew, done, PyArray1::from_vec(py, truncated)))
 	}
 
-	/// Finished episodes since the last call: `(slot, seed, back, stake,
-	/// ante, won, blinds_cleared, steps, return, truncated, from_snapshot)`.
-	/// `won` is the run being won (not the game's `won` flag, which is also
-	/// set when the final boss is lost); `return` is unshaped.
-	fn pop_episodes(&mut self) -> Vec<EpisodeTuple> {
-		let as_tuple = |e: Episode| {
-			(
-				e.slot,
-				e.seed,
-				e.back.key(),
-				e.stake,
-				e.ante,
-				e.won,
-				e.blinds_cleared,
-				e.steps,
-				e.ret,
-				e.truncated,
-				e.from_snapshot,
-			)
-		};
-		self.episodes.drain(..).map(as_tuple).collect()
+	/// The `Episode`s finished since the last call: `slot`, `seed`, `back`,
+	/// `stake`, `ante`, `won`, `blinds_cleared`, `steps`, `ret`,
+	/// `truncated` and `from_snapshot`. `won` is the run being won (not the
+	/// game's `won` flag, which is also set when the final boss is lost);
+	/// `ret` is the unshaped return.
+	fn pop_episodes(&mut self) -> Vec<Episode> {
+		mem::take(&mut self.episodes)
 	}
 
 	fn antes<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<i32>> {
@@ -493,14 +465,9 @@ impl VecEnv {
 	/// A snapshot of env `i` as a `Game` (with the env's `allow_skip`,
 	/// `null_sorts`, and `max_rearranges`).
 	fn game(&self, i: usize) -> PyResult<Game> {
-		let s = self
-			.slots
-			.get(i)
-			.ok_or_else(|| PyValueError::new_err("index out of range"))?;
+		let s = at(&self.slots, i)?;
 		let mut game = Game::from(s.game_copy());
-		game.allow_skip = self.cfg.obs.ops.allow_skip;
-		game.null_sorts = self.cfg.obs.ops.null_sorts;
-		game.max_rearranges = self.cfg.obs.ops.max_rearranges;
+		game.options = self.cfg.obs.ops;
 		Ok(game)
 	}
 
@@ -514,9 +481,7 @@ impl VecEnv {
 				"set_game needs a game that is not over",
 			));
 		}
-		if i >= self.slots.len() {
-			return Err(PyValueError::new_err("index out of range"));
-		}
+		at(&self.slots, i)?;
 		step_all(self, py, Change::SetGame { slot: i, game })?;
 		Ok(())
 	}

@@ -6,14 +6,14 @@
 //! `use 1 2`). Text after a `#` is a comment, and blank lines do not count.
 
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::str::SplitWhitespace;
 
-use crate::actions::Action;
+use crate::actions::{self, Action, ActionError};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
 use crate::data::{Back, Joker};
-use crate::game::{Game, State};
-use crate::{MAX_SEED_LEN, Stake, consumables, event, shop};
+use crate::game::{Areas, Game, State};
+use crate::{MAX_SEED_LEN, Stake, consumables};
 
 /// A mid-run state that episodes can start from, see [`load_starts`].
 #[derive(Clone, Debug)]
@@ -23,8 +23,8 @@ pub struct StartPoint {
 	/// The script that leads here: the header and the action lines. The
 	/// recording of an episode that starts here begins with it.
 	pub script: String,
-	/// The caller's number for the point (`-1` until it gives one).
-	pub id: i32,
+	/// The caller's number for the point, if it gave one.
+	pub id: Option<i32>,
 }
 
 /// Why a script does not replay.
@@ -45,7 +45,11 @@ pub enum ScriptError {
 	Unparseable { line: usize, text: String },
 	/// Action line `line` is not legal in the game the lines before it lead
 	/// to.
-	Illegal { line: usize, text: String },
+	Illegal {
+		line: usize,
+		text: String,
+		cause: Refusal,
+	},
 	/// A requested step is past the script's last action line, which is
 	/// line `lines`.
 	TooShort { lines: usize },
@@ -69,7 +73,9 @@ impl fmt::Display for ScriptError {
 			ScriptError::Unparseable { line, text } => {
 				write!(f, "line {line} '{text}' unparseable")
 			}
-			ScriptError::Illegal { line, text } => write!(f, "line {line} '{text}' failed"),
+			ScriptError::Illegal { line, text, cause } => {
+				write!(f, "line {line} '{text}' failed: {cause}")
+			}
 			ScriptError::TooShort { lines } => write!(f, "script has only {lines} action lines"),
 			ScriptError::Over { line } => write!(f, "the run is over after line {line}"),
 		}
@@ -77,6 +83,45 @@ impl fmt::Display for ScriptError {
 }
 
 impl Error for ScriptError {}
+
+/// Why a script line does not apply to the game it is replayed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+	/// The game does not allow the action.
+	Action(ActionError),
+	/// `endless` away from the win screen of a run that is not endless yet.
+	NoWinScreen,
+	/// `dbg_skip_pack` where no open pack refuses its skip.
+	NoStuckPack,
+	/// `dbg_pack_joker` where no Buffoon pack is open with a card in the
+	/// slot.
+	NoPackSlot,
+}
+
+impl fmt::Display for Refusal {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Refusal::Action(e) => e.fmt(f),
+			Refusal::NoWinScreen => {
+				f.write_str("not on the win screen of a run that is not endless yet")
+			}
+			Refusal::NoStuckPack => f.write_str("no open pack refuses its skip"),
+			Refusal::NoPackSlot => f.write_str("no open Buffoon pack has a card in that slot"),
+		}
+	}
+}
+
+impl Error for Refusal {}
+
+/// Whether a script header can hold the seed `seed`: 1 to
+/// [`MAX_SEED_LEN`] bytes, without whitespace or `#` (which starts a
+/// comment).
+#[must_use]
+pub fn is_script_seed(seed: &str) -> bool {
+	!seed.is_empty()
+		&& seed.len() <= MAX_SEED_LEN
+		&& !seed.contains(|c: char| c.is_whitespace() || c == '#')
+}
 
 /// The first line of a script: the run its action lines play.
 pub(super) struct Header<'a> {
@@ -132,7 +177,10 @@ pub(super) enum Step<'a> {
 	/// Put a plain `joker` in card `slot` of the open Buffoon pack, as the
 	/// target-joker curriculum does (see the `target` module); legal only
 	/// in a Buffoon pack that has a card `slot`.
-	PackJoker { slot: usize, joker: Joker },
+	PackJoker {
+		slot: usize,
+		joker: Joker,
+	},
 }
 
 /// Hand positions as a script lists them: each one after a space.
@@ -286,32 +334,95 @@ impl<'a> Step<'a> {
 		Some(Step::Act(act))
 	}
 
-	/// Applies the line to `g`; `false`, and `g` unchanged, if the game does
-	/// not allow it.
-	pub(super) fn apply(self, g: &mut Game) -> bool {
+	/// Applies the line to `g`.
+	///
+	/// # Errors
+	///
+	/// Why the game does not allow the line; `g` is unchanged then.
+	pub(super) fn apply(self, g: &mut Game) -> Result<(), Refusal> {
 		match self {
-			Step::Act(act) => g.step(without_ignored_targets(g, act)).is_ok(),
+			Step::Act(act) => g
+				.step(without_ignored_targets(&g.areas, act))
+				.map_err(Refusal::Action),
 			Step::Endless => {
 				let on_win_screen =
 					g.run_won() && g.flow.state == State::RoundEval && !g.setup.endless;
-				g.setup.endless |= on_win_screen;
-				on_win_screen
+				if !on_win_screen {
+					return Err(Refusal::NoWinScreen);
+				}
+				g.setup.endless = true;
+				Ok(())
 			}
 			Step::Reseed(seed) => {
 				g.rng.reseed(seed);
-				true
+				Ok(())
 			}
 			Step::ForcedSkip => {
-				let refused = skip_refused(g);
-				if refused {
-					event::begin_action(&mut g.rng, &mut g.events);
-					shop::do_skip_pack(g);
-					event::run_queue(g);
+				if !skip_refused(g) {
+					return Err(Refusal::NoStuckPack);
 				}
-				refused
+				actions::run(g, Action::SkipPack);
+				Ok(())
 			}
-			Step::PackJoker { slot, joker } => super::put_pack_joker(g, slot, joker),
+			Step::PackJoker { slot, joker } => {
+				if super::target::put_pack_joker(g, slot, joker) {
+					Ok(())
+				} else {
+					Err(Refusal::NoPackSlot)
+				}
+			}
 		}
+	}
+}
+
+/// The script of an episode, written as it is played when recording is on
+/// ([`BalConfig::record`](super::BalConfig::record)), and empty otherwise.
+#[derive(Debug)]
+pub(super) struct Recorder {
+	on: bool,
+	text: String,
+}
+
+impl Recorder {
+	pub(super) fn new(on: bool) -> Recorder {
+		Recorder {
+			on,
+			text: String::new(),
+		}
+	}
+
+	/// Starts the script of a new run.
+	pub(super) fn start_run(&mut self, header: &Header<'_>) {
+		self.text.clear();
+		if self.on {
+			writeln!(self.text, "{header}").expect("a String takes every write");
+		}
+	}
+
+	/// Starts from `script`, the script of a start point.
+	pub(super) fn start_from(&mut self, script: &str) {
+		self.text.clear();
+		if self.on {
+			self.text.push_str(script);
+		}
+	}
+
+	/// Notes the episode's target joker as a comment line, which a replay
+	/// skips.
+	pub(super) fn note_target(&mut self, joker: Joker) {
+		if self.on {
+			writeln!(self.text, "# target {}", joker.key()).expect("a String takes every write");
+		}
+	}
+
+	pub(super) fn push(&mut self, step: Step<'_>) {
+		if self.on {
+			writeln!(self.text, "{step}").expect("a String takes every write");
+		}
+	}
+
+	pub(super) fn as_str(&self) -> &str {
+		&self.text
 	}
 }
 
@@ -331,9 +442,8 @@ fn takes_targets(card: &AnyCard) -> bool {
 /// ignores them if the card takes no targets, where `Game::step` refuses
 /// them, so the positions listed for such a card are dropped if they are
 /// cards of the hand.
-fn without_ignored_targets(g: &Game, act: Action) -> Action {
+fn without_ignored_targets(areas: &Areas, act: Action) -> Action {
 	use Action as A;
-	let areas = &g.areas;
 	let ignored = |takes_targets: Option<bool>, listed: CardMask| {
 		takes_targets == Some(false) && listed.fits(areas.hand.cards.len())
 	};
@@ -403,7 +513,7 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 			let point = StartPoint {
 				game: game.clone(),
 				script: text.clone(),
-				id: -1,
+				id: None,
 			};
 			points.push((i, point));
 		}
@@ -416,12 +526,12 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 			line,
 			text: code.to_string(),
 		})?;
-		if !step.apply(&mut game) {
-			return Err(ScriptError::Illegal {
+		step.apply(&mut game)
+			.map_err(|cause| ScriptError::Illegal {
 				line,
 				text: code.to_string(),
-			});
-		}
+				cause,
+			})?;
 		text.push_str(code);
 		text.push('\n');
 	}
@@ -461,47 +571,55 @@ mod tests {
 	fn play(game: &mut Game, lines: &[&str]) {
 		for line in lines {
 			let step = Step::parse(line).expect("a line of the format");
-			assert!(step.apply(game), "{line} is legal");
+			assert_eq!(step.apply(game), Ok(()), "{line} is legal");
 		}
 	}
 
 	#[test]
 	fn a_forced_pack_skip_is_recorded_as_its_own_line_and_replays() {
 		let stuck = stuck_pack();
-		let mut env = BalEnv::new(BalConfig {
+		let mut env = BalEnv::try_new(BalConfig {
 			disable_softlocks: true,
 			record: true,
 			..BalConfig::default()
-		});
+		})
+		.unwrap();
 		let start = StartPoint {
 			game: stuck.clone(),
 			script: String::new(),
-			id: 0,
+			id: Some(0),
 		};
 		env.set_start(Some(Arc::new(start)), false);
 		env.reset("START");
 		let info = env.step_select(num::id(ACT_SKIP_PACK), &[]);
-		assert_eq!((info.illegal, info.softlocks_avoided), (0, 1));
+		assert_eq!((info.illegal, info.softlocks_avoided), (false, 1));
 		assert_eq!(env.script(), "dbg_skip_pack\n");
 
 		let mut replayed = stuck.clone();
-		assert!(Step::parse("dbg_skip_pack").is_some_and(|step| step.apply(&mut replayed)));
-		assert_eq!(
-			canon::from_sim(&mut replayed),
-			canon::from_sim(&mut env.game().clone())
-		);
+		let skip = Step::parse("dbg_skip_pack").expect("a line of the format");
+		assert_eq!(skip.apply(&mut replayed), Ok(()));
+		assert_eq!(canon::from_sim(&replayed), canon::from_sim(env.game()));
 		assert_ne!(replayed.flow.state, stuck.flow.state, "the pack is left");
 	}
 
 	#[test]
 	fn a_forced_pack_skip_is_legal_only_where_the_game_refuses_the_skip() {
 		let mut stuck = stuck_pack();
-		assert!(!Step::Act(Action::SkipPack).apply(&mut stuck));
+		assert!(Step::Act(Action::SkipPack).apply(&mut stuck).is_err());
 
 		let mut open = spectral_pack();
-		let before = canon::from_sim(&mut open.clone());
-		assert!(!Step::ForcedSkip.apply(&mut open));
-		assert_eq!(canon::from_sim(&mut open), before);
-		assert!(Step::Act(Action::SkipPack).apply(&mut open));
+		let before = canon::from_sim(&open);
+		assert_eq!(Step::ForcedSkip.apply(&mut open), Err(Refusal::NoStuckPack));
+		assert_eq!(canon::from_sim(&open), before);
+		assert_eq!(Step::Act(Action::SkipPack).apply(&mut open), Ok(()));
+	}
+
+	#[test]
+	fn a_forced_pack_skip_ends_a_run_of_rearranges() {
+		let mut stuck = stuck_pack();
+		play(&mut stuck, &["move_joker 0 1"]);
+		assert_eq!(stuck.flow.rearranges, 1);
+		assert_eq!(Step::ForcedSkip.apply(&mut stuck), Ok(()));
+		assert_eq!(stuck.flow.rearranges, 0);
 	}
 }

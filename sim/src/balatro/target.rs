@@ -31,8 +31,9 @@ use std::mem;
 
 use super::BalConfig;
 use super::ids::{center_id, jokers_by_key};
-use crate::card::{self, AnyCard, CardLike, Kind};
+use crate::card::{AnyCard, CardLike, Kind};
 use crate::data::{Center, Joker, RARITY_POOL_4};
+use crate::flow::{make_card, unmark_used};
 use crate::game::{Game, State};
 use crate::num;
 use crate::rng::{PseudoRandom, splitmix64};
@@ -106,16 +107,16 @@ pub(crate) fn put_pack_joker(g: &mut Game, slot: usize, j: Joker) -> bool {
 	let Some(AnyCard::Card(old)) = g.areas.pack_cards.get(slot) else {
 		return false;
 	};
-	let old = old.clone();
-	let next_id = g.areas.next_sort_id;
+	let old = *old;
+	let next_id = g.areas.last_id;
 	let scratch = PseudoRandom::new_untraced(g.rng.seed());
 	let game_rng = mem::replace(&mut g.rng, scratch);
-	let mut c = card::make_card(g, Kind::Joker(j));
+	let mut c = make_card(g, Kind::Joker(j));
 	g.rng = game_rng;
-	g.areas.next_sort_id = next_id;
+	g.areas.last_id = next_id;
 	c.core.id = old.core.id;
 	g.areas.pack_cards[slot] = AnyCard::Card(c);
-	card::unmark_used(&g.areas, &mut g.history, &old);
+	unmark_used(&g.areas, &mut g.history, &old);
 	true
 }
 
@@ -189,15 +190,14 @@ impl Target {
 			.is_some_and(|j| g.areas.jokers.iter().any(|c| c.kind == Kind::Joker(j)))
 	}
 
-	/// The target's position in [`jokers_by_key`], `-1` for none.
-	pub(super) fn index(&self) -> i32 {
-		self.joker.map_or(-1, |j| {
-			num::id(
-				jokers_by_key()
-					.iter()
-					.position(|&k| k == j)
-					.expect("every joker has a key"),
-			)
-		})
+	/// The target's position in [`jokers_by_key`], `None` for none.
+	pub(super) fn index(&self) -> Option<usize> {
+		let j = self.joker?;
+		Some(
+			jokers_by_key()
+				.iter()
+				.position(|&k| k == j)
+				.expect("every joker has a key"),
+		)
 	}
 }

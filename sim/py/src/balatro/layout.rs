@@ -1,0 +1,70 @@
+//! The functions that describe the layout of `BalatroCoreEnv`'s
+//! observation and info.
+
+use numpy::{PyArray1, PyArray2, PyArrayMethods};
+use pyo3::prelude::*;
+use sim::balatro::{self, OBS_GROUPS};
+use sim::data::HandType;
+
+/// Which sets of ranks hold a straight, as an int32 array `(4, 8192)`. The
+/// row is `2 * four_fingers + shortcut`, and the column is a set of ranks
+/// with bit `r - 2` for rank id `r` (2 to 14, the Ace). An entry is 0 if the
+/// set holds no straight; otherwise bit 15 is set and the low 13 bits are
+/// the ranks of the straight.
+#[pyfunction]
+pub(crate) fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray2<i32>>> {
+	let lut = balatro::straight_lut();
+	let entries = lut.as_flattened().iter().map(|&entry| i32::from(entry));
+	PyArray1::from_iter(py, entries).reshape([lut.len(), lut[0].len()])
+}
+
+/// The layout of the observation: `(groups, size)`, where `groups` lists
+/// `(name, offset, rows, columns)` for each group in order (it holds
+/// `rows * columns` floats from `offset` on) and `size` is the length of the
+/// observation, 8283.
+///
+/// The groups `stickers`, `hand_target`, `bounty` and `target_rlb` belong to
+/// training options of `RLBalatro` that are not implemented, and are always
+/// 0. The last group, `target` (one column), is the episode's target joker
+/// in the encoding of a card row's `center_id` column, 0 for none.
+#[pyfunction]
+pub(crate) fn balatro_obs_layout() -> (Vec<(&'static str, usize, usize, usize)>, usize) {
+	let mut groups = Vec::with_capacity(OBS_GROUPS.len());
+	let mut off = 0usize;
+	for group in OBS_GROUPS {
+		groups.push((group.name, off, group.rows, group.columns));
+		off += group.rows * group.columns;
+	}
+	(groups, off)
+}
+
+/// The keys of the 150 jokers in the order the observation numbers them
+/// (alphabetical).
+#[pyfunction]
+pub(crate) fn balatro_joker_keys() -> Vec<&'static str> {
+	balatro::jokers_by_key().iter().map(|j| j.key()).collect()
+}
+
+/// The keys of the default target jokers: the 145 non-legendary jokers,
+/// which Buffoon packs can hold, in alphabetical order.
+#[pyfunction]
+pub(crate) fn balatro_default_target_jokers() -> Vec<&'static str> {
+	balatro::default_target_jokers()
+		.iter()
+		.map(|j| j.key())
+		.collect()
+}
+
+/// The keys of the 32 vouchers in the order of the owned-voucher flags of
+/// the `round_ctx` group (alphabetical).
+#[pyfunction]
+pub(crate) fn balatro_voucher_keys() -> Vec<&'static str> {
+	balatro::vouchers_by_key().iter().map(|v| v.key()).collect()
+}
+
+/// The names of the 12 poker hands, from "Flush Five" to "High Card": the
+/// order of the `hand_levels` group and of the hands in a step's info.
+#[pyfunction]
+pub(crate) fn balatro_hands() -> Vec<&'static str> {
+	HandType::ALL.iter().map(|h| h.name()).collect()
+}

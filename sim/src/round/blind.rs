@@ -1,142 +1,16 @@
-//! Active blind state, ante blind selection, and port of `blind.lua`.
+//! The active blind (`G.GAME.blind`) and the port of `blind.lua`.
 
-use std::ops::{Index, IndexMut};
-use std::slice;
-
+use super::blind_select::BlindSlot;
 use super::state::Round;
 use crate::areas::Pile;
 use crate::card::{Card, Forced, PlayingCard, SuitTest};
-use crate::data::{ALL_BLINDS, BlindKind, HandSet, HandType, Joker, Suit, TagKind};
+use crate::data::{BlindKind, HandSet, HandType, Joker, Suit};
 use crate::event::{Blocks, Event, EventQueue, Trigger};
 use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::Run;
-use crate::{areas, card, event, flow, num, rng};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BlindStatus {
-	Select,
-	Upcoming,
-	Current,
-	Defeated,
-	Skipped,
-}
-
-impl BlindStatus {
-	/// Every status, in the order above.
-	pub const ALL: [BlindStatus; 5] = [
-		BlindStatus::Select,
-		BlindStatus::Upcoming,
-		BlindStatus::Current,
-		BlindStatus::Defeated,
-		BlindStatus::Skipped,
-	];
-
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			BlindStatus::Select => "Select",
-			BlindStatus::Upcoming => "Upcoming",
-			BlindStatus::Current => "Current",
-			BlindStatus::Defeated => "Defeated",
-			BlindStatus::Skipped => "Skipped",
-		}
-	}
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BlindSlot {
-	Small = 0,
-	Big = 1,
-	Boss = 2,
-}
-
-impl BlindSlot {
-	pub const ALL: [BlindSlot; 3] = [BlindSlot::Small, BlindSlot::Big, BlindSlot::Boss];
-
-	#[must_use]
-	pub fn of(kind: BlindKind) -> BlindSlot {
-		match kind {
-			BlindKind::Small => BlindSlot::Small,
-			BlindKind::Big => BlindSlot::Big,
-			_ => BlindSlot::Boss,
-		}
-	}
-
-	#[must_use]
-	pub fn name(self) -> &'static str {
-		match self {
-			BlindSlot::Small => "Small",
-			BlindSlot::Big => "Big",
-			BlindSlot::Boss => "Boss",
-		}
-	}
-}
-
-/// One value for each blind of an ante.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct PerBlind<T>(pub(crate) [T; BlindSlot::ALL.len()]);
-
-impl<T: Copy> PerBlind<T> {
-	/// `value` for every blind.
-	#[must_use]
-	pub fn all(value: T) -> PerBlind<T> {
-		PerBlind([value; BlindSlot::ALL.len()])
-	}
-}
-
-impl<T> PerBlind<T> {
-	/// The values, from the small blind to the boss.
-	pub fn iter(&self) -> slice::Iter<'_, T> {
-		self.0.iter()
-	}
-}
-
-impl<'table, T> IntoIterator for &'table PerBlind<T> {
-	type IntoIter = slice::Iter<'table, T>;
-	type Item = &'table T;
-
-	fn into_iter(self) -> slice::Iter<'table, T> {
-		self.iter()
-	}
-}
-
-impl<T> Index<BlindSlot> for PerBlind<T> {
-	type Output = T;
-
-	#[inline]
-	fn index(&self, slot: BlindSlot) -> &T {
-		&self.0[slot as usize]
-	}
-}
-
-impl<T> IndexMut<BlindSlot> for PerBlind<T> {
-	#[inline]
-	fn index_mut(&mut self, slot: BlindSlot) -> &mut T {
-		&mut self.0[slot as usize]
-	}
-}
-
-/// The tags for skipping the ante's small and big blind
-/// (`G.GAME.round_resets.blind_tags`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SkipTags {
-	pub small: Option<TagKind>,
-	pub big: Option<TagKind>,
-}
-
-impl SkipTags {
-	/// The tag for skipping the blind at `slot`: the boss has none.
-	#[must_use]
-	pub fn of(self, slot: BlindSlot) -> Option<TagKind> {
-		match slot {
-			BlindSlot::Small => self.small,
-			BlindSlot::Big => self.big,
-			BlindSlot::Boss => None,
-		}
-	}
-}
+use crate::{areas, card, flow, num, rng};
 
 /// The active blind (`G.GAME.blind`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,16 +18,28 @@ pub struct Blind {
 	pub kind: Option<BlindKind>,
 	pub chips: f64,
 	pub dollars: f64,
+	/// The blind's size in multiples of the ante's base amount
+	/// (`G.GAME.blind.mult`).
 	pub mult: f64,
+	/// Whether the blind's effect is off (`G.GAME.blind.disabled`).
 	pub disabled: bool,
+	/// Whether the boss's effect hit the hand being played
+	/// (`G.GAME.blind.triggered`), which Matador pays for.
 	pub triggered: bool,
+	/// Whether The Fish and The Crimson Heart act on the next draw
+	/// (`G.GAME.blind.prepped`): set by a play and by setting The Crimson
+	/// Heart, cleared by the draw.
 	pub prepped: bool,
 	/// The Eye: hands already played this round.
 	pub eye_hands: HandSet,
 	/// The Mouth: the only allowed hand.
 	pub only_hand: Option<HandType>,
-	pub discards_sub: f64,
-	pub hands_sub: f64,
+	/// The Water: the discards it took, given back if it is disabled
+	/// (`G.GAME.blind.discards_sub`); `None` for any other blind.
+	pub discards_sub: Option<f64>,
+	/// The Needle: the hands it took, given back if it is disabled
+	/// (`G.GAME.blind.hands_sub`); `None` for any other blind.
+	pub hands_sub: Option<f64>,
 }
 
 impl Default for Blind {
@@ -169,8 +55,8 @@ impl Default for Blind {
 			prepped: true,
 			eye_hands: HandSet::default(),
 			only_hand: None,
-			discards_sub: 0.0,
-			hands_sub: 0.0,
+			discards_sub: None,
+			hands_sub: None,
 		}
 	}
 }
@@ -183,79 +69,11 @@ impl Blind {
 		self.kind.is_some_and(BlindKind::is_boss)
 	}
 
+	/// Whether the blind is `k` and not disabled.
 	#[inline]
 	#[must_use]
 	pub fn active(&self, k: BlindKind) -> bool {
 		self.kind == Some(k) && !self.disabled
-	}
-}
-
-/// How often each blind has been the boss (`G.GAME.bosses_used`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BossesUsed([u32; ALL_BLINDS.len()]);
-
-impl Index<BlindKind> for BossesUsed {
-	type Output = u32;
-
-	#[inline]
-	fn index(&self, blind: BlindKind) -> &u32 {
-		&self.0[blind as usize]
-	}
-}
-
-impl IndexMut<BlindKind> for BossesUsed {
-	#[inline]
-	fn index_mut(&mut self, blind: BlindKind) -> &mut u32 {
-		&mut self.0[blind as usize]
-	}
-}
-
-/// The ante's blinds (`G.GAME.round_resets`' blind fields).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BlindSelect {
-	pub states: PerBlind<BlindStatus>,
-	/// The ante's boss.
-	pub boss: BlindKind,
-	pub skip_tags: SkipTags,
-	pub boss_rerolled: bool,
-	pub selected: Option<BlindKind>,
-	pub on_deck: Option<BlindSlot>,
-	pub bosses_used: BossesUsed,
-}
-
-impl Default for BlindSelect {
-	fn default() -> BlindSelect {
-		BlindSelect {
-			states: PerBlind([
-				BlindStatus::Select,
-				BlindStatus::Upcoming,
-				BlindStatus::Upcoming,
-			]),
-			boss: BlindKind::Small,
-			skip_tags: SkipTags::default(),
-			boss_rerolled: false,
-			selected: None,
-			on_deck: None,
-			bosses_used: BossesUsed::default(),
-		}
-	}
-}
-
-impl BlindSelect {
-	/// The ante's blind in `slot`.
-	#[must_use]
-	pub fn kind(&self, slot: BlindSlot) -> BlindKind {
-		match slot {
-			BlindSlot::Small => BlindKind::Small,
-			BlindSlot::Big => BlindKind::Big,
-			BlindSlot::Boss => self.boss,
-		}
-	}
-
-	/// The blind the "select" button refers to.
-	#[must_use]
-	pub fn on_deck_kind(&self) -> Option<BlindKind> {
-		self.on_deck.map(|slot| self.kind(slot))
 	}
 }
 
@@ -336,12 +154,14 @@ pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 	match blind {
 		Some(BlindKind::Fish) => g.blind.prepped = false,
 		Some(BlindKind::Water) => {
-			g.blind.discards_sub = g.round.discards_left;
-			g.events.push(Event::EaseDiscard(-g.blind.discards_sub));
+			let taken = g.round.discards_left;
+			g.blind.discards_sub = Some(taken);
+			g.events.push(Event::EaseDiscard(-taken));
 		}
 		Some(BlindKind::Needle) => {
-			g.blind.hands_sub = g.round.base_hands - 1.0;
-			g.events.push(Event::EaseHands(-g.blind.hands_sub));
+			let taken = g.round.base_hands - 1.0;
+			g.blind.hands_sub = Some(taken);
+			g.events.push(Event::EaseHands(-taken));
 		}
 		Some(BlindKind::Manacle) => flow::change_hand_size(&mut g.events, -1.0),
 		Some(BlindKind::FinalAcorn) if !g.areas.jokers.is_empty() => {
@@ -361,20 +181,15 @@ pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 /// (the loops of `Blind:set_blind` and `Blind:disable`).
 fn refresh_debuffs(g: &mut Game) {
 	flow::refresh_playing_debuffs(&mut g.areas, &g.blind);
+	// The Crimson Heart picks the debuffed joker itself.
+	if g.blind.active(BlindKind::FinalHeart) {
+		return;
+	}
 	// By index: lifting a joker's debuff can bring Chicot back, which
 	// disables the blind (the whole game).
 	for i in 0..g.areas.jokers.len() {
-		lift_joker_debuff(g, i);
+		flow::set_debuff_joker(g, i, false);
 	}
-}
-
-/// `Blind:debuff_card(joker)`, which lifts the joker's debuff unless The
-/// Crimson Heart is active (it picks the debuffed joker itself).
-fn lift_joker_debuff(g: &mut Game, i: usize) {
-	if g.blind.kind == Some(BlindKind::FinalHeart) && !g.blind.disabled {
-		return;
-	}
-	card::set_debuff_joker(g, i, false);
 }
 
 /// `Blind:disable()`.
@@ -384,7 +199,13 @@ pub(crate) fn disable_blind(g: &mut Game) {
 		c.core.face_down = false;
 	}
 	match g.blind.kind {
-		Some(BlindKind::Water) => g.events.push(Event::EaseDiscard(g.blind.discards_sub)),
+		Some(BlindKind::Water) => {
+			let taken = g
+				.blind
+				.discards_sub
+				.expect("setting The Water takes the discards, and a dump of it must say how many");
+			g.events.push(Event::EaseDiscard(taken));
+		}
 		Some(BlindKind::Wheel | BlindKind::House | BlindKind::Mark | BlindKind::Fish) => {
 			for c in &mut g.areas.hand.cards {
 				c.core.face_down = false;
@@ -393,7 +214,13 @@ pub(crate) fn disable_blind(g: &mut Game) {
 				c.wheel_flipped = false;
 			}
 		}
-		Some(BlindKind::Needle) => g.events.push(Event::EaseHands(g.blind.hands_sub)),
+		Some(BlindKind::Needle) => {
+			let taken = g
+				.blind
+				.hands_sub
+				.expect("setting The Needle takes the hands, and a dump of it must say how many");
+			g.events.push(Event::EaseHands(taken));
+		}
 		Some(BlindKind::Wall) => g.blind.chips /= 2.0,
 		Some(BlindKind::FinalBell) => {
 			for c in g.areas.playing_cards_mut() {
@@ -497,7 +324,7 @@ pub(super) fn debuff_hand(
 		blind.triggered = false;
 		if hands[name].level > 1.0 {
 			blind.triggered = true;
-			event::level_up_hand(hands, events, name, -1.0);
+			flow::level_up_hand(hands, events, name, -1.0);
 		}
 	}
 	if blind.kind == Some(BlindKind::Ox) {
@@ -534,13 +361,13 @@ pub(crate) fn drawn_to_hand(g: &mut Game) {
 			let mut eligible = vec![false; n];
 			for (i, is_eligible) in eligible.iter_mut().enumerate() {
 				*is_eligible = !g.areas.jokers[i].core.debuff || n < 2;
-				card::set_debuff_joker(g, i, false);
+				flow::set_debuff_joker(g, i, false);
 			}
 			let picked = areas::pick_card(&mut g.rng, "crimson_heart", &g.areas.jokers, |i, _| {
 				eligible[i]
 			});
 			if let Some(pick) = picked {
-				card::set_debuff_joker(g, pick, true);
+				flow::set_debuff_joker(g, pick, true);
 			}
 		}
 	}
@@ -557,7 +384,7 @@ pub(crate) fn stay_flipped(
 	}
 	match blind.kind {
 		Some(BlindKind::Wheel) => {
-			let k = Key::from("wheel");
+			let k = Key::new_with("wheel");
 			rng.random(&k) < probabilities / 7.0
 		}
 		Some(BlindKind::House) => round.hands_played == 0.0 && round.discards_used == 0.0,
@@ -572,7 +399,7 @@ pub(crate) fn defeat(jokers: &mut [Card], blind: &Blind, events: &mut EventQueue
 	for c in jokers {
 		c.core.face_down = false;
 	}
-	if blind.kind == Some(BlindKind::Manacle) && !blind.disabled {
+	if blind.active(BlindKind::Manacle) {
 		flow::change_hand_size(events, 1.0);
 	}
 	// `set_blind(nil)` runs at the end of the defeat animation.

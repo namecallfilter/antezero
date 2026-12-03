@@ -6,15 +6,17 @@
 use std::sync::Arc;
 
 use sim::balatro::{
-	ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
-	BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F,
-	StartPoint, sel_verb_index,
+	ACT_PICK, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND,
+	ACT_USE_CONS, BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS,
+	OBS_SIZE, SEL_F, SPEC_WIDTH, SelSpec, StartPoint, load_starts, sel_verb_index,
 };
 use sim::canon::{self, Canon};
-use sim::data::{ALL_JOKERS, Back, Edition, Joker, Rarity};
+use sim::data::{ALL_JOKERS, Back, Edition, Enhancement, Joker, Rarity, TagKind};
 use sim::inject::Inject;
 use sim::rng::Xorshift;
-use sim::{Action, CardMask, Game, SEED_CHARS, Stake, State, num, obs};
+use sim::{
+	Action, Card, CardLike, CardMask, Game, PlayingCard, SEED_CHARS, Stake, State, num, obs,
+};
 
 /// The seed of the walks' random choices.
 const WALK_SEED: u64 = 0x2545_f491_4f6c_dd1d;
@@ -54,14 +56,15 @@ const INTERACTING: [Joker; 26] = {
 };
 
 fn env_at(game: Game, reorder_mask: bool) -> BalEnv {
-	let mut env = BalEnv::new(BalConfig {
+	let mut env = BalEnv::try_new(BalConfig {
 		reorder_mask,
 		..BalConfig::default()
-	});
+	})
+	.expect("the default options with the mask are valid");
 	let start = StartPoint {
 		game,
 		script: String::new(),
-		id: 0,
+		id: Some(0),
 	};
 	env.set_start(Some(Arc::new(start)), false);
 	env.reset("START");
@@ -72,7 +75,7 @@ fn env_at(game: Game, reorder_mask: bool) -> BalEnv {
 /// specs.
 struct Allowed {
 	mask: [u8; N_ACTIONS],
-	specs: [i32; N_SEL_VERBS * 3],
+	specs: [i32; N_SEL_VERBS * SPEC_WIDTH],
 }
 
 fn allowed(env: &mut BalEnv) -> Allowed {
@@ -80,7 +83,7 @@ fn allowed(env: &mut BalEnv) -> Allowed {
 	let (mut sel, mut hctx) = ([0.0; SEL_F], [0; HS_CTX]);
 	let mut next = Allowed {
 		mask: [0; N_ACTIONS],
-		specs: [0; N_SEL_VERBS * 3],
+		specs: [0; N_SEL_VERBS * SPEC_WIDTH],
 	};
 	env.write_all_obs(
 		&mut obs,
@@ -143,6 +146,41 @@ fn shop_before_boss() -> Game {
 	game.step(Action::EndShop).expect("the shop can be left");
 	beat_blind(&mut game);
 	game
+}
+
+/// A Buffoon pack a skip tag opened before the boss blind of the run
+/// `seed`, at its last pick, with a Brainstorm to pick. The boss is selected
+/// without a decision when the pack closes, unless `another_pack` waits: a
+/// second tag's pack then opens first.
+fn tag_pack_with_brainstorm(seed: &str, another_pack: bool) -> Game {
+	let mut game = Game::new_run(seed, Back::Red, Stake::White);
+	game.blind_select.skip_tags.small = Some(if another_pack {
+		TagKind::Double
+	} else {
+		TagKind::Economy
+	});
+	game.blind_select.skip_tags.big = Some(TagKind::Buffoon);
+	for _ in 0..2 {
+		game.step(Action::SkipBlind)
+			.expect("the small and the big blind can be skipped");
+	}
+	assert_eq!(game.flow.state, State::BuffoonPack);
+	game.pack.choices = Some(1);
+	let mut other = Game::new_run(seed, Back::Red, Stake::White);
+	other.inject(Inject::joker(Joker::Brainstorm));
+	let mut brainstorm = other.areas.jokers.remove(0);
+	brainstorm.core.id = game.areas.pack_cards[0].core().id;
+	brainstorm.core.added_to_deck = false;
+	game.areas.pack_cards[0] = brainstorm.into();
+	game
+}
+
+fn tag_pack() -> Game {
+	tag_pack_with_brainstorm("REORDER", false)
+}
+
+fn tag_pack_before_another() -> Game {
+	tag_pack_with_brainstorm("REORDER", true)
 }
 
 /// An example state: `jokers` added to the game `start` makes.
@@ -267,6 +305,53 @@ fn the_mask_keeps_every_reorder_whose_order_can_matter() {
 	);
 }
 
+/// A Brainstorm the next action creates copies these before the next decision.
+#[test]
+fn the_mask_keeps_what_a_new_brainstorm_copies_at_a_first_draw_or_a_pack() {
+	use Joker as J;
+	let cases = [
+		case("Certificate at a blind select", blind_select, &[
+			J::Joker,
+			J::Certificate,
+		]),
+		case("Certificate in a tag pack before the boss", tag_pack, &[
+			J::Joker,
+			J::Certificate,
+		]),
+		case(
+			"Hallucination in a pack before another tag pack",
+			tag_pack_before_another,
+			&[J::Joker, J::Hallucination],
+		),
+	];
+	for c in &cases {
+		assert!(
+			reorder_offered(&c.game(), true),
+			"{}: the reorder stays",
+			c.name
+		);
+	}
+}
+
+/// Two additions can round differently once a card has multiplied the mult.
+#[test]
+fn the_mask_keeps_two_additions_after_a_card_that_multiplies() {
+	let offered = |name: &str, change: fn(&mut PlayingCard)| {
+		let mut game = with(selecting_hand(), &[Joker::Joker, Joker::Jolly]);
+		change(&mut game.areas.hand.cards[0]);
+		assert!(
+			reorder_offered(&game, true),
+			"two +Mult jokers and {name} in hand"
+		);
+	};
+	offered("a Glass card", |c| c.enhancement = Enhancement::Glass);
+	offered("a Steel card", |c| c.enhancement = Enhancement::Steel);
+	offered("a Polychrome card", |c| {
+		c.core.edition = Some(Edition::Polychrome);
+	});
+	offered("a face down card", |c| c.core.face_down = true);
+}
+
 #[test]
 fn the_mask_hides_reorders_whose_order_cannot_matter() {
 	use Joker as J;
@@ -281,6 +366,11 @@ fn the_mask_hides_reorders_whose_order_cannot_matter() {
 			J::Madness,
 		]),
 		case("only +Mult", selecting_hand, &[J::Joker, J::Jolly, J::Sly]),
+		case("Certificate in the shop", shop, &[J::Joker, J::Certificate]),
+		case("Hallucination in the last tag pack", tag_pack, &[
+			J::Joker,
+			J::Hallucination,
+		]),
 		case("one xMult", selecting_hand, &[
 			J::Cavendish,
 			J::Sly,
@@ -304,11 +394,11 @@ fn a_reorder_the_mask_would_hide_is_reported() {
 	let order = [1, 0];
 	let unneeded = |game: Game| {
 		let info = env_at(game, false).step_select(num::id(ACT_REORDER_JOKERS), &order);
-		assert_eq!(info.illegal, 0);
+		assert!(!info.illegal);
 		info.reorder_unneeded
 	};
-	assert_eq!(unneeded(with(shop(), &[J::Joker, J::Jolly])), 1);
-	assert_eq!(unneeded(with(shop(), &[J::Ceremonial, J::Joker])), 0);
+	assert!(unneeded(with(shop(), &[J::Joker, J::Jolly])));
+	assert!(!unneeded(with(shop(), &[J::Ceremonial, J::Joker])));
 }
 
 #[test]
@@ -325,30 +415,115 @@ fn every_action_but_a_reorder_opens_the_reorder_again() {
 		let order: Vec<i32> = (0..game.areas.jokers.len()).rev().map(num::id).collect();
 		let mut env = env_at(game, false);
 		let state = env.game().flow.state;
-		assert_eq!(
-			env.step_select(num::id(ACT_REORDER_JOKERS), &order).illegal,
-			0
-		);
+		assert!(!env.step_select(num::id(ACT_REORDER_JOKERS), &order).illegal);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 0, "{state:?}");
-		assert_eq!(
-			env.step_select(num::id(action), &[]).illegal,
-			0,
-			"{state:?}"
-		);
+		assert!(!env.step_select(num::id(action), &[]).illegal, "{state:?}");
 		assert_eq!(env.game().flow.state, state);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 1, "{state:?}");
 	}
 }
 
+/// A game played from a new run to the boss of ante 2, The Club, with
+/// Pareidolia, Ride the Bus and Midas Mask and a Stone Three of Clubs in hand.
+const A_STONE_CLUB_AGAINST_THE_CLUB: &str = "seed Q021222 deck b_plasma stake 1
+select
+play 0 1 2 3 4
+play 0 1 2 3 4
+cash_out
+end_shop
+select
+play 0 1 2 3 4
+play 0 1 2 4 5
+cash_out
+reroll
+buy 1
+end_shop
+select
+play 0 1 2 3 4
+cash_out
+buy 0
+open 1
+pick 1
+end_shop
+select
+play 0 2 3 6 7
+play 0 1 2 5 6
+play 1 2 3 4 5
+cash_out
+reroll
+buy 1
+end_shop
+select
+play 0 1 2 3 4
+play 0 1 2 3 5
+play 2 3 4 5 7
+cash_out
+buy 1
+end_shop
+select
+use 0 7
+discard 0 1 2 3 4
+play 1
+";
+
+/// Pareidolia makes the Stone card a face card. Midas Mask turns it Gold, The
+/// Club then debuffs it, and a Ride the Bus to the right of the mask no
+/// longer sees a face card.
+#[test]
+fn the_mask_keeps_ride_the_bus_beside_a_joker_that_changes_the_played_cards() {
+	let game = load_starts(A_STONE_CLUB_AGAINST_THE_CLUB, &[38])
+		.expect("the recording replays")
+		.pop()
+		.expect("one start point was asked for")
+		.game;
+	let jokers: Vec<Option<Joker>> = game.areas.jokers.iter().map(Card::joker).collect();
+	assert_eq!(
+		jokers,
+		[Joker::Pareidolia, Joker::RideTheBus, Joker::MidasMask].map(Some)
+	);
+	let stone = game
+		.areas
+		.hand
+		.cards
+		.iter()
+		.position(|c| c.enhancement == Enhancement::Stone)
+		.expect("the Stone card is in hand");
+	assert!(reorder_offered(&game, true));
+	let play = [num::id(stone)];
+	assert!(
+		after(&game, &[0, 1, 2], ACT_PLAY, &play) != after(&game, &[0, 2, 1], ACT_PLAY, &play),
+		"the bus counts the hand when it comes after the mask"
+	);
+}
+
+#[test]
+fn a_reorder_moves_the_jokers_at_the_picked_places_even_with_a_shared_id() {
+	use Joker as J;
+	let mut game = with(shop(), &[J::Joker, J::Jolly, J::Zany, J::Mad]);
+	game.areas.jokers[2].core.id = game.areas.jokers[0].core.id;
+	let mut env = env_at(game, false);
+	assert!(
+		!env.step_select(num::id(ACT_REORDER_JOKERS), &[2, 1, 0, 3])
+			.illegal
+	);
+	let jokers: Vec<Option<Joker>> = env.game().areas.jokers.iter().map(Card::joker).collect();
+	assert_eq!(jokers, [J::Zany, J::Jolly, J::Joker, J::Mad].map(Some));
+}
+
 /// Cards for the selection verb `verb`, chosen at random among those the
 /// environment allows next, until it allows stopping.
 fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i32> {
-	let (lo, hi) = (specs[verb * 3], specs[verb * 3 + 1]);
-	let eligible = specs[verb * 3 + 2].cast_unsigned();
+	let row = &specs[verb * SPEC_WIDTH..][..SPEC_WIDTH];
 	let mut picked = Vec::new();
-	if hi < 0 {
+	// The most is -1 for a verb that takes no cards.
+	let (Ok(lo), Ok(hi)) = (usize::try_from(row[0]), usize::try_from(row[1])) else {
 		return picked;
-	}
+	};
+	let spec = SelSpec {
+		lo,
+		hi,
+		eligible: row[2].cast_unsigned(),
+	};
 	let mut chosen = 0u32;
 	if sel_verb_index(ACT_REORDER_JOKERS) != Some(verb) {
 		for (i, card) in env.game().areas.hand.cards.iter().enumerate() {
@@ -356,8 +531,9 @@ fn picks(env: &BalEnv, verb: usize, specs: &[i32], rng: &mut Xorshift) -> Vec<i3
 		}
 	}
 	loop {
-		let (cards, stop) = env.pick_rule(verb, lo, hi, eligible, chosen, num::id(picked.len()));
-		if cards == 0 || (stop && rng.chance(0.5)) {
+		let rule = env.pick_rule(verb, &spec, chosen, picked.len());
+		let cards = rule.cards;
+		if cards == 0 || (rule.can_stop && rng.chance(0.5)) {
 			return picked;
 		}
 		let choices: Vec<i32> = (0..32).filter(|i| cards >> i & 1 != 0).collect();
@@ -379,7 +555,7 @@ fn outcome(env: &BalEnv, info: &BalStepInfo) -> Outcome {
 	let mut game = env.game().clone();
 	game.areas.jokers.sort_by_key(|c| c.core.id);
 	Outcome {
-		game: canon::from_sim(&mut game),
+		game: canon::from_sim(&game),
 		info: format!("{info:?}"),
 	}
 }
@@ -391,7 +567,7 @@ fn after(game: &Game, order: &[usize], action: usize, cards: &[i32]) -> Outcome 
 	let mut env = env_at(game.clone(), false);
 	let picks: Vec<i32> = order.iter().map(|&i| num::id(i)).collect();
 	let reorder = env.step_select(num::id(ACT_REORDER_JOKERS), &picks);
-	assert_eq!(reorder.illegal, 0, "the reorder {order:?} is legal");
+	assert!(!reorder.illegal, "the reorder {order:?} is legal");
 	let action = if (ACT_SELL_JOKER..ACT_SELL_CONS).contains(&action) {
 		let id = game.areas.jokers[action - ACT_SELL_JOKER].core.id;
 		let jokers = &env.game().areas.jokers;
@@ -453,6 +629,34 @@ fn check_orders(game: &Game, next: &Allowed, rng: &mut Xorshift) {
 			);
 		}
 	}
+}
+
+/// A joker the next action creates lands rightmost, and no decision comes
+/// before a boss blind or a second tag pack: a Brainstorm made that way
+/// copies the leftmost joker there.
+#[test]
+fn a_brainstorm_the_next_action_creates_copies_nothing_the_mask_hides() {
+	let mut masked = 0;
+	for seed in ["REORDER", "COPIES", "LEFTMOST", "TAGPACK"] {
+		for another_pack in [false, true] {
+			for &joker in &ALL_JOKERS {
+				let game = with(tag_pack_with_brainstorm(seed, another_pack), &[
+					Joker::Joker,
+					joker,
+				]);
+				if reorder_offered(&game, true) {
+					continue;
+				}
+				masked += 1;
+				assert!(
+					after(&game, &[0, 1], ACT_PICK, &[]) == after(&game, &[1, 0], ACT_PICK, &[]),
+					"{joker:?} first changes what picking the Brainstorm does (seed {seed}, another \
+					 pack: {another_pack})"
+				);
+			}
+		}
+	}
+	assert!(masked >= 800, "masked states checked: {masked}");
 }
 
 /// The masked states checked, by state.
@@ -532,7 +736,7 @@ fn a_masked_reorder_changes_nothing_the_next_action_does() {
 				(action, cards)
 			};
 			let info = env.step_select(num::id(action), &cards);
-			if info.terminated != 0 || info.truncated != 0 {
+			if info.terminated || info.truncated {
 				break;
 			}
 		}

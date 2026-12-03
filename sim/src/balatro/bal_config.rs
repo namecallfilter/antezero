@@ -1,0 +1,230 @@
+//! The options of an environment.
+
+use std::error::Error;
+use std::fmt;
+
+use crate::Stake;
+use crate::data::{Back, Joker};
+
+/// The options of a [`BalEnv`](super::BalEnv).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BalConfig {
+	/// The deck of a new run.
+	pub back: Back,
+	/// The stake of a new run.
+	pub stake: Stake,
+	/// The number of steps after which an episode is truncated, at least 1.
+	pub max_steps: i32,
+	/// The reward for a blind beaten. Not paid with `reward_money`.
+	pub reward_blind: f32,
+	/// The reward for winning the run.
+	pub reward_win: f32,
+	/// Pay `log10` of the chips scored in the winning round in place of
+	/// `reward_win`.
+	pub reward_win_log: bool,
+	/// Above 8, a won run goes on in Endless Mode and the episode ends when
+	/// the boss of this ante is beaten, which pays the win reward again.
+	/// Otherwise the episode ends with the win.
+	pub endless_ante: i32,
+	/// Added to the reward of a lost run.
+	pub reward_lose: f32,
+	/// On a loss, also pay the share of the failed blind's chips that was
+	/// scored.
+	pub reward_lose_partial: bool,
+	/// Pay the dollars a step earns, divided by `money_per_reward`, in place
+	/// of `reward_blind`. The partial credit of a loss is then multiplied by
+	/// the failed blind's payout over `money_per_reward`.
+	pub reward_money: bool,
+	/// The dollars that pay a reward of 1 with `reward_money`, which needs it
+	/// positive and finite.
+	pub money_per_reward: f32,
+	/// Pay the episode's return as `log10` of its best hand score
+	/// (`floor(chips x mult)`), as it improves: each hand that beats the best
+	/// so far pays `log10(new best) - log10(old best)`, counting from the
+	/// episode's own start. Replaces the blind, win, loss partial credit and
+	/// money rewards. Exclusive with `reward_money`.
+	pub reward_best_score: bool,
+	/// The deck-fixing reward per bit, on top of the other rewards: at each
+	/// round start (the first hand drawn), the fall of the deck's card
+	/// entropy ([`DeckMetrics::idol_entropy`](super::DeckMetrics::idol_entropy)) below its lowest this episode
+	/// is paid times this, and the lowest moves down. The lowest starts at
+	/// the deck the episode began with, a start point's included, so adding
+	/// cards back costs nothing but pays nothing again until the deck is
+	/// fixed further than before. 0 turns it off; it is finite and never
+	/// negative.
+	pub reward_deckfix: f32,
+	/// Pay this times the share of the blind's chips that a played hand
+	/// scores, unless the hand beats the blind.
+	pub reward_chips: f32,
+	/// Paid for each Blue Seal the deck gains in a step, and taken back for
+	/// each one it loses.
+	pub reward_blue_seal: f32,
+	/// Pay the reward of a skipped blind when the next blind is beaten.
+	pub reward_skip_deferred: bool,
+	/// Subtracted from the reward of every step.
+	pub step_cost: f32,
+	/// Subtracted from the reward of a joker reorder.
+	pub toggle_cost: f32,
+	/// Mask [`ACT_REORDER_JOKERS`](super::ACT_REORDER_JOKERS) where the order
+	/// of the jokers cannot change what the next action does (see
+	/// `order_mask`).
+	pub reorder_mask: bool,
+	/// Let a pack be skipped where the game refuses the skip (an Arcana or
+	/// Spectral pack with an empty hand), which can leave no action at all:
+	/// a softlock in the real game. Without it, a run that gets stuck there
+	/// ends as a loss.
+	pub disable_softlocks: bool,
+	/// Show nothing of the cards that lie face down in the hand or among the
+	/// jokers but that they are there, and treat such hand cards as having
+	/// no rank and no suit in the rule for declared hands. The deck rows of
+	/// the observation then hold the draw pile together with the face-down
+	/// hand cards and the cards discarded face down.
+	///
+	/// A face-down joker still takes effect, and these effects stay visible:
+	///
+	/// - The suits of a Smeared Joker and the face cards of a Pareidolia in
+	///   the card rows, unless the joker is debuffed. The game's deck view
+	///   counts them.
+	/// - Four Fingers, Shortcut and Smeared Joker in the rule for declared
+	///   hands and in the hand context, from which the pick masks are
+	///   computed. The game names the hand of the selected cards with them,
+	///   so it only tells them when a selection differs by them; the hand
+	///   context always does.
+	/// - The numbers of the run that a joker changed when it was bought. The
+	///   observation copies them from the game: the hand size, the hands,
+	///   the discards and the joker slots, which the game shows during a
+	///   round, and the odds, the debt limit, the interest, the free rerolls,
+	///   the reroll cost and the price of a held Planet under Astronomer,
+	///   which it does not.
+	/// - What a face-up joker's own row counts of the other jokers (Joker
+	///   Stencil, Swashbuckler), as on its card in the game.
+	/// - In the mask, what the game's buttons tell: whether a face-down
+	///   joker can be sold, whether a face-down hand card can take Aura,
+	///   whether a joker is left without an edition (The Wheel of Fortune,
+	///   Ectoplasm, Hex) and whether a joker slot is free.
+	///
+	/// A face-down hand card still sorts into the hand by its rank or suit,
+	/// as in the game.
+	pub hide_face_down: bool,
+	/// Keep the script of the episode, see [`BalEnv::script`](super::BalEnv::script).
+	pub record: bool,
+	/// The share of new-run episodes that get a target joker (the
+	/// target-joker curriculum, see the `target` module), in `[0, 1]`. 0
+	/// turns it off.
+	pub target_frac: f32,
+	/// The jokers a target is drawn from, uniformly.
+	pub target_jokers: Vec<Joker>,
+	/// Taken from the reward the first time the target is sold; finite and
+	/// never negative.
+	pub target_sold_penalty: f32,
+}
+
+impl Default for BalConfig {
+	fn default() -> Self {
+		BalConfig {
+			back: Back::Red,
+			stake: Stake::White,
+			max_steps: 5000,
+			reward_blind: 1.0,
+			reward_win: 10.0,
+			reward_win_log: false,
+			endless_ante: 0,
+			reward_lose: 0.0,
+			reward_lose_partial: true,
+			reward_money: false,
+			money_per_reward: 15.0,
+			reward_best_score: false,
+			reward_deckfix: 0.0,
+			reward_chips: 0.0,
+			reward_blue_seal: 0.0,
+			reward_skip_deferred: false,
+			step_cost: 0.0,
+			toggle_cost: 0.0,
+			reorder_mask: false,
+			disable_softlocks: false,
+			hide_face_down: false,
+			record: false,
+			target_frac: 0.0,
+			target_jokers: super::default_target_jokers(),
+			target_sold_penalty: 1.0,
+		}
+	}
+}
+
+impl BalConfig {
+	/// Whether a won run goes on in Endless Mode: [`endless_ante`] is past
+	/// the final ante, 8.
+	///
+	/// [`endless_ante`]: Self::endless_ante
+	pub(super) fn endless(&self) -> bool {
+		self.endless_ante > 8
+	}
+
+	/// The first option, in [`ConfigError`]'s order, that breaks the
+	/// episode or its rewards.
+	pub(super) fn check(&self) -> Result<(), ConfigError> {
+		if self.max_steps <= 0 {
+			return Err(ConfigError::MaxSteps(self.max_steps));
+		}
+		if self.reward_money && !(self.money_per_reward.is_finite() && self.money_per_reward > 0.0)
+		{
+			return Err(ConfigError::MoneyPerReward(self.money_per_reward));
+		}
+		if self.reward_best_score && self.reward_money {
+			return Err(ConfigError::BestScoreWithMoney);
+		}
+		if !(self.reward_deckfix.is_finite() && self.reward_deckfix >= 0.0) {
+			return Err(ConfigError::Deckfix(self.reward_deckfix));
+		}
+		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
+			return Err(ConfigError::TargetFrac(self.target_frac));
+		}
+		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
+			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
+		}
+		Ok(())
+	}
+}
+
+/// Why a [`BalConfig`] was refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConfigError {
+	/// [`BalConfig::max_steps`] is below 1.
+	MaxSteps(i32),
+	/// [`BalConfig::reward_money`] is on with a
+	/// [`BalConfig::money_per_reward`] that is not positive and finite.
+	MoneyPerReward(f32),
+	/// [`BalConfig::reward_best_score`] and [`BalConfig::reward_money`] are
+	/// both on.
+	BestScoreWithMoney,
+	/// [`BalConfig::reward_deckfix`] is negative or not finite.
+	Deckfix(f32),
+	/// [`BalConfig::target_frac`] is outside `[0, 1]` or not finite.
+	TargetFrac(f32),
+	/// [`BalConfig::target_sold_penalty`] is negative or not finite.
+	TargetSoldPenalty(f32),
+}
+
+impl fmt::Display for ConfigError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			ConfigError::MaxSteps(n) => write!(f, "max_steps must be positive, got {n}"),
+			ConfigError::MoneyPerReward(x) => write!(
+				f,
+				"reward_money needs a positive, finite money_per_reward, got {x}"
+			),
+			ConfigError::BestScoreWithMoney => {
+				f.write_str("reward_best_score and reward_money are exclusive")
+			}
+			ConfigError::Deckfix(x) => {
+				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
+			}
+			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
+			ConfigError::TargetSoldPenalty(x) => {
+				write!(f, "target_sold_penalty must be finite and >= 0, got {x}")
+			}
+		}
+	}
+}
+
+impl Error for ConfigError {}
