@@ -6,7 +6,8 @@ import torch.nn.functional as F
 from .. import speed as SP
 from ..env import ACTIONS, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
-from .layers import FastEncoder, FastEncoderLayer, JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, pad_inputs, symlog
+from .layers import (FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, pad_inputs,
+                     symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -130,6 +131,11 @@ class Policy(nn.Module):
     - joker_experts "moe": a learned-router token MoE (TokenMoE) on the MLPs of joker_expert_layers: every real token
       gets the shared MLP + its top-moe_top_k of moe_experts routed MLPs; moe_router "joker" also routes on the
       token's own joker and the held jokers (see TokenMoE).
+    - joker_experts "held": held-joker routing (HeldMoE) on the MLPs of joker_expert_layers: every real token of a
+      state gets the shared MLP + the gated experts of all the jokers the state holds (held_include_shop: and the
+      jokers on offer in the shop / an open pack); held_gate softmax | sum | mean, hidden held_d_ff, at most held_max
+      held jokers per state (0: the joker slots, + shop + pack slots with held_include_shop), static capacity
+      held_capacity (selections per padded token; 0: none dropped); held_recompute: checkpoint the experts.
     value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
     value_bins)."""
 
@@ -137,7 +143,8 @@ class Policy(nn.Module):
                  target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
                  joker_expert_layers="all", joker_expert_cap=16, deck_seal_tokens=False, moe_experts=16, moe_top_k=2,
                  moe_d_ff=64, moe_capacity_factor=2.0, moe_router="plain", moe_balance="bias", moe_bias_rate=1e-3,
-                 moe_aux_coef=1e-2, moe_impl="routed"):
+                 moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
+                 held_max=0, held_capacity=6.0, held_recompute=True):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -250,10 +257,16 @@ class Policy(nn.Module):
         if self.target_token:
             self.target_type = nn.Parameter(torch.randn(d))
             self.target_null = nn.Parameter(torch.randn(d))
-        if joker_experts not in ("none", "lora", "mlp", "moe"):
-            raise ValueError(f"joker_experts {joker_experts!r}: none, lora, mlp, or moe")
+        if joker_experts not in ("none", "lora", "mlp", "moe", "held"):
+            raise ValueError(f"joker_experts {joker_experts!r}: none, lora, mlp, moe, or held")
         self.jexp = None
-        if joker_experts == "moe":
+        if joker_experts == "held":
+            self.held_groups = ("jokers", "shop", "pack") if held_include_shop else ("jokers",)
+            n_cand = sum(self.g[g][1] for g in self.held_groups)
+            hm = n_cand if held_max <= 0 else min(int(held_max), n_cand)
+            self.jexp = HeldMoE(d, layers, expert_layers(joker_expert_layers, layers), N_JOKER, held_d_ff, held_gate,
+                                hm, held_capacity, held_recompute)
+        elif joker_experts == "moe":
             self.jexp = TokenMoE(d, layers, expert_layers(joker_expert_layers, layers), moe_experts, moe_top_k,
                                  moe_d_ff, moe_capacity_factor, moe_router, moe_balance, moe_bias_rate, moe_aux_coef,
                                  moe_impl)
@@ -270,6 +283,18 @@ class Policy(nn.Module):
     def moe(self):
         """The TokenMoE (joker_experts=moe), else None."""
         return self.jexp if isinstance(self.jexp, TokenMoE) else None
+
+    @property
+    def held_moe(self):
+        """The HeldMoE (joker_experts=held), else None."""
+        return self.jexp if isinstance(self.jexp, HeldMoE) else None
+
+    def held_candidates(self, x):
+        """The held-joker candidates of observations x: (joker ids (B, J) - J_FIRST, routable (B, J)) of the joker
+        slots (+ shop and pack slots with held_include_shop), in that order."""
+        f = torch.cat([self.part(x, g) for g in self.held_groups], 1)
+        jid = f[..., 1].long() - J_FIRST
+        return jid, (f[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER)
 
     def load_state_dict(self, state_dict, *args, **kwargs):
         """Weights saved when the round context had fewer columns load too: glob_ctx's new input columns start at
@@ -483,6 +508,8 @@ class Policy(nn.Module):
         route = None
         if self.moe is not None:
             route = self._moe_ctx(x, keep, cid, sub)
+        elif self.held_moe is not None:
+            route = self.jexp.route(*self.held_candidates(x), keep)
         elif self.jexp is not None:
             L = seq.shape[1]
             cc = all_cards[:, self.jcand]
@@ -534,6 +561,10 @@ class Policy(nn.Module):
             m["jt_target_frac"] = float((tid > 0).float().mean())
         if self.moe is not None:
             m.update(self.moe.norms())
+        elif self.held_moe is not None:
+            n = self.jexp.held(*self.held_candidates(x))[2]
+            m["held_n_mean"], m["held_n_max"] = float(n.float().mean()), int(n.max())
+            m.update(self.jexp.norms())
         elif self.jexp is not None:
             Bn = x.shape[0]
             f = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)

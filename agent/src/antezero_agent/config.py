@@ -144,6 +144,19 @@ class Config:
     moe_bias_rate: float = 1e-3
     moe_aux_coef: float = 1e-2
     moe_impl: str = "routed"          # routed (sparse, default) | dense (all experts, gate-masked; a reference)
+    # joker_experts=held: held-joker routing (models/layers.py HeldMoE) on the MLPs of joker_expert_layers. Every real
+    # token of a state gets the shared MLP + sum over the jokers the state holds (distinct ids; with held_include_shop
+    # also the jokers on offer in the shop / an open pack) of gate_j * expert_j(z) (hidden held_d_ff; output matrices
+    # start at zero). held_gate softmax: a per-layer zero-init router d -> jokers, logits restricted to the held set |
+    # sum: 1 each | mean: 1 / |held|. held_max: most held jokers per state (static shapes; 0: the joker slots, + shop
+    # and pack slots with held_include_shop). held_capacity: static cap of routed (token, joker) selections per padded
+    # token of a forward (0: held_max, which never drops; whole (state, joker) pairs past it are dropped, slot-major).
+    held_gate: str = "softmax"        # softmax | sum | mean
+    held_include_shop: bool = False
+    held_d_ff: int = 64
+    held_max: int = 0
+    held_capacity: float = 6.0
+    held_recompute: bool = True       # activation-checkpoint the experts (less memory, ~1/3 more expert FLOPs)
     deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
@@ -245,8 +258,11 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
-        if self.joker_experts not in ("none", "lora", "mlp", "moe"):
-            bad("joker_experts: none, lora, mlp, or moe")
+        if self.joker_experts not in ("none", "lora", "mlp", "moe", "held"):
+            bad("joker_experts: none, lora, mlp, moe, or held")
+        if self.held_gate not in ("softmax", "sum", "mean") or self.held_d_ff < 1 or self.held_max < 0 \
+                or self.held_capacity < 0:
+            bad("held_gate: softmax, sum, or mean; held_d_ff >= 1, held_max >= 0, held_capacity >= 0")
         if not (self.moe_experts >= 1 and 1 <= self.moe_top_k <= self.moe_experts and self.moe_d_ff >= 1
                 and self.moe_capacity_factor >= 0 and self.moe_bias_rate >= 0 and self.moe_aux_coef >= 0):
             bad("moe: experts >= 1, 1 <= top_k <= experts, d_ff >= 1, capacity_factor / bias_rate / aux_coef >= 0")

@@ -6,6 +6,7 @@ import copy
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import torch.utils.checkpoint
 
 
 def pad_inputs(lin, n_in):
@@ -627,4 +628,232 @@ class TokenMoE(nn.Module):
                 m[f"moe_aux_l{l}"] = aux / nf if nf > 0 else float("nan")
             if E <= 16 and i in (0, len(self.layers) - 1):
                 m.update({f"moe_load_l{l}_e{e}": float(p[e]) for e in range(E)})
+        return m
+
+
+def _ibmm_raw(x, w, te, ok):
+    """indexed bmm x[g] @ w[te[g]] outside autograd (Triton on CUDA; empty tiles skipped)."""
+    if _HAS_TRITON and x.is_cuda:
+        return _ibmm_fwd(x, w, te, ok)
+    return torch.bmm(x, w.index_select(0, te))
+
+
+def _ibmm_grads(x, w, dy, te, ok):
+    """(dx, dw) of _ibmm_raw outside autograd."""
+    if _HAS_TRITON and x.is_cuda:
+        return _ibmm_bwd(x, w, dy, te, ok)
+    return (torch.bmm(dy, w.index_select(0, te).transpose(1, 2)),
+            torch.zeros_like(w).index_add_(0, te, torch.bmm(x.transpose(1, 2), dy)))
+
+
+class _HeldExpertIn(torch.autograd.Function):
+    """The first expert matmul of the held routing, fused with its dispatch: y = indexed_bmm(xr, w) with xr[r] =
+    z[row_tok[r]] (0 for unused rows). xr (R x d) is not saved: the backward gathers it again from z (saved anyway by
+    the shared MLP). dz[t] = sum_h live[t, h] * dxr[dc[t, h]] (dc: each (token, held slot) selection's row, clamped;
+    live: it is computed), a gather."""
+
+    @staticmethod
+    def forward(ctx, z, w, row_tok, row_ok, dc, live, tile_e, tile_ok):
+        ctx.save_for_backward(z, w, row_tok, row_ok, dc, live, tile_e, tile_ok)
+        xr = (z.index_select(0, row_tok) * row_ok[:, None].to(z.dtype)).view(tile_e.shape[0], -1, z.shape[1])
+        return _ibmm_raw(xr, w, tile_e, tile_ok)
+
+    @staticmethod
+    def backward(ctx, gy):
+        z, w, row_tok, row_ok, dc, live, tile_e, tile_ok = ctx.saved_tensors
+        xr = (z.index_select(0, row_tok) * row_ok[:, None].to(z.dtype)).view(tile_e.shape[0], -1, z.shape[1])
+        dxr, dw = _ibmm_grads(xr, w, gy.to(xr.dtype).contiguous(), tile_e, tile_ok)
+        dxr = dxr.reshape(-1, z.shape[1])
+        return (dxr[dc] * live[..., None].to(dxr.dtype)).sum(1), dw, None, None, None, None, None, None
+
+
+class _HeldExpertOut(torch.autograd.Function):
+    """The second expert matmul fused with the combine: dy = indexed_bmm(h, w) (R x d), out[t] = sum_h live[t, h] *
+    g[t, h] * dy[dc[t, h]]. Only h is kept for the backward (dy, R x d, is not saved): d_dy is a gather (a row holds
+    one selection, row_asg = its flat index t * H + h; N * H: none); with need_g (the softmax gate) the backward
+    computes dy again for the gates' gradient."""
+
+    @staticmethod
+    def forward(ctx, h, w, g, dc, live, row_asg, tile_e, tile_ok, need_g):
+        dy = _ibmm_raw(h, w, tile_e, tile_ok).view(-1, w.shape[2])
+        ge = g * live.to(g.dtype)
+        ctx.need_g = need_g
+        ctx.save_for_backward(h, w, ge, dc, live, row_asg, tile_e, tile_ok)
+        return (dy[dc] * ge[..., None]).sum(1)
+
+    @staticmethod
+    def backward(ctx, gout):
+        h, w, ge, dc, live, row_asg, tile_e, tile_ok = ctx.saved_tensors
+        H, A = ge.shape[1], ge.numel()
+        a = row_asg.clamp(max=A - 1)
+        gr = ge.reshape(-1)[a] * (row_asg < A).to(ge.dtype)
+        d_dy = (gout[a // H].to(h.dtype) * gr[:, None].to(h.dtype)).view(h.shape[0], h.shape[1], -1)
+        dh, dw = _ibmm_grads(h, w, d_dy, tile_e, tile_ok)
+        d_g = None
+        if ctx.need_g:
+            dy = _ibmm_raw(h, w, tile_e, tile_ok).view(-1, w.shape[2])
+            d_g = ((gout[:, None, :].to(dy.dtype) * dy[dc]).sum(-1) * live.to(dy.dtype)).to(ge.dtype)
+        return dh, dw, d_g, None, None, None, None, None, None
+
+
+class HeldMoE(nn.Module):
+    """Held-joker routing (joker_experts=held): per-joker experts on the MLP of some encoder layers, where every real
+    (non-padding) token of a state goes through the experts of ALL the jokers that state holds:
+        out(z) = shared_mlp(z) + sum over the held jokers j of gate_j(z) * relu(z W1[j]) W2[j]   (hidden held_d_ff).
+    E.g. with Blueprint held, every hand card, deck, shop, scalar and joker token of that state gets the Blueprint
+    expert. A state holding no jokers (and padding tokens, always) gets the shared MLP only.
+
+    Held set (per state, the same for every token and every layer; computed once per forward in route): the distinct
+    joker ids among the present joker-slot cards (with include_shop also the jokers on offer in the shop and in an open
+    pack), in slot order (jokers, then shop, then pack). A joker held twice (Invisible Joker copies, negatives) routes
+    once. Debuffed jokers still route (the debuff is a feature of their card token, so the experts can learn it); a
+    face-down joker whose id the observation hides is not routed. At most H = held_max per state (static, for the
+    shapes; the extra ones are dropped and counted).
+    Gates: softmax (a per-layer router z Wr^T, Wr (N_JOKER, d), fp32, no bias, logits restricted to the held set;
+    zero-initialised, so the gate starts uniform over the held jokers); sum (1 each); mean (1 / |held|).
+    Capacity (static: the routed rows depend only on the padded token count N = B * L): at most C = held_capacity * N
+    (token, held joker) selections per forward (held_capacity 0: C = N * H, which never drops). Whole (state, joker)
+    pairs are admitted slot-major (every state's first held joker, then every state's second, ...) while the running
+    total of their real tokens fits in C; the rest are dropped (they keep the shared MLP and their other experts) and
+    counted (held_routed_frac). With held_capacity >= the most jokers any state holds, nothing is ever dropped.
+    Routing reuses TokenMoE's static-shape, sort-free machinery: a selection's place in its expert's queue is an
+    exclusive cumsum over states (states' tokens are packed real-first, so a pair takes a contiguous run), tiles of 32
+    rows per expert through the indexed-bmm Triton op, dispatch / combine as gathers in both directions. Memory: per
+    routed row only the hidden h (held_d_ff) is saved for the backward; the dispatched input is gathered again
+    (_HeldExpertIn) and the expert output computed again for the softmax gates' gradient (_HeldExpertOut).
+    recompute (held_recompute, default on): the whole expert sum of a layer is activation-checkpointed (nothing per
+    routed row is kept; its forward runs again in the backward, about +1/3 expert FLOPs). Without it, compiled
+    training keeps ~3-7 KB per token per held layer (the partitioner saves gate and gather intermediates).
+
+    W2 starts at zero, so at init the model equals the one without experts. Parameters are 3-D / 4-D (Adam)."""
+    TILE = 32
+    NG = 4   # per-forward stats: selections wanted, kept, real tokens, real tokens with >= 1 expert
+
+    def __init__(self, d, n_layers, layers, n_experts, d_ff=64, gate="softmax", held_max=20, capacity=6.0,
+                 recompute=True):
+        super().__init__()
+        if gate not in ("softmax", "sum", "mean"):
+            raise ValueError(f"held_gate {gate!r}: softmax, sum or mean")
+        self.layers, self.E, self.d_ff, self.gate, self.H = list(layers), n_experts, d_ff, gate, int(held_max)
+        self.slot = [self.layers.index(i) if i in self.layers else -1 for i in range(n_layers)]
+        self.capq = int(round(float(capacity) * 16))   # (capacity in sixteenths: integer shape arithmetic)
+        self.recompute = bool(recompute)
+        nl, E = len(self.layers), n_experts
+        if gate == "softmax":
+            self.Wr = nn.Parameter(torch.zeros(nl, E, d))
+        self.W1 = nn.Parameter((torch.rand(nl, E, d, d_ff) * 2 - 1) / d ** 0.5)
+        self.W2 = nn.Parameter(torch.zeros(nl, E, d_ff, d))
+        self.register_buffer("acc", torch.zeros(self.NG), persistent=False)
+        self.register_buffer("acc_ent", torch.zeros(nl, 2), persistent=False)   # entropy sum, routed tokens
+
+    def _mm_dtype(self, x):
+        if x.is_cuda and torch.is_autocast_enabled("cuda"):
+            return torch.get_autocast_dtype("cuda")
+        return x.dtype
+
+    def held(self, jid, ok):
+        """The held sets of candidate joker ids jid (B, J) (ok: a present, routable joker): (eid (B, H) the distinct
+        ids in slot order (0 where empty), valid (B, H), n_all (B,) distinct ids before the held_max cut)."""
+        J = jid.shape[1]
+        earlier = torch.ones(J, J, dtype=torch.bool, device=jid.device).tril(-1)
+        dup = ((jid[:, :, None] == jid[:, None, :]) & ok[:, None, :] & earlier).any(2)
+        first = ok & ~dup
+        order = torch.argsort((~first).to(torch.int8), dim=1, stable=True)[:, :self.H]
+        valid = first.gather(1, order)
+        eid = torch.where(valid, jid.gather(1, order), 0)
+        return eid, valid, first.sum(1)
+
+    def route(self, jid, ok, keep):
+        """The routing of a forward (shared by all its layers): jid / ok (B, J) the candidate joker ids, keep (B, L) the
+        packed real-token mask (real tokens first)."""
+        E, T, H = self.E, self.TILE, self.H
+        dev = keep.device
+        Bn, L = keep.shape
+        N = Bn * L
+        eid, valid, n_all = self.held(jid, ok)
+        n_tok = keep.sum(1)
+        s = n_tok[:, None] * valid
+        C = N * H if self.capq <= 0 or self.capq >= 16 * H else N * self.capq // 16
+        R = (C + E * (T - 1) + T - 1) // T * T
+        adm = valid & (s.t().reshape(-1).cumsum(0).view(H, Bn).t() <= C)   # (slot-major admission)
+        sa = s * adm
+        M = torch.zeros(Bn, E, dtype=torch.long, device=dev).scatter_add_(1, eid, sa)
+        cnt = M.sum(0)
+        pc = (cnt + T - 1) // T * T
+        pend = pc.cumsum(0)
+        base = (pend - pc)[eid] + (M.cumsum(0) - M).gather(1, eid)   # (B, H): each pair's first row
+        live = adm[:, None, :] & keep[:, :, None]   # (B, L, H)
+        pos = torch.arange(L, device=dev)[None, :, None]
+        dest = torch.where(live, base[:, None, :] + pos, R).view(N, H)
+        A = N * H
+        row_asg = torch.full((R + 1,), A, dtype=torch.long, device=dev).scatter_(
+            0, dest.reshape(-1), torch.arange(A, device=dev))[:R]
+        row_ok = row_asg < A
+        row_tok = torch.where(row_ok, row_asg // H, torch.arange(R, device=dev) % N)
+        tile_e = torch.searchsorted(pend, torch.arange(0, R, T, device=dev), right=True).clamp(max=E - 1)
+        tile_ok = row_ok.view(-1, T).any(1)
+        if self.training:
+            with torch.no_grad():
+                st = torch.stack([(n_tok * n_all).sum(), sa.sum(), n_tok.sum(), (n_tok * adm.any(1)).sum()])
+                self.acc.add_(st.float())
+        return row_tok, row_ok, row_asg, tile_e, tile_ok, dest.clamp(max=R - 1), live.view(N, H), eid, valid, keep
+
+    def gates(self, z, layer, eid, valid):
+        """(B, L, H) fp32 gates of the held slots (0 on empty slots)."""
+        Bn, L, d = z.shape
+        vf = valid.float()
+        if self.gate == "sum":
+            return vf[:, None, :].expand(Bn, L, -1)
+        if self.gate == "mean":
+            return (vf / vf.sum(1, keepdim=True).clamp(min=1))[:, None, :].expand(Bn, L, -1)
+        with torch.autocast(z.device.type, enabled=False):
+            w = self.Wr[layer].float()[eid]   # (B, H, d)
+            logits = torch.bmm(z.float(), w.transpose(1, 2)).masked_fill(~valid[:, None, :], -1e30)
+        return logits.softmax(-1) * vf[:, None, :]
+
+    def experts(self, z, layer, route):
+        """sum over the held jokers j of gate_j * expert_j(z) (B * L, d), in the matmul dtype."""
+        row_tok, row_ok, row_asg, tile_e, tile_ok, dc, live, eid, valid, keep = route
+        Bn, L, d = z.shape
+        N = Bn * L
+        g = self.gates(z, layer, eid, valid)
+        dt = self._mm_dtype(z)
+        h = F.relu(_HeldExpertIn.apply(z.reshape(N, d).to(dt), self.W1[layer].to(dt), row_tok, row_ok, dc, live, tile_e,
+                                       tile_ok))
+        return _HeldExpertOut.apply(h, self.W2[layer].to(dt), g.reshape(N, -1).to(dt), dc, live, row_asg, tile_e,
+                                    tile_ok, self.gate == "softmax")
+
+    def apply_mlp(self, enc_layer, z, layer, route):
+        y = enc_layer.linear2(F.relu(enc_layer.linear1(z)))
+        Bn, L, d = z.shape
+        if self.recompute and torch.is_grad_enabled():
+            comb = torch.utils.checkpoint.checkpoint(self.experts, z, layer, route, use_reentrant=False)
+        else:
+            comb = self.experts(z, layer, route)
+        out = (y.reshape(Bn * L, d) + comb.to(y.dtype)).view(Bn, L, d)
+        if self.training and self.gate == "softmax":
+            with torch.no_grad():
+                eid, valid, keep = route[7:]
+                g = self.gates(z, layer, eid, valid)
+                rt = keep & valid.any(1, keepdim=True)
+                ent = -(g * g.clamp(min=1e-30).log()).sum(-1)
+                self.acc_ent[layer].add_(torch.stack([(ent * rt).sum(), rt.sum().float()]))
+        return out
+
+    @torch.no_grad()
+    def norms(self):
+        """Over the training forwards since the last call: the share of the wanted (real token, held joker) selections
+        that were computed (1: none dropped), the selections per real token, the share of real tokens with >= 1 expert,
+        per expert layer the mean softmax gate entropy (nats, over tokens with >= 1 held joker) and W2's norm. Resets."""
+        want, kept, real, rtok = self.acc.double().cpu().tolist()
+        ent = self.acc_ent.double().cpu()
+        self.acc.zero_(), self.acc_ent.zero_()
+        nan = float("nan")
+        m = {"held_routed_frac": kept / want if want > 0 else nan, "held_sel_per_tok": kept / real if real > 0 else nan,
+             "held_tok_frac": rtok / real if real > 0 else nan}
+        w2 = self.W2.float().flatten(1).norm(dim=1).cpu()
+        for i, l in enumerate(self.layers):
+            m[f"jexp_b_norm_l{l}"] = float(w2[i])
+            if self.gate == "softmax":
+                m[f"held_gate_ent_l{l}"] = float(ent[i, 0] / ent[i, 1]) if ent[i, 1] > 0 else nan
         return m

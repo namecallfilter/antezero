@@ -29,6 +29,8 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in JOKER_KEYS})
     if cfg.joker_experts == "moe":
         mc.update({k: getattr(cfg, k) for k in MOE_KEYS})
+    if cfg.joker_experts == "held":
+        mc.update({k: getattr(cfg, k) for k in HELD_KEYS})
     if cfg.deck_seal_tokens:
         mc["deck_seal_tokens"] = True
     return mc
@@ -38,7 +40,8 @@ JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_mlp_dim
               "joker_expert_layers", "joker_expert_cap")
 MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_router", "moe_balance",
             "moe_bias_rate", "moe_aux_coef", "moe_impl")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS
+HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_capacity", "held_recompute")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS
 
 
 def value_spec(mc):
