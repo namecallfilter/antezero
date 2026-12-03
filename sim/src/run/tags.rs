@@ -62,6 +62,15 @@ impl Clone for Tags {
 }
 
 impl Tags {
+	/// Whether a held tag has yet to open its pack or reroll the boss: what
+	/// [`apply_new_blind_choice`] makes the first such tag do.
+	#[must_use]
+	pub(crate) fn blind_choice_pending(&self) -> bool {
+		self.held
+			.iter()
+			.any(|&t| matches!(pending_effect(t), Some(TagEffect::NewBlindChoice(_))))
+	}
+
 	/// The Orbital Tag hand rolled for the blind at `slot` of `ante`, if any.
 	#[must_use]
 	pub fn orbital(&self, ante: i32, slot: BlindSlot) -> Option<HandType> {

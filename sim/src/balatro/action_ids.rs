@@ -69,7 +69,9 @@ pub const ACT_JOKER_FRONT: usize = ACT_JOKER_RIGHT + MAX_JOKERS - 1;
 /// moving joker `i` to the back. Kept like [`ACT_JOKER_RIGHT`].
 pub const ACT_JOKER_BACK: usize = ACT_JOKER_FRONT + MAX_JOKERS;
 /// Move the picked jokers to the front, in pick order. Legal with two jokers
-/// or more, once until another action changes the game.
+/// or more, once until another action is taken; with
+/// [`BalConfig::reorder_mask`](super::BalConfig::reorder_mask), only where
+/// the order of the jokers can change what the next action does.
 pub const ACT_REORDER_JOKERS: usize = ACT_JOKER_BACK + MAX_JOKERS;
 /// `ACT_PLAY_HAND + h` plays the picked hand cards as poker hand `h`, counted
 /// in `HandType::ALL` order from Flush Five to Pair (High Card has no id:

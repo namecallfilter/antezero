@@ -310,7 +310,7 @@ def env_kwargs(cfg):
                    obs_hide_face_down=cfg["obs_hide_face_down"], reward_win_log=cfg["win_log"],
                    reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
                    money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
-    options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix") if k in cfg})
+    options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
     return options
 
 

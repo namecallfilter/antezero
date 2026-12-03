@@ -38,6 +38,10 @@ pub struct BalStepInfo {
 	pub earned: f32,
 	/// The blinds the step beat.
 	pub blinds: i32,
+	/// The step reordered the jokers where their order cannot change what
+	/// the next action does: a reorder
+	/// [`BalConfig::reorder_mask`](super::BalConfig::reorder_mask) masks.
+	pub reorder_unneeded: bool,
 	/// The pack skips of the step that only
 	/// [`BalConfig::disable_softlocks`](super::BalConfig::disable_softlocks) allowed.
 	pub softlocks_avoided: i32,

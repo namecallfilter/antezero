@@ -7,6 +7,7 @@ mod derived;
 mod effect;
 mod event;
 mod lifecycle;
+mod order_role;
 mod scoring;
 
 pub(crate) use calculate::{calc_joker, calc_jokers, calc_scoring};
@@ -16,3 +17,4 @@ pub(crate) use effect::{
 	queue_consumable,
 };
 pub(crate) use event::{JokerEvent, run_event};
+pub(crate) use order_role::{BlindAct, Money, Op, OrderRole, Pass, Special, order_role};

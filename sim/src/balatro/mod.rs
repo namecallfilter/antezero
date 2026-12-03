@@ -13,6 +13,7 @@ mod hand_eval;
 mod ids;
 mod legal;
 mod obs;
+mod order_mask;
 mod rewards;
 mod script;
 

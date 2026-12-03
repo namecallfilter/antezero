@@ -11,6 +11,7 @@ use super::action_ids::{
 use super::bal_config::BalConfig;
 use super::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, Picks, core_rule};
 use super::obs::{MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH};
+use super::order_mask::order_may_matter;
 use super::script::skip_refused;
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardMask, Kind, PlayingCard};
@@ -35,8 +36,8 @@ pub(super) struct Legal<'a> {
 	pub(super) g: &'a Game,
 	pub(super) core: Option<&'a CoreCtx>,
 	pub(super) cfg: &'a BalConfig,
-	/// The jokers were reordered in this phase already.
-	pub(super) jokers_ordered: bool,
+	/// The jokers were reordered since the last other action.
+	pub(super) jokers_reordered: bool,
 }
 
 fn needs_target(card: &Card) -> bool {
@@ -125,7 +126,12 @@ impl Legal<'_> {
 		}
 		let can_reorder_state =
 			matches!(st, State::SelectingHand | State::Shop | State::BlindSelect) || st.is_pack();
-		m[ACT_REORDER_JOKERS] = u8::from(!self.jokers_ordered && nj >= 2 && can_reorder_state);
+		m[ACT_REORDER_JOKERS] = u8::from(
+			!self.jokers_reordered
+				&& nj >= 2
+				&& can_reorder_state
+				&& (!self.cfg.reorder_mask || order_may_matter(self.g)),
+		);
 		for (i, c) in self.g.areas.consumables.iter().take(MAX_CONS).enumerate() {
 			m[ACT_SELL_CONS + i] =
 				u8::from(self.g.check(Action::SellConsumable(num::byte(i))).is_ok());

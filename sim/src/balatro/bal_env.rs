@@ -3,20 +3,16 @@
 use std::sync::Arc;
 
 use super::action_ids::{
-	ACT_BUY, ACT_BUY_USE, ACT_CASH_OUT, ACT_DISCARD, ACT_END_SHOP, ACT_OPEN, ACT_PICK, ACT_PLAY,
-	ACT_REORDER_JOKERS, ACT_REROLL, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SELL_CONS,
-	ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS, MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD,
-	SEL_VERB_PICK, SEL_VERB_USE_CONS, decode_non_select_action, hand_verb_target, sel_verb_index,
-	simple_action, verb_card,
+	ACT_CASH_OUT, ACT_PLAY, ACT_REORDER_JOKERS, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SKIP_BLIND,
+	MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
+	decode_non_select_action, hand_verb_target, sel_verb_index, simple_action, verb_card,
 };
 use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
 use super::hand_eval::{CoreCtx, MAX_HAND, Picks, core_ctx};
 use super::legal::{Legal, SelSpec};
-use super::obs::{
-	DeckRows, MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, write_hand_ctx, write_obs,
-	write_obs_selection,
-};
+use super::obs::{DeckRows, write_hand_ctx, write_obs, write_obs_selection};
+use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
 use crate::actions::Action;
@@ -45,7 +41,9 @@ pub struct BalEnv {
 	g: Game,
 	steps: i32,
 	endless: bool,
-	joker_ordered_in_phase: bool,
+	/// The jokers were reordered since the last other action: one reorder
+	/// per decision.
+	jokers_reordered: bool,
 	start: Option<Start>,
 	episode_start: Option<i32>,
 	core_cache: Option<CoreCtx>,
@@ -106,7 +104,7 @@ impl BalEnv {
 			g,
 			steps: 0,
 			endless: false,
-			joker_ordered_in_phase: false,
+			jokers_reordered: false,
 			start: None,
 			episode_start: None,
 			core_cache: None,
@@ -150,7 +148,7 @@ impl BalEnv {
 		self.g.setup.endless = self.cfg.endless();
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
-		self.joker_ordered_in_phase = false;
+		self.jokers_reordered = false;
 		self.rewards.start(&self.g.areas);
 		if let Some(start) = &self.start {
 			self.recorder.start_from(&start.point.script);
@@ -181,7 +179,7 @@ impl BalEnv {
 			g: &self.g,
 			core: self.core_cache.as_ref(),
 			cfg: &self.cfg,
-			jokers_ordered: self.joker_ordered_in_phase,
+			jokers_reordered: self.jokers_reordered,
 		}
 	}
 
@@ -222,6 +220,14 @@ impl BalEnv {
 	#[must_use]
 	pub fn script(&self) -> &str {
 		self.recorder.as_str()
+	}
+
+	/// Whether the order of the jokers may change what the next action does:
+	/// where it cannot, [`BalConfig::reorder_mask`] masks
+	/// [`ACT_REORDER_JOKERS`].
+	#[must_use]
+	pub fn reorder_may_matter(&self) -> bool {
+		order_may_matter(&self.g)
 	}
 
 	/// The game being played.
@@ -345,9 +351,7 @@ impl BalEnv {
 				info.illegal = true;
 				return;
 			}
-			if self.g.flow.state != prev_state {
-				self.joker_ordered_in_phase = false;
-			}
+			self.jokers_reordered = false;
 			if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 				self.rewards
 					.blind_beaten(&self.cfg, &self.g.run, self.endless, info);
@@ -485,23 +489,19 @@ impl BalEnv {
 	/// Each move takes one joker from further right, so the other jokers
 	/// keep their order behind them.
 	fn reorder_jokers(&mut self, order: &[usize]) {
-		let mut ids = [0u32; MAX_PICKS];
-		let ids = &mut ids[..order.len()];
-		for (id, &idx) in ids.iter_mut().zip(order) {
-			*id = self.g.areas.jokers[idx].core.id;
-		}
-		for (k, &id) in ids.iter().enumerate() {
-			if self.g.areas.jokers[k].core.id == id {
-				continue;
+		for (k, &picked) in order.iter().enumerate() {
+			// Every earlier pick from its right has moved this joker one place right.
+			let from = picked
+				+ order[..k]
+					.iter()
+					.filter(|&&earlier| earlier > picked)
+					.count();
+			if from != k {
+				self.reorder(Action::MoveJoker {
+					from: num::byte(from),
+					to: num::byte(k),
+				});
 			}
-			let offset = self.g.areas.jokers[k + 1..]
-				.iter()
-				.position(|c| c.core.id == id)
-				.expect("a joker that is not in place yet is further right");
-			self.reorder(Action::MoveJoker {
-				from: num::byte(k + 1 + offset),
-				to: num::byte(k),
-			});
 		}
 	}
 
@@ -533,7 +533,8 @@ impl BalEnv {
 			Move::Illegal => info.illegal = true,
 			Move::Plain(a) => self.step_valid_action(a, None, &mut info),
 			Move::ReorderJokers(order) => {
-				self.joker_ordered_in_phase = true;
+				self.jokers_reordered = true;
+				info.reorder_unneeded = !order_may_matter(&self.g);
 				info.reward -= self.cfg.toggle_cost;
 				self.reorder_jokers(order);
 				self.auto_advance(&mut info);
@@ -589,10 +590,8 @@ impl BalEnv {
 			decode_non_select_action(a)
 		};
 
-		if let Some(act) = sim_act {
-			if !self.exec_action(act) {
-				info.illegal = true;
-			}
+		if sim_act.is_some_and(|act| self.exec_action(act)) {
+			self.jokers_reordered = false;
 		} else {
 			info.illegal = true;
 		}
@@ -610,36 +609,7 @@ impl BalEnv {
 		if a == ACT_PLAY || is_hand_play {
 			pay_chips(&self.cfg, &self.g.round, &self.g.blind, prev_chips, info);
 		}
-		self.update_phase_order_gate(prev_state, a, is_hand_play);
 		self.auto_advance(info);
-	}
-
-	fn update_phase_order_gate(&mut self, prev_state: State, a: usize, hand_play: bool) {
-		if self.g.flow.state != prev_state {
-			self.joker_ordered_in_phase = false;
-		} else if prev_state == State::SelectingHand {
-			if a == ACT_PLAY
-				|| hand_play
-				|| a == ACT_DISCARD
-				|| (ACT_USE_CONS..ACT_USE_CONS + MAX_CONS).contains(&a)
-			{
-				self.joker_ordered_in_phase = false;
-			}
-		} else if prev_state == State::Shop {
-			if (ACT_BUY..ACT_BUY_USE + MAX_SHOP).contains(&a)
-				|| (ACT_SELL_JOKER..ACT_SELL_JOKER + MAX_JOKERS).contains(&a)
-				|| (ACT_SELL_CONS..ACT_SELL_CONS + MAX_CONS).contains(&a)
-				|| (ACT_OPEN..ACT_OPEN + MAX_BOOST).contains(&a)
-				|| a == ACT_REROLL
-				|| a == ACT_END_SHOP
-			{
-				self.joker_ordered_in_phase = false;
-			}
-		} else if (self.g.flow.state.is_pack() || prev_state.is_pack())
-			&& (ACT_PICK..ACT_PICK + MAX_PACK).contains(&a)
-		{
-			self.joker_ordered_in_phase = false;
-		}
 	}
 
 	fn finalize_step_info(&mut self, before: Tally, info: &mut BalStepInfo) {

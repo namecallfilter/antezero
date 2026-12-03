@@ -86,7 +86,8 @@ class Logger:
         win / ante average the last 2000 new runs as sampled, so combo_weights tilt them; win_unweighted /
         ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
         charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
-        win), new runs and start-pool games alike."""
+        win), new runs and start-pool games alike. reorder_unneeded_share: the share of the rollout's steps that
+        reordered the jokers where their order cannot change the next action (0 with reorder_mask)."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
@@ -95,7 +96,9 @@ class Logger:
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
-               "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs), **m, **times,
+               "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs),
+               "reorder_unneeded_share": roll["reorders_unneeded"] / (self.cfg.num_steps * self.cfg.num_envs),
+               **m, **times,
                "best_score": tr.games.best_score, "unlocked": len(combos.unlocked), "passed": len(combos.passed),
                "combos_won": sum(1 for c in combos.unlocked if combos.wins.get(c)), "dead_ends": roll["dead_ends"],
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,

@@ -81,7 +81,7 @@ class Collector:
         o = self.o
         model.eval()
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
-                "timeouts": 0}
+                "timeouts": 0, "reorders_unneeded": 0}
         for t in range(cfg.num_steps):
             a, lp, v, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=self.amp, pick_fn=self.net.pick_roll)
             buffer.store_step(t, x, mask, a, lp, v, pk, sp, pm)
@@ -99,6 +99,7 @@ class Collector:
             roll["timeouts"] += int(trunc.sum())
             roll["dead_ends"] += int(info["dead_end"].sum())
             roll["softlocks_avoided"] += int(info["softlocks_avoided"].sum())
+            roll["reorders_unneeded"] += int(info["reorder_unneeded"].sum())
             roll["blinds"] += int(np.maximum(0, info["round"] - self.prev_round).sum())
             self.prev_round, self.prev_ante = np.where(done, 0, info["round"]), np.where(done, 0, info["ante"])
             for i in np.flatnonzero(done):

@@ -41,10 +41,11 @@ class Config:
     env_threads: int = 32             # Rust worker threads stepping the games
     max_steps: int = 3000             # a game is truncated after this many steps
     max_free_actions: int = 10        # ignored (RLBalatro's cap on joker moves in a row): this sim's REORDER_JOKERS
-                                      # is legal once until another action changes the game
+                                      # is legal once until any other action
     endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
+    reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
 
     # ---- reward ------------------------------------------------------------------------------------------------------
     reward_mode: str = "blinds"       # blinds | best_score | money

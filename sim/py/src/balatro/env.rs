@@ -48,6 +48,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reward_skip_deferred" => c.reward_skip_deferred = option(&key, v)?,
 			"step_cost" => c.step_cost = option(&key, v)?,
 			"toggle_cost" => c.toggle_cost = option(&key, v)?,
+			"reorder_mask" => c.reorder_mask = option(&key, v)?,
 			"disable_softlocks" => c.disable_softlocks = option(&key, v)?,
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
@@ -135,9 +136,10 @@ enum Seed<'a> {
 /// blind's chips a played hand scores; `reward_blue_seal` for each Blue Seal
 /// the deck gains; `reward_skip_deferred` to pay a skipped blind when the
 /// next one is beaten; `step_cost` taken from every step and `toggle_cost`
-/// from a joker reorder; `disable_softlocks` to allow skipping a pack the
-/// game would be stuck in; `obs_hide_face_down` to show nothing of
-/// face-down cards; `record` to keep the game's script.
+/// from a joker reorder; `reorder_mask` to mask joker reorders where the
+/// order cannot change what the next action does; `disable_softlocks` to
+/// allow skipping a pack the game would be stuck in; `obs_hide_face_down`
+/// to show nothing of face-down cards; `record` to keep the game's script.
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
@@ -207,7 +209,8 @@ impl PyBalatroEnv {
 	/// does not allow, or cards it cannot take, only count as a step.
 	///
 	/// Returns a dict: `reward` (float); `terminated`, `truncated`, `won`,
-	/// `illegal`, `dead_end` (bool); `ante`, `round`, `dollars` (negative in
+	/// `illegal`, `dead_end`, `reorder_unneeded` (bool); `ante`, `round`,
+	/// `dollars` (negative in
 	/// debt), `steps`, `blinds` (beaten this step), `softlocks_avoided`,
 	/// `blue_seals` (in the deck) (int); `score` (on the last step, the
 	/// chips of the last round) and `earned` (dollars this step) (float);

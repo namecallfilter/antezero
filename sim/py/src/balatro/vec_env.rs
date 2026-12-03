@@ -131,7 +131,8 @@ impl PyBalatroVecEnv {
 	/// Returns a dict with the keys of `BalatroCoreEnv.step_into`, each an
 	/// array with a row per env: float32 `reward`, `earned` and `deck_drop`,
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
-	/// `won`, `illegal`, `dead_end` and `round_start`, float32 `deck_metrics`
+	/// `won`, `illegal`, `dead_end`, `reorder_unneeded` and `round_start`,
+	/// float32 `deck_metrics`
 	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///
 	/// Raises `ValueError`, and steps no env, for an array of the wrong
