@@ -34,7 +34,7 @@ fn check(g: &mut Game, n: u64, step: usize) {
 	);
 	let mut back = Game::from_dump(&dump).unwrap_or_else(|e| panic!("game {n} step {step}: {e}"));
 	back.flow.rearranges = g.flow.rearranges;
-	let parts = part_diffs(&mut back, g);
+	let parts = part_diffs(&back, g);
 	assert!(parts.is_empty(), "game {n} step {step}: {parts:?}");
 	assert_eq!(
 		obs_fingerprint(&mut back),
@@ -83,7 +83,7 @@ fn a_dump_keeps_the_order_the_held_cards_were_highlighted_in() {
 
 #[test]
 fn a_highlighted_card_without_the_forced_flag_is_not_held() {
-	let mut g = round_with_a_held_card_and_a_copy();
+	let g = round_with_a_held_card_and_a_copy();
 	let mut dump = g.to_dump();
 	hand_card(&mut dump, 2).insert("highlighted".into(), Value::from(2));
 	let back = Game::from_dump(&dump).expect("the dump reads");
@@ -94,12 +94,12 @@ fn a_highlighted_card_without_the_forced_flag_is_not_held() {
 fn a_dump_of_a_mod_that_does_not_write_the_highlights_is_refused() {
 	// Before version 0.3.0 the mod wrote no highlight, and 0.3.0 wrote it
 	// without the card's place in the list.
-	for old in [None, Some(Value::Bool(true))] {
+	for old in [None, Some(true)] {
 		let mut dump = round_with_a_held_card_and_a_copy().to_dump();
 		let card = hand_card(&mut dump, 0);
-		match &old {
+		match old {
 			None => card.remove("highlighted"),
-			Some(highlighted) => card.insert("highlighted".into(), highlighted.clone()),
+			Some(highlighted) => card.insert("highlighted".into(), Value::Bool(highlighted)),
 		};
 		let refused = Game::from_dump(&dump).expect_err("no highlight place for a card");
 		assert!(refused.to_string().contains("update the mod"), "{refused}");
@@ -115,18 +115,19 @@ fn a_dump_of_a_mod_that_does_not_write_the_highlights_is_refused() {
 fn a_written_dump_reads_back_as_the_same_game() {
 	let backs: Vec<Back> = Back::simulated().collect();
 	for n in 0..GAMES {
-		let back = backs[num::pick(n, backs.len())];
-		let stake = Stake::ALL[num::pick(n / 3, Stake::ALL.len())];
+		let back = num::pick_of(&backs, n);
+		let stake = num::pick_of(&Stake::ALL, n / 3);
 		let mut g = Game::new_run(&format!("DUMP{n:04}"), back, stake);
 		let mut policy = Policy::for_game(n, 0.1);
 		check(&mut g, n, 0);
 		for step in 1..=STEPS {
-			let Some(command) = policy.next(&g) else {
+			if policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("game {n}: {e}"))
+				.is_none()
+			{
 				break;
-			};
-			command
-				.apply(&mut g)
-				.unwrap_or_else(|e| panic!("game {n}: {command:?} rejected: {e}"));
+			}
 			check(&mut g, n, step);
 		}
 	}
@@ -210,21 +211,19 @@ fn without(dump: &Value, path: &[String]) -> Value {
 /// tried.
 fn read_without_a_key(g: &mut Game) -> (Vec<String>, usize) {
 	let dump = g.to_dump();
-	let mut whole = Game::from_dump(&dump).expect("a written dump reads back");
+	let whole = Game::from_dump(&dump).expect("a written dump reads back");
 	let mut paths = Vec::new();
 	key_paths(&dump, &[], &mut paths);
 	paths.retain(|p| {
 		let shown = format!("{}.", p.join("."));
-		!GAME_TABLES
-			.iter()
-			.any(|t| shown.starts_with(t) || shown.contains(t))
+		!GAME_TABLES.iter().any(|t| shown.contains(t))
 	});
 	let changed = paths
 		.iter()
 		.filter(|p| {
 			Game::from_dump(&without(&dump, p)).is_ok_and(|mut other| {
 				other.flow.rearranges = whole.flow.rearranges;
-				!part_diffs(&mut other, &mut whole).is_empty()
+				!part_diffs(&other, &whole).is_empty()
 			})
 		})
 		.map(|p| p.join("."))
@@ -237,8 +236,8 @@ fn a_dump_without_a_key_the_simulator_reads_is_refused() {
 	let backs: Vec<Back> = Back::simulated().collect();
 	let mut tried = 0;
 	for n in 0..8 {
-		let back = backs[num::pick(n, backs.len())];
-		let stake = Stake::ALL[num::pick(n, Stake::ALL.len())];
+		let back = num::pick_of(&backs, n);
+		let stake = num::pick_of(&Stake::ALL, n);
 		let mut g = Game::new_run(&format!("KEYS{n:04}"), back, stake);
 		let mut policy = Policy::for_game(n, 0.1);
 		for step in 0..STEPS {
@@ -250,12 +249,13 @@ fn a_dump_without_a_key_the_simulator_reads_is_refused() {
 				);
 				tried += n_paths;
 			}
-			let Some(command) = policy.next(&g) else {
+			if policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("game {n}: {e}"))
+				.is_none()
+			{
 				break;
-			};
-			command
-				.apply(&mut g)
-				.unwrap_or_else(|e| panic!("game {n}: {command:?} rejected: {e}"));
+			}
 		}
 	}
 	assert!(tried > 10_000, "{tried} keys");

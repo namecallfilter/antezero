@@ -3,16 +3,18 @@
 //! RNG calls, draws and removals) after every step.
 
 use std::env::{self, VarError};
+use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 
 use serde_json::Value;
 use sim::actions::ActionError;
 use sim::game::{Game, Phase};
 
-use crate::Oracle;
 use crate::canon::{self, Diff, FrameOffset, TimelineDiff};
 use crate::command::{Command, Start};
 use crate::policy::Policy;
+use crate::{LuaError, Oracle};
 
 /// What is compared besides the canonical state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,19 +28,48 @@ pub enum Checks {
 	TimelineAndFrames,
 }
 
+/// A bad `ORACLE_*` / `REPLAY_*` setting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EnvError {
+	/// Set, but not `0` or `1`.
+	NotAFlag { name: &'static str, value: OsString },
+	/// `ORACLE_FRAMES=1` with `ORACLE_TIMELINE=0`.
+	FramesWithoutTimeline,
+}
+
+impl fmt::Display for EnvError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			#[expect(
+				clippy::unnecessary_debug_formatting,
+				reason = "the quotes show where a blank or empty value starts and ends"
+			)]
+			EnvError::NotAFlag { name, value } => write!(f, "{name} must be 0 or 1, got {value:?}"),
+			EnvError::FramesWithoutTimeline => {
+				f.write_str("ORACLE_FRAMES=1 needs the timeline (ORACLE_TIMELINE=1)")
+			}
+		}
+	}
+}
+
+impl Error for EnvError {}
+
 /// The environment variable `name` as a flag (`0` or `1`), `None` if it is
 /// not set.
 ///
 /// # Errors
 ///
 /// Returns the variable's bad value.
-pub fn env_flag(name: &str) -> Result<Option<bool>, String> {
+pub fn env_flag(name: &'static str) -> Result<Option<bool>, EnvError> {
 	match env::var(name) {
 		Err(VarError::NotPresent) => Ok(None),
 		Ok(v) if v == "1" => Ok(Some(true)),
 		Ok(v) if v == "0" => Ok(Some(false)),
-		Ok(v) => Err(format!("{name} must be 0 or 1, got {v:?}")),
-		Err(VarError::NotUnicode(v)) => Err(format!("{name} must be 0 or 1, got {}", v.display())),
+		Ok(v) => Err(EnvError::NotAFlag {
+			name,
+			value: v.into(),
+		}),
+		Err(VarError::NotUnicode(value)) => Err(EnvError::NotAFlag { name, value }),
 	}
 }
 
@@ -49,7 +80,7 @@ impl Checks {
 	/// # Errors
 	///
 	/// Returns which variable has a bad value, or that the two contradict.
-	pub fn from_env() -> Result<Checks, String> {
+	pub fn from_env() -> Result<Checks, EnvError> {
 		match (
 			env_flag("ORACLE_TIMELINE")?.unwrap_or(true),
 			env_flag("ORACLE_FRAMES")?.unwrap_or(false),
@@ -57,7 +88,7 @@ impl Checks {
 			(false, false) => Ok(Checks::StateOnly),
 			(true, false) => Ok(Checks::Timeline),
 			(true, true) => Ok(Checks::TimelineAndFrames),
-			(false, true) => Err("ORACLE_FRAMES=1 needs the timeline (ORACLE_TIMELINE=1)".into()),
+			(false, true) => Err(EnvError::FramesWithoutTimeline),
 		}
 	}
 }
@@ -119,7 +150,7 @@ pub enum Comparison {
 
 /// Compares the simulator with the oracle's state dump after a step.
 #[must_use]
-pub fn compare(g: &mut Game, lua: &Value, checks: Checks) -> Comparison {
+pub fn compare(g: &Game, lua: &Value, checks: Checks) -> Comparison {
 	let d = canon::diff(&canon::from_sim(g), &canon::from_lua(lua));
 	if !d.is_empty() {
 		return Comparison::Diverged(Mismatch::State(d));
@@ -127,7 +158,7 @@ pub fn compare(g: &mut Game, lua: &Value, checks: Checks) -> Comparison {
 	if checks == Checks::StateOnly {
 		return Comparison::Match;
 	}
-	match canon::timeline_diff(g, lua) {
+	match canon::timeline_diff(g.timeline(), lua) {
 		None => Comparison::Match,
 		Some(TimelineDiff::Frame(offset)) if checks == Checks::Timeline => {
 			Comparison::FrameOffset(offset)
@@ -141,9 +172,9 @@ pub fn compare(g: &mut Game, lua: &Value, checks: Checks) -> Comparison {
 pub enum Cause {
 	Diverged(Mismatch),
 	/// The oracle failed to run a command.
-	Oracle(String),
+	Oracle(LuaError),
 	/// The oracle's answer is not JSON.
-	Json(String),
+	Json(serde_json::Error),
 	/// The simulator rejected an action it listed as legal.
 	SimRejected {
 		command: Command,
@@ -163,6 +194,8 @@ impl fmt::Display for Cause {
 		}
 	}
 }
+
+impl Error for Cause {}
 
 /// A differential game that stopped before its end: where, why, and the
 /// commands that led there.
@@ -187,6 +220,8 @@ impl fmt::Display for Failure {
 		fmt::Display::fmt(&self.cause, f)
 	}
 }
+
+impl Error for Failure {}
 
 /// A step whose timeline had an entry on another frame.
 #[derive(Clone, Debug)]
@@ -274,8 +309,8 @@ impl Run<'_> {
 	/// simulator has already performed it) and compares the engines.
 	fn sync(&mut self, lua: &str, code: &str) -> Result<(), Cause> {
 		let answer = self.o.command(lua).map_err(Cause::Oracle)?;
-		let j: Value = serde_json::from_str(&answer).map_err(|e| Cause::Json(e.to_string()))?;
-		match compare(&mut self.g, &j, self.checks) {
+		let j: Value = serde_json::from_str(&answer).map_err(Cause::Json)?;
+		match compare(&self.g, &j, self.checks) {
 			Comparison::Diverged(m) => return Err(Cause::Diverged(m)),
 			Comparison::FrameOffset(offset) => {
 				self.stats.timed_steps += 1;

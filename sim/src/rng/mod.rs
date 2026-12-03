@@ -9,14 +9,13 @@
 //! Stream states live in one flat table, so snapshotting the RNG is a single
 //! contiguous copy (see [`PseudoRandom`]).
 
+mod hash;
 mod lua;
 mod stream;
 mod trace;
 
-pub(crate) use lua::splitmix_shuffle;
-pub use lua::{
-	FNV_OFFSET_BASIS, LuaRandom, SPLITMIX_GAMMA, Xorshift, fnv1a, lua_mod, lua_pow, pseudohash,
-	round13, shuffle, splitmix64,
-};
+pub(crate) use hash::splitmix_shuffle;
+pub use hash::{FNV_OFFSET_BASIS, SPLITMIX_GAMMA, Xorshift, fnv1a, splitmix64};
+pub use lua::{LuaRandom, lua_mod, lua_pow, pseudohash, round13, shuffle};
 pub use stream::{Key, PseudoRandom};
 pub(crate) use trace::trace;

@@ -3,7 +3,7 @@
 
 use super::defs::{CENTER_COUNT, Center};
 use super::primitives::{HandType, Suit};
-use crate::data_gen::{Planet, TagKind, Voucher};
+use crate::data_gen::{ALL_PLANETS, ALL_TAGS, ALL_VOUCHERS, Planet, TagKind, Voucher};
 
 /// A set of centers, one bit each (`G.GAME.used_jokers`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -32,21 +32,32 @@ impl CenterSet {
 
 /// A set of the variants of a fieldless enum, one bit each.
 macro_rules! variant_set {
-	($(#[$doc:meta])* $name:ident($bits:ty) of $item:ty) => {
+	($(#[$doc:meta])* $name:ident($bits:ty) of $item:ty, $all:expr) => {
 		$(#[$doc])*
 		#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 		pub struct $name($bits);
+
+		const _: () = assert!(
+			$all.len() <= 8 * size_of::<$bits>(),
+			concat!(
+				"`",
+				stringify!($name),
+				"` has fewer bits than `",
+				stringify!($item),
+				"` has variants"
+			)
+		);
 
 		impl $name {
 			#[inline]
 			#[must_use]
 			pub fn contains(self, item: $item) -> bool {
-				self.0 >> (item as u32) & 1 == 1
+				self.0 >> item.index() & 1 == 1
 			}
 
 			#[inline]
 			pub fn insert(&mut self, item: $item) {
-				self.0 |= 1 << (item as u32);
+				self.0 |= 1 << item.index();
 			}
 
 			#[must_use]
@@ -59,21 +70,21 @@ macro_rules! variant_set {
 
 variant_set!(
 	/// A set of poker hands.
-	HandSet(u16) of HandType
+	HandSet(u16) of HandType, HandType::ALL
 );
 variant_set!(
 	/// A set of planets.
-	PlanetSet(u16) of Planet
+	PlanetSet(u16) of Planet, ALL_PLANETS
 );
 variant_set!(
 	/// A set of vouchers (`G.GAME.used_vouchers`).
-	VoucherSet(u32) of Voucher
+	VoucherSet(u32) of Voucher, ALL_VOUCHERS
 );
 variant_set!(
 	/// A set of suits.
-	SuitSet(u8) of Suit
+	SuitSet(u8) of Suit, Suit::ALL
 );
 variant_set!(
 	/// A set of skip tags.
-	TagSet(u32) of TagKind
+	TagSet(u32) of TagKind, ALL_TAGS
 );

@@ -9,12 +9,12 @@ use std::path::Path;
 use oracle::command::{Command, Start};
 use oracle::difftest::{Checks, Comparison, compare};
 use oracle::policy::Policy;
-use oracle::{Oracle, lua_path};
+use oracle::{Oracle, bell, lua_path};
 use serde_json::Value;
 use sim::actions::Action;
-use sim::data::{Back, BlindKind, Edition, Spectral, TagKind, Tarot};
+use sim::data::{Back, BlindKind, Spectral, Tarot};
 use sim::game::{Game, Phase};
-use sim::inject::{Consumable, Inject};
+use sim::inject::Consumable;
 use sim::{CardMask, Forced, Stake, num};
 
 /// Loads legal.lua with stand-ins for the two helpers it takes from the
@@ -86,11 +86,7 @@ fn assert_same_codes(g: &Game, o: &mut Oracle, history: &str) {
 #[test]
 #[ignore = "needs the game's lua51.dll; run with --include-ignored"]
 fn bridge_legal_actions_match_the_sim() {
-	assert!(
-		oracle::available(),
-		"the oracle needs the game's lua51.dll and scripts"
-	);
-	let mut o = Oracle::new().unwrap();
+	let mut o = Oracle::require();
 	load_legal(&mut o);
 	let backs = [
 		Back::Red,
@@ -106,16 +102,15 @@ fn bridge_legal_actions_match_the_sim() {
 		let seed = format!("LEGAL{n:03}");
 		let start = Start {
 			seed: &seed,
-			back: backs[num::pick(n, backs.len())],
-			stake: Stake::ALL[num::pick(n, Stake::ALL.len())],
+			back: num::pick_of(&backs, n),
+			stake: num::pick_of(&Stake::ALL, n),
 		};
 		let mut g = start.new_game();
-		let mut lua = o.command(&start.to_lua()).unwrap();
+		let mut j = o.command_json(&start.to_lua()).unwrap();
 		let mut policy = Policy::for_game(n, 0.15);
 		let mut history = vec![start.to_string()];
 		for _ in 0..250 {
-			let j: Value = serde_json::from_str(&lua).unwrap();
-			if let Comparison::Diverged(m) = compare(&mut g, &j, Checks::StateOnly) {
+			if let Comparison::Diverged(m) = compare(&g, &j, Checks::StateOnly) {
 				panic!("engines diverged after {}: {m}", history.join(" / "));
 			}
 			if g.flow.phase == Phase::GameOver {
@@ -124,12 +119,14 @@ fn bridge_legal_actions_match_the_sim() {
 			let recent = history[history.len().saturating_sub(8)..].join(" / ");
 			assert_same_codes(&g, &mut o, &recent);
 			checked += 1;
-			let Some(command) = policy.next(&g) else {
+			let Some(command) = policy
+				.advance(&mut g)
+				.unwrap_or_else(|e| panic!("{seed}: {e}"))
+			else {
 				break;
 			};
 			history.push(command.to_string());
-			command.apply(&mut g).unwrap();
-			lua = o.command(&command.to_lua()).unwrap();
+			j = o.command_json(&command.to_lua()).unwrap();
 		}
 	}
 	assert!(checked > 1000, "only {checked} states checked");
@@ -145,23 +142,13 @@ struct BellRound {
 impl BellRound {
 	/// With `consumables` in this order.
 	fn start(consumables: &[Consumable]) -> BellRound {
-		assert!(
-			oracle::available(),
-			"the oracle needs the game's lua51.dll and scripts"
-		);
-		let quiet = |tag| {
-			matches!(
-				tag,
-				Some(TagKind::Economy | TagKind::Handy | TagKind::Garbage | TagKind::Skip)
-			)
-		};
 		let seed = (0..1000)
 			.map(|i| format!("LEGALBELL{i:03}"))
 			.find(|seed| {
 				let tags = Game::new_run(seed, Back::Red, Stake::White)
 					.blind_select
 					.skip_tags;
-				quiet(tags.small) && quiet(tags.big)
+				bell::quiet_skips(tags.small, tags.big)
 			})
 			.expect("some run has skip tags that open nothing");
 		let start = Start {
@@ -169,7 +156,7 @@ impl BellRound {
 			back: Back::Red,
 			stake: Stake::White,
 		};
-		let mut o = Oracle::new().expect("the harness loads (`oracle::available()` holds)");
+		let mut o = Oracle::require();
 		load_legal(&mut o);
 		let mut g = start.new_game();
 		o.command(&start.to_lua())
@@ -178,12 +165,8 @@ impl BellRound {
 		o.exec("G.GAME.round_resets.blind_choices.Boss = 'bl_final_bell'")
 			.expect("the game takes the boss");
 		let mut round = BellRound { o, g };
-		for &card in consumables {
-			let edition = Some(Edition::Negative);
-			round.step(Command::Inject(Inject::Consumable { card, edition }));
-		}
-		for action in [Action::SkipBlind, Action::SkipBlind, Action::SelectBlind] {
-			round.step(Command::Act(action));
+		for command in bell::approach(consumables) {
+			round.step(command);
 		}
 		round
 	}
@@ -196,10 +179,9 @@ impl BellRound {
 			.unwrap_or_else(|e| panic!("sim rejected {command:?}: {e}"));
 		let lua = self
 			.o
-			.command(&command.to_lua())
+			.command_json(&command.to_lua())
 			.expect("the oracle runs the command");
-		let state: Value = serde_json::from_str(&lua).expect("the oracle returns JSON");
-		if let Comparison::Diverged(m) = compare(&mut self.g, &state, Checks::StateOnly) {
+		if let Comparison::Diverged(m) = compare(&self.g, &lua, Checks::StateOnly) {
 			panic!("engines diverged after {command}: {m}");
 		}
 	}
@@ -233,22 +215,11 @@ impl BellRound {
 		);
 		self.o.eval(&prepare).expect("the mod's handler runs")
 	}
-
-	/// The hand positions of the cards the Bell holds in a given way.
-	fn held(&self, how: fn(Forced) -> bool) -> Vec<usize> {
-		let hand = self.g.areas.hand.cards.iter().enumerate();
-		hand.filter(|(_, c)| how(c.forced))
-			.map(|(i, _)| i)
-			.collect()
-	}
 }
 
 /// Using the first consumable on the hand cards `cards`.
 fn use_on(cards: &[usize]) -> Command {
-	Command::Act(Action::UseConsumable {
-		index: 0,
-		targets: cards.iter().copied().collect(),
-	})
+	Command::Act(bell::use_first(cards))
 }
 
 /// Under Cerulean Bell, after the held card is copied, a copy is used and
@@ -262,7 +233,7 @@ fn bridge_legal_actions_match_the_sim_with_copies_of_the_forced_card() {
 		Consumable::Tarot(Tarot::Magician),
 		Consumable::Tarot(Tarot::HangedMan),
 	]);
-	let bell = round.held(Forced::is_locked)[0];
+	let bell = bell::held(&round.g.areas.hand.cards, Forced::is_locked)[0];
 	// The handler highlights by hand position, whatever the cards' order.
 	let free: Vec<usize> = (1..=8).filter(|&i| i != bell + 1).take(2).collect();
 	let play = format!(
@@ -274,12 +245,14 @@ fn bridge_legal_actions_match_the_sim_with_copies_of_the_forced_card() {
 	let listed = format!("highlighted: {} {} {}", bell + 1, free[0], free[1]);
 	assert_eq!(round.prepare(&play), listed);
 	round.step(use_on(&[bell]));
-	let copy = round.held(|f| f == Forced::Flagged)[0];
+	let copy = bell::held(&round.g.areas.hand.cards, |f| f == Forced::Flagged)[0];
 	round.step(use_on(&[bell, copy]));
-	assert_eq!(round.held(Forced::is_locked), [bell, copy]);
+	assert_eq!(bell::held(&round.g.areas.hand.cards, Forced::is_locked), [
+		bell, copy
+	]);
 	round.step(use_on(&[bell, copy]));
 	assert_eq!(
-		round.held(Forced::is_locked).len(),
+		bell::held(&round.g.areas.hand.cards, Forced::is_locked).len(),
 		1,
 		"the other copy took over"
 	);
@@ -294,7 +267,7 @@ fn bridge_legal_actions_match_the_sim_with_the_held_card_out_of_reach() {
 	let mut cards = [Consumable::Spectral(Spectral::Cryptid); 15];
 	cards[14] = Consumable::Tarot(Tarot::Hermit);
 	let mut round = BellRound::start(&cards);
-	let bell = round.held(Forced::is_locked)[0];
+	let bell = bell::held(&round.g.areas.hand.cards, Forced::is_locked)[0];
 	for _ in 0..13 {
 		round.run(use_on(&[bell]));
 	}
@@ -304,10 +277,7 @@ fn bridge_legal_actions_match_the_sim_with_the_held_card_out_of_reach() {
 		"the hand has {} cards",
 		last + 1
 	);
-	let move_hand = |from, to| {
-		let [from, to] = [from, to].map(num::byte);
-		Command::Act(Action::MoveHand { from, to })
-	};
+	let move_hand = |from, to| Command::Act(bell::move_hand(from, to));
 	round.step(move_hand(bell, last));
 	let mut legal = Vec::new();
 	round.g.legal_actions(&mut legal);

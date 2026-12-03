@@ -104,7 +104,7 @@ fn a_redeemed_voucher_in_used_jokers_changes_no_draw() {
 	for step in 0..400 {
 		shops += usize::from(plain.flow.phase == Phase::Shop);
 		plain.legal_actions(&mut acts);
-		// the play that scores most, the shop's first few actions, and on
+		// In a round the play that scores most; elsewhere a spread of the legal actions.
 		let Some(a) = (if plain.flow.phase == Phase::Round {
 			acts.iter()
 				.copied()

@@ -15,6 +15,4 @@ mod runner;
 
 pub(crate) use kind::{Draw, Event};
 pub(crate) use queue::{Blocks, EditionTiming, EventQueue, GAMESPEED, Trigger};
-pub(crate) use runner::{
-	begin_action, level_up_hand, run_queue, run_until_played, run_until_scored,
-};
+pub(crate) use runner::{begin_action, run_queue, run_until_played, run_until_scored};

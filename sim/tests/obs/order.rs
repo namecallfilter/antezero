@@ -1,13 +1,13 @@
 //! The joker-order gain on the joker-move ops and the labels at played hands.
 
 use sim::data::{Back, Edition, Joker};
-use sim::game::{Game, Phase, Scratch};
+use sim::game::{self, Areas, Game, Phase, Scratch};
 use sim::inject::Inject;
 use sim::obs::{self, ORDER_JOKERS, PREVIEW_SAMPLES, Scenarios};
 use sim::rng::{PseudoRandom, Xorshift};
 use sim::{Action, CardMask, Stake, num};
 
-use crate::obs_and_ops;
+use crate::{WALK_SEED, obs_and_ops};
 
 /// Jokers whose place in the row changes the score (additive and
 /// multiplicative effects, copies, retriggers), ones that draw random
@@ -46,9 +46,8 @@ fn walk_jokers(prefix: &str, games: u8, steps: usize, mut f: impl FnMut(&Game)) 
 	for game in 0..games {
 		let stake = Stake::ALL[usize::from(game) % Stake::ALL.len()];
 		let mut g = Game::new_run(&format!("{prefix}{game}"), Back::Red, stake);
-		let mut rng = Xorshift::new(
-			0x9e37_79b9_7f4a_7c15 ^ (u64::from(game) + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9),
-		);
+		let mut rng =
+			Xorshift::new(WALK_SEED ^ (u64::from(game) + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9));
 		let mut roll = move || rng.next_u64() >> 8;
 		for _ in 0..=num::pick(roll(), 7) {
 			g.inject(Inject::Joker {
@@ -111,15 +110,23 @@ fn scored(g: &Game) -> bool {
 		&& !g.areas.jokers.iter().any(|c| c.is_joker(Joker::Ceremonial))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Side {
+	dollars: u64,
+	jokers: usize,
+	consumables: usize,
+	cards: usize,
+}
+
 /// What a play leaves besides its score: money, jokers, consumables, cards
 /// in hand and deck.
-fn side(g: &Game) -> (u64, usize, usize, usize) {
-	(
-		g.run.dollars.to_bits(),
-		g.areas.jokers.len(),
-		g.areas.consumables.len(),
-		g.areas.hand.cards.len() + g.areas.deck.len(),
-	)
+fn side(run: &game::Run, areas: &Areas) -> Side {
+	Side {
+		dollars: run.dollars.to_bits(),
+		jokers: areas.jokers.len(),
+		consumables: areas.consumables.len(),
+		cards: areas.hand.cards.len() + areas.deck.len(),
+	}
 }
 
 /// A play in one scenario.
@@ -129,7 +136,7 @@ struct Played {
 	/// Whether the score drew a random number.
 	chance: bool,
 	/// What the hand leaves (see [`side`]).
-	side: (u64, usize, usize, usize),
+	side: Side,
 }
 
 /// Plays `mask` in scenario `k` after the joker move `mv` (from, to), through
@@ -152,7 +159,7 @@ fn played(sc: &Scenarios, k: usize, mask: CardMask, mv: Option<(usize, usize)>) 
 	Played {
 		score: preview.score,
 		chance: preview.chance,
-		side: side(&world),
+		side: side(&world.run, &world.areas),
 	}
 }
 
@@ -416,8 +423,8 @@ fn preview_hand_leaves_what_the_played_hand_leaves() {
 			}
 			assert_eq!(full.round.chips, g.round.chips + score, "chips");
 			assert_eq!(
-				side(&preview),
-				side(&full),
+				side(&preview.run, &preview.areas),
+				side(&full.run, &full.areas),
 				"play {:b} with {:?}",
 				c.mask.bits(),
 				g.areas.jokers.iter().map(|j| j.kind).collect::<Vec<_>>()

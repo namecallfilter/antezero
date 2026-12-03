@@ -1,7 +1,5 @@
 //! Build previews: what they show, what they hide, and the effects they count.
 
-use std::mem;
-
 use sim::data::{Back, BlindKind, HandType, Joker, Planet, Rank, Suit, Voucher};
 use sim::game::{Game, Hand, Phase};
 use sim::inject::Inject;
@@ -9,8 +7,8 @@ use sim::rng::PseudoRandom;
 use sim::{Card, Kind, Stake, num, obs};
 
 use crate::{
-	assert_same, best_candidate, best_legal_play, first_shop, hand_of, obs_and_ops, observe, tok,
-	walk_build,
+	assert_same, best_candidate, best_legal_play, first_shop, hand_of, item_preview, obs_and_ops,
+	observe, pluto_for_sale, swap_hand_deck, tok, walk_build,
 };
 
 /// Panics unless a preview's features are in their ranges: the log ratio
@@ -84,8 +82,7 @@ fn build_previews_do_not_reveal_hidden_state() {
 			scramble(&mut b.areas.pack_cards);
 			if b.areas.hand.cards.first().is_some_and(|c| c.core.face_down) {
 				let k = b.areas.deck.len() / 2;
-				mem::swap(&mut b.areas.hand.cards[0], &mut b.areas.deck[k]);
-				b.areas.hand.cards[0].core.face_down = true;
+				swap_hand_deck(&mut b.areas, 0, k);
 				b.areas.deck[k].core.face_down = true;
 			}
 			let (ob, pb) = obs_and_ops(&b);
@@ -184,15 +181,8 @@ fn item_previews_see_planets_for_other_hands() {
 	g.areas.deck.extend(hand_of(&specs));
 	let h = &mut g.hands[HandType::HighCard];
 	(h.level, h.chips, h.mult) = (2.0, 15.0, 2.0);
-	let mut pluto = Card::new(999, Kind::Planet(Planet::Pluto));
-	(pluto.core.cost, pluto.core.base_cost) = (3.0, 3.0);
-	g.areas.shop_jokers.push(pluto.into());
-	let mut cache = Vec::new();
-	let preview = obs::build_preview(&g, &mut cache).expect("a shop has a build preview");
-	let base = preview.cap_boss;
-	let p = preview
-		.item_feats(&g, obs::ItemZone::ShopCard, 0)
-		.expect("a planet for sale has a preview");
+	g.areas.shop_jokers.push(pluto_for_sale(3.0));
+	let (p, base) = item_preview(&g, obs::ItemZone::ShopCard, 0);
 	let mut after = g;
 	let h = &mut after.hands[HandType::HighCard];
 	(h.level, h.chips, h.mult) = (3.0, 25.0, 3.0);
@@ -259,7 +249,7 @@ fn previews_place_copy_jokers_where_the_hand_scores_most() {
 				2, 1, 0,
 			]] {
 				let mut w = v.clone();
-				w.areas.jokers = p.iter().map(|&i| v.areas.jokers[i].clone()).collect();
+				w.areas.jokers = p.iter().map(|&i| v.areas.jokers[i]).collect();
 				for (i, c) in w.areas.jokers.iter_mut().enumerate() {
 					c.core.id = 5_000_000 + num::index32(i);
 				}
@@ -325,15 +315,8 @@ fn item_previews_count_the_growth_a_purchase_or_sale_triggers() {
 		if let Some(j) = with {
 			g.inject(Inject::joker(j));
 		}
-		let mut p = Card::new(999, Kind::Planet(Planet::Pluto));
-		(p.core.cost, p.core.base_cost) = (3.0, 3.0);
-		g.areas.shop_jokers.push(p.into());
-		let mut cache = Vec::new();
-		obs::build_preview(&g, &mut cache)
-			.expect("a shop has a build preview")
-			.item_feats(&g, zone, 0)
-			.expect("the item has a preview")
-			.gain
+		g.areas.shop_jokers.push(pluto_for_sale(3.0));
+		item_preview(&g, zone, 0).0.gain
 	};
 	let planet = gain(Some(Joker::Constellation), obs::ItemZone::ShopCard)
 		- gain(None, obs::ItemZone::ShopCard);

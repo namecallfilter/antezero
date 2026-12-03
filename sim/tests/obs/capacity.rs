@@ -1,11 +1,11 @@
 //! What a build can score over a round (`obs::capacity`) and the rounds the previews play.
 
-use sim::data::{BlindKind, Joker, Planet, Voucher};
+use sim::data::{BlindKind, Joker, Voucher};
 use sim::game::Phase;
 use sim::inject::Inject;
 use sim::{Action, Card, Kind, num, obs};
 
-use crate::{first_shop, first_shops};
+use crate::{first_shop, first_shops, item_preview, pluto_for_sale};
 
 #[test]
 fn capacity_orders_jokers_and_counts_grabber() {
@@ -45,15 +45,11 @@ fn grabber_preview_is_its_extra_hand() {
 	let mut grabber = Card::new(1 << 30, Kind::Voucher(Voucher::Grabber));
 	grabber.core.cost = 10.0;
 	shop.areas.shop_vouchers.push(grabber);
-	let mut cache = Vec::new();
-	let preview = obs::build_preview(&shop, &mut cache).expect("a shop has a build preview");
-	let p = preview
-		.item_feats(
-			&shop,
-			obs::ItemZone::ShopVoucher,
-			shop.areas.shop_vouchers.len() - 1,
-		)
-		.expect("a voucher for sale has a preview");
+	let (p, _) = item_preview(
+		&shop,
+		obs::ItemZone::ShopVoucher,
+		shop.areas.shop_vouchers.len() - 1,
+	);
 	assert!(
 		(p.gain - (5.0f32 / 4.0).ln()).abs() < 0.01,
 		"Grabber's preview {p:?}"
@@ -156,7 +152,7 @@ fn previews_start_the_round_as_burglar_and_chicot_do() {
 	assert_eq!(real.round.hands_left, 10.0);
 	copied.areas.jokers.reverse();
 	assert_eq!(
-		obs::virtual_round(copied.clone(), BlindKind::Big, 3)
+		obs::virtual_round(copied, BlindKind::Big, 3)
 			.round
 			.hands_left,
 		10.0
@@ -182,14 +178,15 @@ fn previews_start_the_round_as_burglar_and_chicot_do() {
 	shop.blind_select.boss = BlindKind::Wall;
 	shop.run.dollars = 50.0;
 	shop.areas.shop_jokers.clear();
-	shop.areas
-		.shop_jokers
-		.push(chicot.areas.jokers.last().unwrap().clone().into());
-	let mut cache = Vec::new();
-	let preview = obs::build_preview(&shop, &mut cache).expect("a shop has a build preview");
-	let p = preview
-		.item_feats(&shop, obs::ItemZone::ShopCard, 0)
-		.expect("a joker for sale has a preview");
+	shop.areas.shop_jokers.push(
+		chicot
+			.areas
+			.jokers
+			.pop()
+			.expect("Chicot was injected last")
+			.into(),
+	);
+	let (p, _) = item_preview(&shop, obs::ItemZone::ShopCard, 0);
 	assert!(
 		(p.gain - 2f32.ln()).abs() < 0.02,
 		"Chicot's preview against The Wall {p:?}"
@@ -275,16 +272,9 @@ fn item_capacity_against_the_eye_is_on_the_rounds_scale() {
 				g.inject(Inject::joker(Joker::Chicot));
 			}
 			g.areas.shop_jokers.clear();
-			let mut p = Card::new(999, Kind::Planet(Planet::Pluto));
-			(p.core.cost, p.core.base_cost) = (3.0, 3.0);
-			g.areas.shop_jokers.push(p.into());
-			let mut cache = Vec::new();
-			let preview = obs::build_preview(&g, &mut cache).expect("a shop has a build preview");
-			let ratio = preview
-				.item_feats(&g, obs::ItemZone::ShopCard, 0)
-				.expect("a planet for sale has a preview")
-				.ratio;
-			(f64::from(ratio), preview.cap_boss.mean)
+			g.areas.shop_jokers.push(pluto_for_sale(3.0));
+			let (item, capacity) = item_preview(&g, obs::ItemZone::ShopCard, 0);
+			(f64::from(item.ratio), capacity.mean)
 		};
 		let ((r_eye, m_eye), (r_free, m_free)) =
 			(item(/* chicot= */ false), item(/* chicot= */ true));

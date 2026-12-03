@@ -1,6 +1,6 @@
-//! Joker contexts, [`Effect`], [`JokerEvent`], and shared payout/queue helpers.
+//! Joker contexts, [`Effect`], and shared payout/queue helpers.
 
-use crate::card::Kind;
+use crate::card::{CardMask, Kind};
 use crate::data::{HandType, Joker};
 use crate::event::{Event, EventQueue};
 use crate::game::{Areas, CardSet};
@@ -12,18 +12,15 @@ use crate::run::Run;
 pub(crate) struct Scoring {
 	pub name: HandType,
 	pub hands: PokerHands,
-	/// Indices into `G.play` of the scoring hand, in table order.
-	pub cards: [u8; 8],
-	pub n_cards: u8,
+	/// The scoring hand's positions in `G.play`.
+	pub cards: CardMask,
 }
 
 impl Scoring {
-	/// The scoring cards, as indices into `G.play`.
+	/// The scoring cards, as indices into `G.play`, in table order.
 	#[inline]
-	pub fn scoring(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
-		self.cards[..usize::from(self.n_cards)]
-			.iter()
-			.map(|&i| usize::from(i))
+	pub fn scoring(&self) -> impl Iterator<Item = usize> {
+		self.cards.indices()
 	}
 }
 
@@ -227,57 +224,6 @@ impl Effect {
 	}
 }
 
-/// The events joker effects queue. An `...Outer` event is one whose body
-/// queues the next event (its `...Inner` one, or the effect itself), as the
-/// game's nested `add_event` calls do.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum JokerEvent {
-	ChicotOuter,
-	ChicotDisable,
-	Burglar,
-	RiffRaff {
-		n: u32,
-	},
-	CartomancerOuter,
-	DaggerSlice {
-		dagger: u32,
-		victim: u32,
-	},
-	MarbleStone,
-	CertificateCard,
-	GlassJokerOuter {
-		id: u32,
-		n: u32,
-	},
-	GlassJokerInner {
-		id: u32,
-		n: u32,
-	},
-	PerkeoCopy,
-	/// A joker eating or melting itself: an event that queues the removal.
-	EatenOuter {
-		id: u32,
-	},
-	RemoveJokerLater {
-		id: u32,
-	},
-	/// An event whose body calls `start_dissolve` on a joker.
-	DissolveJoker {
-		id: u32,
-		time_factor: f64,
-	},
-	/// Vampire's juice event, which clears the card's `vampired` mark.
-	Unvampire {
-		id: u32,
-	},
-}
-
-/// Schedules the "eaten/melted" self-destruction of the joker `id`
-/// (`G.jokers:remove_card(self); self:remove()` in nested events).
-pub(super) fn schedule_self_destruct(events: &mut EventQueue, id: u32) {
-	events.push(Event::Joker(JokerEvent::EatenOuter { id }));
-}
-
 /// A consumable of `set` promised to the consumable area: created by a
 /// queued event, and counted in the buffer until then.
 pub(crate) fn queue_consumable(
@@ -294,7 +240,7 @@ pub(crate) fn queue_consumable(
 /// runs (`G.GAME.dollar_buffer`).
 #[inline]
 pub(crate) fn buffer_dollars(run: &mut Run, events: &mut EventQueue, d: f64) {
-	run.dollar_buffer += d;
+	run.dollar_buffer = Some(run.dollar_buffer.unwrap_or(0.0) + d);
 	events.push(Event::DollarBufferReset);
 }
 
@@ -313,7 +259,8 @@ pub(super) fn ease_and_pay(run: &mut Run, events: &mut EventQueue, d: f64) -> Ef
 	pay(run, events, d)
 }
 
-/// `card_eval_status_text(joker, 'jokers', nil, percent, nil, eval)`.
+/// `card_eval_status_text(card, 'jokers' or 'extra', nil, percent, nil, eval)`:
+/// shown for the effect's `delay`, else 0.75.
 #[inline]
 pub(crate) fn effect_status(events: &mut EventQueue, e: &Effect) {
 	events.status_text(e.delay.unwrap_or(0.75));

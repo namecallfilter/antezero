@@ -9,10 +9,12 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod args;
 mod balatro;
 mod game;
 mod interval;
 mod pool;
+mod reward;
 mod rows;
 mod slot;
 mod vecenv;
@@ -24,6 +26,7 @@ use sim::obs::{self, OpKind, Zone};
 fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add_class::<game::Game>()?;
 	m.add_class::<vecenv::VecEnv>()?;
+	m.add_class::<interval::Episode>()?;
 	m.add_class::<balatro::PyStartPool>()?;
 	m.add_class::<balatro::PyBalatroEnv>()?;
 	m.add_class::<balatro::PyBalatroVecEnv>()?;
@@ -46,8 +49,8 @@ fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add("OP_ORDER_GAIN", obs::OP_ORDER_GAIN)?;
 	m.add("ORDER_JOKERS", obs::ORDER_JOKERS)?;
 	m.add("MAX_CANDIDATES", obs::MAX_CANDIDATES)?;
-	m.add("TOK_VOCAB", obs::TOK_VOCAB.to_vec())?;
-	m.add("GLOB_VOCAB", obs::GLOB_VOCAB.to_vec())?;
+	m.add("TOK_VOCAB", obs::TOK_VOCAB)?;
+	m.add("GLOB_VOCAB", obs::GLOB_VOCAB)?;
 	m.add("OP_PLAY_TOP", OpKind::PlayTop.id())?;
 	m.add("MAX_HAND", obs::MAX_HAND)?;
 	m.add("N_ZONES", Zone::COUNT)?;

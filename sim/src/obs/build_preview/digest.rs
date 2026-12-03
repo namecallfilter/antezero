@@ -8,27 +8,26 @@ use std::hash::{Hash, Hasher};
 pub(super) use siphasher::sip::SipHasher13;
 
 use crate::card::{Ability, CanonKey, Card, CardCore, CardFace, Kind, PlayingCard, canon_key};
-use crate::data::{Edition, Enhancement, Joker, Suit, Voucher};
+use crate::data::{Edition, Enhancement, Joker, Voucher};
 use crate::game::{Areas, Blind, BlindSlot, BlindStatus, Game, HandLevels, HandSort, PerBlind};
 
 /// Which blinds of the ante are done (defeated or skipped). Unlike the raw
 /// states, this does not change between a shop and the next blind select.
 pub(super) fn blinds_done(states: PerBlind<BlindStatus>) -> [bool; BlindSlot::ALL.len()] {
-	BlindSlot::ALL.map(|slot| matches!(states[slot], BlindStatus::Defeated | BlindStatus::Skipped))
+	BlindSlot::ALL.map(|slot| states[slot].is_done())
 }
 
 /// [`crate::card::canon_key`]'s values for a card that is not a playing card: its
-/// edition, and constants for the rest (Spades, rank id 0, no enhancement,
-/// no seal, no bonus, never played).
+/// edition, and constants for the rest (no suit or rank, no enhancement, no
+/// seal, no bonus, never played).
 fn card_canon_key(c: &Card) -> CanonKey {
 	CanonKey {
 		face: CardFace {
-			suit: Suit::Spades as u8,
-			rank: 0,
-			enhancement: Enhancement::Base as u8,
-			edition: Edition::id(c.core.edition),
-			seal: 0,
-			perma_bonus: 0f64.to_bits(),
+			pips: None,
+			enhancement: Enhancement::Base,
+			edition: c.core.edition,
+			seal: None,
+			perma_bonus: 0.0,
 		},
 		played_this_ante: false,
 		times_played: 0,
@@ -91,7 +90,7 @@ fn hash_parts(card: Option<(Kind, &Ability)>, key: CanonKey, core: &CardCore, h:
 }
 
 fn hash_card(c: &Card, h: &mut impl Hasher) {
-	hash_parts(Some((c.kind, &c.ab)), card_canon_key(c), &c.core, h);
+	hash_parts(Some((c.kind, &c.ability)), card_canon_key(c), &c.core, h);
 }
 
 pub(super) fn card_hash(c: &Card) -> u64 {
@@ -166,9 +165,7 @@ pub(super) fn state_key(g: &Game) -> u64 {
 		g.round.idol_card.rank.id(),
 		g.round.idol_card.suit,
 		g.round.mail_rank.rank.id(),
-		// Hashed as an `Option<Suit>`: the layout the trained models' build
-		// previews were seeded with.
-		Some(g.round.ancient_suit),
+		g.round.ancient_suit,
 		g.round.castle_suit,
 		g.round.most_played_hand,
 	)

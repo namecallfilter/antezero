@@ -6,6 +6,7 @@
 
 use crate::data::Enhancement;
 use crate::game::Game;
+use crate::num;
 
 /// The deck-fixing metrics of a game.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -41,7 +42,7 @@ fn entropy(counts: &[u32], n: u32) -> f64 {
 		.sum()
 }
 
-/// The deck-fixing metrics of `g` now.
+/// The deck-fixing metrics of `game` now.
 #[must_use]
 pub fn deck_metrics(game: &Game) -> DeckMetrics {
 	const STONE_RANK: usize = 13;
@@ -52,20 +53,14 @@ pub fn deck_metrics(game: &Game) -> DeckMetrics {
 	let mut suits = [0u32; 5];
 	let mut idol = [0u32; 53];
 	let mut n = 0u32;
-	for card in areas
-		.deck
-		.iter()
-		.chain(&areas.hand.cards)
-		.chain(&areas.play)
-		.chain(&areas.discard)
-	{
+	for card in areas.playing_cards() {
 		if card.enhancement == Enhancement::Stone {
 			ranks[STONE_RANK] += 1;
 			suits[STONE_SUIT] += 1;
 			idol[STONE_IDOL] += 1;
 		} else {
-			let rank = card.rank as usize - 2;
-			let suit = card.suit as usize;
+			let rank = card.rank.index();
+			let suit = card.suit.index();
 			ranks[rank] += 1;
 			suits[suit] += 1;
 			idol[suit * 13 + rank] += 1;
@@ -82,6 +77,6 @@ pub fn deck_metrics(game: &Game) -> DeckMetrics {
 		suit_entropy: entropy(&suits, n),
 		idol_entropy: entropy(&idol, n),
 		unreachable: (f64::from(n) - reach).max(0.0),
-		cards: n as usize,
+		cards: num::index(n),
 	}
 }

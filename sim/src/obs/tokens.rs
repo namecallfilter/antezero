@@ -5,24 +5,41 @@ use std::cmp::Ordering;
 
 use super::layout::{SLOT_VOCAB, TokInts, shown_hand};
 use super::{
-	BuildPreview, ItemZone, Layout, MAX_TOKENS, ObsMut, TOK_FLOAT, TOK_INT, TOK_PREVIEW, Zone,
-	center,
+	BuildPreview, ItemZone, Layout, MAX_TOKENS, ObsMut, PREVIEW_TOK, TOK_FLOAT, TOK_INT,
+	TOK_PREVIEW, Zone, center,
 };
 use crate::card::{Ability, AnyCard, Card, CardCore, CardLike, Kind, PlayingCard};
 use crate::data::{BlindKind, Edition, Enhancement, HandType, Joker, Seal, Suit, TagKind};
 use crate::game::{Areas, BlindSlot, BlindStatus, Game, Hand, HandLevels};
 use crate::round::{Round, blind_amount};
 use crate::run::Tags;
-use crate::{card, flow, num};
+use crate::{flow, num};
 
 /// Writes tokens into the observation, in order.
 pub(super) struct TokenWriter<'buf, 'obs> {
-	pub(super) obs: &'buf mut ObsMut<'obs>,
+	obs: &'buf mut ObsMut<'obs>,
 	/// Tokens written so far.
-	pub(super) len: usize,
+	len: usize,
 }
 
-impl TokenWriter<'_, '_> {
+impl<'buf, 'obs> TokenWriter<'buf, 'obs> {
+	/// A writer of the tokens of `obs` from the first row.
+	pub(super) fn new(obs: &'buf mut ObsMut<'obs>) -> TokenWriter<'buf, 'obs> {
+		TokenWriter { obs, len: 0 }
+	}
+
+	/// Tokens written so far.
+	pub(super) fn len(&self) -> usize {
+		self.len
+	}
+
+	/// Zeroes the rows after the last token; returns the number of tokens.
+	pub(super) fn finish(self) -> usize {
+		self.obs.tok_i[self.len * TOK_INT..MAX_TOKENS * TOK_INT].fill(0);
+		self.obs.tok_f[self.len * TOK_FLOAT..MAX_TOKENS * TOK_FLOAT].fill(0.0);
+		self.len
+	}
+
 	fn push(&mut self, ints: TokInts, floats: &[f32]) -> Option<usize> {
 		if self.len >= MAX_TOKENS {
 			return None;
@@ -38,6 +55,11 @@ impl TokenWriter<'_, '_> {
 
 	fn token(&mut self, t: &Token) -> Option<usize> {
 		self.push(t.ints, &t.floats.to_array())
+	}
+
+	/// Writes the build preview columns (`TOK_PREVIEW..`) of token `k`.
+	fn set_preview(&mut self, k: usize, columns: [f32; PREVIEW_TOK]) {
+		self.obs.tok_f[k * TOK_FLOAT + TOK_PREVIEW..(k + 1) * TOK_FLOAT].copy_from_slice(&columns);
 	}
 }
 
@@ -176,7 +198,7 @@ fn token(z: Zone, slot: usize, core: &CardCore, ability: Option<&Ability>, c: &C
 		floats.extra_value = num::feat(a.extra_value / 10.0);
 		floats.extra = num::feat(a.extra / 10.0);
 		floats.invis_rounds = num::feat(a.invis_rounds / 3.0);
-		floats.yorick_discards = num::feat(a.yorick_discards / card::YORICK_DISCARDS);
+		floats.yorick_discards = num::feat(a.yorick_discards / flow::YORICK_DISCARDS);
 		floats.caino_xmult = signed_log(a.caino_xmult);
 		floats.loyalty_remaining = num::feat(a.loyalty_remaining / 5.0);
 		floats.eternal = flag(a.eternal());
@@ -228,7 +250,7 @@ fn playing_token(z: Zone, slot: usize, c: &PlayingCard) -> Token {
 fn card_token(z: Zone, slot: usize, c: &Card, target: Option<(i32, i32)>) -> Token {
 	let (suit, rank) = target.unwrap_or((0, 0));
 	let aux = match c.kind {
-		Kind::Joker(Joker::TodoList) => hand_id(c.ab.to_do),
+		Kind::Joker(Joker::TodoList) => hand_id(c.ability.to_do),
 		_ => 0,
 	};
 	let columns = Columns {
@@ -238,7 +260,7 @@ fn card_token(z: Zone, slot: usize, c: &Card, target: Option<(i32, i32)>) -> Tok
 		aux,
 		..Columns::default()
 	};
-	token(z, slot, &c.core, Some(&c.ab), &columns)
+	token(z, slot, &c.core, Some(&c.ability), &columns)
 }
 
 /// The `target` of a joker's token (see [`card_token`]), owned or on offer.
@@ -304,7 +326,7 @@ pub(super) fn card_tokens(
 	toks: &mut TokenWriter, g: &Game, lay: &Layout, mut pv: Option<&mut BuildPreview>,
 ) {
 	let at = |toks: &TokenWriter, start: usize| {
-		debug_assert_eq!(toks.len, start, "Layout::of puts this area elsewhere");
+		debug_assert_eq!(toks.len(), start, "Layout::of puts this area elsewhere");
 	};
 	for (i, card) in shown_hand(&g.areas.hand.cards).iter().enumerate() {
 		toks.token(&playing_token(Zone::Hand, i, card));
@@ -324,8 +346,7 @@ pub(super) fn card_tokens(
 				&& !face_down
 				&& let Some(feats) = preview.item_feats(g, z, i)
 			{
-				toks.obs.tok_f[k * TOK_FLOAT + TOK_PREVIEW..(k + 1) * TOK_FLOAT]
-					.copy_from_slice(&feats.to_columns());
+				toks.set_preview(k, feats.to_columns());
 			}
 		};
 	at(toks, lay.jokers);
@@ -363,7 +384,7 @@ pub(super) fn card_tokens(
 pub(super) fn tag_tokens(toks: &mut TokenWriter, tags: &Tags) {
 	for (i, tag) in tags.held.iter().enumerate() {
 		let ints = TokInts {
-			center: center::TAG0 + tag.kind as i32,
+			center: center::TAG0 + num::id(tag.kind.index()),
 			aux: hand_id(tag.orbital_hand),
 			..TokInts::new(Zone::Tag, i)
 		};
@@ -391,7 +412,7 @@ pub(super) fn blind_tokens(toks: &mut TokenWriter, g: &Game) {
 			BlindSlot::Small | BlindSlot::Big
 				if g.blind_select.skip_tags.of(slot) == Some(TagKind::Orbital) =>
 			{
-				flow::orbital_for(g.run.ante, &g.tags, slot)
+				g.tags.orbital(g.run.ante, slot)
 			}
 			BlindSlot::Boss if kind == BlindKind::Ox => Some(g.round.most_played_hand),
 			BlindSlot::Boss
@@ -402,7 +423,7 @@ pub(super) fn blind_tokens(toks: &mut TokenWriter, g: &Game) {
 			_ => None,
 		};
 		let ints = TokInts {
-			center: center::BLIND0 + kind as i32,
+			center: center::BLIND0 + num::id(kind.index()),
 			rank: hand_id(hand),
 			aux: tag_id(g.blind_select.skip_tags.of(slot)),
 			..TokInts::new(Zone::Blind, i)
@@ -425,8 +446,8 @@ pub(super) fn hand_type_tokens(toks: &mut TokenWriter, hands: &HandLevels) {
 	for hand in HandType::ALL {
 		let level = &hands[hand];
 		let ints = TokInts {
-			center: center::HAND0 + hand as i32,
-			..TokInts::new(Zone::HandType, hand as usize)
+			center: center::HAND0 + num::id(hand.index()),
+			..TokInts::new(Zone::HandType, hand.index())
 		};
 		toks.push(ints, &[
 			num::feat(level.level / 10.0),
@@ -472,11 +493,11 @@ fn pile<'cards>(toks: &mut TokenWriter, z: Zone, cards: impl Iterator<Item = &'c
 
 // Categorical ids (0 = none).
 fn suit_id(s: Suit) -> i32 {
-	s as i32 + 1
+	num::id(s.index()) + 1
 }
 
 fn enhancement_id(e: Enhancement) -> i32 {
-	e as i32
+	num::id(e.index())
 }
 
 fn edition_id(e: Option<Edition>) -> i32 {
@@ -484,18 +505,22 @@ fn edition_id(e: Option<Edition>) -> i32 {
 }
 
 fn seal_id(s: Option<Seal>) -> i32 {
-	s.map_or(0, |s| s as i32 + 1)
+	i32::from(Seal::id(s))
 }
 
 /// The categorical id of a poker hand in a token or global column (0 is
 /// none).
 #[must_use]
 pub fn hand_id(h: Option<HandType>) -> i32 {
-	h.map_or(0, |h| h as i32 + 1)
+	h.map_or(0, |h| num::id(h.index()) + 1)
 }
 
 pub(super) fn tag_id(t: Option<TagKind>) -> i32 {
-	t.map_or(0, |t| t as i32 + 1)
+	t.map_or(0, |t| num::id(t.index()) + 1)
+}
+
+pub(super) fn blind_id(b: Option<BlindKind>) -> i32 {
+	b.map_or(0, |b| num::id(b.index()) + 1)
 }
 
 /// Signed log scaling for unbounded quantities.

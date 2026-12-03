@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::layout::shown_hand;
 use crate::actions::Action;
-use crate::card::{CardFace, CardMask};
+use crate::card::{CardFace, CardMask, PlayingCard};
 use crate::data::{HandType, Joker};
 use crate::game::{Areas, Blind, Game, Hand, HandLevels, Phase, Scratch};
 use crate::hand_eval::EvalFlags;
@@ -21,6 +21,8 @@ pub const PREVIEW_BUDGET: usize = 64;
 /// Chance scenarios per play whose score depends on luck (for the best
 /// `PREVIEW_REFINE` of them by their first scenario; the others are dropped).
 pub const PREVIEW_SAMPLES: usize = 6;
+/// Chance plays per decision previewed on all `PREVIEW_SAMPLES` scenarios:
+/// the best by their first scenario.
 pub const PREVIEW_REFINE: usize = 16;
 
 /// What a play scores in one chance scenario.
@@ -29,6 +31,23 @@ pub struct PlayPreview {
 	pub score: f64,
 	/// Whether the score depended on chance (any random draw happened).
 	pub chance: bool,
+}
+
+/// Whether anything that affects scoring is face down (hand cards or
+/// jokers); previews would then reveal hidden information.
+#[must_use]
+pub fn hidden_scoring_state(areas: &Areas) -> bool {
+	face_down_hand(areas) || face_down_jokers(areas)
+}
+
+/// Whether a hand card is face down.
+pub(super) fn face_down_hand(areas: &Areas) -> bool {
+	areas.hand.cards.iter().any(|c| c.core.face_down)
+}
+
+/// Whether a joker is face down.
+pub(super) fn face_down_jokers(areas: &Areas) -> bool {
+	areas.jokers.iter().any(|c| c.core.face_down)
 }
 
 /// The preview of playing `mask` now on a copy of the game (made in
@@ -60,11 +79,16 @@ fn shuffled_jokers(g: &Game, seed: u64) -> Game {
 	c
 }
 
+/// A scored play: its score over the chance scenarios it was previewed in
+/// (see [`top_plays`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Candidate {
 	pub mask: CardMask,
+	/// The mean score.
 	pub mean: f64,
+	/// The lowest score.
 	pub min: f64,
+	/// The highest score.
 	pub max: f64,
 	/// Fraction of scenarios that reach the chips still needed.
 	pub p_clear: f64,
@@ -218,6 +242,25 @@ pub struct Scenarios<'game> {
 	views: Vec<Game>,
 }
 
+/// What the scenario seed hashes of a hand card: its face and debuff, or for
+/// a face-down card only that it is there (a suit word above every face's).
+fn seen_words(c: &PlayingCard) -> [u64; 7] {
+	const FACE_DOWN: [u64; 7] = [99, 0, 0, 0, 0, 0, 0];
+	if c.core.face_down {
+		return FACE_DOWN;
+	}
+	let face = CardFace::of(c).to_codes();
+	[
+		u64::from(face.suit) + 1,
+		u64::from(face.rank),
+		u64::from(face.enhancement),
+		u64::from(face.edition),
+		u64::from(face.seal),
+		u64::from(c.core.debuff),
+		face.perma_bonus,
+	]
+}
+
 impl<'game> Scenarios<'game> {
 	/// The first `samples` scenarios of `g`'s decision.
 	#[must_use]
@@ -229,21 +272,7 @@ impl<'game> Scenarios<'game> {
 			.cards
 			.iter()
 			.fold(rng::FNV_OFFSET_BASIS, |h, c| {
-				let seen = if c.core.face_down {
-					[99, 0, 0, 0, 0, 0, 0]
-				} else {
-					let face = CardFace::of(c);
-					[
-						u64::from(face.suit) + 1,
-						u64::from(face.rank),
-						u64::from(face.enhancement),
-						u64::from(face.edition),
-						u64::from(face.seal),
-						u64::from(c.core.debuff),
-						face.perma_bonus,
-					]
-				};
-				seen.into_iter().fold(h, rng::fnv1a)
+				seen_words(c).into_iter().fold(h, rng::fnv1a)
 			});
 		let base = format!(
 			"PV{}~{}~{}~{}~{hand_id:x}",
@@ -252,8 +281,8 @@ impl<'game> Scenarios<'game> {
 		let alts: Vec<PseudoRandom> = (0..samples)
 			.map(|i| PseudoRandom::new_untraced(&format!("{base}~{i}")))
 			.collect();
-		let hidden_hand = g.areas.hand.cards.iter().any(|c| c.core.face_down);
-		let shuffled = g.areas.jokers.iter().any(|c| c.core.face_down);
+		let hidden_hand = face_down_hand(&g.areas);
+		let shuffled = face_down_jokers(&g.areas);
 		let views: Vec<Game> = if shuffled || hidden_hand {
 			(0..samples)
 				.map(|i| {
@@ -287,6 +316,11 @@ impl<'game> Scenarios<'game> {
 	}
 
 	/// The game of scenario `i`.
+	///
+	/// # Panics
+	///
+	/// If something is face down and `i` is not below the `samples` given to
+	/// [`Scenarios::new`].
 	#[must_use]
 	pub fn view(&self, i: usize) -> &Game {
 		if self.hidden() {
@@ -297,6 +331,10 @@ impl<'game> Scenarios<'game> {
 	}
 
 	/// The reseeded RNG of scenario `i`.
+	///
+	/// # Panics
+	///
+	/// If `i` is not below the `samples` given to [`Scenarios::new`].
 	#[must_use]
 	pub fn alt(&self, i: usize) -> &PseudoRandom {
 		&self.alts[i]
@@ -312,8 +350,11 @@ struct FirstPreview {
 
 /// The plays to simulate: the `n` best by the cheap estimate (see
 /// [`shortlist`]), and the kicker plays Blackboard and Raised Fist ask for.
-/// Ranked on a view: face-down identities must not choose the previewed plays.
-fn plays_to_preview(g: &Game, view: &Game, n: usize) -> Vec<CardMask> {
+/// Ranked on a view's areas, blind and hand levels: face-down identities must
+/// not choose the previewed plays.
+fn plays_to_preview(
+	g: &Game, view_areas: &Areas, view_blind: &Blind, view_hands: &HandLevels, n: usize,
+) -> Vec<CardMask> {
 	let nh = shown_hand(&g.areas.hand.cards).len();
 	let flags = g.areas.eval_flags();
 	let mut legal = Vec::new();
@@ -329,12 +370,12 @@ fn plays_to_preview(g: &Game, view: &Game, n: usize) -> Vec<CardMask> {
 				}
 			})
 			.filter(|&m| m.fits(nh))
-			.map(|m| rough_score(&view.areas, &view.blind, &view.hands, m, flags))
+			.map(|m| rough_score(view_areas, view_blind, view_hands, m, flags))
 			.collect(),
 		n,
 	);
 	// The cores come first in the shortlist; on a view, like the ranking.
-	for m in kicker_plays(&view.areas, &plays[..plays.len().min(PREVIEW_PLAYS)], nh) {
+	for m in kicker_plays(view_areas, &plays[..plays.len().min(PREVIEW_PLAYS)], nh) {
 		if !plays.contains(&m) && legal.contains(&Action::Play(m)) {
 			plays.push(m);
 		}
@@ -356,7 +397,14 @@ pub fn top_plays(g: &Game, k: usize) -> Vec<Candidate> {
 		return Vec::new();
 	}
 	let scenarios = Scenarios::new(g, PREVIEW_SAMPLES);
-	let plays = plays_to_preview(g, scenarios.view(0), PREVIEW_BUDGET.max(k));
+	let view = scenarios.view(0);
+	let plays = plays_to_preview(
+		g,
+		&view.areas,
+		&view.blind,
+		&view.hands,
+		PREVIEW_BUDGET.max(k),
+	);
 	let need = (g.blind.chips - g.round.chips).max(0.0);
 	let mut scratch = Scratch::default();
 	let mut first: Vec<FirstPreview> = plays

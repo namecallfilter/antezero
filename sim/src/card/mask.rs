@@ -65,7 +65,7 @@ impl CardMask {
 	#[inline]
 	#[must_use]
 	pub fn len(self) -> usize {
-		self.0.count_ones() as usize
+		num::index(self.0.count_ones())
 	}
 
 	#[inline]
@@ -77,7 +77,7 @@ impl CardMask {
 	/// The lowest position.
 	#[must_use]
 	pub fn lowest(self) -> Option<usize> {
-		(!self.is_empty()).then(|| self.0.trailing_zeros() as usize)
+		(!self.is_empty()).then(|| num::index(self.0.trailing_zeros()))
 	}
 
 	/// The positions, in ascending order.
@@ -127,7 +127,7 @@ impl CardMask {
 		let all = Self::first(n).0;
 		let mut mask: u32 = 1;
 		loop {
-			if mask.count_ones() as usize > max {
+			if num::index(mask.count_ones()) > max {
 				// Skip ahead to the next mask with fewer bits set.
 				match mask.checked_add(mask.isolate_lowest_one()) {
 					Some(next) if next <= all => mask = next,
@@ -156,13 +156,13 @@ impl Iterator for Indices {
 		if self.0 == 0 {
 			return None;
 		}
-		let i = self.0.trailing_zeros() as usize;
+		let i = num::index(self.0.trailing_zeros());
 		self.0 &= self.0 - 1;
 		Some(i)
 	}
 
 	fn size_hint(&self) -> (usize, Option<usize>) {
-		let n = self.0.count_ones() as usize;
+		let n = num::index(self.0.count_ones());
 		(n, Some(n))
 	}
 }

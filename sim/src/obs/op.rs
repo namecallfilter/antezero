@@ -1,10 +1,14 @@
+//! Ops, the first factor of an action: what to do, optionally on a target
+//! token, with the hand cards and destination slot it takes; the legal ops of
+//! a state and their decoding into actions.
+
 use super::layout::shown_hand;
 use super::tokens::{null_sort, signed_log};
 use super::{Layout, MAX_OPS, OP_FLOAT, OP_INT, top_plays};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardMask, Kind};
 use crate::data::Spectral;
-use crate::game::{Game, Hand, HandSort, Phase};
+use crate::game::{Flow, Game, Hand, HandSort, Phase};
 use crate::{actions, consumables, num};
 
 /// Consecutive free reorders (hand moves / sorts, joker moves) offered before
@@ -65,6 +69,8 @@ pub struct CardArg {
 	pub required: CardMask,
 }
 
+/// An op on offer: its kind, subject, the hand cards and destination slots
+/// it takes, and its features.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Op {
 	pub kind: OpKind,
@@ -313,21 +319,21 @@ fn pack_ops(g: &Game, lay: &Layout, out: &mut Vec<Op>) {
 	}
 }
 
-/// Whether another free reorder is offered.
-fn can_reorder(g: &Game, options: OpOptions) -> bool {
-	g.flow.rearranges < options.max_rearranges
+/// Whether another free reorder is offered under the limit `max_rearranges`
+/// ([`OpOptions::max_rearranges`]).
+pub(super) fn can_reorder(flow: Flow, max_rearranges: u8) -> bool {
+	flow.rearranges < max_rearranges
 }
 
 /// The ops that reorder the hand (in rounds, and in packs opened with the
 /// hand drawn): the sorts and the move of a shown card, and the move of a
 /// held card past the shown hand to the front.
-fn hand_reorder_ops(g: &Game, options: OpOptions, out: &mut Vec<Op>) {
-	if !matches!(g.flow.phase, Phase::Round | Phase::Pack) {
+fn hand_reorder_ops(flow: Flow, hand: &Hand, options: OpOptions, out: &mut Vec<Op>) {
+	if !matches!(flow.phase, Phase::Round | Phase::Pack) {
 		return;
 	}
-	let hand = &g.areas.hand;
 	let nh = shown_hand(&hand.cards).len();
-	if can_reorder(g, options) && nh >= 2 {
+	if can_reorder(flow, options.max_rearranges) && nh >= 2 {
 		let null = !options.null_sorts && null_sort(hand);
 		for (order, kind) in [
 			(HandSort::Rank, OpKind::SortRank),
@@ -411,7 +417,7 @@ fn base_ops(g: &Game, lay: &Layout, options: OpOptions, out: &mut Vec<Op>) {
 		Phase::Pack => pack_ops(g, lay, out),
 		Phase::RoundEval => out.push(Op::simple(OpKind::CashOut)),
 	}
-	hand_reorder_ops(g, options, out);
+	hand_reorder_ops(g.flow, &g.areas.hand, options, out);
 	for (i, c) in g.areas.consumables.iter().enumerate() {
 		targeted(
 			g,
@@ -434,7 +440,7 @@ fn base_ops(g: &Game, lay: &Layout, options: OpOptions, out: &mut Vec<Op>) {
 			out.push(Op::on(OpKind::SellConsumable, lay.consumables + i, i));
 		}
 	}
-	if can_reorder(g, options) && g.areas.jokers.len() >= 2 {
+	if can_reorder(g.flow, options.max_rearranges) && g.areas.jokers.len() >= 2 {
 		for i in 0..g.areas.jokers.len() {
 			out.push(Op {
 				dest: Some(num::byte(g.areas.jokers.len())),

@@ -11,7 +11,7 @@
 //! stands then matters beyond the score.
 
 use super::candidates::{PlayPreview, Scenarios, preview_in};
-use super::{OP_ORDER_GAIN, Op, OpKind, PREVIEW_SAMPLES, hidden_scoring_state};
+use super::{OP_ORDER_GAIN, Op, OpKind, PREVIEW_SAMPLES, hidden_scoring_state, op};
 use crate::card::CardMask;
 use crate::data::Joker;
 use crate::game::{Areas, Flow, Game, Phase, Scratch};
@@ -70,9 +70,6 @@ struct Play<'game> {
 	scenarios: Scenarios<'game>,
 	scratch: Scratch,
 	mask: CardMask,
-	/// Per scenario: what the play leaves in the current order (made when
-	/// first asked).
-	sides: Vec<Option<Side>>,
 }
 
 impl Play<'_> {
@@ -133,19 +130,24 @@ impl Play<'_> {
 			cards: copy.areas.hand.cards.len() + copy.areas.deck.len(),
 		}
 	}
+}
 
+/// A play's moves checked against what it leaves in the current order.
+struct Sides<'game> {
+	play: Play<'game>,
+	/// Per scenario the moves were scored on: what the play leaves in the
+	/// current order (made when first asked).
+	unmoved: Vec<Option<Side>>,
+}
+
+impl Sides<'_> {
 	/// Whether `mv` leaves the same as the current order besides the score,
-	/// in every scenario `sides` covers.
+	/// in every scenario the moves were scored on.
 	fn clean(&mut self, mv: Move) -> bool {
-		(0..self.sides.len()).all(|k| {
-			let unmoved = if let Some(side) = self.sides[k] {
-				side
-			} else {
-				let side = self.side(k, None);
-				self.sides[k] = Some(side);
-				side
-			};
-			self.side(k, Some(mv)) == unmoved
+		let Sides { play, unmoved } = self;
+		unmoved.iter_mut().enumerate().all(|(k, cached)| {
+			let side = *cached.get_or_insert_with(|| play.side(k, None));
+			play.side(k, Some(mv)) == side
 		})
 	}
 }
@@ -176,13 +178,13 @@ struct Gain {
 
 /// The single joker moves that would gain on a play.
 struct Order<'game> {
-	play: Play<'game>,
+	sides: Sides<'game>,
 	/// The play's capped score in the current order (the mean over the
 	/// scenarios used).
 	base: f64,
 	/// The moves whose capped score gains on `base` and is no lower than the
 	/// current order's in any scenario, best first. What they leave besides
-	/// the score is not checked yet (see [`Play::clean`]).
+	/// the score is not checked yet (see [`Sides::clean`]).
 	moves: Vec<Gain>,
 }
 
@@ -203,7 +205,6 @@ impl<'game> Order<'game> {
 			scenarios: Scenarios::new(g, samples),
 			scratch: Scratch::default(),
 			mask,
-			sides: Vec::new(),
 		};
 		// Nothing to gain: skipped before any move is scored.
 		let first = play.preview(0, None)?;
@@ -231,8 +232,11 @@ impl<'game> Order<'game> {
 			}
 		}
 		moves.sort_by(|a, b| b.capped.total_cmp(&a.capped));
-		play.sides = vec![None; scored.len()];
-		Some(Order { play, base, moves })
+		let sides = Sides {
+			play,
+			unmoved: vec![None; scored.len()],
+		};
+		Some(Order { sides, base, moves })
 	}
 }
 
@@ -260,14 +264,15 @@ pub fn order_gain(g: &Game, ops: &mut [Op]) {
 		return;
 	};
 	// Each joker's first move in the list that leaves nothing else changed is its best.
-	let mut best = [order.base; ORDER_JOKERS];
+	let mut best: [Option<f64>; ORDER_JOKERS] = [None; ORDER_JOKERS];
 	for &Gain { capped, mv } in &order.moves {
-		if best[mv.from] <= order.base && order.play.clean(mv) {
-			best[mv.from] = capped;
+		if best[mv.from].is_none() && order.sides.clean(mv) {
+			best[mv.from] = Some(capped);
 		}
 	}
 	for o in ops.iter_mut().filter(|o| o.kind == OpKind::MoveJoker) {
-		let gain = ((best[usize::from(o.index)] + 1.0) / (order.base + 1.0)).ln();
+		let best = best[usize::from(o.index)].unwrap_or(order.base);
+		let gain = ((best + 1.0) / (order.base + 1.0)).ln();
 		o.feats[OP_ORDER_GAIN] = num::feat(ORDER_GAIN_SCALE * gain.min(2.0));
 	}
 }
@@ -283,15 +288,19 @@ pub fn order_gain(g: &Game, ops: &mut [Op]) {
 /// and when the play already reaches the chips still needed.
 #[must_use]
 pub fn order_label(g: &Game, mask: CardMask, max_rearranges: u8) -> Option<[u8; ORDER_JOKERS]> {
-	let can_reorder = g.flow.rearranges < max_rearranges;
-	let mut order = Order::new(g, mask, PREVIEW_SAMPLES, can_reorder)?;
+	let mut order = Order::new(
+		g,
+		mask,
+		PREVIEW_SAMPLES,
+		op::can_reorder(g.flow, max_rearranges),
+	)?;
 	let mut dest = [0u8; ORDER_JOKERS];
 	let mut best = None;
 	for &Gain { capped, mv } in &order.moves {
 		if best.is_some_and(|b| capped < TIE * b) {
 			break;
 		}
-		if order.play.clean(mv) {
+		if order.sides.clean(mv) {
 			best.get_or_insert(capped);
 			dest[mv.from] |= 1 << mv.to;
 		}
