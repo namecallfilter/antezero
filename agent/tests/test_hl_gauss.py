@@ -73,8 +73,12 @@ def test_weights_for_another_value_head_are_refused_on_resume_and_init_from(tmp_
     assert not (tmp_path / "b" / "config.json").exists()
 
 
-@pytest.mark.parametrize("lo_hi", [("-1e999", "78"), ("-2", "1e999"), ("1", "1.00000001"), ("1e38", "3e38"),
-                                   ("-3e38", "3e38")])
-def test_a_value_range_without_distinct_float32_bins_is_refused(lo_hi):
+@pytest.mark.parametrize("lo, hi, bins", [
+    ("-1e999", "78", 64), ("-2", "1e999", 64), ("1", "1.00000001", 64), ("1e38", "3e38", 64),
+    ("-3e38", "3e38", 64),
+    ("1.0000001192092896", "1.0000003576278687", 2),       # distinct edges, one center
+    ("6.8663624751916035e-46", "2.1159606811304738e-45", 2),   # distinct edges, a sigma of 0
+])
+def test_a_value_range_without_distinct_float32_bins_is_refused(lo, hi, bins):
     with pytest.raises(SystemExit, match="value_min"):
-        parse(["value_bins=64", f"value_min={lo_hi[0]}", f"value_max={lo_hi[1]}", "embed_from="])
+        parse([f"value_bins={bins}", f"value_min={lo}", f"value_max={hi}", "embed_from="])
