@@ -87,3 +87,72 @@ def test_share_ent_ctl_off_keeps_ent_coef():
     for _ in range(3):
         update_share_controller(cfg, ctl, 1.0, 5.0, 20.0)
     assert ctl["ent"] == 0.01 and abs(ctl["vf"] - 0.025) < 1e-12
+
+
+def _old_controller(cfg, ctl, n_pg, n_ent, n_vl):
+    """The controller before share_vf_ema / share_ent_ema (shared EMAs of the log norms only)."""
+    import numpy as np
+    logs = {"ema_pg": math.log(n_pg), "ema_ent": math.log(n_ent), "ema_vl": math.log(n_vl)}
+    first = ctl["n"] == 0
+    for k, v in logs.items():
+        ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
+    want_vf = cfg.share_vf_target * math.exp(ctl["ema_pg"] - ctl["ema_vl"])
+    want_ent = cfg.share_ent_target * math.exp(ctl["ema_pg"] - ctl["ema_ent"])
+    if not first:
+        lo, hi = 1 - cfg.share_max_step, 1 + cfg.share_max_step
+        want_vf = ctl["vf"] * float(np.clip(want_vf / ctl["vf"], lo, hi))
+        want_ent = ctl["ent"] * float(np.clip(want_ent / ctl["ent"], lo, hi))
+    ctl["vf"] = float(np.clip(want_vf, cfg.share_vf_min, cfg.share_vf_max))
+    ctl["ent"] = float(np.clip(want_ent, cfg.ent_coef_min, cfg.ent_coef_max))
+    ctl["n"] += 1
+
+
+def _norms(n, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    return (torch.exp(torch.randn(n, 3, generator=g) * 0.5) * torch.tensor([1.7, 7.0, 19.0])).double().tolist()
+
+
+def test_zero_ratio_emas_are_bit_identical_to_the_shared_emas():
+    c = SimpleNamespace(**SHARE, share_vf_ema=0.0, share_ent_ema=0.0)
+    new, old = ctl0(), ctl0()
+    for n_pg, n_ent, n_vl in _norms(300):
+        update_share_controller(c, new, n_pg, n_ent, n_vl)
+        _old_controller(c, old, n_pg, n_ent, n_vl)
+        assert (new["vf"], new["ent"]) == (old["vf"], old["ent"])
+
+
+def test_slow_ratio_emas_move_the_coefficients_less():
+    fast = SimpleNamespace(**{**SHARE, "share_max_step": 0.5})
+    slow = SimpleNamespace(**{**SHARE, "share_max_step": 0.5}, share_vf_ema=0.01, share_ent_ema=0.01)
+    cf, cs = ctl0(), ctl0()
+    vf_f, vf_s, ent_f, ent_s = [], [], [], []
+    for n_pg, n_ent, n_vl in _norms(400, seed=1):
+        update_share_controller(fast, cf, n_pg, n_ent, n_vl)
+        update_share_controller(slow, cs, n_pg, n_ent, n_vl)
+        vf_f.append(math.log(cf["vf"])); vf_s.append(math.log(cs["vf"]))
+        ent_f.append(math.log(cf["ent"])); ent_s.append(math.log(cs["ent"]))
+    sd = lambda v: float(torch.tensor(v[100:]).std())
+    assert sd(vf_s) < 0.5 * sd(vf_f) and sd(ent_s) < 0.5 * sd(ent_f)
+    # the shared EMAs (logged) are unchanged by the ratio EMAs
+    assert cs["ema_pg"] == cf["ema_pg"] and cs["ema_vl"] == cf["ema_vl"]
+
+
+def test_share_start_holds_the_start_values_with_slow_emas():
+    c = SimpleNamespace(**{**SHARE, "share_start": 500}, share_vf_ema=0.01, share_ent_ema=0.01)
+    ctl = {"vf": 0.05, "ent": 0.01, "ema_pg": None, "ema_ent": None, "ema_vl": None, "n": 0}
+    for n_pg, n_ent, n_vl in _norms(125, seed=2):
+        update_share_controller(c, ctl, n_pg, n_ent, 100 * n_vl, active=False)
+        assert (ctl["vf"], ctl["ent"]) == (0.05, 0.01)
+    update_share_controller(c, ctl, 1.7, 7.0, 1900.0, active=True)   # wants vf far below 0.05
+    assert math.isclose(ctl["vf"], 0.05 * 0.95)
+    assert 0.01 * 0.95 <= ctl["ent"] <= 0.01 * 1.05
+
+
+def test_an_old_checkpoint_ctl_without_ratio_emas_continues():
+    c = SimpleNamespace(**SHARE, share_vf_ema=0.01, share_ent_ema=0.01)
+    ctl = ctl0()
+    for n in _norms(10):
+        _old_controller(c, ctl, *n)
+    assert "ema_vf_r" not in ctl
+    update_share_controller(c, ctl, 1.7, 7.0, 19.0)
+    assert math.isfinite(ctl["ema_vf_r"]) and math.isfinite(ctl["ema_ent_r"]) and ctl["n"] == 11

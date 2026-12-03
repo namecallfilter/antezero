@@ -40,7 +40,8 @@ def update_kl_controller(cfg, update, kl, kl_ctl):
 
 def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
     """One measurement of the gradient-share controller: trunk gradient norms of the policy loss (n_pg) and of the
-    unscaled entropy (n_ent) and value loss (n_vl) on a minibatch. EMAs of their logs (share_ema) give the
+    unscaled entropy (n_ent) and value loss (n_vl) on a minibatch. EMAs of their logs (share_ema; the two ratios
+    optionally with their own weights share_vf_ema / share_ent_ema) give the
     coefficients that put |vf_coef * grad vl| at share_vf_target * |grad pg| and |ent_coef * grad ent| at
     share_ent_target * |grad pg|; the first measurement sets the coefficients there, later ones move them toward
     there by at most a factor 1 +- share_max_step. vf_coef stays within [share_vf_min, share_vf_max], ent_coef within
@@ -51,17 +52,20 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
     first = ctl["n"] == 0
     for k, v in logs.items():
         ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
-    # ent_coef's own EMA of log(n_pg / n_ent), weight share_ent_ema (0: share_ema, which equals ema_pg - ema_ent)
-    w, r = getattr(cfg, "share_ent_ema", 0) or cfg.share_ema, logs["ema_pg"] - logs["ema_ent"]
-    if first or ctl.get("ema_ent_r") is None:
-        ctl["ema_ent_r"] = ctl["ema_pg"] - ctl["ema_ent"]
-    else:
-        ctl["ema_ent_r"] = (1 - w) * ctl["ema_ent_r"] + w * r
+    # vf_coef's / ent_coef's own EMAs of log(n_pg / n_vl) and log(n_pg / n_ent), weights share_vf_ema / share_ent_ema.
+    # 0 (default): share_ema, and the ratio is taken as ema_pg - ema_x exactly (bit-identical to the shared EMAs).
+    # A checkpoint without these keys starts them from the current shared EMAs.
+    for key, x, w in (("ema_vf_r", "ema_vl", getattr(cfg, "share_vf_ema", 0)),
+                      ("ema_ent_r", "ema_ent", getattr(cfg, "share_ent_ema", 0))):
+        if first or not w or ctl.get(key) is None:
+            ctl[key] = ctl["ema_pg"] - ctl[x]
+        else:
+            ctl[key] = (1 - w) * ctl[key] + w * (logs["ema_pg"] - logs[x])
     if not active:   # before share_start: EMAs only; the coefficients stay at the config's values
         ctl["n"] += 1
         return
     first = first and cfg.share_start <= 0   # after a warm-up the first move is step-limited too
-    want_vf = cfg.share_vf_target * math.exp(ctl["ema_pg"] - ctl["ema_vl"])
+    want_vf = cfg.share_vf_target * math.exp(ctl["ema_vf_r"])
     want_ent = cfg.share_ent_target * math.exp(ctl["ema_ent_r"])
     if not first:
         lo, hi = 1 - cfg.share_max_step, 1 + cfg.share_max_step

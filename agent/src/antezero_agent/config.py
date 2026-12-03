@@ -177,6 +177,7 @@ class Config:
     share_ent_target: float = 0.018
     share_every: int = 4
     share_ema: float = 0.1
+    share_vf_ema: float = 0.0         # EMA weight of vf_coef's log gradient ratio (0: share_ema); smaller = longer
     share_ent_ema: float = 0.0        # EMA weight of ent_coef's log gradient ratio (0: share_ema); smaller = longer
                                       # average, so ent_coef follows the slow trend rather than minibatch noise
     share_max_step: float = 0.05
@@ -243,8 +244,9 @@ class Config:
             bad("double_buffer needs num_envs >= 2")
         if self.share_ctl:
             if (self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_ent_ema <= 1)
+                    or not (0 <= self.share_vf_ema <= 1)
                     or not (0 <= self.share_max_step < 1)):
-                bad("share_ctl: share_every >= 1, share_ema in (0, 1], share_ent_ema in [0, 1], share_max_step in [0, 1)")
+                bad("share_ctl: share_every >= 1, share_ema in (0, 1], share_vf_ema / share_ent_ema in [0, 1], share_max_step in [0, 1)")
             if min(self.share_vf_target, self.share_ent_target) <= 0 or not 0 < self.share_vf_min <= self.share_vf_max:
                 bad("share_ctl: positive targets, 0 < share_vf_min <= share_vf_max")
         if not (0 <= self.start_frac <= 1):

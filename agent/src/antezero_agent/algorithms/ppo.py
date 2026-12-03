@@ -249,4 +249,4 @@ class PPO:
 def new_share_ctl(cfg):
     """The gradient-share controller before its first measurement: the config's coefficients, no EMAs."""
     return {"vf": float(cfg.vf_coef), "ent": float(cfg.ent_coef), "ema_pg": None, "ema_ent": None, "ema_vl": None,
-            "ema_ent_r": None, "n": 0}
+            "ema_ent_r": None, "ema_vf_r": None, "n": 0}
