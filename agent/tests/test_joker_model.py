@@ -67,7 +67,7 @@ def test_defaults_bitwise_identical_and_old_ckpt_compat(tmp_path):
     assert cfg.joker_expert_layers == "all"
     assert cfg.joker_expert_cap == 16
     mc = models.model_config(cfg)
-    assert set(mc) == {"arch", "d_model", "layers", "heads", "deck_emb"}
+    assert set(mc) == {"arch", "d_model", "layers", "heads", "deck_emb", "value_bins", "value_range"}
 
     groups, x = _sample_obs(4)
     torch.manual_seed(0)
