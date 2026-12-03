@@ -63,14 +63,18 @@ def test_a_tiny_run_trains_saves_and_loads_with_an_hl_gauss_value(tmp_path):
 
 def test_weights_for_another_value_head_are_refused_on_resume_and_init_from(tmp_path):
     tiny(tmp_path, "a", *HLG)
+    config = (tmp_path / "a" / "config.json").read_bytes()
     other = ["value_bins=8", "value_min=-1", "value_max=400"]   # the same tensor shapes, other bins
     with pytest.raises(SystemExit, match="value head"):
         tiny(tmp_path, "a", *other, updates=2)
+    assert (tmp_path / "a" / "config.json").read_bytes() == config, "a refused resume keeps the run's config"
     with pytest.raises(SystemExit, match="value head"):
         tiny(tmp_path, "b", *other, "init_from=a")
+    assert not (tmp_path / "b" / "config.json").exists()
 
 
-@pytest.mark.parametrize("lo_hi", [("-1e999", "78"), ("-2", "1e999"), ("1", "1.00000001")])
+@pytest.mark.parametrize("lo_hi", [("-1e999", "78"), ("-2", "1e999"), ("1", "1.00000001"), ("1e38", "3e38"),
+                                   ("-3e38", "3e38")])
 def test_a_value_range_without_distinct_float32_bins_is_refused(lo_hi):
     with pytest.raises(SystemExit, match="value_min"):
         parse(["value_bins=64", f"value_min={lo_hi[0]}", f"value_max={lo_hi[1]}", "embed_from="])

@@ -18,8 +18,6 @@ import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-import numpy as np
-
 
 @dataclass
 class Config:
@@ -178,10 +176,10 @@ class Config:
             bad("epochs: >= 1")
         if self.value_bins == 1 or self.value_bins < 0:
             bad("value_bins: 0 (scalar) or > 1")
-        with np.errstate(all="ignore"):   # (infinite ends give non-finite edges, refused below)
-            edges = np.linspace(self.value_min, self.value_max, self.value_bins + 1, dtype=np.float32)
-        if self.value_bins and not (np.isfinite(edges).all() and (np.diff(edges) > 0).all()):
-            bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
+        if self.value_bins:
+            from .models.policy import value_grid   # (the value head's own bins; the import brings torch in)
+            if value_grid(self.value_min, self.value_max, self.value_bins) is None:
+                bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
         if self.eval_every < 0 or self.eval_games < 1:
             bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
