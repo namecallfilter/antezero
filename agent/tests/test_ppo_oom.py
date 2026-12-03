@@ -25,6 +25,12 @@ class Tiny(nn.Module):
     def pick_cards(self, *a, **k):
         return None
 
+    def value(self, vout):
+        return vout.float()
+
+    def value_loss(self, vout, target):
+        return 0.5 * (vout - target) ** 2
+
     def evaluate_actions(self, xb, m, a, sp, pk, pm, amp=False, pick_fn=None):
         if self.oom_above is not None and len(xb) > self.oom_above:
             self.ooms += 1
@@ -38,7 +44,7 @@ def trainer(model, microbatch):
     torch.manual_seed(0)
     cfg = SimpleNamespace(minibatch_size=16, microbatch_size=microbatch, epochs=2, gamma=0.99, gae_lambda=0.95,
                           clip=0.2, vf_coef=0.5, ent_coef=0.01, max_grad_norm=0.5, num_steps=8, num_envs=4,
-                          pinned_gather=False, buf_device="")
+                          pinned_gather=False, buf_device="", value_bins=0)
     net = SimpleNamespace(model=model, pick_train=None, emb_params=[])
     t = PPO(cfg, net, torch.device("cpu"), opt=torch.optim.SGD(model.parameters(), lr=0.1))
     t.setup(OBS, NA, amp=False)

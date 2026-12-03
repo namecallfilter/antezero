@@ -18,7 +18,7 @@ from pathlib import Path
 import torch
 
 from .config import as_dict
-from .models import model_config
+from .models import check_value_spec, model_config
 
 PKG = Path(__file__).resolve().parent   # the package (code_version hashes its sources)
 
@@ -76,10 +76,14 @@ class Run:
         self.dir = Path(cfg.out_dir) / cfg.name
         self.dir.mkdir(parents=True, exist_ok=True)
         self.code = code_version()
-        json.dump({**as_dict(cfg), "code": self.code}, open(self.dir / "config.json", "w"), indent=1)
         self._sigterm = []
         signal.signal(signal.SIGTERM, lambda *_: self._sigterm.append(1))
         self.stopped = False
+
+    def save_config(self):
+        """Writes config.json. The trainer calls it once the checkpoint or weights the run starts from have loaded,
+        so a start that is refused leaves the file of the run that is there."""
+        json.dump({**as_dict(self.cfg), "code": self.code}, open(self.dir / "config.json", "w"), indent=1)
 
     def resume(self, net, algo, env, dev):
         """(RunState, the checkpoint) when resuming, with the model, optimizer, algorithm and env seeds loaded;
@@ -88,6 +92,7 @@ class Run:
         if not (self.cfg.resume and p.exists()):
             return RunState(), None
         ck = torch.load(p, map_location=dev, weights_only=False)
+        check_value_spec(net.model, ck["config"], p)
         net.model.load_state_dict(ck["model"])
         algo.opt.load_state_dict(ck["opt"])
         state, algo_state, env.next_seed = RunState.from_dict(ck["state"])

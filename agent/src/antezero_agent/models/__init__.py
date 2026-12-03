@@ -2,8 +2,9 @@
 
 A model takes the env's flattened observation (+ selection features) and implements
 `act(x, mask, spec_t, hctx_t, hctx_np, amp, pick_fn) -> (action, logp, value, picks, specs, pick masks)`,
-`evaluate_actions(x, mask, a, specs, picks, pick masks, amp, pick_fn) -> (logp, value, entropy sum)`,
-`forward(x) -> (logits, value)` and `pick_cards` (the card picker the compiled sites wrap).
+`evaluate_actions(x, mask, a, specs, picks, pick masks, amp, pick_fn) -> (logp, value output, entropy sum)`,
+`forward(x) -> (logits, value output)`, `value(value output) -> values`, `value_loss(value output, returns) ->
+per-row loss` and `pick_cards` (the card picker the compiled sites wrap).
 """
 import time
 from dataclasses import dataclass, field
@@ -22,11 +23,28 @@ MODELS = {"policy": Policy}
 def model_config(cfg):
     """What a checkpoint stores to rebuild its network (`load`)."""
     return {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
-            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes)}
+            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes), "value_bins": cfg.value_bins,
+            "value_range": (cfg.value_min, cfg.value_max)}
+
+
+def value_spec(mc):
+    """A model config's value head: (bins, range of the bins or None). Models saved before value_bins have a
+    scalar value."""
+    bins = mc.get("value_bins", 0)
+    return bins, tuple(mc["value_range"]) if bins else None
+
+
+def check_value_spec(model, mc, src):
+    """Refuse weights saved (src, with model config mc) for another value head than the model's: the same tensor
+    shapes can mean another bin range."""
+    if value_spec(mc) != model.value_spec:
+        raise SystemExit(f"{src} has value head {value_spec(mc)} (bins, range), this run's is {model.value_spec}")
 
 
 def _make(mc, groups):
-    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"])
+    bins, rng = value_spec(mc)
+    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
+                                            value_bins=bins, value_range=rng)
 
 
 def load(path, groups, dev="cpu"):
@@ -64,7 +82,8 @@ class Net:
 
     def init_from(self, src, groups, dev):
         """Weights from another run or model file (deck / stake embeddings zeroed if that one had none)."""
-        init, _ = load(src, groups, dev)
+        init, mc = load(src, groups, dev)
+        check_value_spec(self.model, mc, src)
         missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
         assert all(k.startswith(("deck_emb", "stake_emb")) for k in missing), missing
         with torch.no_grad():

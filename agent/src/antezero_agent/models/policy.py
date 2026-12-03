@@ -80,10 +80,24 @@ def action_table(actions=ACTIONS):
     return verb, slot, glob
 
 
-class Policy(nn.Module):
-    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake)."""
+def value_grid(lo, hi, bins):
+    """(edges, centers, sigma) of the HL-Gauss value head's `bins` bins over [lo, hi], in its float32 arithmetic:
+    the bin edges, the bin centers and the target's standard deviation of 0.75 bin widths. None where the edges
+    or the centers are not finite and distinct, or sigma is not finite and above 0."""
+    edges = torch.linspace(lo, hi, bins + 1, dtype=torch.float32)
+    centers = (edges[1:] + edges[:-1]) / 2
+    sigma = torch.tensor(0.75 * (hi - lo) / bins, dtype=torch.float32)
+    ok = (torch.isfinite(edges).all() and torch.isfinite(centers).all() and (edges.diff() > 0).all()
+          and (centers.diff() > 0).all() and torch.isfinite(sigma) and sigma > 0)
+    return (edges, centers, sigma.item()) if ok else None
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False):
+
+class Policy(nn.Module):
+    """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
+    value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
+    value_bins)."""
+
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -121,7 +135,22 @@ class Policy(nn.Module):
         self.n_glob_act = len(glob)
         self.verb_head = nn.Linear(d, len(VERBS))
         self.glob_head = nn.Linear(d, self.n_glob_act)
-        self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, max(1, value_bins)))
+        self.v_shape = (value_bins,) if value_bins else ()
+        self.v_bins = value_bins
+        self.value_spec = (value_bins, tuple(value_range) if value_bins else None)
+        if value_bins:
+            lo, hi = value_range
+            grid = value_grid(lo, hi, value_bins)
+            if grid is None:
+                raise ValueError(f"value_range {value_range}: no {value_bins} finite, distinct float32 bins")
+            self.register_buffer("v_edges", grid[0], persistent=False)
+            self.register_buffer("v_centers", grid[1], persistent=False)
+            self.v_sigma = grid[2]
+            # (a fresh head reads every value near 0, the return of a game that is lost at once)
+            nn.init.orthogonal_(self.v[2].weight, gain=0.01)
+            with torch.no_grad():
+                self.v[2].bias.copy_(self.hl_gauss(torch.zeros(())).clamp(min=1e-6).log())
         self.tok_off = {}
         off = 4
         for name in CARD_GROUPS:
@@ -303,8 +332,9 @@ class Policy(nn.Module):
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
+        v = self.v(ro).view(Bn, *self.v_shape)
         if not extra:
-            return logits, self.v(ro).squeeze(-1)
+            return logits, v
         off = self.tok_off["hand"]
         hpos = inv[:, off:off + MAX_HAND]
         hand_h = h.gather(1, hpos[..., None].expand(-1, -1, h.shape[2]))
@@ -315,7 +345,27 @@ class Policy(nn.Module):
         joker_h = h.gather(1, jpos[..., None].expand(-1, -1, h.shape[2]))
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
-        return logits, self.v(ro).squeeze(-1), hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+        return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+
+    def hl_gauss(self, target):
+        """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""
+        t = target.float().clamp(self.v_edges[0], self.v_edges[-1])[..., None]
+        cdf = torch.special.ndtr((self.v_edges - t) / self.v_sigma)
+        p = cdf[..., 1:] - cdf[..., :-1]
+        return p / p.sum(-1, keepdim=True)
+
+    def value(self, vout):
+        """The values (B,) of the forward's value output."""
+        if not self.v_bins:
+            return vout.float()
+        return (vout.float().softmax(-1) * self.v_centers).sum(-1)
+
+    def value_loss(self, vout, target):
+        """Each row's value loss (B,) against returns `target` (B,): half the squared error, or the HL-Gauss
+        cross-entropy."""
+        if not self.v_bins:
+            return 0.5 * (vout - target) ** 2
+        return -(self.hl_gauss(target) * vout.float().log_softmax(-1)).sum(-1)
 
     def action_dist(self, logits, ro, mask):
         """Action log-probs (B, A) and entropy (B,) under the legality mask."""
@@ -488,10 +538,11 @@ class Policy(nn.Module):
             pk, lp_pk, _, pm_ = pick_fn(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
                                         masker=msk, record=True, joker_h=out[5].float(), greedy=greedy)
         lp = lp + lp_pk
-        return a, lp, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
+        return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
     def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None):
-        """Teacher-forced (log-prob (B,), value (B,), summed entropy) of stored actions and picks (PPO's update)."""
+        """Teacher-forced (log-prob (B,), value output (for value_loss), summed entropy) of stored actions and picks
+        (PPO's update)."""
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(xb, extra=True)
