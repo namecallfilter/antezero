@@ -27,7 +27,8 @@ pub(crate) enum Pass {
 }
 
 /// How a joker changes the mult. Adding and multiplying do not commute, and
-/// two multiplications in different orders can round differently.
+/// two multiplications in different orders can round differently; so can
+/// two additions, once something has multiplied the mult.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Op {
 	Add,
@@ -69,6 +70,12 @@ pub(crate) enum Special {
 	DoublesOdds,
 	/// It rolls the odds at the round's end (Gros Michel, Cavendish).
 	RollsAtRoundEnd,
+	/// It acts when the first hand of a blind is drawn, and so does a
+	/// Brainstorm or Blueprint copying it (Certificate).
+	ActsAtFirstDraw,
+	/// It acts when a pack is opened, and so does a Brainstorm or Blueprint
+	/// copying it (Hallucination).
+	ActsAtPackOpen,
 }
 
 impl OrderRole {
@@ -108,6 +115,8 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		J::Blueprint | J::Brainstorm => OrderRole::special(Special::Copies),
 		J::Baseball => OrderRole::special(Special::BoostsUncommon),
 		J::Oops => OrderRole::special(Special::DoublesOdds),
+		J::Certificate => OrderRole::special(Special::ActsAtFirstDraw),
+		J::Hallucination => OrderRole::special(Special::ActsAtPackOpen),
 		J::Smiley
 		| J::Scholar
 		| J::WalkieTalkie
@@ -263,7 +272,6 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::TurtleBean
 		| J::Mail
 		| J::ToTheMoon
-		| J::Hallucination
 		| J::Juggler
 		| J::Drunkard
 		| J::Golden
@@ -271,7 +279,6 @@ pub(crate) const fn order_role(j: Joker) -> OrderRole {
 		| J::Trading
 		| J::MrBones
 		| J::Troubadour
-		| J::Certificate
 		| J::Smeared
 		| J::RingMaster
 		| J::MerryAndy

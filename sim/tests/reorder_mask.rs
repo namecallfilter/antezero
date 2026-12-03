@@ -6,15 +6,15 @@
 use std::sync::Arc;
 
 use sim::balatro::{
-	ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND, ACT_USE_CONS,
-	BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F,
-	SPEC_WIDTH, SelSpec, StartPoint, sel_verb_index,
+	ACT_PICK, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS, ACT_SELL_JOKER, ACT_SKIP_BLIND,
+	ACT_USE_CONS, BalConfig, BalEnv, BalStepInfo, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS,
+	OBS_SIZE, SEL_F, SPEC_WIDTH, SelSpec, StartPoint, sel_verb_index,
 };
 use sim::canon::{self, Canon};
-use sim::data::{ALL_JOKERS, Back, Edition, Joker, Rarity};
+use sim::data::{ALL_JOKERS, Back, Edition, Enhancement, Joker, Rarity, TagKind};
 use sim::inject::Inject;
 use sim::rng::Xorshift;
-use sim::{Action, CardMask, Game, SEED_CHARS, Stake, State, num, obs};
+use sim::{Action, CardLike, CardMask, Game, PlayingCard, SEED_CHARS, Stake, State, num, obs};
 
 /// The seed of the walks' random choices.
 const WALK_SEED: u64 = 0x2545_f491_4f6c_dd1d;
@@ -146,6 +146,41 @@ fn shop_before_boss() -> Game {
 	game
 }
 
+/// A Buffoon pack a skip tag opened before the boss blind of the run
+/// `seed`, at its last pick, with a Brainstorm to pick. The boss is selected
+/// without a decision when the pack closes, unless `another_pack` waits: a
+/// second tag's pack then opens first.
+fn tag_pack_with_brainstorm(seed: &str, another_pack: bool) -> Game {
+	let mut game = Game::new_run(seed, Back::Red, Stake::White);
+	game.blind_select.skip_tags.small = Some(if another_pack {
+		TagKind::Double
+	} else {
+		TagKind::Economy
+	});
+	game.blind_select.skip_tags.big = Some(TagKind::Buffoon);
+	for _ in 0..2 {
+		game.step(Action::SkipBlind)
+			.expect("the small and the big blind can be skipped");
+	}
+	assert_eq!(game.flow.state, State::BuffoonPack);
+	game.pack.choices = Some(1);
+	let mut other = Game::new_run(seed, Back::Red, Stake::White);
+	other.inject(Inject::joker(Joker::Brainstorm));
+	let mut brainstorm = other.areas.jokers.remove(0);
+	brainstorm.core.id = game.areas.pack_cards[0].core().id;
+	brainstorm.core.added_to_deck = false;
+	game.areas.pack_cards[0] = brainstorm.into();
+	game
+}
+
+fn tag_pack() -> Game {
+	tag_pack_with_brainstorm("REORDER", false)
+}
+
+fn tag_pack_before_another() -> Game {
+	tag_pack_with_brainstorm("REORDER", true)
+}
+
 /// An example state: `jokers` added to the game `start` makes.
 struct Case {
 	name: &'static str,
@@ -268,6 +303,53 @@ fn the_mask_keeps_every_reorder_whose_order_can_matter() {
 	);
 }
 
+/// A Brainstorm the next action creates copies these before the next decision.
+#[test]
+fn the_mask_keeps_what_a_new_brainstorm_copies_at_a_first_draw_or_a_pack() {
+	use Joker as J;
+	let cases = [
+		case("Certificate at a blind select", blind_select, &[
+			J::Joker,
+			J::Certificate,
+		]),
+		case("Certificate in a tag pack before the boss", tag_pack, &[
+			J::Joker,
+			J::Certificate,
+		]),
+		case(
+			"Hallucination in a pack before another tag pack",
+			tag_pack_before_another,
+			&[J::Joker, J::Hallucination],
+		),
+	];
+	for c in &cases {
+		assert!(
+			reorder_offered(&c.game(), true),
+			"{}: the reorder stays",
+			c.name
+		);
+	}
+}
+
+/// Two additions can round differently once a card has multiplied the mult.
+#[test]
+fn the_mask_keeps_two_additions_after_a_card_that_multiplies() {
+	let offered = |name: &str, change: fn(&mut PlayingCard)| {
+		let mut game = with(selecting_hand(), &[Joker::Joker, Joker::Jolly]);
+		change(&mut game.areas.hand.cards[0]);
+		assert!(
+			reorder_offered(&game, true),
+			"two +Mult jokers and {name} in hand"
+		);
+	};
+	offered("a Glass card", |c| c.enhancement = Enhancement::Glass);
+	offered("a Steel card", |c| c.enhancement = Enhancement::Steel);
+	offered("a Polychrome card", |c| {
+		c.core.edition = Some(Edition::Polychrome);
+	});
+	offered("a face down card", |c| c.core.face_down = true);
+}
+
 #[test]
 fn the_mask_hides_reorders_whose_order_cannot_matter() {
 	use Joker as J;
@@ -282,6 +364,11 @@ fn the_mask_hides_reorders_whose_order_cannot_matter() {
 			J::Madness,
 		]),
 		case("only +Mult", selecting_hand, &[J::Joker, J::Jolly, J::Sly]),
+		case("Certificate in the shop", shop, &[J::Joker, J::Certificate]),
+		case("Hallucination in the last tag pack", tag_pack, &[
+			J::Joker,
+			J::Hallucination,
+		]),
 		case("one xMult", selecting_hand, &[
 			J::Cavendish,
 			J::Sly,
@@ -453,6 +540,34 @@ fn check_orders(game: &Game, next: &Allowed, rng: &mut Xorshift) {
 			);
 		}
 	}
+}
+
+/// A joker the next action creates lands rightmost, and no decision comes
+/// before a boss blind or a second tag pack: a Brainstorm made that way
+/// copies the leftmost joker there.
+#[test]
+fn a_brainstorm_the_next_action_creates_copies_nothing_the_mask_hides() {
+	let mut masked = 0;
+	for seed in ["REORDER", "COPIES", "LEFTMOST", "TAGPACK"] {
+		for another_pack in [false, true] {
+			for &joker in &ALL_JOKERS {
+				let game = with(tag_pack_with_brainstorm(seed, another_pack), &[
+					Joker::Joker,
+					joker,
+				]);
+				if reorder_offered(&game, true) {
+					continue;
+				}
+				masked += 1;
+				assert!(
+					after(&game, &[0, 1], ACT_PICK, &[]) == after(&game, &[1, 0], ACT_PICK, &[]),
+					"{joker:?} first changes what picking the Brainstorm does (seed {seed}, another \
+					 pack: {another_pack})"
+				);
+			}
+		}
+	}
+	assert!(masked >= 800, "masked states checked: {masked}");
 }
 
 /// The masked states checked, by state.
