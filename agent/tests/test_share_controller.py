@@ -156,3 +156,15 @@ def test_an_old_checkpoint_ctl_without_ratio_emas_continues():
     assert "ema_vf_r" not in ctl
     update_share_controller(c, ctl, 1.7, 7.0, 19.0)
     assert math.isfinite(ctl["ema_vf_r"]) and math.isfinite(ctl["ema_ent_r"]) and ctl["n"] == 11
+
+
+def test_slow_ratio_ema_starts_as_a_running_mean():
+    """A fresh value head's first measurement is an outlier: it must not keep ~(1 - w)^k of the weight."""
+    c = SimpleNamespace(**{**SHARE, "share_start": 500}, share_vf_ema=0.01, share_ent_ema=0.01)
+    ctl = ctl0()
+    update_share_controller(c, ctl, 1.0, 5.0, 1e-3, active=False)   # outlier: log(n_pg / n_vl) = 6.9
+    for _ in range(124):
+        update_share_controller(c, ctl, 1.0, 5.0, 10.0, active=False)   # log(n_pg / n_vl) = -2.3
+    excess = (ctl["ema_vf_r"] - math.log(0.1)) / (math.log(1e3) - math.log(0.1))   # the outlier's weight
+    assert 0 < excess <= 0.01   # (an EMA seeded with it: 0.99^124 = 0.29)
+    assert abs(ctl["ema_ent_r"] - math.log(0.2)) < 1e-9

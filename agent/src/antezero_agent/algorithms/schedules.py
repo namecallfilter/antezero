@@ -54,13 +54,15 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
         ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
     # vf_coef's / ent_coef's own EMAs of log(n_pg / n_vl) and log(n_pg / n_ent), weights share_vf_ema / share_ent_ema.
     # 0 (default): share_ema, and the ratio is taken as ema_pg - ema_x exactly (bit-identical to the shared EMAs).
-    # A checkpoint without these keys starts them from the current shared EMAs.
+    # A checkpoint without these keys starts them from the current shared EMAs. A slow EMA starts as a running mean
+    # (weight max(w, 1/k) at the k-th measurement): the first measurements of a fresh value head are outliers.
     for key, x, w in (("ema_vf_r", "ema_vl", getattr(cfg, "share_vf_ema", 0)),
                       ("ema_ent_r", "ema_ent", getattr(cfg, "share_ent_ema", 0))):
         if first or not w or ctl.get(key) is None:
             ctl[key] = ctl["ema_pg"] - ctl[x]
         else:
-            ctl[key] = (1 - w) * ctl[key] + w * (logs["ema_pg"] - logs[x])
+            w = max(w, 1.0 / (ctl["n"] + 1))   # a plain mean of the measurements until the window (~2/w) fills,
+            ctl[key] = (1 - w) * ctl[key] + w * (logs["ema_pg"] - logs[x])   # so the first one is not over-weighted
     if not active:   # before share_start: EMAs only; the coefficients stay at the config's values
         ctl["n"] += 1
         return
