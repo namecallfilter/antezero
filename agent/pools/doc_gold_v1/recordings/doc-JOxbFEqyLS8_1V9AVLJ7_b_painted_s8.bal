@@ -1,4 +1,4 @@
-seed 1V9AVLJ7 deck b_painted stake 8 rules steamodded
+seed 1V9AVLJ7 deck b_painted stake 8
 select
 discard 4 5 7 8 9
 discard 2 4 5 6 9
@@ -84,34 +84,3 @@ play 5 6 8 9
 play 6 7 8 9
 play 5 6 8 9
 cash_out
-open 0
-pick 0
-buy 1
-open 0
-pick 2
-use 1
-buy 0
-move_joker 2 0
-move_joker 3 2
-reroll
-buy_use 1
-end_shop
-select
-play 2 3 8 9
-play 0 1 8 9
-play 6 7 8 9
-use 0 9
-sort_rank
-discard 5 6 7 8 9
-discard 0 5 6 7 8
-play 0 1 2 3
-cash_out
-open 0
-sell_joker 2
-pick 0
-open 0
-skip_pack
-redeem 0
-reroll
-buy 1
-end_shop

@@ -1,4 +1,4 @@
-seed VRVNGRHF deck b_red stake 8 rules steamodded
+seed VRVNGRHF deck b_red stake 8
 select
 discard 1 2 5 6 7
 discard 0 1 3 5

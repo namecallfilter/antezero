@@ -1,4 +1,4 @@
-seed YXJPTJY9 deck b_nebula stake 8 rules steamodded
+seed YXJPTJY9 deck b_nebula stake 8
 select
 discard 4 5 6 7
 discard 2 6 7

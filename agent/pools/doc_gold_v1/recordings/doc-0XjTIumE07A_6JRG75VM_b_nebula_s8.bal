@@ -1,4 +1,4 @@
-seed 6JRG75VM deck b_nebula stake 8 rules steamodded
+seed 6JRG75VM deck b_nebula stake 8
 select
 discard 0 4 5 6 7
 play 0 1 4 6 7
@@ -276,7 +276,7 @@ play 0 1 2 3 4
 cash_out
 buy_use 0
 open 1
-pick 3 0
+pick 3 2
 open 0
 skip_pack
 end_shop
@@ -360,3 +360,130 @@ play 0 5 6 7
 move_hand 2 1
 play 1 2 4 5 6
 cash_out
+reroll
+reroll
+reroll
+buy 1
+reroll
+use 0
+buy_use 1
+reroll
+reroll
+reroll
+buy 1
+open 1
+use 0 0 7
+pick 0
+open 0
+use 0 6 7
+pick 3
+pick 3 1 3
+reroll
+reroll
+end_shop
+select
+discard 0 5 6 7
+move_hand 2 1
+move_hand 3 2
+discard 0 6 7
+sell_cons 0
+move_hand 5 0
+move_hand 2 1
+move_hand 3 2
+play 0 1 2 5 6
+cash_out
+use 0
+buy 0
+redeem 0
+sell_cons 0
+buy 2
+open 0
+move_hand 1 0
+use 0 6 7
+move_hand 5 4
+pick 2 4 5
+buy_use 1
+open 0
+move_hand 1 0
+move_hand 2 1
+move_hand 3 2
+move_hand 4 3
+move_hand 5 4
+move_hand 6 5
+move_hand 7 6
+use 0 6 7
+pick 1
+reroll
+buy 1
+reroll
+sell_cons 0
+buy 2
+reroll
+buy_use 0
+buy_use 0
+reroll
+reroll
+reroll
+sell_cons 0
+buy 2
+end_shop
+select
+use 0 3 4
+discard 1 4 5 6 7
+discard 5 6 7
+play 3 4 7
+play 5 6 7
+move_hand 2 1
+move_hand 3 2
+play 1 2 5 6 7
+cash_out
+use 0
+reroll
+buy_use 2
+reroll
+reroll
+reroll
+buy_use 1
+reroll
+sell_cons 0
+buy 1
+end_shop
+select
+move_hand 3 2
+move_hand 4 3
+move_hand 5 4
+move_hand 6 5
+move_hand 7 6
+use 0 6 7
+discard 1 4 5 6 7
+discard 0 3 4 6 7
+play 2 6 7
+play 2 6 7
+move_hand 2 1
+play 0 1 5 6 7
+cash_out
+open 0
+skip_pack
+use 0
+open 0
+pick 3
+reroll
+buy 0
+reroll
+reroll
+reroll
+reroll
+reroll
+sell_cons 0
+buy 2
+reroll
+sell_cons 0
+buy 1
+reroll
+reroll
+reroll
+reroll
+reroll
+reroll
+reroll
+end_shop

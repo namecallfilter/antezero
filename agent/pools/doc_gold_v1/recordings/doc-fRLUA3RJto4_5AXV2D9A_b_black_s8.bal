@@ -1,4 +1,4 @@
-seed 5AXV2D9A deck b_black stake 8 rules steamodded
+seed 5AXV2D9A deck b_black stake 8
 select
 discard 0 2 5 7
 play 0 1 2 4 5

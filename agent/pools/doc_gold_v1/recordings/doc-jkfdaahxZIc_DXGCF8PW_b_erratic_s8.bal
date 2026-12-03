@@ -1,4 +1,4 @@
-seed DXGCF8PW deck b_erratic stake 8 rules steamodded
+seed DXGCF8PW deck b_erratic stake 8
 select
 discard 0 1 2 5 7
 discard 1 2 3 4 5
@@ -417,7 +417,7 @@ reroll
 reroll
 reroll
 open 0
-pick 2 6
+pick 2 7
 open 0
 pick 0
 sell_joker 4
@@ -426,7 +426,7 @@ select
 play 0 1 6 7 8
 play 0 1 7 8
 discard 0 1 7 8
-play 3 4 5 6
+play 3 4 6 8
 cash_out
 open 0
 skip_pack
@@ -435,7 +435,7 @@ buy 0
 reroll
 buy 1
 open 0
-use 0 3
+use 0 0
 use 0
 pick 1 5
 reroll
@@ -443,11 +443,11 @@ reroll
 end_shop
 select
 discard 0 1 6 7 8
-play 0 1 7 8
+play 0 1 2 7 8
 use 0 1
 sort_rank
-play 0 4 6 8
-play 1 3 4 6
+play 0 6 8
+play 1 3 5 6
 use 0
 use 0
 cash_out

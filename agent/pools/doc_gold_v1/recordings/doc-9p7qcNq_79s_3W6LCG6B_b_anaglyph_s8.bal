@@ -1,4 +1,4 @@
-seed 3W6LCG6B deck b_anaglyph stake 8 rules steamodded
+seed 3W6LCG6B deck b_anaglyph stake 8
 select
 discard 3 4 5 6 7
 play 0 2 3 5 6

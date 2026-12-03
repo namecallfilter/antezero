@@ -1,4 +1,4 @@
-seed SQS1KTFB deck b_abandoned stake 8 rules steamodded
+seed SQS1KTFB deck b_abandoned stake 8
 select
 discard 0 1 2 6
 play 0 4 5 6 7

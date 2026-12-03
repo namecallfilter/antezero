@@ -1,4 +1,4 @@
-seed W4TX4BAB deck b_painted stake 8 rules steamodded
+seed W4TX4BAB deck b_painted stake 8
 select
 discard 4 6 7 8 9
 discard 0 6 7 8 9

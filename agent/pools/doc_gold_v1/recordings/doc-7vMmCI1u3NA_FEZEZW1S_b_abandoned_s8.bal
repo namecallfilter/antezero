@@ -1,4 +1,4 @@
-seed FEZEZW1S deck b_abandoned stake 8 rules steamodded
+seed FEZEZW1S deck b_abandoned stake 8
 select
 play 0 1 3 4 5
 cash_out

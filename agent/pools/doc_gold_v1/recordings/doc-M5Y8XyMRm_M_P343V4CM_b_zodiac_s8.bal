@@ -1,4 +1,4 @@
-seed P343V4CM deck b_zodiac stake 8 rules steamodded
+seed P343V4CM deck b_zodiac stake 8
 select
 discard 0 4 5 6 7
 discard 1 5 6 7

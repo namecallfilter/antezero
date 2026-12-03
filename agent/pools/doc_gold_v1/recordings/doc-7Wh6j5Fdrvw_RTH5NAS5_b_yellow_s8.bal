@@ -1,4 +1,4 @@
-seed RTH5NAS5 deck b_yellow stake 8 rules steamodded
+seed RTH5NAS5 deck b_yellow stake 8
 select
 discard 0 3 4 6 7
 play 0 1 2 3 5

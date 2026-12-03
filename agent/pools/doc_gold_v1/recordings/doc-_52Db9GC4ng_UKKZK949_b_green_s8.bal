@@ -1,4 +1,4 @@
-seed UKKZK949 deck b_green stake 8 rules steamodded
+seed UKKZK949 deck b_green stake 8
 select
 discard 0 3 4 5 7
 discard 3 4 5 7

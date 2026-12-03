@@ -1,4 +1,4 @@
-seed 42REVY7N deck b_nebula stake 8 rules steamodded
+seed 42REVY7N deck b_nebula stake 8
 select
 play 0 2 3 4 5
 cash_out

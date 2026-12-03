@@ -1,4 +1,4 @@
-seed L68SU9WS deck b_checkered stake 8 rules steamodded
+seed L68SU9WS deck b_checkered stake 8
 select
 discard 0 4 5 6 7
 play 0 2 3 5 6

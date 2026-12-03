@@ -1,4 +1,4 @@
-seed TZF8Q66N deck b_ghost stake 8 rules steamodded
+seed TZF8Q66N deck b_ghost stake 8
 select
 discard 1 3 4 5 7
 discard 1 3 5 6

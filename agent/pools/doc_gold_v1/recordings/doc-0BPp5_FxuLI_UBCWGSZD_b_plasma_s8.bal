@@ -1,4 +1,4 @@
-seed UBCWGSZD deck b_plasma stake 8 rules steamodded
+seed UBCWGSZD deck b_plasma stake 8
 select
 discard 3 4 5 6 7
 play 0 2 5 6 7

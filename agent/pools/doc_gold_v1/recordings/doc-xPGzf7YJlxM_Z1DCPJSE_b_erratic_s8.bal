@@ -1,4 +1,4 @@
-seed Z1DCPJSE deck b_erratic stake 8 rules steamodded
+seed Z1DCPJSE deck b_erratic stake 8
 select
 discard 1 4 5 6 7
 play 0 1 2 3 4

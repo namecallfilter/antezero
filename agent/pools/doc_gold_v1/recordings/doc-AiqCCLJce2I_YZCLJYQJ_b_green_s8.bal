@@ -1,4 +1,4 @@
-seed YZCLJYQJ deck b_green stake 8 rules steamodded
+seed YZCLJYQJ deck b_green stake 8
 select
 sort_rank
 discard 0 1 2 5 7

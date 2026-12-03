@@ -1,4 +1,4 @@
-seed GQVYSJTN deck b_yellow stake 8 rules steamodded
+seed GQVYSJTN deck b_yellow stake 8
 select
 discard 0 1 2 3 5
 discard 0 5 6 7
@@ -36,3 +36,14 @@ discard 0 2 5 6
 play 2 3 4 5 6
 play 1 2 4 5
 cash_out
+open 0
+use 0
+use 0
+pick 0 6 7
+buy 1
+reroll
+buy 1
+open 0
+use 0
+pick 1
+end_shop

@@ -1,4 +1,4 @@
-seed DVE6AY7U deck b_magic stake 8 rules steamodded
+seed DVE6AY7U deck b_magic stake 8
 select
 discard 3 4 5 6 7
 discard 0 5 6 7

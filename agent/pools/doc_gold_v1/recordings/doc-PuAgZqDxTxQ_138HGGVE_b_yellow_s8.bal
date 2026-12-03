@@ -1,4 +1,4 @@
-seed 138HGGVE deck b_yellow stake 8 rules steamodded
+seed 138HGGVE deck b_yellow stake 8
 select
 discard 1 4 5 6 7
 discard 0 2 5 6 7

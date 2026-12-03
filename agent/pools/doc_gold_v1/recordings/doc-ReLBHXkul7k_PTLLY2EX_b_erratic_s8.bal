@@ -1,4 +1,4 @@
-seed PTLLY2EX deck b_erratic stake 8 rules steamodded
+seed PTLLY2EX deck b_erratic stake 8
 select
 play 0 1 4 5 6
 cash_out

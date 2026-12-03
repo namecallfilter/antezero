@@ -1,4 +1,4 @@
-seed SV9SLGMT deck b_anaglyph stake 8 rules steamodded
+seed SV9SLGMT deck b_anaglyph stake 8
 select
 discard 1 2 5 6 7
 discard 0 1 4 7

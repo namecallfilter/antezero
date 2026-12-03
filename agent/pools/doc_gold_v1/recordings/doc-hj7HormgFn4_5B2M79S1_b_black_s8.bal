@@ -1,4 +1,4 @@
-seed 5B2M79S1 deck b_black stake 8 rules steamodded
+seed 5B2M79S1 deck b_black stake 8
 select
 discard 2 4 5 6 7
 discard 0 2 6 7

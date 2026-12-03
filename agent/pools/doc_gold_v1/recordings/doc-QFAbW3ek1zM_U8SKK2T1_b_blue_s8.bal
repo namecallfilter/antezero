@@ -1,4 +1,4 @@
-seed U8SKK2T1 deck b_blue stake 8 rules steamodded
+seed U8SKK2T1 deck b_blue stake 8
 select
 discard 2 3 4 6 7
 discard 0 1 5 6 7

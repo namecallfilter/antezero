@@ -1,4 +1,4 @@
-seed 4EXARM35 deck b_checkered stake 8 rules steamodded
+seed 4EXARM35 deck b_checkered stake 8
 select
 discard 1 3 5 6 7
 discard 0 3 6 7

@@ -1,4 +1,4 @@
-seed UIXE1UY6 deck b_abandoned stake 8 rules steamodded
+seed UIXE1UY6 deck b_abandoned stake 8
 select
 discard 4 5 6 7
 play 0 1 2 4 5

@@ -1,4 +1,4 @@
-seed UJJB96GW deck b_magic stake 8 rules steamodded
+seed UJJB96GW deck b_magic stake 8
 select
 discard 1 2 4 5 7
 discard 1 4 6 7

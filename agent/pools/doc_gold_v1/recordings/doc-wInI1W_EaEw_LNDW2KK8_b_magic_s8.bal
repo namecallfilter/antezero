@@ -1,4 +1,4 @@
-seed LNDW2KK8 deck b_magic stake 8 rules steamodded
+seed LNDW2KK8 deck b_magic stake 8
 select
 discard 2 3 4 5 7
 discard 1 3 5 7

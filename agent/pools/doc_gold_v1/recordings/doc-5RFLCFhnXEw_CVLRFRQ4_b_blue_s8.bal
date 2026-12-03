@@ -1,4 +1,4 @@
-seed CVLRFRQ4 deck b_blue stake 8 rules steamodded
+seed CVLRFRQ4 deck b_blue stake 8
 select
 discard 3 4 5 6 7
 play 0 1 2 3 5

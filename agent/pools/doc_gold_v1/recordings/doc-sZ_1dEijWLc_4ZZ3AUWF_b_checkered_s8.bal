@@ -1,4 +1,4 @@
-seed 4ZZ3AUWF deck b_checkered stake 8 rules steamodded
+seed 4ZZ3AUWF deck b_checkered stake 8
 select
 play 0 1 2 3 5
 cash_out

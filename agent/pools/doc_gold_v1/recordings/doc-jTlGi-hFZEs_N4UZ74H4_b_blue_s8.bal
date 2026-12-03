@@ -1,4 +1,4 @@
-seed N4UZ74H4 deck b_blue stake 8 rules steamodded
+seed N4UZ74H4 deck b_blue stake 8
 select
 move_hand 2 1
 move_hand 3 2

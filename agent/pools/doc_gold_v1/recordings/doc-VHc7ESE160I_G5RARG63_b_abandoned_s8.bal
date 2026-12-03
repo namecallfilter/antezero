@@ -1,4 +1,4 @@
-seed G5RARG63 deck b_abandoned stake 8 rules steamodded
+seed G5RARG63 deck b_abandoned stake 8
 select
 discard 0 1 2 6 7
 discard 1 2 4 7
