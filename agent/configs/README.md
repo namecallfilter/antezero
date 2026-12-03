@@ -11,7 +11,7 @@ Name runs with just a number (`name=100`), not hyperparameter text — all setti
 
 ## Baseline (`baseline_1024x64.yaml`)
 
-This is the recipe of W&B run `balatro-101b`: 0.7% / 4.4% / 8.3% training win rate at updates 500 / 1,000 / 2,000, and 14% at u4,100. (101b ran before the blind reward of the winning blind was dropped, c3014d8.)
+This is the recipe of W&B run `balatro-101b`: 0.7% / 4.4% / 8.3% training win rate at updates 500 / 1,000 / 2,000, and 14% at u4,100. (101b ran before the blind reward of the winning blind was dropped, c3014d8.) It now also has the HL-Gauss value head, which 101b did not (see the table).
 
 The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with every change marked `CHANGED` in the YAML. Two settings that run95 had and that differ from `config.py`'s defaults are easy to lose: `obs_hide_face_down: true` and `microbatch_size: 4096`.
 
@@ -24,6 +24,7 @@ The config of W&B run `balatro-az_run95_d384_l8` (project `rlbalatro`), with eve
 | KL controller | on, target 0.0012 from update 2,000 | Kept as a safety net; turning it off at 2e-5 made no difference |
 | Entropy | fixed 0.01 | The entropy controller run (az_0099) stopped with no verdict; annealing gave no greedy gain |
 | GAE λ / γ | 0.95 / 1.0 | λ 0.99 was worse |
+| Value head | HL-Gauss, 64 bins over [−2, 78] (`value_bins: 64`), `vf_coef: 1.0` | +4.99 greedy win (paired SE 0.28) over updates 6,000–8,000 against this baseline with the scalar value at `vf_coef: 0.5`, from scratch, one seed: 27.0% vs 21.8% at u8,000, ahead from u1,000. At the same `vf_coef` its value gradient is smaller than the squared error's, so it was tested at 1.0 only |
 | Episode end | play on to ante 16 (`endless_ante: 16`) | Stopping at the ante-8 win was worse (−1.3 greedy), probably because it changes what the value head has to learn. If tried at all, it should be on from the start |
 | Reward | blinds (1.0 each), log10-chips win | Unchanged; reward changes come in a later run |
 | Deck weights | Gold only, Black and Plasma 2× for fresh games (`combo_weights`) | 3× read +1.2 greedy on one run (Black 10.6% → 14.0%, Plasma 16.9% → 20.0%, other decks within noise); 2× is the milder version. Not repeated |

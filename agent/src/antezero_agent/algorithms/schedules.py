@@ -51,12 +51,18 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
     first = ctl["n"] == 0
     for k, v in logs.items():
         ctl[k] = v if first else (1 - cfg.share_ema) * ctl[k] + cfg.share_ema * v
+    # ent_coef's own EMA of log(n_pg / n_ent), weight share_ent_ema (0: share_ema, which equals ema_pg - ema_ent)
+    w, r = getattr(cfg, "share_ent_ema", 0) or cfg.share_ema, logs["ema_pg"] - logs["ema_ent"]
+    if first or ctl.get("ema_ent_r") is None:
+        ctl["ema_ent_r"] = ctl["ema_pg"] - ctl["ema_ent"]
+    else:
+        ctl["ema_ent_r"] = (1 - w) * ctl["ema_ent_r"] + w * r
     if not active:   # before share_start: EMAs only; the coefficients stay at the config's values
         ctl["n"] += 1
         return
     first = first and cfg.share_start <= 0   # after a warm-up the first move is step-limited too
     want_vf = cfg.share_vf_target * math.exp(ctl["ema_pg"] - ctl["ema_vl"])
-    want_ent = cfg.share_ent_target * math.exp(ctl["ema_pg"] - ctl["ema_ent"])
+    want_ent = cfg.share_ent_target * math.exp(ctl["ema_ent_r"])
     if not first:
         lo, hi = 1 - cfg.share_max_step, 1 + cfg.share_max_step
         want_vf = ctl["vf"] * float(np.clip(want_vf / ctl["vf"], lo, hi))

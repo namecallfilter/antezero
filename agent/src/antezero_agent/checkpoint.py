@@ -18,7 +18,7 @@ from pathlib import Path
 import torch
 
 from .config import as_dict
-from .models import model_config
+from .models import check_value_spec, model_config
 
 PKG = Path(__file__).resolve().parent   # the package (code_version hashes its sources)
 
@@ -88,6 +88,7 @@ class Run:
         if not (self.cfg.resume and p.exists()):
             return RunState(), None
         ck = torch.load(p, map_location=dev, weights_only=False)
+        check_value_spec(net.model, ck["config"], p)
         net.model.load_state_dict(ck["model"])
         algo.opt.load_state_dict(ck["opt"])
         state, algo_state, env.next_seed = RunState.from_dict(ck["state"])

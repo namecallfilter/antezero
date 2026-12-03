@@ -91,6 +91,7 @@ class PPO:
         - clip_frac: the share of rows whose probability ratio the clip changed;
         - grad_norm: the mean gradient norm before clipping (max_grad_norm);
         - ev: the explained variance of the returns by the rollout's values (NaN if the returns do not vary);
+        - ret_out_of_range: value_bins > 0, the share of returns outside [value_min, value_max] (NaN otherwise);
         - grad_pg / grad_v / grad_cos: with `split`, the gradient norms of the policy part (with the entropy bonus)
           and the value part of the first microbatch's loss before the first step, and their cosine; NaN without.
         With share_ctl (ent_coef is then None: both coefficients are the controller's) also vf_coef / ent_coef, the
@@ -103,8 +104,8 @@ class PPO:
             share_m = dict.fromkeys(("share_pg", "share_ent", "share_vl", "share_vf_ratio", "share_ent_ratio"),
                                     float("nan"))
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-            _, last_v = self.model(last_x)
-        b = self.buffer.gae(last_v.float(), c.gamma, c.gae_lambda)
+            _, last_out = self.model(last_x)
+        b = self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda)
         n = self.buffer.T * self.buffer.E
         self.model.train()
         nan = float("nan")
@@ -144,12 +145,14 @@ class PPO:
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
         ret_var = float(b.ret.var())
+        out_of_range = float(((b.ret < c.value_min) | (b.ret > c.value_max)).float().mean()) if c.value_bins else nan
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
-                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, **split_m, **joker_m}
+                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, "ret_out_of_range": out_of_range,
+                **split_m, **joker_m}
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:
@@ -180,12 +183,12 @@ class PPO:
             xb = self.pgather(b.x, j)
         else:
             xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
-        lp, v, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
-                                                     b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
+        lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
+                                                        b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
         d = lp - b.logp[j]
         ratio = d.exp()
         pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
-        vl = 0.5 * ((v - b.ret[j]) ** 2).sum() / nb
+        vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
         return pg, vl, ent_sum / nb, d
 
     def _minibatch(self, jb, a_mb, b, ent_coef, vf_coef):
@@ -246,4 +249,4 @@ class PPO:
 def new_share_ctl(cfg):
     """The gradient-share controller before its first measurement: the config's coefficients, no EMAs."""
     return {"vf": float(cfg.vf_coef), "ent": float(cfg.ent_coef), "ema_pg": None, "ema_ent": None, "ema_vl": None,
-            "n": 0}
+            "ema_ent_r": None, "n": 0}

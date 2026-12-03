@@ -114,11 +114,13 @@ class Policy(nn.Module):
       token (attention has no positions, so where it lands does not matter).
     - joker_experts "lora": JokerLoRA adapters on the MLPs of joker_expert_layers, routed by joker id: every card
       token of a joker in the jokers / shop / pack groups (JOKER_TOKEN_GROUPS) and the target token go through
-      the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only."""
+      the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only.
+    value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
+    value_bins)."""
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, target_token=False, joker_experts="none",
-                 joker_lora_rank=16, joker_mlp_dim=0, joker_expert_layers="all", joker_expert_cap=16,
-                 deck_seal_tokens=False):
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None,
+                 target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
+                 joker_expert_layers="all", joker_expert_cap=16, deck_seal_tokens=False):
         super().__init__()
         self.d = d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
@@ -157,7 +159,19 @@ class Policy(nn.Module):
         self.n_glob_act = len(glob)
         self.verb_head = nn.Linear(d, len(VERBS))
         self.glob_head = nn.Linear(d, self.n_glob_act)
-        self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, max(1, value_bins)))
+        self.v_shape = (value_bins,) if value_bins else ()
+        self.v_bins = value_bins
+        self.value_spec = (value_bins, tuple(value_range) if value_bins else None)
+        if value_bins:
+            lo, hi = value_range
+            self.register_buffer("v_edges", torch.linspace(lo, hi, value_bins + 1), persistent=False)
+            self.register_buffer("v_centers", (self.v_edges[1:] + self.v_edges[:-1]) / 2, persistent=False)
+            self.v_sigma = 0.75 * (hi - lo) / value_bins
+            # (a fresh head reads every value near 0, the return of a game that is lost at once)
+            nn.init.orthogonal_(self.v[2].weight, gain=0.01)
+            with torch.no_grad():
+                self.v[2].bias.copy_(self.hl_gauss(torch.zeros(())).clamp(min=1e-6).log())
         self.tok_off = {}
         off = 4
         for name in CARD_GROUPS:
@@ -393,8 +407,9 @@ class Policy(nn.Module):
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
+        v = self.v(ro).view(Bn, *self.v_shape)
         if not extra:
-            return logits, self.v(ro).squeeze(-1)
+            return logits, v
         off = self.tok_off["hand"]
         hpos = inv[:, off:off + MAX_HAND]
         hand_h = h.gather(1, hpos[..., None].expand(-1, -1, h.shape[2]))
@@ -405,7 +420,27 @@ class Policy(nn.Module):
         joker_h = h.gather(1, jpos[..., None].expand(-1, -1, h.shape[2]))
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
-        return logits, self.v(ro).squeeze(-1), hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+        return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+
+    def hl_gauss(self, target):
+        """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""
+        t = target.float().clamp(self.v_edges[0], self.v_edges[-1])[..., None]
+        cdf = torch.special.ndtr((self.v_edges - t) / self.v_sigma)
+        p = cdf[..., 1:] - cdf[..., :-1]
+        return p / p.sum(-1, keepdim=True)
+
+    def value(self, vout):
+        """The values (B,) of the forward's value output."""
+        if not self.v_bins:
+            return vout.float()
+        return (vout.float().softmax(-1) * self.v_centers).sum(-1)
+
+    def value_loss(self, vout, target):
+        """Each row's value loss (B,) against returns `target` (B,): half the squared error, or the HL-Gauss
+        cross-entropy."""
+        if not self.v_bins:
+            return 0.5 * (vout - target) ** 2
+        return -(self.hl_gauss(target) * vout.float().log_softmax(-1)).sum(-1)
 
     def target_ids(self, x):
         """(B,) the target joker's center feature (0: none, also when the layout has no target group)."""
@@ -617,7 +652,7 @@ class Policy(nn.Module):
         msk = HS.HandMasker(hctx_t, tgt, boss=True, straight_tab=(mt, mvalid, mbits, mbT))
         pk, lp_pk, _, pm_ = self.pick_cards(hand_h.float(), sel_h.float(), vi, lo_, hi_, el_, hand_info=(hf, mods),
                                             masker=msk, record=True, joker_h=joker_h.float())
-        return a, lp + lp_pk, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
+        return a, lp + lp_pk, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
     @torch.no_grad()
     def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None, greedy=False):
@@ -646,10 +681,11 @@ class Policy(nn.Module):
             pk, lp_pk, _, pm_ = pick_fn(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
                                         masker=msk, record=True, joker_h=out[5].float(), greedy=greedy)
         lp = lp + lp_pk
-        return a, lp, v.float(), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
+        return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
     def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None):
-        """Teacher-forced (log-prob (B,), value (B,), summed entropy) of stored actions and picks (PPO's update)."""
+        """Teacher-forced (log-prob (B,), value output (for value_loss), summed entropy) of stored actions and picks
+        (PPO's update)."""
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(xb, extra=True)
