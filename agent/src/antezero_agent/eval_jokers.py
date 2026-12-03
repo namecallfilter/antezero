@@ -34,7 +34,7 @@ def act_greedy(model, x, mask, spec_t, hctx_t, hctx_np=None, amp=False):
     with torch.autocast("cuda", torch.bfloat16, enabled=amp):
         out = model(x, extra=True)
         logits = out[0]
-        lp_a, _ = model.action_dist(logits, out[3], mask)
+        lp_a, _ = model.action_dist(logits, out[6], mask)
     a = lp_a.argmax(dim=-1)
     vi = model.sel_vmap[a]
     lo_, hi_, el_ = spec_t.gather(1, vi.clamp(min=0)[:, None, None].expand(-1, 1, 3)).squeeze(1).unbind(1)

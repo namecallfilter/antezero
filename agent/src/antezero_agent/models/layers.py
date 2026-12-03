@@ -47,10 +47,11 @@ class FastSelfAttention(nn.Module):
         nn.init.zeros_(self.in_proj_bias)
         nn.init.zeros_(self.out_proj.bias)
 
-    def forward(self, x, pad):
+    def forward(self, x, pad, attn_mask=None):
+        """attn_mask: an optional (B, 1, L, L) boolean mask (True = may attend) used instead of the padding mask."""
         Bn, L, d = x.shape
         q, k, v = F.linear(x, self.in_proj_weight, self.in_proj_bias).view(Bn, L, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
-        o = F.scaled_dot_product_attention(q, k, v, attn_mask=~pad[:, None, None, :])
+        o = F.scaled_dot_product_attention(q, k, v, attn_mask=~pad[:, None, None, :] if attn_mask is None else attn_mask)
         return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
 
 
@@ -66,8 +67,8 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad, lora=None):
-        x = x + self.self_attn(self.norm1(x), pad)
+    def forward(self, x, pad, lora=None, attn_mask=None):
+        x = x + (self.self_attn(self.norm1(x), pad) if attn_mask is None else self.self_attn(self.norm1(x), pad, attn_mask))
         if lora is None:
             return x + self.linear2(F.relu(self.linear1(self.norm2(x))))
         adapter, layer, route = lora   # (JokerLoRA / JokerMLP, its layer index, adapter.route(...))
@@ -82,11 +83,12 @@ class FastEncoder(nn.Module):
         super().__init__()
         self.layers = nn.ModuleList([copy.deepcopy(layer) for _ in range(n)])
 
-    def forward(self, x, src_key_padding_mask, lora=None, route=None):
-        """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers."""
+    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None):
+        """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers. attn_mask:
+        an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask."""
         for i, layer in enumerate(self.layers):
             j = -1 if lora is None else lora.slot[i]
-            x = layer(x, src_key_padding_mask) if j < 0 else layer(x, src_key_padding_mask, (lora, j, route))
+            x = layer(x, src_key_padding_mask, None if j < 0 else (lora, j, route), attn_mask)
         return x
 
 

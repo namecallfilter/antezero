@@ -158,6 +158,15 @@ class Config:
     held_capacity: float = 6.0
     held_recompute: bool = True       # activation-checkpoint the experts (less memory, ~1/3 more expert FLOPs)
     deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
+    # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
+    # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
+    # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
+    # feed only the value head, the rest only the policy readers. readout_readonly: no non-readout token attends to a
+    # readout token.
+    readout_tokens: int = 1
+    readout_mode: str = "shared"      # shared | split
+    value_readouts: int = 0
+    readout_readonly: bool = False
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -270,6 +279,10 @@ class Config:
             bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
         if self.moe_impl not in ("dense", "routed"):
             bad("moe_impl: dense or routed")
+        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split") or self.value_readouts < 0:
+            bad("readout_tokens >= 1; readout_mode: shared or split; value_readouts >= 0")
+        if self.readout_mode == "split" and not 1 <= (self.value_readouts or self.readout_tokens // 2) < self.readout_tokens:
+            bad("readout_mode split: 1 <= value_readouts (0: readout_tokens // 2) < readout_tokens")
         if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
             bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:
