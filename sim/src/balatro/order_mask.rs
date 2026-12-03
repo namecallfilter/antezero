@@ -18,11 +18,12 @@
 //! values is outside the rule.
 
 use super::MAX_PICKS;
-use crate::card::Card;
+use crate::card::{Card, PlayingCard};
 use crate::data::{Edition, Enhancement, Joker, Rarity};
 use crate::game::{Game, State};
 use crate::joker::{BlindAct, Money, Op, OrderRole, Pass, Special, order_role};
 use crate::num;
+use crate::run::Tags;
 
 /// The most jokers one reorder can put in every order: it picks up to
 /// [`MAX_PICKS`] of them and keeps the rest after those, in place.
@@ -37,14 +38,14 @@ pub(super) fn order_may_matter(g: &Game) -> bool {
 	}
 	let st = g.flow.state;
 	match st {
-		State::SelectingHand => order_matters_in_play(g, jokers),
+		State::SelectingHand => order_matters_in_play(&g.areas.hand.cards, jokers),
 		// The shop can lead straight into a boss blind that is selected
 		// without a decision.
 		State::Shop => order_matters_at_blind(jokers),
 		State::BlindSelect => order_matters_at_blind(jokers) || brainstorm_could_copy(jokers),
 		_ if st.is_pack() => {
 			let open = g.pack.open.expect("a pack state has an open pack");
-			brainstorm_could_copy_at_next_pack(g, jokers)
+			brainstorm_could_copy_at_next_pack(&g.tags, jokers)
 				|| (open.interrupted != State::Shop
 					&& (order_matters_at_blind(jokers) || brainstorm_could_copy(jokers)))
 		}
@@ -112,8 +113,8 @@ fn brainstorm_could_copy(jokers: &[Card]) -> bool {
 /// Closing a pack opens the next one a held tag gives, without a decision,
 /// and a Brainstorm the last pick created copies the leftmost joker's
 /// effect there.
-fn brainstorm_could_copy_at_next_pack(g: &Game, jokers: &[Card]) -> bool {
-	g.tags.blind_choice_pending() && has_special(jokers, Special::ActsAtPackOpen)
+fn brainstorm_could_copy_at_next_pack(tags: &Tags, jokers: &[Card]) -> bool {
+	tags.blind_choice_pending() && has_special(jokers, Special::ActsAtPackOpen)
 }
 
 /// The mult operations of one scoring pass.
@@ -139,12 +140,12 @@ impl PassOps {
 	}
 }
 
-/// Playing a hand: mult operations of one pass that do not commute, jokers
-/// that change the played cards one after another or before another reads
-/// them, a payout the joker pass reads, consumables competing for the room, or odds that change between
-/// two jokers of the round's end. Discards, consumables and sales leave
-/// nothing that depends on the order.
-fn order_matters_in_play(g: &Game, jokers: &[Card]) -> bool {
+/// Playing cards of `hand`: mult operations of one pass that do not commute,
+/// jokers that change the played cards one after another or before another
+/// reads them, a payout the joker pass reads, consumables competing for the
+/// room, or odds that change between two jokers of the round's end. Discards,
+/// consumables and sales leave nothing that depends on the order.
+fn order_matters_in_play(hand: &[PlayingCard], jokers: &[Card]) -> bool {
 	let baseball = has_special(jokers, Special::BoostsUncommon);
 	let [mut played, mut held, mut main] = [PassOps::default(); 3];
 	let (mut edits, mut creators, mut pays, mut reads) = (0, 0, false, false);
@@ -178,7 +179,6 @@ fn order_matters_in_play(g: &Game, jokers: &[Card]) -> bool {
 	}
 	// The cards multiply the mult too: a Glass or Polychrome card when it
 	// scores, a Steel card held in hand. A face down card may be any of them.
-	let hand = &g.areas.hand.cards;
 	let scaled_played = hand.iter().any(|c| {
 		c.core.face_down
 			|| c.enhancement == Enhancement::Glass
