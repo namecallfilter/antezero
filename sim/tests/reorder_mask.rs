@@ -14,7 +14,9 @@ use sim::canon::{self, Canon};
 use sim::data::{ALL_JOKERS, Back, Edition, Enhancement, Joker, Rarity, TagKind};
 use sim::inject::Inject;
 use sim::rng::Xorshift;
-use sim::{Action, CardLike, CardMask, Game, PlayingCard, SEED_CHARS, Stake, State, num, obs};
+use sim::{
+	Action, Card, CardLike, CardMask, Game, PlayingCard, SEED_CHARS, Stake, State, num, obs,
+};
 
 /// The seed of the walks' random choices.
 const WALK_SEED: u64 = 0x2545_f491_4f6c_dd1d;
@@ -419,6 +421,20 @@ fn every_action_but_a_reorder_opens_the_reorder_again() {
 		assert_eq!(env.game().flow.state, state);
 		assert_eq!(allowed(&mut env).mask[ACT_REORDER_JOKERS], 1, "{state:?}");
 	}
+}
+
+#[test]
+fn a_reorder_moves_the_jokers_at_the_picked_places_even_with_a_shared_id() {
+	use Joker as J;
+	let mut game = with(shop(), &[J::Joker, J::Jolly, J::Zany, J::Mad]);
+	game.areas.jokers[2].core.id = game.areas.jokers[0].core.id;
+	let mut env = env_at(game, false);
+	assert!(
+		!env.step_select(num::id(ACT_REORDER_JOKERS), &[2, 1, 0, 3])
+			.illegal
+	);
+	let jokers: Vec<Option<Joker>> = env.game().areas.jokers.iter().map(Card::joker).collect();
+	assert_eq!(jokers, [J::Zany, J::Jolly, J::Joker, J::Mad].map(Some));
 }
 
 /// Cards for the selection verb `verb`, chosen at random among those the

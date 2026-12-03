@@ -489,23 +489,19 @@ impl BalEnv {
 	/// Each move takes one joker from further right, so the other jokers
 	/// keep their order behind them.
 	fn reorder_jokers(&mut self, order: &[usize]) {
-		let mut ids = [0u32; MAX_PICKS];
-		let ids = &mut ids[..order.len()];
-		for (id, &idx) in ids.iter_mut().zip(order) {
-			*id = self.g.areas.jokers[idx].core.id;
-		}
-		for (k, &id) in ids.iter().enumerate() {
-			if self.g.areas.jokers[k].core.id == id {
-				continue;
+		for (k, &picked) in order.iter().enumerate() {
+			// Every earlier pick from its right has moved this joker one place right.
+			let from = picked
+				+ order[..k]
+					.iter()
+					.filter(|&&earlier| earlier > picked)
+					.count();
+			if from != k {
+				self.reorder(Action::MoveJoker {
+					from: num::byte(from),
+					to: num::byte(k),
+				});
 			}
-			let offset = self.g.areas.jokers[k + 1..]
-				.iter()
-				.position(|c| c.core.id == id)
-				.expect("a joker that is not in place yet is further right");
-			self.reorder(Action::MoveJoker {
-				from: num::byte(k + 1 + offset),
-				to: num::byte(k),
-			});
 		}
 	}
 
