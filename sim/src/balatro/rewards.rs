@@ -198,7 +198,8 @@ impl Rewards {
 			0
 		};
 		let final_win = run.win_notified && !endless;
-		let paid = cfg.reward_blind * num::feat(f64::from(i32::from(!final_win) + extra_skips));
+		let own = !final_win || cfg.reward_final_blind;
+		let paid = cfg.reward_blind * num::feat(f64::from(i32::from(own) + extra_skips));
 		self.skips_pending = 0;
 		if !cfg.reward_money && !cfg.reward_best_score {
 			info.reward += paid;

@@ -61,6 +61,10 @@ pub struct BalConfig {
 	pub reward_blue_seal: f32,
 	/// Pay the reward of a skipped blind when the next blind is beaten.
 	pub reward_skip_deferred: bool,
+	/// Pay `reward_blind` for the blind that wins the run too (otherwise the
+	/// win reward replaces it), so that with `reward_skip_deferred` a won run
+	/// pays `reward_blind` for each of its 24 blinds.
+	pub reward_final_blind: bool,
 	/// Subtracted from the reward of every step.
 	pub step_cost: f32,
 	/// Subtracted from the reward of a joker reorder.
@@ -225,6 +229,7 @@ impl Default for BalConfig {
 			reward_chips: 0.0,
 			reward_blue_seal: 0.0,
 			reward_skip_deferred: false,
+			reward_final_blind: false,
 			step_cost: 0.0,
 			toggle_cost: 0.0,
 			reorder_mask: false,
