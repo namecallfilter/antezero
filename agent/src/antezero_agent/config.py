@@ -244,6 +244,9 @@ class Config:
     len_buckets: int = 4              # pack rows into this many length buckets per forward (less padding)
     len_round: int = 0                # round packed lengths up to a multiple of this (0: 8 when bucketing / compiling)
     fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together
+    fp8: bool = False                 # float8 training (torchao Float8Linear, tensorwise dynamic scaling) of the encoder's
+                                      # Linear layers only (attention in/out projections, MLP); heads, embeddings, value
+                                      # head, optimizer states unchanged. Needs torchao and an fp8 GPU (sm_89+)
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
     double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step

@@ -159,11 +159,32 @@ def _compile(model, cfg, dev):
     return SP.CompiledSite("pick_roll", model.pick_cards), pick_train
 
 
+def _fp8_encoder(model):
+    """fp8=1: the encoder's Linear layers (FastEncoderLayer linear1 / linear2 / out_proj, and the attention in_proj
+    through a Float8Linear sharing its parameters, kept out of the module tree so the state dict is unchanged) as
+    torchao Float8Linear (fp8 matmuls, weights / grads / optimizer states keep their dtype)."""
+    from torchao.float8 import Float8Linear, convert_to_float8_training
+    from .layers import FastSelfAttention
+    enc = model.enc
+    convert_to_float8_training(enc, module_filter_fn=lambda m, fqn: isinstance(m, nn.Linear))
+    n = sum(isinstance(m, Float8Linear) for m in enc.modules())
+    for m in enc.modules():
+        if isinstance(m, FastSelfAttention):
+            w = m.in_proj_weight
+            shell = nn.Linear(w.shape[1], w.shape[0], device=w.device, dtype=w.dtype)
+            shell.weight, shell.bias = w, m.in_proj_bias
+            m.__dict__["in_proj_fp8"] = Float8Linear.from_float(shell)
+            n += 1
+    print(f"fp8: {n} encoder Linear layers as Float8Linear", flush=True)
+
+
 def build(cfg, groups, dev):
     """The run's network: built, compiled (compile=1) and given its initial text embeddings (embed_from)."""
     if cfg.model not in MODELS:
         raise SystemExit(f"config: model {cfg.model!r} is not one of {', '.join(MODELS)}")
     model = _make(model_config(cfg), groups).to(dev)
+    if cfg.fp8:
+        _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
     emb = copy_text_embeddings(model, cfg.embed_from, dev) if cfg.embed_from else []
     return Net(model, pick_roll, pick_train, emb)

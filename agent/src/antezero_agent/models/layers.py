@@ -50,7 +50,9 @@ class FastSelfAttention(nn.Module):
     def forward(self, x, pad, attn_mask=None):
         """attn_mask: an optional (B, 1, L, L) boolean mask (True = may attend) used instead of the padding mask."""
         Bn, L, d = x.shape
-        q, k, v = F.linear(x, self.in_proj_weight, self.in_proj_bias).view(Bn, L, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
+        fp8 = self.__dict__.get("in_proj_fp8")   # (fp8=1: a Float8Linear sharing in_proj_weight / in_proj_bias)
+        qkv = F.linear(x, self.in_proj_weight, self.in_proj_bias) if fp8 is None else fp8(x)
+        q, k, v = qkv.view(Bn, L, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
         o = F.scaled_dot_product_attention(q, k, v, attn_mask=~pad[:, None, None, :] if attn_mask is None else attn_mask)
         return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
 
