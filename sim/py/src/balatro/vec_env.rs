@@ -47,7 +47,7 @@ fn input<'a, T: Element, D: Dimension>(
 /// `BalatroCoreEnv` with a leading axis of `num_envs`: `obs` float32
 /// `(num_envs, 8283)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
 /// `(num_envs, 152)`, `specs` int32 `(num_envs, 32, 3)` and `hctx` int32
-/// `(num_envs, 32)`, all C-contiguous.
+/// `(num_envs, hand_ctx_len)`, all C-contiguous.
 ///
 /// Raises `ValueError` for what `BalatroCoreEnv` refuses and for a
 /// `num_envs` or `threads` of 0.
@@ -104,7 +104,8 @@ impl PyBalatroVecEnv {
 	) -> PyResult<()> {
 		let n = self.envs.len();
 		let seeds = input(&seeds, "seeds", &[n])?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let hctx_len = self.envs[0].hand_ctx_len();
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		py.detach(|| {
@@ -157,7 +158,8 @@ impl PyBalatroVecEnv {
 		let actions = input(&actions, "actions", &[n])?;
 		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
 		let reset_seeds = input(&reset_seeds, "reset_seeds", &[n])?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let hctx_len = self.envs[0].hand_ctx_len();
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		let infos: Vec<BalStepInfo> = py.detach(|| {
@@ -201,6 +203,14 @@ impl PyBalatroVecEnv {
 		Ok(())
 	}
 
+	/// The length of each env's hand context (`hctx`): 32, and with
+	/// `joker_filters` the filter's pick sets after it (see
+	/// `BalatroCoreEnv.hand_ctx_len`).
+	#[getter]
+	fn hand_ctx_len(&self) -> usize {
+		self.envs[0].hand_ctx_len()
+	}
+
 	/// `BalatroCoreEnv.take_joker_activation`, summed over the envs.
 	fn take_joker_activation<'py>(
 		&mut self, py: Python<'py>,
@@ -219,7 +229,10 @@ impl PyBalatroVecEnv {
 		&mut self, py: Python<'py>, i: usize,
 	) -> PyResult<Bound<'py, PyArray2<i64>>> {
 		let mut sum = [[0i64; 2]; N_JOKERS];
-		add_activation(&mut sum, &at_mut(&mut self.envs, i)?.take_joker_activation());
+		add_activation(
+			&mut sum,
+			&at_mut(&mut self.envs, i)?.take_joker_activation(),
+		);
 		activation_array(py, &sum)
 	}
 

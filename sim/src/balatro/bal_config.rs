@@ -163,6 +163,17 @@ pub struct BalConfig {
 	/// [`BalEnv::take_joker_activation`](super::BalEnv::take_joker_activation);
 	/// metric only, see the `activation` module.
 	pub joker_activation_stats: bool,
+	/// The joker-trigger filters (see the `joker_filter` module):
+	/// [`ACT_TRIGGER_JOKER`](super::ACT_TRIGGER_JOKER) `+ i` adds joker `i`
+	/// to a filter that the next other action must trigger all of; joker card
+	/// rows show whether each joker is triggerable (column 20) and in the
+	/// filter (column 21); the hand context grows by
+	/// [`hand_ctx_len`](Self::hand_ctx_len) for the filter's pick sets. Off,
+	/// the environment is the one without them.
+	pub joker_filters: bool,
+	/// With `joker_filters`, the most pick sets the filter lists for the pick
+	/// masks (see the `joker_filter` module), at least 1.
+	pub joker_filter_sels: usize,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -232,6 +243,8 @@ impl Default for BalConfig {
 			target_sell_value_one: false,
 			target_eternal: false,
 			joker_activation_stats: false,
+			joker_filters: false,
+			joker_filter_sels: 512,
 		}
 	}
 }
@@ -245,11 +258,28 @@ impl BalConfig {
 		self.endless_ante > 8
 	}
 
+	/// The length of the hand context: [`HS_CTX`](super::HS_CTX), and with
+	/// `joker_filters` the filter's part after it (the filter, the
+	/// triggerable jokers, then `joker_filter_sels` pick sets and as many verb
+	/// sets).
+	#[must_use]
+	pub fn hand_ctx_len(&self) -> usize {
+		super::HS_CTX
+			+ if self.joker_filters {
+				super::joker_filter::FILTER_HDR + 2 * self.joker_filter_sels
+			} else {
+				0
+			}
+	}
+
 	/// The first option, in [`ConfigError`]'s order, that breaks the
 	/// episode or its rewards.
 	pub(super) fn check(&self) -> Result<(), ConfigError> {
 		if self.max_steps <= 0 {
 			return Err(ConfigError::MaxSteps(self.max_steps));
+		}
+		if self.joker_filters && !(1..=1 << 16).contains(&self.joker_filter_sels) {
+			return Err(ConfigError::JokerFilterSels(self.joker_filter_sels));
 		}
 		if self.reward_money && !(self.money_per_reward.is_finite() && self.money_per_reward > 0.0)
 		{
@@ -330,6 +360,7 @@ pub enum ConfigError {
 	/// A target reward option (named) is not finite, or a penalty is
 	/// negative.
 	TargetReward(&'static str, f32),
+	JokerFilterSels(usize),
 }
 
 impl fmt::Display for ConfigError {
@@ -360,6 +391,9 @@ impl fmt::Display for ConfigError {
 			),
 			ConfigError::TargetReward(name, x) => {
 				write!(f, "{name} must be finite (and >= 0 for a penalty), got {x}")
+			}
+			ConfigError::JokerFilterSels(n) => {
+				write!(f, "joker_filter_sels must be in 1..=65536, got {n}")
 			}
 		}
 	}

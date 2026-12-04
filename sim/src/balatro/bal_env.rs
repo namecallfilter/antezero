@@ -5,15 +5,22 @@ use std::sync::Arc;
 
 use super::action_ids::{
 	ACT_CASH_OUT, ACT_PLAY, ACT_REORDER_JOKERS, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SKIP_BLIND,
-	MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
-	decode_non_select_action, hand_verb_target, sel_verb_index, simple_action, verb_card,
+	ACT_TRIGGER_JOKER, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, SEL_VERB_DISCARD, SEL_VERB_PICK,
+	SEL_VERB_USE_CONS, SPEC_WIDTH, decode_non_select_action, hand_verb_target, sel_verb_index,
+	simple_action, verb_card,
 };
 use super::activation::{Activation, ActivationCounts};
 use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
-use super::hand_eval::{CoreCtx, MAX_HAND, Picks, core_ctx};
+use super::hand_eval::{CoreCtx, HS_CTX, MAX_HAND, Picks, core_ctx};
+#[cfg(test)]
+use super::joker_filter::PickSet;
+use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
-use super::obs::{DeckRows, OBS_SIZE, write_hand_ctx, write_obs, write_obs_selection};
+use super::obs::{
+	DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset, write_hand_ctx, write_obs,
+	write_obs_selection,
+};
 use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
@@ -65,6 +72,11 @@ pub struct BalEnv {
 	target_reward: f32,
 	/// The joker activation metrics (see the `activation` module).
 	activation: Activation,
+	/// The joker-trigger filter: the joker slots the next action must
+	/// trigger (see the `joker_filter` module).
+	filter: u32,
+	/// What the filter search found for the decision.
+	jf: FilterEval,
 }
 
 /// Where resets start, see [`BalEnv::set_start`].
@@ -95,6 +107,8 @@ enum Move<'a> {
 		action: usize,
 		selection: Selection<'a>,
 	},
+	/// [`ACT_TRIGGER_JOKER`] for joker slot `.0`.
+	Filter(usize),
 }
 
 impl BalEnv {
@@ -127,9 +141,12 @@ impl BalEnv {
 			target: Target::default(),
 			target_reward: 0.0,
 			activation: Activation::default(),
+			filter: 0,
+			jf: FilterEval::default(),
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
+		env.apply_filters();
 		Ok(env)
 	}
 
@@ -202,14 +219,16 @@ impl BalEnv {
 		self.show_forced_cards();
 		self.rewards.start_deck(&self.g);
 		self.refresh_core();
+		self.filter = 0;
 		self.legal = self.legality().mask();
+		self.apply_filters();
 	}
 
 	fn refresh_core(&mut self) {
 		self.core_cache = core_ctx(&self.g, self.cfg.hide_face_down);
 	}
 
-	fn legality(&self) -> Legal<'_> {
+	pub(super) fn legality(&self) -> Legal<'_> {
 		Legal {
 			g: &self.g,
 			core: self.core_cache.as_ref(),
@@ -285,6 +304,129 @@ impl BalEnv {
 	pub fn refresh(&mut self) {
 		self.refresh_core();
 		self.legal = self.legality().mask();
+		self.apply_filters();
+	}
+
+	/// The legal actions (all 0 once the episode is over), as
+	/// [`write_all_obs`](Self::write_all_obs) writes them.
+	#[must_use]
+	pub fn action_mask(&self) -> [u8; N_ACTIONS] {
+		self.legal
+	}
+
+	/// The length of the hand context [`write_all_obs`](Self::write_all_obs)
+	/// writes (see [`BalConfig::hand_ctx_len`]).
+	#[must_use]
+	pub fn hand_ctx_len(&self) -> usize {
+		self.cfg.hand_ctx_len()
+	}
+
+	/// The joker-trigger filter: the joker slots the next action must
+	/// trigger (always 0 without [`BalConfig::joker_filters`]).
+	#[must_use]
+	pub fn joker_filter(&self) -> u32 {
+		self.filter
+	}
+
+	/// The joker slots that some legal action triggers now (with
+	/// [`BalConfig::joker_filters`]; 0 otherwise).
+	#[must_use]
+	pub fn triggerable_jokers(&self) -> u32 {
+		self.jf.triggerable()
+	}
+
+	/// The pick sets the filter allows; empty without a filter.
+	#[cfg(test)]
+	#[must_use]
+	pub(super) fn filter_selections(&self) -> &[PickSet] {
+		self.jf.selections()
+	}
+
+	/// The joker-trigger filter's search for the decision and its mask
+	/// (with [`BalConfig::joker_filters`]): the triggerable jokers, the
+	/// jokers that can join the filter and, while it holds jokers, the
+	/// actions and picks that trigger them all. A filter that no action
+	/// satisfies any more (the game changed through
+	/// [`game_mut`](Self::game_mut)) is dropped.
+	fn apply_filters(&mut self) {
+		if !self.cfg.joker_filters {
+			return;
+		}
+		if self.g.areas.jokers.is_empty() || self.legal.iter().all(|&x| x == 0) {
+			self.filter = 0;
+			self.jf.clear();
+			return;
+		}
+		// The joker values derived from the deck and the other jokers, which
+		// the game refreshes every frame, as the rules read them.
+		let derived = self.g.areas.jokers.iter().any(|c| {
+			matches!(
+				c.kind,
+				Kind::Joker(
+					Joker::Throwback
+						| Joker::DriversLicense
+						| Joker::SteelJoker
+						| Joker::Stone
+						| Joker::Stencil
+						| Joker::Swashbuckler
+						| Joker::Blueprint
+						| Joker::Brainstorm
+				)
+			)
+		});
+		if derived {
+			self.g.update_derived();
+		}
+		loop {
+			let Self {
+				g,
+				core_cache,
+				cfg,
+				jokers_reordered,
+				target,
+				legal,
+				jf,
+				filter,
+				..
+			} = self;
+			let rules = Legal {
+				g,
+				core: core_cache.as_ref(),
+				cfg,
+				jokers_reordered: *jokers_reordered,
+				target,
+			};
+			joker_filter::evaluate(
+				&Ctx::new(g),
+				&rules,
+				legal,
+				*filter,
+				cfg.joker_filter_sels,
+				jf,
+			);
+			let mut m = self.legal;
+			self.jf.apply(&mut m, self.filter);
+			let other = m.iter().enumerate().any(|(a, &x)| {
+				x != 0 && !(ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS).contains(&a)
+			});
+			if self.filter != 0 && !other {
+				self.filter = 0;
+				continue;
+			}
+			self.legal = m;
+			return;
+		}
+	}
+
+	/// The hand cards that every selection includes, as a bit set.
+	fn forced_bits(&self) -> u32 {
+		let mut f = 0u32;
+		for (i, c) in self.g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
+			if c.forced.is_locked() {
+				f |= 1 << i;
+			}
+		}
+		f
 	}
 
 	/// The joker activation counts of the new-run episodes since the last
@@ -311,17 +453,25 @@ impl BalEnv {
 	/// number of cards picked so far.
 	#[must_use]
 	pub fn pick_rule(&self, v: usize, spec: &SelSpec, prefix: u32, npicks: usize) -> Picks {
-		if let Some(ht) = hand_verb_target(v) {
-			return self.legality().hand_picks(ht, prefix);
+		let mut r = if let Some(ht) = hand_verb_target(v) {
+			self.legality().hand_picks(ht, prefix)
+		} else {
+			Picks {
+				cards: if npicks < spec.hi {
+					spec.eligible & !prefix
+				} else {
+					0
+				},
+				can_stop: npicks >= spec.lo,
+			}
+		};
+		if self.filter != 0 {
+			let (cards, stop) =
+				joker_filter::list_picks(self.jf.selections(), v, prefix & !self.forced_bits());
+			r.cards &= cards;
+			r.can_stop &= stop;
 		}
-		Picks {
-			cards: if npicks < spec.hi {
-				spec.eligible & !prefix
-			} else {
-				0
-			},
-			can_stop: npicks >= spec.lo,
-		}
+		r
 	}
 
 	/// Writes what a policy reads of the game:
@@ -358,6 +508,40 @@ impl BalEnv {
 		self.legality().sel_specs(&self.legal, specs_out);
 		write_hand_ctx(self.core_cache.as_ref(), hctx_out);
 		obs_out[OBS_SIZE - 1] = target_feature(self.target.joker);
+		if self.cfg.joker_filters {
+			self.write_filter_obs(obs_out, specs_out, hctx_out);
+		}
+	}
+
+	/// The joker-trigger filter's part of the arrays of
+	/// [`write_all_obs`](Self::write_all_obs): columns 20 (triggerable) and 21
+	/// (in the filter) of the joker rows, the specs of the verbs under the
+	/// filter, and the hand context past [`HS_CTX`].
+	fn write_filter_obs(&self, obs_out: &mut [f32], specs_out: &mut [i32], hctx_out: &mut [i32]) {
+		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
+		for i in 0..nj {
+			let row = joker_row_offset(i);
+			obs_out[row + 20] = f32::from(u8::from(self.jf.triggerable() >> i & 1 != 0));
+			obs_out[row + 21] = f32::from(u8::from(self.filter >> i & 1 != 0));
+		}
+		if self.filter != 0 {
+			for v in 0..N_SEL_VERBS {
+				let row = &mut specs_out[v * SPEC_WIDTH..(v + 1) * SPEC_WIDTH];
+				if row[1] < 0 {
+					continue;
+				}
+				if let Some(ls) = joker_filter::list_spec(self.jf.selections(), v) {
+					row[0] = row[0].max(num::id(ls.lo));
+					row[1] = row[1].min(num::id(ls.hi));
+					row[2] &= ls.eligible.cast_signed();
+				}
+			}
+		}
+		self.jf.write_ctx(
+			&mut hctx_out[HS_CTX..self.cfg.hand_ctx_len()],
+			self.filter,
+			self.cfg.joker_filter_sels,
+		);
 	}
 
 	fn exec_action(&mut self, act: Action) -> bool {
@@ -530,6 +714,9 @@ impl BalEnv {
 		else {
 			return self.finish_step(Move::Illegal);
 		};
+		if (ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS).contains(&a) {
+			return self.finish_step(Move::Filter(a - ACT_TRIGGER_JOKER));
+		}
 		let Some(v) = sel_verb_index(a) else {
 			return self.finish_step(Move::Plain(a));
 		};
@@ -681,8 +868,12 @@ impl BalEnv {
 		let before = self.rewards.tally();
 		self.steps += 1;
 		info.reward -= self.cfg.step_cost;
+		if !matches!(mv, Move::Illegal | Move::Filter(_)) {
+			self.filter = 0;
+		}
 		match mv {
 			Move::Illegal => info.illegal = true,
+			Move::Filter(i) => self.filter |= 1 << i,
 			Move::Plain(a) => self.step_valid_action(a, None, &mut info),
 			Move::ReorderJokers(order) => {
 				self.jokers_reordered = true;
@@ -783,6 +974,10 @@ impl BalEnv {
 		} else {
 			self.legality().live_mask()
 		};
+		if terminal {
+			self.filter = 0;
+		}
+		self.apply_filters();
 		if self.endless && (terminal || self.g.run.ante > self.cfg.endless_ante) {
 			info.terminated = true;
 			info.won = true;

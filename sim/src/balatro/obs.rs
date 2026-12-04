@@ -52,6 +52,11 @@ const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
 /// needs. The other entries are always 0.
 pub const SEL_F: usize = 8 + 12 + MAX_HAND;
 
+/// The observation offset of joker `i`'s card row.
+pub(super) const fn joker_row_offset(i: usize) -> usize {
+	SCALAR_F + 12 * HAND_LEVEL_F + MAX_HAND * CARD_F + i * CARD_F
+}
+
 /// A group of the observation: `rows * columns` floats, row after row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObsGroup {

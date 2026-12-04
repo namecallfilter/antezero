@@ -76,6 +76,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"target_sell_value_one" => c.target_sell_value_one = option(&key, v)?,
 			"target_eternal" => c.target_eternal = option(&key, v)?,
 			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
+			"joker_filters" => c.joker_filters = option(&key, v)?,
+			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -264,7 +266,16 @@ impl PyBalatroEnv {
 				));
 			}
 		};
-		let mut out = Outputs::borrow(py, &[], obs, sel, mask, specs, hctx)?;
+		let mut out = Outputs::borrow(
+			py,
+			&[],
+			obs,
+			sel,
+			mask,
+			specs,
+			hctx,
+			self.env.hand_ctx_len(),
+		)?;
 		let buffers = out.buffers()?;
 		match seed {
 			Seed::Text(seed) => self.env.reset(seed),
@@ -317,11 +328,30 @@ impl PyBalatroEnv {
 		mask: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
 		hctx: &Bound<'py, PyArrayDyn<i32>>,
 	) -> PyResult<Bound<'py, PyDict>> {
-		let mut out = Outputs::borrow(py, &[], obs, sel, mask, specs, hctx)?;
+		let mut out = Outputs::borrow(
+			py,
+			&[],
+			obs,
+			sel,
+			mask,
+			specs,
+			hctx,
+			self.env.hand_ctx_len(),
+		)?;
 		let buffers = out.buffers()?;
 		let info = self.env.step_select(action, &picks);
 		buffers.write(&mut self.env);
 		step_info_to_dict(py, &info)
+	}
+
+	/// The length of the hand context (`hctx`): 32, and with `joker_filters`
+	/// the filter's part after it: the filter's joker slots, the triggerable
+	/// ones (bit sets), then `joker_filter_sels` pick sets the filter allows
+	/// and as many sets of the selection verbs each is legal for (0 past the
+	/// list).
+	#[getter]
+	fn hand_ctx_len(&self) -> usize {
+		self.env.hand_ctx_len()
 	}
 
 	/// Sets the deck and the stake of the new runs that later resets start.

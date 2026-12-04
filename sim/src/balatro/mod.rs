@@ -12,6 +12,7 @@ mod bal_step_info;
 mod deck_metrics;
 mod hand_eval;
 mod ids;
+mod joker_filter;
 mod legal;
 mod obs;
 mod order_mask;
