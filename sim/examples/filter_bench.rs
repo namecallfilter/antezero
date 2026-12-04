@@ -344,6 +344,24 @@ fn main() {
 			jokers: 5,
 			use_filters_per_mille: 200,
 		},
+		Case {
+			name: "off, 7 jokers",
+			filters: false,
+			jokers: 7,
+			use_filters_per_mille: 0,
+		},
+		Case {
+			name: "on (obs only), 7 jokers",
+			filters: true,
+			jokers: 7,
+			use_filters_per_mille: 0,
+		},
+		Case {
+			name: "on, 7 jokers, filters 20%",
+			filters: true,
+			jokers: 7,
+			use_filters_per_mille: 200,
+		},
 	];
 	if args.get(4).is_some_and(|a| a == "breakdown") {
 		breakdown();
