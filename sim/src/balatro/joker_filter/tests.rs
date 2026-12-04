@@ -2,6 +2,11 @@
 //! the action with its cards, and read which jokers triggered
 //! (`Watch::all`). Every candidate of thousands of random states.
 //!
+//! With face-down cards under `hide_face_down`, the rules may miss triggers
+//! but must never claim one that the true cards do not give; and states the
+//! player cannot tell apart (face-down cards swapped with unseen ones) must
+//! give the same observation, mask and pick sets.
+//!
 //! The reference makes every helpful roll succeed (`run.probabilities` huge)
 //! so that "triggers with a non-zero chance" is one run; The Hook's random
 //! discards (and Misprint's random mult) are retried under other seeds when
@@ -10,26 +15,28 @@
 //! `JF_STATES=n` sets the number of states (default 3000).
 
 use std::collections::BTreeMap;
-use std::env;
 use std::fmt::Write;
+use std::{env, mem};
 
 use super::actions::{
 	add_card_fires, discard_fires, sell_joker_fires, sell_other_fires, targets_matter, use_fires,
 };
 use super::context::Ctx;
 use super::play::Play;
+use super::search::PickSet;
 use crate::actions::Action;
 use crate::balatro::action_ids::{
 	ACT_BUY, ACT_BUY_USE, ACT_DISCARD, ACT_PICK, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS,
-	ACT_SELL_JOKER, ACT_TRIGGER_JOKER, ACT_USE_CONS, MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD,
-	SEL_VERB_PICK, SEL_VERB_PLAY, SEL_VERB_USE_CONS, sel_verb_index, trigger_joker_slot,
+	ACT_SELL_JOKER, ACT_TRIGGER_JOKER, ACT_USE_CONS, MAX_PICKS, N_ACTIONS, N_SEL_VERBS,
+	SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_PLAY, SEL_VERB_USE_CONS, SPEC_WIDTH, sel_verb_index,
+	trigger_joker_slot,
 };
 use crate::balatro::bal_config::BalConfig;
 use crate::balatro::bal_env::BalEnv;
 use crate::balatro::hand_eval::{HS_ANY, MAX_HAND};
 use crate::balatro::legal::SelSpec;
-use crate::balatro::obs::{MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP};
-use crate::card::{AnyCard, Card, CardLike, CardMask, Consumable, Kind};
+use crate::balatro::obs::{MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, OBS_SIZE, SEL_F};
+use crate::card::{AnyCard, Card, CardLike, CardMask, Consumable, Forced, Kind, PlayingCard};
 use crate::data::{
 	ALL_JOKERS, BlindKind, Enhancement, HandType, Joker, Planet, Seal, Spectral, Tarot,
 };
@@ -318,10 +325,11 @@ fn scale_up(g: &mut Game, x: u64) {
 
 /// A random environment state: a new run with random jokers (and Blueprint
 /// / Brainstorm copies), enhanced, sealed and debuffed hand cards, some
-/// money and a few consumables.
-fn random_env(rng: &mut Xorshift, k: u64) -> BalEnv {
+/// money and a few consumables; `hide` sets `hide_face_down`.
+fn random_env(rng: &mut Xorshift, k: u64, hide: bool) -> BalEnv {
 	let cfg = BalConfig {
 		joker_filters: true,
+		hide_face_down: hide,
 		..BalConfig::default()
 	};
 	let mut env = BalEnv::try_new(cfg).expect("a valid config");
@@ -380,6 +388,30 @@ fn spice_hand(g: &mut Game, rng: &mut Xorshift) {
 			c.core.debuff = true;
 		}
 	}
+}
+
+/// Turns some hand cards face down (as The House, The Wheel, The Fish and
+/// The Mark do), and rarely every joker (as The Amber Acorn does).
+fn flip_hand(g: &mut Game, rng: &mut Xorshift) {
+	for c in &mut g.areas.hand.cards {
+		if rng.next_u64().is_multiple_of(3) {
+			c.core.face_down = true;
+		}
+	}
+	if rng.next_u64().is_multiple_of(16) {
+		for c in &mut g.areas.jokers {
+			c.core.face_down = true;
+		}
+	}
+}
+
+/// Whether the rules of `env` read a face-down card as unknown.
+fn hides_something(env: &BalEnv) -> bool {
+	let g = env.game();
+	let hide = env.legality().cfg.hide_face_down;
+	let shown = |c: &PlayingCard| !c.core.face_down;
+	hide && !(g.areas.hand.cards.iter().all(shown)
+		&& g.areas.jokers.iter().all(|c| !c.core.face_down))
 }
 
 /// A random boss for the hand (only its play rules, for the rules' sake).
@@ -495,6 +527,11 @@ struct Tally {
 	/// Checks where the rule / the reference said "triggers".
 	rule_yes: usize,
 	ref_yes: usize,
+	/// States with a card the rules read as unknown, the checks in them where
+	/// the rule said "triggers", and the triggers it missed there (allowed).
+	hidden_states: usize,
+	hidden_yes: usize,
+	hidden_misses: usize,
 	/// Per joker: (checks, triggers).
 	per_joker: BTreeMap<String, (usize, usize)>,
 	/// The count per (joker, class, "rule says yes, never triggers" / "triggers,
@@ -510,9 +547,11 @@ fn check_state(env: &mut BalEnv, t: &mut Tally) {
 	env.game_mut().update_derived();
 	let env = &*env;
 	let g = env.game();
-	let rules = Ctx::new(g);
+	let rules = Ctx::new(g, env.legality().cfg.hide_face_down);
+	let hidden = hides_something(env);
 	let mut rule_slots = 0u32;
 	t.states += 1;
+	t.hidden_states += usize::from(hidden);
 	let held: Vec<Joker> = g
 		.areas
 		.jokers
@@ -520,15 +559,21 @@ fn check_state(env: &mut BalEnv, t: &mut Tally) {
 		.take(MAX_JOKERS)
 		.filter_map(Card::joker)
 		.collect();
-	// The kinds acting as Hanging Chad (itself, or a copy of it).
-	let mut chad = JokerBits::default();
-	for a in rules.actors() {
-		if a.kind == Joker::HangingChad
-			&& let Kind::Joker(j) = g.areas.jokers[a.slot].kind
-		{
-			chad.insert(j);
+	// The kinds acting as Hanging Chad and as Hallucination (themselves, or
+	// copies of them).
+	let acting_as = |kind: Joker| {
+		let mut out = JokerBits::default();
+		for a in rules.actors() {
+			if a.kind == kind
+				&& let Kind::Joker(j) = g.areas.jokers[a.slot].kind
+			{
+				out.insert(j);
+			}
 		}
-	}
+		out
+	};
+	let chad = acting_as(Joker::HangingChad);
+	let hallucination = acting_as(Joker::Hallucination);
 	for c in candidates(env) {
 		t.candidates += 1;
 		let (rk, rs) = rules_kinds(g, &rules, c);
@@ -536,6 +581,11 @@ fn check_state(env: &mut BalEnv, t: &mut Tally) {
 		let first = reference(g, c, None, true);
 		for &j in &held {
 			if matches!(c, Cand::Play(_)) && END_OF_ROUND.contains(&j) {
+				continue;
+			}
+			// A pick that closes the pack may let a held tag open the next
+			// one (out of the rules' scope).
+			if matches!(c, Cand::Act(Action::PickPackCard { .. })) && hallucination.contains(j) {
 				continue;
 			}
 			t.checks += 1;
@@ -547,6 +597,12 @@ fn check_state(env: &mut BalEnv, t: &mut Tally) {
 				t.approx += 1;
 				continue;
 			}
+			// With unknown cards the rules are sound, not complete.
+			if hidden && !rule && got {
+				t.hidden_misses += 1;
+				continue;
+			}
+			t.hidden_yes += usize::from(hidden && rule);
 			t.rule_yes += usize::from(rule);
 			t.ref_yes += usize::from(got);
 			let e = t.per_joker.entry(format!("{j:?}")).or_insert((0, 0));
@@ -573,6 +629,9 @@ fn check_state(env: &mut BalEnv, t: &mut Tally) {
 		g.flow.state,
 		describe_state(g)
 	);
+	if env.legality().cfg.hide_face_down && g.areas.jokers.iter().any(|c| c.core.face_down) {
+		assert_eq!(rule_slots, 0, "a face-down joker hides every joker");
+	}
 }
 
 /// Whether `c` triggers joker `j` under some other seed: a chance the first
@@ -651,7 +710,9 @@ fn rules_match_clone_and_check() {
 	let mut k = 0u64;
 	while t.states < n_states {
 		k += 1;
-		let mut env = random_env(&mut rng, k);
+		// Half the runs hide the face-down cards; face-down cards are dealt in
+		// both (read as they are without `hide_face_down`).
+		let mut env = random_env(&mut rng, k, k.is_multiple_of(2));
 		let easy = rng.next_u64().is_multiple_of(3);
 		for _ in 0..60 {
 			if env.game().flow.state == State::SelectingHand {
@@ -661,6 +722,9 @@ fn rules_match_clone_and_check() {
 				}
 				spice_hand(g, &mut rng);
 				random_boss(g, &mut rng);
+				if rng.next_u64().is_multiple_of(2) {
+					flip_hand(g, &mut rng);
+				}
 				env.refresh();
 			}
 			if rng.next_u64().is_multiple_of(2) {
@@ -684,7 +748,7 @@ fn rules_match_clone_and_check() {
 		let _ = write!(report, "{n:6} {key:?}\n       e.g. {}\n", t.examples[key]);
 	}
 	eprintln!(
-		"joker rules vs clone-and-check: {} states, {} candidates, {} (candidate, held joker) checks ({} rule yes, {} trigger), {} jokers seen, {} mismatches, {} Hanging Chad misses (documented)\n{report}",
+		"joker rules vs clone-and-check: {} states, {} candidates, {} (candidate, held joker) checks ({} rule yes, {} trigger), {} jokers seen, {} mismatches, {} Hanging Chad misses (documented); {} states with hidden cards: {} rule yes, {} triggers missed (allowed)\n{report}",
 		t.states,
 		t.candidates,
 		t.checks,
@@ -692,11 +756,20 @@ fn rules_match_clone_and_check() {
 		t.ref_yes,
 		t.per_joker.len(),
 		t.bad.values().sum::<usize>(),
-		t.approx
+		t.approx,
+		t.hidden_states,
+		t.hidden_yes,
+		t.hidden_misses
 	);
 	assert!(
 		t.bad.is_empty(),
 		"the rules disagree with the game:\n{report}"
+	);
+	assert!(
+		t.hidden_states * 10 >= n_states && t.hidden_yes > 1000,
+		"too few checks with hidden cards: {} states, {} rule yes",
+		t.hidden_states,
+		t.hidden_yes
 	);
 }
 
@@ -709,8 +782,13 @@ fn filter_list_is_consistent() {
 	let mut rng = Xorshift::new(0x5eed_f11e_0002);
 	let (mut n_checked, mut n_pairs) = (0, 0);
 	for k in 0..600u64 {
-		let mut env = random_env(&mut rng, 10_000 + k);
+		let hide = k.is_multiple_of(2);
+		let mut env = random_env(&mut rng, 10_000 + k, hide);
 		for _ in 0..20 {
+			if hide && env.game().flow.state == State::SelectingHand {
+				flip_hand(env.game_mut(), &mut rng);
+				env.refresh();
+			}
 			let mut filter = 0u32;
 			for _ in 0..2 {
 				let m = env.action_mask();
@@ -752,7 +830,7 @@ fn filter_list_is_consistent() {
 /// plays and discards, and complete unless the list is full.
 fn check_listed(env: &BalEnv, filter: u32) {
 	let g = env.game();
-	let cx = Ctx::new(g);
+	let cx = Ctx::new(g, env.legality().cfg.hide_face_down);
 	let forced = env.legality().forced_bits();
 	let mut held = Vec::new();
 	let joint_play = |s: u64, held: &mut Vec<_>| {
@@ -810,4 +888,140 @@ fn check_listed(env: &BalEnv, filter: u32) {
 			_ => {}
 		}
 	}
+}
+
+/// What the agent reads of a decision: the observation, the mask, the
+/// selection specs and the hand context (the filter's pick sets included),
+/// and the search's triggerable jokers and pick sets.
+#[derive(Debug, PartialEq)]
+struct Seen {
+	obs: Vec<f32>,
+	sel: Vec<f32>,
+	mask: Vec<u8>,
+	specs: Vec<i32>,
+	hctx: Vec<i32>,
+	triggerable: u32,
+	picks: Vec<PickSet>,
+}
+
+fn seen(env: &mut BalEnv) -> Seen {
+	env.refresh();
+	let mut s = Seen {
+		obs: vec![0.0; OBS_SIZE],
+		sel: vec![0.0; SEL_F],
+		mask: vec![0; N_ACTIONS],
+		specs: vec![0; N_SEL_VERBS * SPEC_WIDTH],
+		hctx: vec![0; env.hand_ctx_len()],
+		triggerable: 0,
+		picks: Vec::new(),
+	};
+	env.write_all_obs(
+		&mut s.obs,
+		&mut s.sel,
+		&mut s.mask,
+		&mut s.specs,
+		&mut s.hctx,
+	);
+	s.triggerable = env.triggerable_jokers();
+	s.picks = env.filter_selections().to_vec();
+	s
+}
+
+/// What shows of a card's place: its facing and forced selection.
+fn place_of(c: &PlayingCard) -> (bool, bool, Forced) {
+	(c.core.face_down, c.wheel_flipped, c.forced)
+}
+
+fn set_place(c: &mut PlayingCard, (face_down, wheel, forced): (bool, bool, Forced)) {
+	(c.core.face_down, c.wheel_flipped, c.forced) = (face_down, wheel, forced);
+}
+
+/// Gives the face-down hand cards other identities that the player cannot
+/// tell from these: each swaps with a random card of the draw pile (the
+/// unseen pool stays the same), or with another face-down hand card. The
+/// cards keep what shows of their place.
+fn reshuffle_hidden(g: &mut Game, rng: &mut Xorshift) {
+	let areas = &mut g.areas;
+	let down: Vec<usize> = (0..areas.hand.cards.len())
+		.filter(|&i| areas.hand.cards[i].core.face_down)
+		.collect();
+	for &i in &down {
+		let hand = &mut areas.hand.cards;
+		let place = place_of(&hand[i]);
+		if rng.next_u64().is_multiple_of(3) || areas.deck.is_empty() {
+			let j = down[rng.below(down.len())];
+			let other = place_of(&hand[j]);
+			hand.swap(i, j);
+			set_place(&mut hand[j], other);
+		} else {
+			let j = rng.below(areas.deck.len());
+			let deck = &mut areas.deck[j];
+			let other = place_of(deck);
+			mem::swap(&mut hand[i], deck);
+			set_place(deck, other);
+		}
+		set_place(&mut areas.hand.cards[i], place);
+	}
+}
+
+#[test]
+fn face_down_cards_leak_nothing() {
+	// In random states with face-down hand cards (and sometimes a filter):
+	// swapping a face-down card with an unseen one changes nothing the agent
+	// reads, the filter's triggerable jokers and pick sets included.
+	let mut rng = Xorshift::new(0x5eed_f11e_0003);
+	let (mut n_states, mut n_trig, mut n_listed_down) = (0, 0, 0);
+	for k in 0..400u64 {
+		let mut env = random_env(&mut rng, 20_000 + k, true);
+		for _ in 0..20 {
+			if env.game().flow.state == State::SelectingHand {
+				let g = env.game_mut();
+				spice_hand(g, &mut rng);
+				random_boss(g, &mut rng);
+				flip_hand(g, &mut rng);
+				env.refresh();
+			}
+			let down = (0..env.game().areas.hand.cards.len().min(MAX_HAND))
+				.filter(|&i| env.game().areas.hand.cards[i].core.face_down)
+				.fold(0u32, |m, i| m | 1 << i);
+			if down != 0 {
+				if rng.next_u64().is_multiple_of(2) {
+					let m = env.action_mask();
+					let can: Vec<usize> = (0..N_ACTIONS)
+						.filter_map(|a| trigger_joker_slot(a).filter(|_| m[a] != 0))
+						.collect();
+					if !can.is_empty() {
+						let i = can[rng.below(can.len())];
+						let info = env
+							.step_select(i32::try_from(ACT_TRIGGER_JOKER + i).expect("small"), &[]);
+						assert!(!info.illegal, "a legal filter action was refused");
+					}
+				}
+				let before = seen(&mut env);
+				n_states += 1;
+				n_trig += usize::from(before.triggerable != 0);
+				n_listed_down += usize::from(before.picks.iter().any(|p| p.picks & down != 0));
+				for _ in 0..3 {
+					reshuffle_hidden(env.game_mut(), &mut rng);
+					let after = seen(&mut env);
+					assert!(
+						before == after,
+						"a face-down card's identity shows in {:?}: {}",
+						env.game().flow.state,
+						describe_state(env.game())
+					);
+				}
+			}
+			if !random_step(&mut env, &mut rng) {
+				break;
+			}
+		}
+	}
+	eprintln!(
+		"face-down leak test: {n_states} decisions with face-down cards, {n_trig} with a triggerable joker, {n_listed_down} listing a face-down card"
+	);
+	assert!(
+		n_states > 300 && n_trig > 100 && n_listed_down > 20,
+		"too few decisions with face-down cards: {n_states}, {n_trig} with a triggerable joker, {n_listed_down} listing a face-down card"
+	);
 }

@@ -397,7 +397,7 @@ impl BalEnv {
 				target,
 			};
 			joker_filter::evaluate(
-				&Ctx::new(g),
+				&Ctx::new(g, cfg.hide_face_down),
 				&rules,
 				legal,
 				*filter,

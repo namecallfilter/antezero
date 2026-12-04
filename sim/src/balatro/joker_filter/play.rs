@@ -9,6 +9,10 @@
 //! the destroyed cards. The poker hands and the scoring cards come from the
 //! game's own evaluator (Four Fingers, Shortcut and Smeared Joker
 //! included).
+//!
+//! A play that holds a face-down card ([`Ctx::down`]) has no known
+//! evaluation: [`Play::eval`] and [`Play::retouched`] are `None`, and every
+//! rule that reads them says "no" (or takes the bound that keeps it sound).
 
 use super::actions::discard_card_rules;
 use super::context::{
@@ -22,7 +26,7 @@ use crate::rng::lua_mod;
 use crate::round::debuffs_play;
 
 /// The most cards a play holds.
-const MAX_PLAY: usize = 5;
+pub(super) const MAX_PLAY: usize = 5;
 
 /// A held-card outcome of a play: the cards still held when the hand is
 /// scored, and those The Hook discarded before.
@@ -42,6 +46,15 @@ struct PlayEval {
 	scoring: u64,
 	/// The boss debuffs the hand (The Psychic, The Eye, The Mouth).
 	debuffed: bool,
+}
+
+/// Which way to bound a value that the face-down cards may change: the
+/// least it may be, to claim that it is large, and the most, to claim that
+/// it is small.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+	Least,
+	Most,
 }
 
 /// The scoring cards as the per-card effects see them, after the `before`
@@ -81,9 +94,13 @@ impl Play {
 		count(self.s)
 	}
 
-	fn eval(&mut self, cx: &Ctx<'_>) -> PlayEval {
+	/// The play's evaluation; `None` if it holds a face-down card.
+	fn eval(&mut self, cx: &Ctx<'_>) -> Option<PlayEval> {
+		if self.s & cx.down != 0 {
+			return None;
+		}
 		if let Some(ev) = self.eval {
-			return ev;
+			return Some(ev);
 		}
 		let hand = &cx.g.areas.hand.cards;
 		let first = &hand[num_first(self.s)];
@@ -115,32 +132,34 @@ impl Play {
 			debuffed: debuffs_play(&cx.g.blind, n, top.hand),
 		};
 		self.eval = Some(ev);
-		ev
+		Some(ev)
 	}
 
 	/// Whether the boss debuffs the play, without evaluating it where the
-	/// boss does not look at the hand.
-	fn debuffed(&mut self, cx: &Ctx<'_>) -> bool {
+	/// boss does not look at the hand; `None` if that depends on a
+	/// face-down card.
+	fn debuffed(&mut self, cx: &Ctx<'_>) -> Option<bool> {
 		let b = &cx.g.blind;
 		if b.disabled {
-			return false;
+			return Some(false);
 		}
 		match b.kind {
-			Some(BlindKind::Psychic) => self.n() < 5,
-			Some(BlindKind::Eye | BlindKind::Mouth) => self.eval(cx).debuffed,
-			_ => false,
+			Some(BlindKind::Psychic) => Some(self.n() < 5),
+			Some(BlindKind::Eye | BlindKind::Mouth) => self.eval(cx).map(|ev| ev.debuffed),
+			_ => Some(false),
 		}
 	}
 
 	/// The scoring cards after the retouches of the jokers before slot
-	/// `upto` (all of them for `None`).
-	fn retouched(&mut self, cx: &Ctx<'_>, upto: Option<usize>) -> Scored {
+	/// `upto` (all of them for `None`); `None` if the play holds a face-down
+	/// card.
+	fn retouched(&mut self, cx: &Ctx<'_>, upto: Option<usize>) -> Option<Scored> {
+		let scoring = self.eval(cx)?.scoring;
 		if upto.is_none()
 			&& let Some(s) = self.scored
 		{
-			return s;
+			return Some(s);
 		}
-		let scoring = self.eval(cx).scoring;
 		let mut s = Scored {
 			live: scoring & !cx.debuff,
 			m: CardMasks::default(),
@@ -183,7 +202,7 @@ impl Play {
 		if upto.is_none() {
 			self.scored = Some(s);
 		}
-		s
+		Some(s)
 	}
 
 	/// The held-card outcomes of the play into `out`: one, or one per pair
@@ -240,10 +259,13 @@ impl Play {
 		if a.kind == J::Oops {
 			return !a.bp && self.oops(cx, outcome);
 		}
-		if self.debuffed(cx) {
+		match self.debuffed(cx) {
+			// Whether the boss debuffs the hand depends on a face-down card.
+			None => return false,
 			// Only Matador reacts to a debuffed hand: the debuff triggers
 			// the blind.
-			return a.kind == J::Matador;
+			Some(true) => return a.kind == J::Matador,
+			Some(false) => {}
 		}
 		let n = self.n();
 		let bp = a.bp;
@@ -252,29 +274,26 @@ impl Play {
 		// The cards the jokers see as held: the held cards, then DNA's copies.
 		let copy = if dna_n > 0 { self.s } else { 0 };
 		match a.kind {
-			J::Trousers if !bp => {
-				let ev = self.eval(cx);
-				if ev.present.contains(HandType::TwoPair)
-					|| ev.present.contains(HandType::FullHouse)
-				{
-					return true;
-				}
-			}
+			J::Trousers if !bp && self.has_two_pair(cx) => return true,
 			J::Space => return true,
 			J::Square if !bp && n == 4 => return true,
-			J::Runner if !bp && self.eval(cx).present.contains(HandType::Straight) => return true,
+			J::Runner if !bp && self.contains(cx, HandType::Straight) => return true,
 			J::MidasMask if !bp => {
-				let r = self.retouched(cx, Some(a.slot));
-				return r.live & r.m.face != 0;
+				return self
+					.retouched(cx, Some(a.slot))
+					.is_some_and(|r| r.live & r.m.face != 0);
 			}
 			J::Vampire if !bp && self.vampire_drained(cx, a.slot) > 0 => return true,
-			J::TodoList => return Some(self.eval(cx).top) == cx.ability(a).to_do,
-			J::Dna => return dna_n > 0,
-			J::RideTheBus if !bp => {
-				let r = self.retouched(cx, Some(a.slot));
-				return self.eval(cx).scoring & r.m.face == 0;
+			J::TodoList => {
+				return self
+					.eval(cx)
+					.is_some_and(|ev| Some(ev.top) == cx.ability(a).to_do);
 			}
-			J::Obelisk if !bp => return !played_most(cx, self.eval(cx).top),
+			J::Dna => return dna_n > 0,
+			J::RideTheBus if !bp => return self.no_face_scored(cx, a.slot),
+			J::Obelisk if !bp => {
+				return self.eval(cx).is_some_and(|ev| !played_most(cx, ev.top));
+			}
 			J::GreenJoker if !bp => return true,
 			J::Hologram if !bp && dna_n > 0 && !cx.sliced(a) => return true,
 			J::SixthSense if !bp && first_hand && n == 1 && self.s & cx.m.rank[6] != 0 => {
@@ -297,7 +316,11 @@ impl Play {
 			// The destroyed cards: Sixth Sense's six, the Glass cards that
 			// shatter.
 			J::Caino | J::Glass if !bp => {
-				let r = self.retouched(cx, None);
+				// (A Sixth Sense six is a single played card, so the play
+				// holds no face-down card either.)
+				let Some(r) = self.retouched(cx, None) else {
+					return false;
+				};
 				let sixth = if cx.has_sixth && first_hand && n == 1 && self.s & cx.m.rank[6] != 0 {
 					self.s
 				} else {
@@ -316,9 +339,33 @@ impl Play {
 		}
 	}
 
-	/// The cards the Vampire at `slot` drains.
+	/// Whether the play contains the poker hand `hand`.
+	fn contains(&mut self, cx: &Ctx<'_>, hand: HandType) -> bool {
+		self.eval(cx).is_some_and(|ev| ev.present.contains(hand))
+	}
+
+	/// Whether the play contains a Two Pair or a Full House (Spare
+	/// Trousers).
+	fn has_two_pair(&mut self, cx: &Ctx<'_>) -> bool {
+		self.contains(cx, HandType::TwoPair) || self.contains(cx, HandType::FullHouse)
+	}
+
+	/// Whether no scoring card is a face card after the retouches before
+	/// `slot` (Ride the Bus).
+	fn no_face_scored(&mut self, cx: &Ctx<'_>, slot: usize) -> bool {
+		let Some(ev) = self.eval(cx) else {
+			return false;
+		};
+		self.retouched(cx, Some(slot))
+			.is_some_and(|r| ev.scoring & r.m.face == 0)
+	}
+
+	/// The cards the Vampire at `slot` drains (none counted for a play
+	/// holding a face-down card).
 	fn vampire_drained(&mut self, cx: &Ctx<'_>, slot: usize) -> u32 {
-		let r = self.retouched(cx, None);
+		let Some(r) = self.retouched(cx, None) else {
+			return 0;
+		};
 		cx.retouches()
 			.iter()
 			.position(|r| r.slot == slot && r.kind == Retouch::Vampire)
@@ -327,17 +374,17 @@ impl Play {
 
 	/// Oops! All 6s: a lucky roll may succeed.
 	fn oops(&mut self, cx: &Ctx<'_>, outcome: Held) -> bool {
-		if !cx.oops_held || self.debuffed(cx) {
+		if !cx.oops_held || self.debuffed(cx) != Some(false) {
 			return false;
 		}
-		let r = self.retouched(cx, None);
-		let (live, m) = (r.live, r.m);
-		live & m.lucky != 0
-			|| cx.has_space
-			|| (cx.has_bloodstone && live & m.suit[1] != 0)
-			|| (cx.has_8ball && cx.rooms > 0.0 && live & m.rank[8] != 0)
-			|| (cx.has_business && live & m.face != 0)
-			|| (cx.has_parking && outcome.held & cx.m.face != 0)
+		let scored = self.retouched(cx, None).is_some_and(|r| {
+			let (live, m) = (r.live, r.m);
+			live & m.lucky != 0
+				|| (cx.has_bloodstone && live & m.suit[1] != 0)
+				|| (cx.has_8ball && cx.rooms > 0.0 && live & m.rank[8] != 0)
+				|| (cx.has_business && live & m.face != 0)
+		});
+		scored || cx.has_space || (cx.has_parking && outcome.held & cx.m.face != 0)
 	}
 
 	/// `context.individual` for the played cards: a non-debuffed scoring
@@ -371,8 +418,8 @@ impl Play {
 		if pick(&cx.m).is_none() {
 			return false;
 		}
-		let r = self.retouched(cx, None);
-		pick(&r.m).is_some_and(|mask| r.live & mask != 0)
+		self.retouched(cx, None)
+			.is_some_and(|r| pick(&r.m).is_some_and(|mask| r.live & mask != 0))
 	}
 
 	/// The retriggers of the played and the held cards.
@@ -380,25 +427,27 @@ impl Play {
 		use Joker as J;
 		let low = |m: &CardMasks| m.rank[2] | m.rank[3] | m.rank[4] | m.rank[5];
 		match a.kind {
-			J::SockAndBuskin => {
-				let r = self.retouched(cx, None);
-				r.live & r.m.face != 0
-			}
+			J::SockAndBuskin => self
+				.retouched(cx, None)
+				.is_some_and(|r| r.live & r.m.face != 0),
 			// (The first scoring card in play order must not be debuffed;
 			// the pick order is the play order, so ask for none debuffed.)
-			J::HangingChad => {
-				let sc = self.eval(cx).scoring;
-				sc != 0 && sc & cx.debuff == 0
-			}
-			J::Dusk => cx.g.round.hands_left == 1.0 && self.eval(cx).scoring & !cx.debuff != 0,
-			J::Selzer => self.eval(cx).scoring & !cx.debuff != 0,
-			J::Hack => {
-				let r = self.retouched(cx, None);
-				r.live & low(&r.m) != 0
-			}
+			J::HangingChad => self
+				.eval(cx)
+				.is_some_and(|ev| ev.scoring != 0 && ev.scoring & cx.debuff == 0),
+			J::Dusk => cx.g.round.hands_left == 1.0 && self.scores_live(cx),
+			J::Selzer => self.scores_live(cx),
+			J::Hack => self
+				.retouched(cx, None)
+				.is_some_and(|r| r.live & low(&r.m) != 0),
 			J::Mime => held_effects(cx, held, copy),
 			_ => false,
 		}
+	}
+
+	/// Whether a scoring card is not debuffed.
+	fn scores_live(&mut self, cx: &Ctx<'_>) -> bool {
+		self.eval(cx).is_some_and(|ev| ev.scoring & !cx.debuff != 0)
 	}
 
 	/// `context.joker_main` for a hand the boss does not debuff.
@@ -416,7 +465,7 @@ impl Play {
 		}
 		let needs = hand_joker(a.kind);
 		let has_type = match needs {
-			Some((h, _)) => self.eval(cx).present.contains(h),
+			Some((h, _)) => self.contains(cx, h),
 			None => true,
 		};
 		let xm = self.post_x_mult(cx, a, dna_n, outcome.hook);
@@ -439,16 +488,14 @@ impl Play {
 			J::Banner => g.round.discards_left > 0.0,
 			J::Matador => self.blind_triggered(cx),
 			J::Vagabond | J::Superposition | J::Seance => {
-				self.creates(cx, a, outcome) && self.room_at(cx, a.slot, outcome)
+				self.creates(cx, a, outcome, Bound::Most) && self.room_at(cx, a.slot, outcome)
 			}
-			J::FlowerPot => {
-				let r = self.retouched(cx, None);
-				all_suits_scored(cx, &r.cards[..r.n])
-			}
-			J::SeeingDouble => {
-				let r = self.retouched(cx, None);
-				club_and_other_scored(cx, &r.cards[..r.n])
-			}
+			J::FlowerPot => self
+				.retouched(cx, None)
+				.is_some_and(|r| all_suits_scored(cx, &r.cards[..r.n])),
+			J::SeeingDouble => self
+				.retouched(cx, None)
+				.is_some_and(|r| club_and_other_scored(cx, &r.cards[..r.n])),
 			J::BlueJoker => !g.areas.deck.is_empty(),
 			J::Erosion => {
 				let cards = num::float(g.areas.playing_card_count()) + f64::from(dna_n);
@@ -458,29 +505,39 @@ impl Play {
 			J::Blackboard => (outcome.held | copy) & !cx.black == 0,
 			J::Stencil => g.areas.joker_room() && xm != 1.0,
 			J::FortuneTeller => g.history.consumable_usage_tarot > 0.0,
-			J::CardSharp => g.hands[self.eval(cx).top].played_this_round > 0.0,
+			J::CardSharp => self
+				.eval(cx)
+				.is_some_and(|ev| g.hands[ev.top].played_this_round > 0.0),
 			J::Bootstraps => (self.money_at_main(cx, outcome, a.slot) / 5.0).floor() >= 1.0,
 			_ => self.stored(cx, a, outcome.hook),
 		}
 	}
 
 	/// Whether the consumable creator `a` (Vagabond, Superposition, Séance)
-	/// meets its own test in this play.
-	fn creates(&mut self, cx: &Ctx<'_>, a: Actor, outcome: Held) -> bool {
+	/// meets its own test in this play: surely ([`Bound::Most`]: for every
+	/// face-down card) or possibly ([`Bound::Least`]: for some).
+	fn creates(&mut self, cx: &Ctx<'_>, a: Actor, outcome: Held, bound: Bound) -> bool {
+		let unknown = bound == Bound::Least;
 		match a.kind {
-			Joker::Vagabond => self.dollars_at_main(cx, outcome) <= 4.0,
+			Joker::Vagabond => self.dollars_at_main(cx, outcome, bound) <= 4.0,
 			Joker::Superposition => {
-				let ev = self.eval(cx);
-				let r = self.retouched(cx, None);
-				ev.scoring & r.m.rank[14] != 0 && ev.present.contains(HandType::Straight)
+				let Some(ev) = self.eval(cx) else {
+					return unknown;
+				};
+				self.retouched(cx, None).is_some_and(|r| {
+					ev.scoring & r.m.rank[14] != 0 && ev.present.contains(HandType::Straight)
+				})
 			}
-			Joker::Seance => self.eval(cx).present.contains(HandType::StraightFlush),
+			Joker::Seance => self
+				.eval(cx)
+				.map_or(unknown, |ev| ev.present.contains(HandType::StraightFlush)),
 			_ => false,
 		}
 	}
 
 	/// Whether a consumable slot is still free for the creator at `slot`:
-	/// the creators before it in the joker pass take theirs first.
+	/// the creators before it in the joker pass that may create take theirs
+	/// first.
 	fn room_at(&mut self, cx: &Ctx<'_>, slot: usize, outcome: Held) -> bool {
 		let mut taken = 0.0;
 		for b in cx.actors() {
@@ -489,7 +546,7 @@ impl Play {
 					b.kind,
 					Joker::Vagabond | Joker::Superposition | Joker::Seance
 				)
-				&& self.creates(cx, b, outcome)
+				&& self.creates(cx, b, outcome, Bound::Least)
 			{
 				taken += 1.0;
 			}
@@ -499,7 +556,8 @@ impl Play {
 
 	/// The most money Bull and Bootstraps may read in the joker pass: the
 	/// dollars, the buffer, and what the scored and held cards may pay
-	/// before (every helpful roll succeeding).
+	/// before (every helpful roll succeeding). The face-down cards pay
+	/// nothing (the least they may pay).
 	///
 	/// A Matador before `slot` in the joker pass pays its $8 first.
 	fn money_at_main(&mut self, cx: &Ctx<'_>, outcome: Held, slot: usize) -> f64 {
@@ -512,7 +570,7 @@ impl Play {
 		} else {
 			0.0
 		};
-		self.dollars_at_main(cx, outcome)
+		self.dollars_at_main(cx, outcome, Bound::Least)
 			+ cx.g.run.dollar_buffer.unwrap_or(0.0)
 			+ self.scoring_pay(cx, outcome)
 			+ matador
@@ -520,16 +578,27 @@ impl Play {
 
 	/// The dollars in the joker pass: with what The Hook's discards paid
 	/// (Mail-In Rebate, Trading Card), less The Tooth's $1 per card played,
-	/// and none if The Ox takes them for the most played hand.
-	fn dollars_at_main(&mut self, cx: &Ctx<'_>, outcome: Held) -> f64 {
+	/// and none if The Ox takes them for the most played hand. Where the
+	/// face-down cards decide, `bound` picks the least or the most.
+	fn dollars_at_main(&mut self, cx: &Ctx<'_>, outcome: Held, bound: Bound) -> f64 {
 		let g = cx.g;
-		if g.blind.active(BlindKind::Ox) && self.eval(cx).top == g.round.most_played_hand {
-			return 0.0;
+		if g.blind.active(BlindKind::Ox) {
+			let taken = match self.eval(cx) {
+				Some(ev) => ev.top == g.round.most_played_hand,
+				None => bound == Bound::Least,
+			};
+			if taken {
+				return 0.0;
+			}
 		}
 		let mut d = g.run.dollars;
 		if outcome.hook != 0 {
 			let mail = f64::from(cx.n_acting(Joker::Mail));
-			d += 5.0 * mail * num::float(count(outcome.hook & cx.mail));
+			let hidden = match bound {
+				Bound::Least => 0,
+				Bound::Most => outcome.hook & cx.down,
+			};
+			d += 5.0 * mail * num::float(count((outcome.hook & cx.mail) | hidden));
 			let first = g.round.discards_used <= 0.0;
 			if cx.has_trading && first && count(outcome.hook) == 1 {
 				d += 3.0;
@@ -546,18 +615,20 @@ impl Play {
 	/// Ticket, Business Card, Reserved Parking and To Do List, each scored
 	/// card as often as it is retriggered in every pick order.
 	fn scoring_pay(&mut self, cx: &Ctx<'_>, outcome: Held) -> f64 {
-		let top = self.eval(cx).top;
-		let r = self.retouched(cx, None);
+		let n = |k: Joker| f64::from(cx.n_acting(k));
+		let held = n(Joker::ReservedParking) * num::float(count(outcome.held & cx.m.face));
+		let (Some(ev), Some(r)) = (self.eval(cx), self.retouched(cx, None)) else {
+			return held;
+		};
 		let m = &r.m;
 		// Hanging Chad retriggers the first scoring card in play order, which
 		// is the pick order: count its retriggers on the card that pays the
 		// least (none when a scoring card is debuffed and may come first), so
 		// that every pick order pays at least this.
-		let chad_ok = self.eval(cx).scoring & cx.debuff == 0;
+		let chad_ok = ev.scoring & cx.debuff == 0;
 		let mut least = f64::INFINITY;
-		let n = |k: Joker| f64::from(cx.n_acting(k));
 		let last_hand = cx.g.round.hands_left == 1.0;
-		let mut pay = 0.0;
+		let mut pay = held;
 		for i in Bits(r.live) {
 			let b = bit(i);
 			let mut reps = 1.0 + f64::from(u8::from(cx.red_seal & b != 0)) + n(Joker::Selzer);
@@ -592,20 +663,20 @@ impl Play {
 		if chad_ok && least.is_finite() {
 			pay += 2.0 * n(Joker::HangingChad) * least;
 		}
-		pay += n(Joker::ReservedParking) * num::float(count(outcome.held & cx.m.face));
 		let todo = cx
 			.actors()
-			.filter(|a| a.kind == Joker::TodoList && cx.ability(*a).to_do == Some(top))
+			.filter(|a| a.kind == Joker::TodoList && cx.ability(*a).to_do == Some(ev.top))
 			.count();
 		pay + 4.0 * num::float(todo)
 	}
 
-	/// The blind's `triggered` flag in the joker pass.
+	/// The blind's `triggered` flag in the joker pass (for a play holding a
+	/// face-down card, only where no card decides it).
 	fn blind_triggered(&mut self, cx: &Ctx<'_>) -> bool {
 		let g = cx.g;
 		let b = &g.blind;
 		let ev = self.eval(cx);
-		if ev.scoring & cx.debuff != 0 {
+		if ev.is_some_and(|ev| ev.scoring & cx.debuff != 0) {
 			return true;
 		}
 		if b.disabled {
@@ -613,8 +684,8 @@ impl Play {
 		}
 		match b.kind {
 			Some(BlindKind::Flint) => true,
-			Some(BlindKind::Arm) => g.hands[ev.top].level > 1.0,
-			Some(BlindKind::Ox) => ev.top == g.round.most_played_hand,
+			Some(BlindKind::Arm) => ev.is_some_and(|ev| g.hands[ev.top].level > 1.0),
+			Some(BlindKind::Ox) => ev.is_some_and(|ev| ev.top == g.round.most_played_hand),
 			_ => false,
 		}
 	}
@@ -622,26 +693,26 @@ impl Play {
 	/// The ×mult the joker `a` reads in the joker pass, after its own
 	/// scaling by The Hook's discards `hook` (Hit the Road, Yorick), its
 	/// `before` and its per-card scaling (Obelisk, Vampire, Hologram, Lucky
-	/// Cat).
+	/// Cat). For a play holding a face-down card, the least it may be.
 	fn post_x_mult(&mut self, cx: &Ctx<'_>, a: Actor, dna_n: u32, hook: u64) -> f64 {
 		use Joker as J;
 		let x = cx.ability(a).x_mult;
 		match a.kind {
-			J::Obelisk => {
-				if !played_most(cx, self.eval(cx).top) {
-					x + 0.2
-				} else if x > 1.0 {
-					1.0
-				} else {
-					x
-				}
-			}
+			J::Obelisk => match self.eval(cx) {
+				Some(ev) if !played_most(cx, ev.top) => x + 0.2,
+				// (The least of the reset and the scaling.)
+				None => x.min(1.0),
+				Some(_) if x > 1.0 => 1.0,
+				Some(_) => x,
+			},
 			J::Vampire => x + 0.1 * f64::from(self.vampire_drained(cx, a.target)),
 			J::Hologram if !cx.sliced(a) => x + 0.25 * f64::from(dna_n),
 			J::LuckyCat => {
 				// A lucky roll of a scoring Lucky card scales it first.
-				let r = self.retouched(cx, None);
-				if r.live & r.m.lucky != 0 { x + 0.25 } else { x }
+				let lucky = self
+					.retouched(cx, None)
+					.is_some_and(|r| r.live & r.m.lucky != 0);
+				if lucky { x + 0.25 } else { x }
 			}
 			J::HitTheRoad => x + 0.5 * num::float(count(hook & cx.m.rank[11] & !cx.debuff)),
 			J::Yorick
@@ -662,10 +733,12 @@ impl Play {
 		let ab = cx.ability(a);
 		match a.kind {
 			J::Square => ab.chips != 0.0 || self.n() == 4,
-			J::Runner => ab.chips != 0.0 || self.eval(cx).present.contains(HandType::Straight),
+			J::Runner => ab.chips != 0.0 || self.contains(cx, HandType::Straight),
 			J::Wee => {
-				let r = self.retouched(cx, None);
-				ab.chips != 0.0 || r.live & r.m.rank[2] != 0
+				ab.chips != 0.0
+					|| self
+						.retouched(cx, None)
+						.is_some_and(|r| r.live & r.m.rank[2] != 0)
 			}
 			J::IceCream => ab.chips != 0.0,
 			// (The Hook's discards scale Castle first.)
@@ -674,16 +747,8 @@ impl Play {
 			J::SteelJoker => ab.steel_tally > 0.0,
 			J::DriversLicense => ab.driver_tally >= 16.0,
 			J::Joker => ab.mult != 0.0,
-			J::Trousers => {
-				let ev = self.eval(cx);
-				ab.mult > 0.0
-					|| ev.present.contains(HandType::TwoPair)
-					|| ev.present.contains(HandType::FullHouse)
-			}
-			J::RideTheBus => {
-				let r = self.retouched(cx, Some(a.target));
-				self.eval(cx).scoring & r.m.face == 0
-			}
+			J::Trousers => ab.mult > 0.0 || self.has_two_pair(cx),
+			J::RideTheBus => self.no_face_scored(cx, a.target),
 			J::GreenJoker => ab.mult + 1.0 > 0.0,
 			J::Ceremonial | J::Swashbuckler | J::Flash | J::Popcorn | J::RedCard => ab.mult > 0.0,
 			J::Caino => ab.caino_xmult > 1.0,
@@ -728,7 +793,11 @@ fn individual_held(cx: &Ctx<'_>, a: Actor, held: u64, copy: u64) -> bool {
 		J::ShootTheMoon => cards & cx.m.rank[12] & !cx.debuff != 0,
 		J::Baron => cards & cx.m.rank[13] & !cx.debuff != 0,
 		J::ReservedParking => cards & cx.m.face != 0,
-		J::RaisedFist => fist_card(cx, held, copy).is_some_and(|i| cx.debuff & bit(i) == 0),
+		// (A face-down held card may be the lowest one, and debuffed.)
+		J::RaisedFist => {
+			cards & cx.down == 0
+				&& fist_card(cx, held, copy).is_some_and(|i| cx.debuff & bit(i) == 0)
+		}
 		_ => false,
 	}
 }
@@ -736,11 +805,13 @@ fn individual_held(cx: &Ctx<'_>, a: Actor, held: u64, copy: u64) -> bool {
 /// Whether a held card has an effect for Mime to repeat.
 fn held_effects(cx: &Ctx<'_>, held: u64, copy: u64) -> bool {
 	let cards = held | copy;
+	// (Raised Fist's card exists if a face-up held card is not a Stone card.)
+	let fist = || fist_card(cx, held & !cx.down, copy & !cx.down).is_some();
 	cards & cx.m.steel & !cx.debuff != 0
 		|| (cx.has_baron && cards & cx.m.rank[13] != 0)
 		|| (cx.has_moon && cards & cx.m.rank[12] != 0)
 		|| (cx.has_parking && cards & cx.m.face != 0)
-		|| (cx.has_fist && fist_card(cx, held, copy).is_some())
+		|| (cx.has_fist && fist())
 }
 
 /// Flower Pot's test on the scoring cards.

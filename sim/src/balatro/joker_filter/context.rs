@@ -214,6 +214,10 @@ pub(in crate::balatro) struct Ctx<'g> {
 	nj: usize,
 	/// The hand cards (at most [`MAX_RULE_HAND`]).
 	pub(super) all: u64,
+	/// The hand cards the player cannot see (face down, with
+	/// `hide_face_down`): in no other bit set, since every card test of
+	/// theirs is unknown.
+	pub(super) down: u64,
 	pub(super) debuff: u64,
 	/// Blackboard's test.
 	pub(super) black: u64,
@@ -266,9 +270,19 @@ impl<'g> Ctx<'g> {
 	/// The rules' view of `g`. Call `g.update_derived()` first: the joker
 	/// values derived from the deck (Stencil, Steel Joker, ...) are read as
 	/// they are.
-	pub(in crate::balatro) fn new(g: &'g Game) -> Ctx<'g> {
+	///
+	/// With `hide` (`hide_face_down`), the rules see what the player sees:
+	/// a face-down hand card is in [`down`](Self::down) and passes no card
+	/// test, and while a joker lies face down (The Amber Acorn) no slot acts
+	/// as a joker (see the module docs).
+	pub(in crate::balatro) fn new(g: &'g Game, hide: bool) -> Ctx<'g> {
 		let jokers = &g.areas.jokers;
-		let nj = jokers.len().min(MAX_RULE_JOKERS);
+		let jokers_hidden = hide && jokers.iter().any(|c| c.core.face_down);
+		let nj = if jokers_hidden {
+			0
+		} else {
+			jokers.len().min(MAX_RULE_JOKERS)
+		};
 		let mut actors = [None; MAX_RULE_JOKERS];
 		for (i, a) in actors.iter_mut().enumerate().take(nj) {
 			*a = resolve(jokers, i);
@@ -287,6 +301,7 @@ impl<'g> Ctx<'g> {
 			actors,
 			nj,
 			all: 0,
+			down: 0,
 			debuff: 0,
 			black: 0,
 			suit_any: [0; 4],
@@ -327,35 +342,11 @@ impl<'g> Ctx<'g> {
 		let mut flush = [0usize; 4];
 		let hand = g.areas.hand.cards.iter().take(MAX_RULE_HAND);
 		for (i, c) in hand.enumerate() {
-			let b = bit(i);
-			cx.all |= b;
-			tests.add(&mut cx.m, i, c);
-			if c.core.debuff {
-				cx.debuff |= b;
-			}
-			if c.is_black(smeared) {
-				cx.black |= b;
-			}
-			for (q, s) in Suit::ALL.into_iter().enumerate() {
-				flush[q] += usize::from(c.is_suit(s, SuitTest::Flush, smeared));
-				if c.is_suit(s, SuitTest::IgnoreDebuff, smeared) {
-					cx.suit_any[q] |= b;
-				}
-			}
-			if c.enhancement != Enhancement::Base && !c.core.debuff && !c.vampired {
-				cx.drain |= b;
-			}
-			if !c.core.debuff && c.is_suit(round.castle_suit, SuitTest::Scoring, smeared) {
-				cx.castle |= b;
-			}
-			if !c.core.debuff && c.effective_rank() == Some(round.mail_rank.rank) {
-				cx.mail |= b;
-			}
-			if !c.core.debuff && c.seal == Some(Seal::Gold) {
-				cx.gold_seal |= b;
-			}
-			if !c.core.debuff && c.seal == Some(Seal::Red) {
-				cx.red_seal |= b;
+			cx.all |= bit(i);
+			if hide && c.core.face_down {
+				cx.down |= bit(i);
+			} else {
+				cx.note_card(i, c, &mut flush);
 			}
 		}
 		cx.hands = possible_hands(&cx.m, flush, cx.flags);
@@ -363,6 +354,42 @@ impl<'g> Ctx<'g> {
 			cx.note_actor(*a);
 		}
 		cx
+	}
+
+	/// Adds the face-up hand card `i`, `c`, to the card tests, and its
+	/// flush suits to `flush`.
+	fn note_card(&mut self, i: usize, c: &PlayingCard, flush: &mut [usize; 4]) {
+		let b = bit(i);
+		let round = &self.g.round;
+		let smeared = self.tests.smeared;
+		self.tests.add(&mut self.m, i, c);
+		if c.core.debuff {
+			self.debuff |= b;
+		}
+		if c.is_black(smeared) {
+			self.black |= b;
+		}
+		for (q, s) in Suit::ALL.into_iter().enumerate() {
+			flush[q] += usize::from(c.is_suit(s, SuitTest::Flush, smeared));
+			if c.is_suit(s, SuitTest::IgnoreDebuff, smeared) {
+				self.suit_any[q] |= b;
+			}
+		}
+		if c.enhancement != Enhancement::Base && !c.core.debuff && !c.vampired {
+			self.drain |= b;
+		}
+		if !c.core.debuff && c.is_suit(round.castle_suit, SuitTest::Scoring, smeared) {
+			self.castle |= b;
+		}
+		if !c.core.debuff && c.effective_rank() == Some(round.mail_rank.rank) {
+			self.mail |= b;
+		}
+		if !c.core.debuff && c.seal == Some(Seal::Gold) {
+			self.gold_seal |= b;
+		}
+		if !c.core.debuff && c.seal == Some(Seal::Red) {
+			self.red_seal |= b;
+		}
 	}
 
 	/// Counts the joker `actor` in the cross-joker facts.

@@ -30,8 +30,15 @@ fn verb_bit(v: usize) -> u32 {
 /// An env selecting a hand of exactly `cards`, holding `jokers`, with the
 /// joker-trigger filters on.
 fn hand_env(jokers: &[Joker], cards: &[(Rank, Suit)]) -> BalEnv {
+	hand_env_with(jokers, cards, &[], false)
+}
+
+/// [`hand_env`] with the hand cards at `down` face down, and
+/// `hide_face_down` set to `hide`.
+fn hand_env_with(jokers: &[Joker], cards: &[(Rank, Suit)], down: &[usize], hide: bool) -> BalEnv {
 	let cfg = BalConfig {
 		joker_filters: true,
+		hide_face_down: hide,
 		..BalConfig::default()
 	};
 	let mut env = BalEnv::try_new(cfg).expect("a valid config");
@@ -51,6 +58,9 @@ fn hand_env(jokers: &[Joker], cards: &[(Rank, Suit)]) -> BalEnv {
 		c.enhancement = Enhancement::Base;
 		c.seal = None;
 		c.core.debuff = false;
+	}
+	for &i in down {
+		g.areas.hand.cards[i].core.face_down = true;
 	}
 	g.areas.jokers.clear();
 	for &j in jokers {
@@ -130,6 +140,39 @@ fn blackboard_plays_every_red_card() {
 	let info = env.step_select(act(ACT_PLAY), &[0, 1, 4]);
 	assert!(!info.illegal);
 	assert_eq!(env.joker_filter(), 0, "the play clears the filter");
+}
+
+#[test]
+fn face_down_cards_are_kickers() {
+	// The 2 of Spades (1) and the King of Spades (3) lie face down: the only
+	// pair (0 and 1) is hidden, and Blackboard cannot know them black.
+	let jokers = [Joker::Blackboard, Joker::Square, Joker::Jolly];
+	let env = hand_env_with(&jokers, &HAND, &[1, 3], false);
+	assert_eq!(env.triggerable_jokers(), 0b111, "read as they are");
+
+	let mut env = hand_env_with(&jokers, &HAND, &[1, 3], true);
+	assert_eq!(
+		env.triggerable_jokers(),
+		0b011,
+		"no visible pair for Jolly Joker"
+	);
+	assert_eq!(env.action_mask()[ACT_TRIGGER_JOKER + 2], 0);
+	filter_on(&mut env, 0);
+	let plays = listed(&env, SEL_VERB_PLAY);
+	let red_and_down = bits(&[0, 4, 1, 3]);
+	assert!(!plays.is_empty(), "the face-down cards play as kickers");
+	assert!(
+		plays.iter().all(|p| p & red_and_down == red_and_down),
+		"a play leaves a red or a face-down card held"
+	);
+
+	let mut env = hand_env_with(&jokers, &HAND, &[1, 3], true);
+	filter_on(&mut env, 1);
+	let plays = listed(&env, SEL_VERB_PLAY);
+	assert!(
+		plays.contains(&bits(&[0, 1, 2, 3])),
+		"Square Joker counts face-down cards"
+	);
 }
 
 #[test]

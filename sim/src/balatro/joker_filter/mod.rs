@@ -56,6 +56,56 @@
 //! ...) count as possible for each joker; they may all succeed at once.
 //! Under a filter, the observation's triggerable jokers are still those of
 //! the whole decision.
+//!
+//! # Face-down cards
+//!
+//! With [`BalConfig::hide_face_down`](super::BalConfig::hide_face_down) the
+//! rules see what the player sees: a face-down hand card (The House, The
+//! Wheel, The Fish, The Mark) is a card of unknown rank, suit, enhancement,
+//! seal and debuff. The triggerable jokers, the legal `TRIGGER_JOKER`
+//! actions, the filtered mask and the listed pick sets are then functions of
+//! the visible state only (`tests` swaps face-down cards with unseen ones and
+//! checks that nothing changes), and they are sound but not complete: an
+//! action counts as triggering a joker only if it does so whatever the
+//! face-down cards are. Precisely:
+//!
+//! - A face-down card passes no card test: it is in no rank, suit,
+//!   enhancement, seal, face or debuff set, so it never helps an action
+//!   count (Castle, Mail-In Rebate, Hit the Road, Faceless Joker, Baron,
+//!   Shoot the Moon, Reserved Parking, The Hanged Man's targets, Canio's
+//!   destroyed faces, ...). A count of cards still counts it (Square Joker,
+//!   Half Joker, Yorick, Trading Card's single discard, Burnt Joker, The
+//!   Psychic).
+//! - A play holding a face-down card has no known poker hand or scoring
+//!   cards: every rule that reads them says no (the hand jokers, the scoring
+//!   card jokers, retriggers, Midas Mask, Vampire, Ride the Bus, Obelisk,
+//!   To Do List, Card Sharp, Flower Pot, Seeing Double, Superposition,
+//!   Séance), and so does every joker under The Eye or The Mouth, whose
+//!   debuff depends on the hand. The rules that read only the number of
+//!   played cards, the held cards or the game state still apply: the
+//!   face-down card is then a kicker.
+//! - A held card that is face down may be anything: Blackboard needs every
+//!   held card black, so it counts only for plays that leave no face-down
+//!   card held (they play it as a kicker, or The Hook discards it); Raised
+//!   Fist counts only with no face-down card held (it may be the lowest,
+//!   and debuffed); Baron, Shoot the Moon, Reserved Parking and Mime count
+//!   only the face-up held cards.
+//! - The money and ×mult bounds take the side that keeps the claim true:
+//!   Bull and Bootstraps count no money from face-down or unknown scoring
+//!   cards, and The Ox as taking the dollars where the hand is unknown;
+//!   Vagabond counts every face-down card The Hook discards as paying
+//!   Mail-In Rebate, and The Ox as not taking the dollars; a consumable
+//!   creator before another takes the slot if it may create. Obelisk's,
+//!   Vampire's and Lucky Cat's ×mult is the least the play may leave.
+//! - The chance jokers (Oops! All 6s, 8 Ball, Bloodstone, Business Card,
+//!   Reserved Parking's money) count only the face-up cards' chances.
+//! - While a joker lies face down (The Amber Acorn), no joker is
+//!   triggerable and none can join the filter: the jokers' order is hidden,
+//!   and every rule reads it.
+//!
+//! The obs columns of a face-down joker (20 and 21) are then always 0.
+//! Without `hide_face_down` the face-down cards are read as they are, as
+//! the observation shows them.
 
 mod actions;
 mod context;

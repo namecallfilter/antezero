@@ -4,7 +4,7 @@
 //! property test checks that the search drops no triggerable joker).
 
 use super::context::{Actor, Ctx, Retouch, count};
-use super::play::{hand_joker, played_most};
+use super::play::{MAX_PLAY, hand_joker, played_most};
 use crate::data::{BlindKind, HandType, Joker, Rarity};
 use crate::num;
 use crate::rng::lua_mod;
@@ -52,9 +52,7 @@ pub(super) fn possible(cx: &Ctx<'_>, a: Actor) -> bool {
 		J::Dna => game.round.hands_played == 0.0,
 		J::SixthSense => game.round.hands_played == 0.0 && masks.rank[6] != 0,
 		J::Square => count(cx.all) >= 4,
-		J::Vagabond => {
-			cx.rooms > 0.0 && (game.run.dollars <= 4.0 || game.blind.active(BlindKind::Ox))
-		}
+		J::Vagabond => vagabond_possible(cx),
 		J::Hologram => cx.dna > 0,
 		J::Caino => {
 			masks.face != 0 && (masks.glass != 0 || cx.has_sixth || !cx.retouches().is_empty())
@@ -111,6 +109,18 @@ pub(super) fn possible(cx: &Ctx<'_>, a: Actor) -> bool {
 		J::RaisedFist | J::GreenJoker | J::Space => true,
 		_ => false,
 	}
+}
+
+/// [`possible`] for Vagabond: a free consumable slot, and $4 or less in the
+/// joker pass (after The Tooth's $1 per card played, or The Ox's toll).
+fn vagabond_possible(cx: &Ctx<'_>) -> bool {
+	let blind = &cx.g.blind;
+	let tooth = if blind.active(BlindKind::Tooth) {
+		num::float(MAX_PLAY)
+	} else {
+		0.0
+	};
+	cx.rooms > 0.0 && (cx.g.run.dollars - tooth <= 4.0 || blind.active(BlindKind::Ox))
 }
 
 /// Whether a Vampire drains the scoring cards before they score.
