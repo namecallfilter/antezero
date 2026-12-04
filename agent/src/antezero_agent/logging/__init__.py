@@ -58,8 +58,11 @@ class Trackers:
             if t_idx >= 0:
                 self.target_replays.maybe_save(i, combo, JOKER_KEYS[t_idx], records, steps)
                 if "target_held_antes" in info:
+                    sold = "target_sold_ante" in info and bool(info["target_sold"][j])
                     self.jok.target_over(JOKER_KEYS[t_idx], int(info["target_held_antes"][j]),
-                                         int(info["target_trigger_antes"][j]), int(info["target_reset_antes"][j]))
+                                         int(info["target_trigger_antes"][j]), int(info["target_reset_antes"][j]),
+                                         sold, sold and bool(info["target_sold_trig"][j]),
+                                         int(info["target_sold_ante"][j]) if sold else 0)
             self.jok.game_over(i, won, int(info["ante"][j]))
             self.hands.game_over(i, won, int(info["hand_played"][j]))
         else:

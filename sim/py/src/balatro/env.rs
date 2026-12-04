@@ -294,7 +294,9 @@ impl PyBalatroEnv {
 	/// for action 0, else `-1`), `hand_score`, `played_cards`,
 	/// `played_scoring`, `blue_held` and `blue_played`; `target` (the
 	/// episode's target joker's position in `balatro_joker_keys()`, `-1` if
-	/// untargeted) and `target_taken`, `target_sold`, `target_held` (bool),
+	/// untargeted) and `target_taken`, `target_sold`, `target_sold_trig`
+	/// (the first sale fired the sell ability), `target_held` (bool),
+	/// `target_sold_ante` (the ante of the first sale, 0 if unsold),
 	/// `target_trigger_antes` (the antes the target triggered in so far) and
 	/// `target_reset_antes` (the antes its built value was reset in) and
 	/// `target_held_antes` (the antes it was held or triggered in).

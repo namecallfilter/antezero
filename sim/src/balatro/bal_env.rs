@@ -392,6 +392,8 @@ impl BalEnv {
 	fn target_after_action(&mut self, sold_it: bool) {
 		if sold_it && !self.target.sold {
 			self.target.sold = true;
+			self.target.sold_fired = self.g.watch.sell_fired;
+			self.target.sold_ante = self.g.run.ante;
 			self.target_reward += Target::sale_reward(&self.cfg, self.g.watch.sell_fired);
 		}
 		let Some(slot) = self.target.after_action(&self.g) else {
@@ -785,6 +787,8 @@ impl BalEnv {
 			info.target_held_antes = self.target.held_antes;
 			info.target_taken = self.target.taken;
 			info.target_sold = self.target.sold;
+			info.target_sold_trig = self.target.sold_fired;
+			info.target_sold_ante = self.target.sold_ante;
 			info.target_held = self.target.held(&self.g);
 		}
 		info.ante = self.g.run.ante;

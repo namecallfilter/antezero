@@ -79,6 +79,13 @@ pub struct BalStepInfo {
 	pub target_taken: bool,
 	/// The target has been sold this episode.
 	pub target_sold: bool,
+	/// The target's first sale this episode fired its sell ability (the
+	/// sale [`TargetSellMode::Trigger`](super::TargetSellMode::Trigger)
+	/// pays), whatever the sell mode; metric only.
+	pub target_sold_trig: bool,
+	/// The ante of the target's first sale this episode, 0 if unsold;
+	/// metric only.
+	pub target_sold_ante: i32,
 	/// The target is among the jokers after the step.
 	pub target_held: bool,
 	/// The antes of the episode so far counted as triggered by the target

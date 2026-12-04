@@ -7,7 +7,9 @@
 //! - the weighted draw follows its weights, keeps the targeted episodes of
 //!   the uniform draw, and is the same for the same seed;
 //! - the sell modes: Diet Cola, Luchador in a boss blind and an Invisible
-//!   Joker of two rounds pay, other sales cost.
+//!   Joker of two rounds pay, other sales cost;
+//! - the sale metrics (`target_sold_trig`, `target_sold_ante`) are those of
+//!   the first sale, in either mode.
 
 #![allow(
 	clippy::cast_possible_truncation,
@@ -310,6 +312,10 @@ fn sale(
 	let info = env.step_select(ACT_SELL_JOKER as i32, &[]);
 	assert!(!info.illegal, "selling the target is legal from ante 5");
 	assert!(info.target_sold);
+	assert_eq!(info.target_sold_ante, 5, "the ante of the sale");
+	if mode == TargetSellMode::Trigger {
+		assert_eq!(info.target_sold_trig, info.reward > 0.0, "the +1 case");
+	}
 	(info.reward, env)
 }
 
@@ -364,6 +370,48 @@ fn the_sell_modes_pay_a_sale_that_fires_the_jokers_sell_ability() {
 		-2.0,
 		"nothing to copy"
 	);
+}
+
+/// Whether selling the target (first joker, ante 6, after a discard) fired
+/// its sell ability (`target_sold_trig`), in the flat mode: the metric does
+/// not depend on the reward mode.
+fn sold_trig(target: Joker, others: &[Joker], setup: impl Fn(&mut BalEnv)) -> (bool, BalStepInfo) {
+	let mut jokers = vec![target];
+	jokers.extend_from_slice(others);
+	let mut env = round_env(target, &jokers, |_| Suit::Hearts, |_| {});
+	set_ante(&mut env, 6);
+	setup(&mut env);
+	env.refresh();
+	let before = env.step_select(ACT_DISCARD as i32, &[0]);
+	assert!(!before.illegal);
+	assert!(!before.target_sold && !before.target_sold_trig);
+	assert_eq!(before.target_sold_ante, 0, "unsold");
+	let info = env.step_select(ACT_SELL_JOKER as i32, &[]);
+	assert!(info.target_sold);
+	assert_eq!(info.target_sold_ante, 6);
+	(info.target_sold_trig, info)
+}
+
+#[test]
+fn the_sale_metrics_record_the_trigger_and_the_ante() {
+	assert!(
+		sold_trig(Joker::DietCola, &[], |_| {}).0,
+		"Diet Cola makes its tag"
+	);
+	assert!(!sold_trig(Joker::Joker, &[], |_| {}).0, "no sell ability");
+	assert!(!sold_trig(Joker::Luchador, &[], |_| {}).0, "small blind");
+	let boss = |env: &mut BalEnv| env.game_mut().blind.kind = Some(BlindKind::Club);
+	assert!(sold_trig(Joker::Luchador, &[], boss).0, "boss blind");
+
+	// Only the first sale counts: a later sale in another ante changes nothing.
+	let (r, mut env) = sale(Joker::DietCola, &[], TargetSellMode::Trigger, |_| {});
+	assert_eq!(r, 1.0);
+	env.game_mut().inject(Inject::joker(Joker::DietCola));
+	set_ante(&mut env, 7);
+	env.refresh();
+	let info = env.step_select(ACT_SELL_JOKER as i32, &[]);
+	assert!(info.target_sold && info.target_sold_trig);
+	assert_eq!(info.target_sold_ante, 5);
 }
 
 #[test]

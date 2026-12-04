@@ -312,6 +312,10 @@ pub(super) struct Target {
 	pub(super) taken: bool,
 	/// The target has been sold this episode.
 	pub(super) sold: bool,
+	/// The first sale of the target fired its sell ability (metric only).
+	pub(super) sold_fired: bool,
+	/// The ante of the first sale of the target, 0 if unsold (metric only).
+	pub(super) sold_ante: i32,
 	/// The ante whose triggers are being counted.
 	pub(super) ante: i32,
 	/// The target triggered in [`ante`](Self::ante).

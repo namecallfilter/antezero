@@ -205,7 +205,7 @@ def test_one_env_and_a_batch_give_the_same_keys_with_bool_flags():
     batch = vec.step_all(actions, np.full((1, 5), -1, dtype=np.int32), np.zeros(1, dtype=np.uint64), *batch_arrays)
     assert list(one) == list(batch)
     flags = ["terminated", "truncated", "won", "illegal", "dead_end", "reorder_unneeded", "round_start",
-             "target_taken", "target_sold", "target_held"]
+             "target_taken", "target_sold", "target_sold_trig", "target_held"]
     assert [k for k, v in batch.items() if v.dtype == np.bool_] == flags
     assert all(type(one[k]) is bool for k in flags)
 

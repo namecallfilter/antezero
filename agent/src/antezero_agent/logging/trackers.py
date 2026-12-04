@@ -17,7 +17,10 @@ CENTER = IDS["center"]
 
 
 JOKER_COLUMNS = ("runs", "wins", "losses", "ante_sum", "blinds", "tgt_runs", "tgt_antes_held", "tgt_antes_trig",
-                 "tgt_antes_reset", "antes_held", "antes_trig")
+                 "tgt_antes_reset", "antes_held", "antes_trig", "tgt_sold", "tgt_sold_trig", "tgt_sold_ante_sum",
+                 "tgt_sold_a5", "tgt_sold_a6", "tgt_sold_a7p")
+N_TGT = 4  # tgt_runs .. tgt_antes_reset
+N_SOLD = 6  # tgt_sold .. tgt_sold_a7p (a target can be sold from ante 5 on)
 
 
 class JokerTracker:
@@ -62,13 +65,19 @@ class JokerTracker:
                     st[1 if won else 2] += 1
         self.forget(i)
 
-    def target_over(self, key, held, trig, reset):
-        """A new run with target `key` (a JOKER_KEYS key) ended: its per-target counts."""
-        st = self.tgt.setdefault(key[2:], [0, 0, 0, 0])
+    def target_over(self, key, held, trig, reset, sold=False, sold_trig=False, sold_ante=0):
+        """A new run with target `key` (a JOKER_KEYS key) ended: its per-target counts (sold: the target was sold,
+        sold_trig: that first sale fired its sell ability, sold_ante: the ante of that sale)."""
+        st = self.tgt.setdefault(key[2:], [0] * (N_TGT + N_SOLD))
         st[0] += 1
         st[1] += held
         st[2] += trig
         st[3] += reset
+        if sold:
+            st[4] += 1
+            st[5] += bool(sold_trig)
+            st[6] += sold_ante
+            st[7 + min(max(sold_ante - 5, 0), 2)] += 1
 
     def add_activation(self, counts):
         """(150, 2) antes held / triggered in JOKER_KEYS order (env.take_joker_activation())."""
@@ -101,8 +110,10 @@ class JokerTracker:
         for nm in set(self.tgt) | set(act):
             st.setdefault(nm, [0, 0, 0, 0, 0])
         for nm, v in st.items():
-            v.extend(self.tgt.get(nm, [0, 0, 0, 0]))
+            t = self.tgt.get(nm, [0] * (N_TGT + N_SOLD))
+            v.extend(t[:N_TGT])
             v.extend(act.get(nm, [0, 0]))
+            v.extend(t[N_TGT:])
         self.tgt = {}
         self.act[:] = 0
         return st

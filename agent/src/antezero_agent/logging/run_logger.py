@@ -74,6 +74,38 @@ def joker_activation_wandb(js, wb=None, top=5, min_antes=20):
     return out
 
 
+def target_sold_wandb(js, wb=None, top=5, min_runs=20):
+    """W&B values of the per-target sale columns of an interval (js: flush() of the JokerTracker): over all targeted
+    runs, the sell rate (tgt_sold / tgt_runs, jokers/tgt_sold_rate), the share of sales that fired the sell ability
+    (jokers/tgt_sold_trig_frac) and the mean sale ante (jokers/tgt_sold_ante_mean); and the `top` targets by sell rate
+    among those with at least `min_runs` targeted runs (jokers/tgt_sold_top1_rate ...; with their trigger share and
+    mean sale ante in a jokers/target_sold table)."""
+    i = {c: k for k, c in enumerate(JOKER_COLUMNS)}
+    runs, sold, trig, ante = (sum(v[i[c]] for v in js.values())
+                              for c in ("tgt_runs", "tgt_sold", "tgt_sold_trig", "tgt_sold_ante_sum"))
+    if not runs:
+        return {}
+    out = {"jokers/tgt_sold_rate": sold / runs}
+    if sold:
+        out["jokers/tgt_sold_trig_frac"] = trig / sold
+        out["jokers/tgt_sold_ante_mean"] = ante / sold
+    ranked = sorted(((v[i["tgt_sold"]] / v[i["tgt_runs"]], nm, v) for nm, v in js.items()
+                     if v[i["tgt_runs"]] >= min_runs and v[i["tgt_sold"]] > 0), key=lambda x: (-x[0], x[1]))
+    rows = []
+    for k, (r, nm, v) in enumerate(ranked[:top]):
+        out[f"jokers/tgt_sold_top{k + 1}_rate"] = r
+        n = v[i["tgt_sold"]]
+        rows.append([k + 1, nm, v[i["tgt_runs"]], r, v[i["tgt_sold_trig"]] / n, v[i["tgt_sold_ante_sum"]] / n])
+    if wb is not None and rows:
+        try:
+            import wandb
+        except ImportError:
+            return out
+        out["jokers/target_sold"] = wandb.Table(
+            columns=["rank", "joker", "tgt_runs", "sold_rate", "trig_frac", "mean_sale_ante"], data=rows)
+    return out
+
+
 class RunLogger:
     """log.csv (+ W&B) rows of named values, and the interval tables written at each checkpoint."""
 
@@ -204,6 +236,7 @@ class RunLogger:
             for k, nm in enumerate(HANDS):
                 per[f"hands/{nm.lower().replace(' ', '_')}_per_game"] = hs[k][0] / max(1, n_g)
             per.update(joker_activation_wandb(js, self.wb))
+            per.update(target_sold_wandb(js, self.wb))
             for deck, b in best.items():
                 per[f"best/{_deck(deck)}_stake"] = b["stake"]
             for st in completion.wins:

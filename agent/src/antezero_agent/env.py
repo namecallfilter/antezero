@@ -212,6 +212,8 @@ class BalatroEnv(gym.Env if gym else object):
         info["target_key"] = JOKER_KEYS[t] if t >= 0 else None
         info["taken"] = bool(info["target_taken"])
         info["sold"] = bool(info["target_sold"])
+        info["sold_trig"] = bool(info["target_sold_trig"])
+        info["sold_ante"] = int(info["target_sold_ante"])
         info["held_at_end"] = bool(info["target_held"])
         info["trigger_antes"] = int(info["target_trigger_antes"])
         info["reset_antes"] = int(info["target_reset_antes"])
