@@ -55,7 +55,11 @@ class Config:
     #                                       sigmoid(bias) (-4: 1.8%) whatever the other actions' logits
 
     # ---- reward ------------------------------------------------------------------------------------------------------
-    reward_mode: str = "blinds"       # blinds | best_score | money
+    reward_mode: str = "blinds"       # blinds | clears | best_score | money
+    #                                   clears: reward_blind per blind cleared (the run's winning boss too), a skipped
+    #                                   blind paid only with the next clear (+reward_blind each), reward_win for the
+    #                                   win, no partial credit for a lost blind; needs win_log=0, reward_skip_deferred=1
+    #                                   and endless_ante <= 8 (a fresh won run pays 24 * reward_blind + reward_win)
     reward_blind: float = 1.0         # blinds: reward per blind beaten
     reward_win: float = 10.0          # blinds / money: reward for winning when win_log=False
     win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of reward_win
@@ -270,8 +274,10 @@ class Config:
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
-        if self.reward_mode not in ("blinds", "best_score", "money"):
-            bad("reward_mode: one of blinds, best_score, money")
+        if self.reward_mode not in ("blinds", "clears", "best_score", "money"):
+            bad("reward_mode: one of blinds, clears, best_score, money")
+        if self.reward_mode == "clears" and (self.win_log or not self.reward_skip_deferred or self.endless_ante > 8):
+            bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
