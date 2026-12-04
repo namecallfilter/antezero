@@ -163,18 +163,19 @@ def _fp8_encoder(model):
     """fp8=1: the encoder's Linear layers (FastEncoderLayer linear1 / linear2 / out_proj, and the attention in_proj
     through a Float8Linear sharing its parameters, kept out of the module tree so the state dict is unchanged) as
     torchao Float8Linear (fp8 matmuls, weights / grads / optimizer states keep their dtype)."""
-    from torchao.float8 import convert_to_float8_training
+    from torchao.float8 import Float8LinearConfig, convert_to_float8_training
     from torchao.float8.float8_linear import Float8Linear
     from .layers import FastSelfAttention
     enc = model.enc
-    convert_to_float8_training(enc, module_filter_fn=lambda m, fqn: isinstance(m, nn.Linear))
+    fc = Float8LinearConfig(pad_inner_dim=True)   # (the token count, the weight gradient's inner dim, is not a multiple of 16)
+    convert_to_float8_training(enc, module_filter_fn=lambda m, fqn: isinstance(m, nn.Linear), config=fc)
     n = sum(isinstance(m, Float8Linear) for m in enc.modules())
     for m in enc.modules():
         if isinstance(m, FastSelfAttention):
             w = m.in_proj_weight
             shell = nn.Linear(w.shape[1], w.shape[0], device=w.device, dtype=w.dtype)
             shell.weight, shell.bias = w, m.in_proj_bias
-            m.__dict__["in_proj_fp8"] = Float8Linear.from_float(shell)
+            m.__dict__["in_proj_fp8"] = Float8Linear.from_float(shell, config=fc)
             n += 1
     print(f"fp8: {n} encoder Linear layers as Float8Linear", flush=True)
 
