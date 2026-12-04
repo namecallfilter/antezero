@@ -241,6 +241,7 @@ fn use_tarot(g: &mut Game, tarot: Tarot, highlighted_ids: &[u32]) {
 		T::WheelOfFortune => {
 			let key = Key::new_with("wheel_of_fortune");
 			if g.rng.random(&key) < g.run.probabilities / 4.0 {
+				joker::oops_roll(&mut g.watch, &g.areas.jokers);
 				let which = EditionGift::Wheel;
 				delayed_effect(&mut g.events, ConsumableEvent::EditionGift { which });
 			} else {

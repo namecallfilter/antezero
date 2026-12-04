@@ -30,8 +30,13 @@ pub(super) fn calculate(
 		scoring: sc,
 	};
 	let r = calculate_call(g, call, ctx);
-	if g.watch.joker.is_some() && r.is_some() && extra_is_real(j, ctx) {
-		trigger::note(g, copier.unwrap_or(ji));
+	if g.watch.joker.is_some() {
+		if r.is_some() && extra_is_real(j, ctx) {
+			trigger::note(g, copier.unwrap_or(ji));
+		}
+		if trigger::rolled_lucky(j, r.as_ref()) {
+			trigger::oops_roll(&mut g.watch, &g.areas.jokers);
+		}
 	}
 	r
 }

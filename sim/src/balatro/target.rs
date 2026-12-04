@@ -45,6 +45,13 @@
 //!   (an effect in the step that changes it belongs to the ante that ends),
 //!   and for the last ante when the episode ends. The step info counts
 //!   these antes whatever the reward.
+//! - **Reset.** An ante in which the target's built value was reset by the
+//!   player's choice (`joker::trigger` has the list: Ride the Bus scoring a
+//!   face card, Obelisk's most played hand, Green Joker discarded down to
+//!   0; never the round's own resets or decay) costs
+//!   [`BalConfig::target_reset_penalty`] once, closed and paid like a
+//!   triggered ante (an ante can be both). The step info counts these antes
+//!   whatever the penalty.
 //!
 //! The spawn is recorded in the episode's script as `dbg_pack_joker SLOT
 //! KEY` after the line that opened the pack, so the script replays it.
@@ -225,6 +232,19 @@ pub(super) struct Target {
 	pub(super) triggered: bool,
 	/// The antes counted as triggered this episode.
 	pub(super) trigger_antes: i32,
+	/// The target's built value was reset by the player's choice in
+	/// [`ante`](Self::ante).
+	pub(super) reset: bool,
+	/// The antes counted as reset this episode.
+	pub(super) reset_antes: i32,
+}
+
+/// The antes [`Target::after_step`] closed: as triggered, as reset (0 or 1
+/// each).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Closed {
+	pub(super) triggered: i32,
+	pub(super) reset: i32,
 }
 
 impl Target {
@@ -247,22 +267,30 @@ impl Target {
 		}
 	}
 
-	/// After a step: takes the game's trigger flag into the current ante,
-	/// and closes the ante if the game's ante changed or `over` (the episode
-	/// ended). Returns how many antes it closed as triggered (0 or 1).
-	pub(super) fn after_step(&mut self, g: &mut Game, over: bool) -> i32 {
+	/// After a step: takes the game's trigger and reset flags into the
+	/// current ante, and closes the ante if the game's ante changed or
+	/// `over` (the episode ended). Returns the antes it closed as triggered
+	/// and as reset.
+	pub(super) fn after_step(&mut self, g: &mut Game, over: bool) -> Closed {
 		if mem::take(&mut g.watch.fired) {
 			self.triggered = true;
 		}
+		if mem::take(&mut g.watch.reset) {
+			self.reset = true;
+		}
 		let ante = g.run.ante;
 		if ante == self.ante && !over {
-			return 0;
+			return Closed::default();
 		}
 		self.ante = ante;
 		let passive = self.joker.is_some_and(is_passive) && self.held(g);
-		let n = i32::from(mem::take(&mut self.triggered) || passive);
-		self.trigger_antes += n;
-		n
+		let closed = Closed {
+			triggered: i32::from(mem::take(&mut self.triggered) || passive),
+			reset: i32::from(mem::take(&mut self.reset)),
+		};
+		self.trigger_antes += closed.triggered;
+		self.reset_antes += closed.reset;
+		closed
 	}
 
 	/// After an action changed `g`: notes the target owned, and returns the

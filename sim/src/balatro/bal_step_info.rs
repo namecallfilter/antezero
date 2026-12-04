@@ -85,6 +85,10 @@ pub struct BalStepInfo {
 	/// (see the `target` module): the antes closed, by a change of the ante
 	/// or the episode's end.
 	pub target_trigger_antes: i32,
+	/// The antes of the episode so far counted as reset (the target's built
+	/// value reset by the player's choice, see the `target` module), closed
+	/// as for [`target_trigger_antes`](Self::target_trigger_antes).
+	pub target_reset_antes: i32,
 }
 
 impl BalStepInfo {

@@ -17,18 +17,33 @@
 //!   Vagabond, Superposition, Séance, Sixth Sense, Trading Card, Midas Mask,
 //!   Hiker, Diet Cola), the hands and discards of the round (Burglar), the
 //!   boss blind (Luchador, Chicot), or the game saved (Mr. Bones);
-//! - hand levels (Space Joker, Burnt Joker).
+//! - hand levels (Space Joker, Burnt Joker);
+//! - **a scale-up**: the value a scaling joker keeps on itself going up
+//!   (see [`stored`] for the list), whether or not it scores this ante;
+//! - **a lucky roll, for Oops! All 6s**: see [`oops_roll`].
 //!
-//! Bookkeeping is not an effect: a scaling joker's counter going up (Green
-//! Joker, Ride the Bus, Runner, Square, Wee, Lucky Cat, Hologram,
-//! Constellation, Glass, Campfire, Caino, Hit the Road, Yorick, Madness,
-//! Red Card, Flash, Vampire's ×mult; Ceremonial Dagger's slice), a decaying
-//! joker running down (Ice Cream, Seltzer, Popcorn, Ramen, Turtle Bean,
-//! Invisible Joker's round count), a reset (Obelisk, Campfire, Hit the Road,
-//! Ride the Bus), To Do List's new hand, or a Gros Michel / Cavendish roll.
-//! Those jokers trigger when the value they keep scores (their joker-pass
-//! effect). An [`Effect`] with only `extra` set is such bookkeeping; the
-//! jokers whose `extra` hides a real effect call [`note`] where they act.
+//! Losses, resets and decay are not triggers: Ice Cream, Seltzer, Popcorn,
+//! Ramen and Turtle Bean running down, Green Joker's discard loss, the
+//! resets of Ride the Bus, Obelisk, Campfire and Hit the Road, Invisible
+//! Joker's round count and Loyalty Card's countdown, To Do List's new hand,
+//! a Gros Michel / Cavendish roll. An [`Effect`] with only `extra` set is
+//! such bookkeeping; the jokers whose `extra` hides a real effect call
+//! [`note`] where they act. A scale-up is read off the joker's [`stored`]
+//! value before and after each of its own `calculate_joker` calls, plus
+//! three hooks for scale-ups that land outside one: Ceremonial Dagger's
+//! slice and Glass Joker's shattered glass (both events), and Throwback's
+//! skip (its ×mult is derived from the skip count).
+//!
+//! **Resets** (for `target_reset_penalty`): the watched joker losing the
+//! value it built because of what the player chose to do, in
+//! [`resets_on_choice`]: Ride the Bus (a face card scored), Obelisk (the
+//! most played hand played), and Green Joker when a discard takes its +mult
+//! from positive to 0 (one discard costs 1 mult, so only the loss of the
+//! last point of a built value counts as its reset). Not resets: the
+//! round's or boss's own resets (Hit the Road, Campfire, To Do List), which
+//! the player cannot avoid, decay, and a Green Joker discard that leaves
+//! mult above 0. A reset is counted for the joker itself, never through a
+//! Blueprint or Brainstorm (copies do not scale or reset).
 //!
 //! *For itself*: a Blueprint or Brainstorm that copies the watched joker
 //! does not make it trigger; a watched Blueprint or Brainstorm triggers when
@@ -43,6 +58,7 @@
 use super::effect::Effect;
 use crate::card::{Card, Kind};
 use crate::data::Joker;
+use crate::data::Joker as J;
 use crate::game::Game;
 
 /// The jokers whose effect is a standing rule of the game while they are
@@ -51,12 +67,12 @@ use crate::game::Game;
 /// Shortcut, Smeared Joker, Pareidolia, Splash), hand size, hands and
 /// discards (Juggler, Drunkard, Troubadour, Merry Andy, Turtle Bean, whose
 /// only trigger path runs it down), money rules (Credit Card, To the Moon,
-/// Astronomer), the pools and odds (Showman, Oops! All 6s), free rerolls
-/// (Chaos the Clown). Also two whose trigger is a standing protection, in
+/// Astronomer), the pools (Showman), free rerolls (Chaos the Clown). Also two whose trigger is a standing protection, in
 /// the user's list of passive jokers: Chicot (disables every boss blind;
 /// its trigger path runs once per boss) and Mr. Bones (insurance; its rare
 /// save also triggers it). Blueprint and Brainstorm are not passive: they
-/// trigger through what they copy.
+/// trigger through what they copy. Oops! All 6s is not passive either: it
+/// triggers on the lucky rolls it helps ([`oops_roll`]).
 pub const PASSIVE: &[Joker] = &[
 	Joker::FourFingers,
 	Joker::CreditCard,
@@ -71,7 +87,6 @@ pub const PASSIVE: &[Joker] = &[
 	Joker::Smeared,
 	Joker::RingMaster,
 	Joker::MerryAndy,
-	Joker::Oops,
 	Joker::Astronomer,
 	Joker::TurtleBean,
 	Joker::Chicot,
@@ -91,6 +106,9 @@ pub struct Watch {
 	pub joker: Option<Joker>,
 	/// A watched joker had a real effect since the flag was cleared.
 	pub fired: bool,
+	/// A watched joker's built value was reset by the player's choice
+	/// ([`resets_on_choice`]) since the flag was cleared.
+	pub reset: bool,
 	/// A watched joker's sale fired its sell ability (Luchador disabling
 	/// the boss, Diet Cola's tag, Invisible Joker's copy) since the flag was
 	/// cleared.
@@ -147,14 +165,150 @@ pub(crate) fn note(g: &mut Game, actor: usize) {
 	}
 }
 
-/// After the `calculate_joker` call of the joker at `ji` (the top of a copy
-/// chain) returned `r`: fires the watch if that joker is watched (`watched`,
-/// read before the call) and `r` is a real effect.
+/// The scale-up value a scaling joker keeps on itself, if `j` is one:
+///
+/// - `ability.chips`: Square Joker, Runner, Wee Joker, Castle;
+/// - `ability.mult`: Spare Trousers, Ride the Bus, Green Joker, Flash
+///   Card, Red Card, Ceremonial Dagger (its slice lands in an event, see
+///   [`note_card`]);
+/// - `ability.x_mult`: Lucky Cat, Hologram, Constellation, Vampire,
+///   Obelisk, Glass Joker (Hanged Man here, shattered glass in an event),
+///   Madness, Campfire, Yorick, Hit the Road;
+/// - `ability.caino_xmult`: Canio;
+/// - `ability.dollars`: Rocket.
+///
+/// Throwback (×mult derived from the skips) is noted where it sees a skip,
+/// Hiker (chips on the card) through `extra_is_real`. Not listed: the
+/// decaying jokers (Ice Cream, Seltzer, Popcorn, Ramen, Turtle Bean, which
+/// only go down), Invisible Joker's and Loyalty Card's counters, Egg's sell
+/// value (already a money effect), and the values derived from the game
+/// state every frame (Stencil, Swashbuckler, Steel Joker, Stone Joker,
+/// Driver's License, Cloud 9), which do not grow by the joker's own event.
+#[must_use]
+pub fn stored(j: Joker, c: &Card) -> Option<f64> {
+	let ab = &c.ability;
+	Some(match j {
+		J::Square | J::Runner | J::Wee | J::Castle => ab.chips,
+		J::Trousers | J::RideTheBus | J::GreenJoker | J::Flash | J::RedCard | J::Ceremonial => {
+			ab.mult
+		}
+		J::LuckyCat
+		| J::Hologram
+		| J::Constellation
+		| J::Vampire
+		| J::Obelisk
+		| J::Glass
+		| J::Madness
+		| J::Campfire
+		| J::Yorick
+		| J::HitTheRoad => ab.x_mult,
+		J::Caino => ab.caino_xmult,
+		J::Rocket => ab.dollars,
+		_ => return None,
+	})
+}
+
+/// Whether `j` losing its [`stored`] value from `before` to `after` is a
+/// reset by the player's choice (see the module docs): any loss for Ride
+/// the Bus and Obelisk (their only loss is that reset), a loss to 0 for
+/// Green Joker.
+#[must_use]
+pub fn resets_on_choice(j: Joker, before: f64, after: f64) -> bool {
+	after < before
+		&& match j {
+			J::RideTheBus | J::Obelisk => true,
+			J::GreenJoker => after <= 0.0,
+			_ => false,
+		}
+}
+
+/// What [`after_call`] needs from before a `calculate_joker` call.
+#[derive(Clone, Copy)]
+pub(crate) struct Before {
+	/// The called joker is watched.
+	watched: bool,
+	/// Its kind, id and [`stored`] value, if it is a watched scaling joker.
+	stored: Option<(Joker, u32, f64)>,
+}
+
+/// Reads [`Before`] for a call of the joker at `ji`.
 #[inline]
-pub(crate) fn after_call(g: &mut Game, watched: bool, r: Option<&Effect>) {
-	if watched && r.is_some_and(is_real) {
+pub(crate) fn before_call(g: &Game, ji: usize) -> Before {
+	let c = &g.areas.jokers[ji];
+	let watched = g.watch.watches(c);
+	let stored = match c.kind {
+		Kind::Joker(j) if watched => stored(j, c).map(|v| (j, c.core.id, v)),
+		_ => None,
+	};
+	Before { watched, stored }
+}
+
+/// The joker at `actor` had a real effect by a successful probability roll
+/// that its returned table does not show (Hallucination's Tarot): [`note`]
+/// and [`oops_roll`].
+#[inline]
+pub(crate) fn note_roll(g: &mut Game, actor: usize) {
+	note(g, actor);
+	oops_roll(&mut g.watch, &g.areas.jokers);
+}
+
+/// After the `calculate_joker` call of the joker at `ji` (the top of a copy
+/// chain) returned `r`: fires the watch if that joker is watched and `r` is
+/// a real effect or its [`stored`] value went up, and marks a reset if that
+/// value fell by [`resets_on_choice`].
+#[inline]
+pub(crate) fn after_call(g: &mut Game, ji: usize, b: Before, r: Option<&Effect>) {
+	if b.watched && r.is_some_and(is_real) {
 		g.watch.fired = true;
 	}
+	if let Some((j, id, before)) = b.stored
+		&& let Some(c) = g.areas.jokers.get(ji)
+		&& c.core.id == id
+		&& let Some(after) = stored(j, c)
+	{
+		if after > before {
+			g.watch.fired = true;
+		} else if resets_on_choice(j, before, after) {
+			g.watch.reset = true;
+		}
+	}
+}
+
+/// The joker `c` scaled up outside its own `calculate_joker` call
+/// (Ceremonial Dagger's slice, Glass Joker's shattered glass): fires
+/// `watch` if `c` is watched.
+#[inline]
+pub(crate) fn note_card(watch: &mut Watch, c: &Card) {
+	if watch.watches(c) {
+		watch.fired = true;
+	}
+}
+
+/// A probability roll that helps the player succeeded: fires `watch` if it
+/// watches Oops! All 6s and one is held and not debuffed (it doubles every
+/// such roll's odds). The rolls: a Lucky card's +20 mult and its $20,
+/// Bloodstone's ×1.5, 8 Ball's Tarot, Space Joker's level, Business Card's
+/// $2, Reserved Parking's $1 (for a held card that is not debuffed),
+/// Hallucination's Tarot, Wheel of Fortune's edition. The rolls that hurt
+/// the player do not count: a Glass card shattering, Gros Michel or
+/// Cavendish going extinct, The Wheel flipping a card face down.
+#[inline]
+pub(crate) fn oops_roll(watch: &mut Watch, jokers: &[Card]) {
+	if watch.joker == Some(J::Oops) && jokers.iter().any(|c| c.is_joker(J::Oops) && !c.core.debuff)
+	{
+		watch.fired = true;
+	}
+}
+
+/// Whether the joker `j` returning `r` is one of the [`oops_roll`]
+/// successes: Bloodstone, 8 Ball, Space Joker, Business Card and Reserved
+/// Parking return a real effect only when their roll succeeds.
+#[inline]
+pub(crate) fn rolled_lucky(j: Joker, r: Option<&Effect>) -> bool {
+	matches!(
+		j,
+		J::Bloodstone | J::J8Ball | J::Space | J::Business | J::ReservedParking
+	) && r.is_some_and(is_real)
 }
 
 #[cfg(test)]
@@ -187,6 +341,86 @@ mod tests {
 		assert!(!g.watch.fired);
 		calc_scoring(&mut g, 1, ScoringCtx::Main, &sc);
 		assert!(g.watch.fired);
+	}
+
+	/// A game watching `watched`, holding `jokers`, with `n_play` cards of
+	/// the deck in the play area, and the scoring of a high card.
+	fn scaling_game(watched: Joker, jokers: &[Joker], n_play: usize) -> (Game, Scoring) {
+		let mut g = Game::new_run("SCALE", Back::Red, Stake::White);
+		for &j in jokers {
+			g.inject(Inject::joker(j));
+		}
+		g.watch = Watch::new(Some(watched));
+		for _ in 0..n_play {
+			let c = g.areas.deck.pop().expect("a full deck");
+			g.areas.play.push(c);
+		}
+		let sc = Scoring {
+			name: HandType::HighCard,
+			hands: PokerHands::default(),
+			cards: CardMask::EMPTY,
+		};
+		(g, sc)
+	}
+
+	#[test]
+	fn a_scale_up_triggers_without_scoring() {
+		// Square Joker: +4 chips before a 4-card hand scores.
+		let (mut g, sc) = scaling_game(Joker::Square, &[Joker::Square], 4);
+		let r = calc_scoring(&mut g, 0, ScoringCtx::Before, &sc);
+		assert!(
+			!r.as_ref().is_some_and(is_real),
+			"only bookkeeping returned"
+		);
+		assert_eq!(g.areas.jokers[0].ability.chips, 4.0);
+		assert!(g.watch.fired, "the scale-up triggers");
+		assert!(!g.watch.reset);
+		// A 3-card hand: no scale-up.
+		let (mut g, sc) = scaling_game(Joker::Square, &[Joker::Square], 3);
+		calc_scoring(&mut g, 0, ScoringCtx::Before, &sc);
+		assert!(!g.watch.fired);
+
+		// Green Joker: +1 mult on play.
+		let (mut g, sc) = scaling_game(Joker::GreenJoker, &[Joker::GreenJoker], 1);
+		calc_scoring(&mut g, 0, ScoringCtx::Before, &sc);
+		assert_eq!(g.areas.jokers[0].ability.mult, 1.0);
+		assert!(g.watch.fired);
+
+		// A Blueprint copying Square does not scale it: no trigger for either.
+		for watched in [Joker::Square, Joker::Blueprint] {
+			let (mut g, sc) = scaling_game(watched, &[Joker::Blueprint, Joker::Square], 4);
+			calc_scoring(&mut g, 0, ScoringCtx::Before, &sc);
+			assert_eq!(g.areas.jokers[1].ability.chips, 0.0);
+			assert!(!g.watch.fired, "{watched:?}");
+		}
+	}
+
+	#[test]
+	fn decay_does_not_trigger() {
+		let (mut g, sc) = scaling_game(Joker::IceCream, &[Joker::IceCream], 1);
+		let before = g.areas.jokers[0].ability.chips;
+		calc_scoring(&mut g, 0, ScoringCtx::After, &sc);
+		assert!(g.areas.jokers[0].ability.chips < before, "it ran down");
+		assert!(!g.watch.fired);
+		assert!(!g.watch.reset, "decay is no reset");
+	}
+
+	#[test]
+	fn resets_on_choice_are_the_players_resets_only() {
+		assert!(resets_on_choice(Joker::RideTheBus, 3.0, 0.0));
+		assert!(resets_on_choice(Joker::Obelisk, 1.6, 1.0));
+		assert!(resets_on_choice(Joker::GreenJoker, 1.0, 0.0));
+		assert!(!resets_on_choice(Joker::GreenJoker, 3.0, 2.0));
+		assert!(!resets_on_choice(Joker::RideTheBus, 0.0, 0.0));
+		for j in [
+			Joker::HitTheRoad,
+			Joker::Campfire,
+			Joker::IceCream,
+			Joker::Ramen,
+		] {
+			assert!(!resets_on_choice(j, 2.0, 1.0), "{j:?}");
+		}
+		assert!(!is_passive(Joker::Oops));
 	}
 
 	#[test]

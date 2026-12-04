@@ -102,6 +102,9 @@ class Config:
     #                                             -target_sold_penalty_notrigger
     target_trigger_reward: float = 0.0  # paid once per ante in which the target had a real effect (passive jokers: held
     #                                     at the ante's end); 0: off. The rule is in sim/src/joker/trigger.rs
+    target_reset_penalty: float = 0.0  # taken once per ante in which the player reset the target's built value (Ride
+    #                                    the Bus face card, Obelisk, Green Joker discarded to 0; never a round's own
+    #                                    reset or decay); 0: off. The list is in sim/src/joker/trigger.rs
     target_weights: str = ""          # JSON {joker_key: weight} for the target draw ("": uniform; missing keys get the
     #                                   median weight); made by scripts/target_weights.py
     target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
@@ -333,6 +336,8 @@ class Config:
             bad('target_sell_reward_mode: "flat" or "trigger"')
         if not (0 <= self.target_sold_penalty_notrigger < float("inf")):
             bad("target_sold_penalty_notrigger: finite and >= 0")
+        if not (0 <= self.target_reset_penalty < float("inf")):
+            bad("target_reset_penalty: finite and >= 0")
         for k in ("target_sold_trigger_reward", "target_trigger_reward"):
             if not abs(getattr(self, k)) < float("inf"):
                 bad(f"{k}: finite")

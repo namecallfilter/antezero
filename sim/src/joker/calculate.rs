@@ -24,9 +24,9 @@ pub(crate) fn calc_joker(g: &mut Game, ji: usize, ctx: LifecycleCtx) -> Option<E
 	if g.watch.joker.is_none() {
 		return calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None);
 	}
-	let watched = g.watch.watches(&g.areas.jokers[ji]);
+	let b = trigger::before_call(g, ji);
 	let r = calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None);
-	trigger::after_call(g, watched, r.as_ref());
+	trigger::after_call(g, ji, b, r.as_ref());
 	r
 }
 
@@ -47,9 +47,9 @@ pub(crate) fn calc_scoring(
 	if g.watch.joker.is_none() {
 		return calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None);
 	}
-	let watched = g.watch.watches(&g.areas.jokers[ji]);
+	let b = trigger::before_call(g, ji);
 	let r = calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None);
-	trigger::after_call(g, watched, r.as_ref());
+	trigger::after_call(g, ji, b, r.as_ref());
 	r
 }
 

@@ -136,6 +136,10 @@ pub struct BalConfig {
 	/// effect, see the `target` module); 0, the default, pays nothing.
 	/// Finite.
 	pub target_trigger_reward: f32,
+	/// Taken once for each ante in which the target's built value was reset
+	/// by the player's choice (see the `target` module); 0, the default,
+	/// takes nothing. Finite and never negative.
+	pub target_reset_penalty: f32,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -200,6 +204,7 @@ impl Default for BalConfig {
 			target_sold_penalty_notrigger: 2.0,
 			target_sold_trigger_reward: 1.0,
 			target_trigger_reward: 0.0,
+			target_reset_penalty: 0.0,
 		}
 	}
 }
@@ -257,6 +262,7 @@ impl BalConfig {
 				true,
 			),
 			("target_trigger_reward", self.target_trigger_reward, true),
+			("target_reset_penalty", self.target_reset_penalty, false),
 		] {
 			if !(x.is_finite() && (signed || x >= 0.0)) {
 				return Err(ConfigError::TargetReward(name, x));

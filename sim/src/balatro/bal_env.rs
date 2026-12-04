@@ -742,14 +742,18 @@ impl BalEnv {
 		if self.target.joker.is_some() {
 			let over = info.terminated || info.truncated;
 			let closed = self.target.after_step(&mut self.g, over);
-			if closed > 0 && self.cfg.target_trigger_reward != 0.0 {
+			if closed.triggered > 0 && self.cfg.target_trigger_reward != 0.0 {
 				self.target_reward += self.cfg.target_trigger_reward;
+			}
+			if closed.reset > 0 && self.cfg.target_reset_penalty != 0.0 {
+				self.target_reward -= self.cfg.target_reset_penalty;
 			}
 		}
 		info.reward += mem::take(&mut self.target_reward);
 		if let Some(index) = self.target.index() {
 			info.target = Some(index);
 			info.target_trigger_antes = self.target.trigger_antes;
+			info.target_reset_antes = self.target.reset_antes;
 			info.target_taken = self.target.taken;
 			info.target_sold = self.target.sold;
 			info.target_held = self.target.held(&self.g);

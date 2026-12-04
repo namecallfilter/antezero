@@ -79,6 +79,7 @@ def test_vec_env_target_and_eval_default():
         "target_sold_penalty_notrigger": 2.0,
         "target_sold_trigger_reward": 1.0,
         "target_trigger_reward": 0.0,
+        "target_reset_penalty": 0.0,
         "target_weights": None,
     }
 
@@ -233,10 +234,12 @@ def test_default_new_options_leave_rollouts_unchanged():
 def test_new_options_reach_the_env_and_are_validated():
     env = BalatroEnv(target_frac=1.0, target_jokers="j_four_fingers", target_trigger_reward=0.5,
                      target_sell_reward_mode="trigger", target_sold_penalty_notrigger=2.0,
-                     target_sold_trigger_reward=1.0, target_weights={"j_four_fingers": 1.0})
+                     target_sold_trigger_reward=1.0, target_weights={"j_four_fingers": 1.0},
+                     target_reset_penalty=1.0)
     env.reset(seed=3)
     _, _, _, _, info = env.step(2)
     assert info["trigger_antes"] == 0
+    assert info["reset_antes"] == 0
     with pytest.raises(ValueError):
         BalatroEnv(target_sell_reward_mode="sometimes")
     with pytest.raises(ValueError):
@@ -245,9 +248,12 @@ def test_new_options_reach_the_env_and_are_validated():
         BalatroEnv(target_weights={"j_joker": -1.0})
     with pytest.raises(ValueError):
         BalatroEnv(target_trigger_reward=float("nan"))
+    with pytest.raises(ValueError):
+        BalatroEnv(target_reset_penalty=-1.0)
 
     for bad in (["target_sell_reward_mode=sometimes"], ["target_sold_penalty_notrigger=-1"],
-                ["target_trigger_reward=inf"], ["target_weights=no/such/file.json"]):
+                ["target_trigger_reward=inf"], ["target_reset_penalty=-1"],
+                ["target_weights=no/such/file.json"]):
         with pytest.raises(SystemExit):
             parse([*bad, "embed_from=", "start_frac=0"])
 
@@ -276,18 +282,21 @@ def test_weighted_draw_follows_the_weights_file(tmp_path):
 def test_game_stats_logs_trigger_antes():
     gs = GameStats(1)
 
-    def mk(target, antes):
+    def mk(target, antes, resets=0):
         return {"won": np.array([0], np.uint8), "ante": np.array([3], np.int32), "score": np.array([0.0]),
                 "steps": np.array([10], np.int32), "target": np.array([target], np.int32),
                 "target_taken": np.array([1], np.uint8), "target_sold": np.array([0], np.uint8),
-                "target_held": np.array([1], np.uint8), "target_trigger_antes": np.array([antes], np.int32)}
+                "target_held": np.array([1], np.uint8), "target_trigger_antes": np.array([antes], np.int32),
+                "target_reset_antes": np.array([resets], np.int32)}
 
     assert math.isnan(gs.row()["target_trigger_antes"])
-    gs.game_over(0, mk(4, 3), None, 16)
-    gs.game_over(0, mk(4, 1), None, 16)
+    gs.game_over(0, mk(4, 3, 1), None, 16)
+    gs.game_over(0, mk(4, 1, 0), None, 16)
     gs.game_over(0, mk(-1, 0), None, 16)   # untargeted: not in the mean
     assert math.isclose(gs.row()["target_trigger_antes"], 2.0)
     assert math.isclose(gs.target_wandb()["target/trigger_antes"], 2.0)
+    assert math.isclose(gs.row()["target_reset_antes"], 0.5)
+    assert math.isclose(gs.target_wandb()["target/reset_antes"], 0.5)
 
 
 def test_target_weights_script(tmp_path):

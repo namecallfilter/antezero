@@ -133,7 +133,7 @@ impl PyBalatroVecEnv {
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
 	/// `won`, `illegal`, `dead_end`, `reorder_unneeded`, `round_start`,
 	/// `target_taken`, `target_sold` and `target_held`, int32
-	/// `target_trigger_antes`,
+	/// `target_trigger_antes` and `target_reset_antes`,
 	/// float32 `deck_metrics`
 	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///

@@ -8,7 +8,7 @@
 use super::calculate::calc_jokers;
 use super::effect::{Discarded, Effect, LifecycleCtx, queue_consumable};
 use super::event::{JokerEvent, schedule_self_destruct};
-use super::trigger::note;
+use super::trigger::{note, note_roll};
 use crate::areas::Pile;
 use crate::card::{Card, Kind, SuitTest};
 use crate::data::{Edition, Joker, Rank, TagKind, Tarot};
@@ -36,7 +36,7 @@ pub(super) fn calculate(
 			if g.rng.random(&key) < g.run.probabilities / 2.0 {
 				queue_consumable(&mut g.areas, &mut g.events, CardSet::Tarot, "hal");
 				g.events.status_extra();
-				note(g, actor);
+				note_roll(g, actor);
 			}
 		}
 		(LifecycleCtx::SellingSelf, _) => sell_self(g, ji, j, copier),
@@ -55,6 +55,7 @@ pub(super) fn calculate(
 		}
 		(LifecycleCtx::SkipBlind, J::Throwback) if !blueprinted => {
 			g.events.push(Event::StatusLater(0.75));
+			note(g, ji);
 		}
 		(LifecycleCtx::SkippingBooster, J::RedCard) if !blueprinted => {
 			g.areas.jokers[ji].ability.mult += 3.0;

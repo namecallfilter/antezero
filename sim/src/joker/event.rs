@@ -1,5 +1,6 @@
 //! The events joker effects queue, and what each does when it runs.
 
+use super::trigger;
 use crate::data::{Edition, Enhancement, Seal};
 use crate::event::{Blocks, EditionTiming, Event, EventQueue, Trigger};
 use crate::flow::Pricing;
@@ -107,6 +108,9 @@ pub(crate) fn run_event(g: &mut Game, e: JokerEvent) {
 				.sell_cost;
 			if let Some(d) = g.areas.jokers.iter_mut().find(|c| c.core.id == dagger) {
 				d.ability.mult += value * 2.0;
+				if value > 0.0 {
+					trigger::note_card(&mut g.watch, d);
+				}
 			}
 			g.events.start_dissolve_scaled(victim, 1.6);
 		}
@@ -128,6 +132,9 @@ pub(crate) fn run_event(g: &mut Game, e: JokerEvent) {
 		E::GlassJokerInner { id, n } => {
 			if let Some(c) = g.areas.jokers.iter_mut().find(|c| c.core.id == id) {
 				c.ability.x_mult += 0.75 * f64::from(n);
+				if n > 0 {
+					trigger::note_card(&mut g.watch, c);
+				}
 			}
 		}
 		E::PerkeoCopy => perkeo_copy(g),

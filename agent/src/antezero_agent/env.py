@@ -213,6 +213,7 @@ class BalatroEnv(gym.Env if gym else object):
         info["sold"] = bool(info["target_sold"])
         info["held_at_end"] = bool(info["target_held"])
         info["trigger_antes"] = int(info["target_trigger_antes"])
+        info["reset_antes"] = int(info["target_reset_antes"])
         return self._obs(), float(info["reward"]), bool(info["terminated"]), bool(info["truncated"]), info
 
     def script(self):
@@ -441,6 +442,7 @@ def target_kwargs(cfg):
         target_sold_penalty_notrigger=cfg.get("target_sold_penalty_notrigger", 2.0),
         target_sold_trigger_reward=cfg.get("target_sold_trigger_reward", 1.0),
         target_trigger_reward=cfg.get("target_trigger_reward", 0.0),
+        target_reset_penalty=cfg.get("target_reset_penalty", 0.0),
         target_weights=load_target_weights(weights) if weights else None,
     )
 

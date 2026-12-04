@@ -74,6 +74,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"target_sold_penalty_notrigger" => c.target_sold_penalty_notrigger = option(&key, v)?,
 			"target_sold_trigger_reward" => c.target_sold_trigger_reward = option(&key, v)?,
 			"target_trigger_reward" => c.target_trigger_reward = option(&key, v)?,
+			"target_reset_penalty" => c.target_reset_penalty = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -177,7 +178,9 @@ enum Seed<'a> {
 /// `"trigger"`, where it pays `target_sold_trigger_reward` if it fired the
 /// joker's sell ability and costs `target_sold_penalty_notrigger` if not;
 /// `target_trigger_reward` paid once per ante in which the target had a
-/// real effect (or, for a passive joker, was held at the ante's end).
+/// real effect (or, for a passive joker, was held at the ante's end);
+/// `target_reset_penalty` taken once per ante in which the target's built
+/// value was reset by the player's choice.
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
@@ -186,7 +189,7 @@ enum Seed<'a> {
 /// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key, or
 /// a `target_sold_penalty` that is negative or not finite, an unknown
 /// `target_sell_reward_mode`, a bad target weight, or a target reward that
-/// is not finite.
+/// is not finite, or a negative `target_reset_penalty`.
 #[pyclass(name = "BalatroCoreEnv", module = "antezero_sim")]
 pub(crate) struct PyBalatroEnv {
 	env: BalEnv,
@@ -265,7 +268,8 @@ impl PyBalatroEnv {
 	/// `played_scoring`, `blue_held` and `blue_played`; `target` (the
 	/// episode's target joker's position in `balatro_joker_keys()`, `-1` if
 	/// untargeted) and `target_taken`, `target_sold`, `target_held` (bool),
-	/// `target_trigger_antes` (the antes the target triggered in so far).
+	/// `target_trigger_antes` (the antes the target triggered in so far) and
+	/// `target_reset_antes` (the antes its built value was reset in).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or
