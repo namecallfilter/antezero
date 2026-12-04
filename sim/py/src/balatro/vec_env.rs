@@ -212,6 +212,17 @@ impl PyBalatroVecEnv {
 		activation_array(py, &sum)
 	}
 
+	/// `BalatroCoreEnv.take_joker_activation` of env `i` alone: taken right
+	/// after the step that ends its episode, the counts of that game only.
+	/// Raises `ValueError` for an `i` that is not an env.
+	fn take_joker_activation_at<'py>(
+		&mut self, py: Python<'py>, i: usize,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		add_activation(&mut sum, &at_mut(&mut self.envs, i)?.take_joker_activation());
+		activation_array(py, &sum)
+	}
+
 	/// The id of the start point the game of env `i` started from, `-1` for
 	/// a new run. Raises `ValueError` for an `i` that is not an env.
 	fn episode_start(&self, i: usize) -> PyResult<i32> {
