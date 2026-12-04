@@ -459,6 +459,8 @@ def target_kwargs(cfg):
         target_sold_trigger_reward=cfg.get("target_sold_trigger_reward", 1.0),
         target_trigger_reward=cfg.get("target_trigger_reward", 0.0),
         target_reset_penalty=cfg.get("target_reset_penalty", 0.0),
+        target_sell_value_one=cfg.get("target_sell_value_one", False),
+        target_eternal=cfg.get("target_eternal", False),
         target_weights=load_target_weights(weights) if weights else None,
     )
 

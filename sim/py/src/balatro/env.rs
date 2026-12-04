@@ -73,6 +73,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"target_sold_trigger_reward" => c.target_sold_trigger_reward = option(&key, v)?,
 			"target_trigger_reward" => c.target_trigger_reward = option(&key, v)?,
 			"target_reset_penalty" => c.target_reset_penalty = option(&key, v)?,
+			"target_sell_value_one" => c.target_sell_value_one = option(&key, v)?,
+			"target_eternal" => c.target_eternal = option(&key, v)?,
 			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(

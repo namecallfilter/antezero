@@ -181,6 +181,23 @@ pub(super) fn draw(seed: &str, cfg: &BalConfig) -> Option<Joker> {
 	Some(cfg.target_jokers[i])
 }
 
+/// Deterministic 30% roll for whether a forced Buffoon-pack target gets the
+/// Eternal sticker (on stakes with `enable_eternals_in_shop` and for
+/// `eternal_compat` jokers); draws nothing from the game's RNG streams.
+pub(super) fn draw_eternal(seed: &str, cfg: &BalConfig) -> bool {
+	if !cfg.target_eternal {
+		return false;
+	}
+	let mut h: u64 = 0x6574_6572_6e61_6c31; // "eternal1" salt
+	for &b in seed.as_bytes() {
+		h = splitmix64(h ^ u64::from(b));
+	}
+	let u = splitmix64(h);
+	#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
+	let x = (u >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+	x < 0.3
+}
+
 /// The index `i` whose share of the cumulative weights holds `y` in
 /// `[0, 1)`; never one of weight 0.
 fn weighted_pick(weights: &[f64], y: f64) -> usize {
@@ -331,6 +348,10 @@ pub(super) struct Target {
 	pub(super) held_in_ante: bool,
 	/// The antes in which the target was held or triggered this episode.
 	pub(super) held_antes: i32,
+	/// Deterministic 30% eternal roll for a forced Buffoon-pack target.
+	pub(super) eternal_roll: bool,
+	/// The target was spawned by the curriculum (Buffoon pack or forced Soul).
+	pub(super) forced_spawn: bool,
 }
 
 /// The antes [`Target::after_step`] closed: as triggered, as reset (0 or 1
@@ -342,11 +363,12 @@ pub(super) struct Closed {
 }
 
 impl Target {
-	pub(super) fn new(joker: Option<Joker>, ante: i32) -> Target {
+	pub(super) fn new(joker: Option<Joker>, ante: i32, eternal_roll: bool) -> Target {
 		Target {
 			joker,
 			pending: joker.is_some(),
 			ante,
+			eternal_roll,
 			..Target::default()
 		}
 	}

@@ -150,6 +150,14 @@ pub struct BalConfig {
 	/// by the player's choice (see the `target` module); 0, the default,
 	/// takes nothing. Finite and never negative.
 	pub target_reset_penalty: f32,
+	/// Forced target jokers (from a Buffoon pack or forced Soul) get a $1
+	/// sell value (`base_cost = 1`, `cost = 1`, `sell_cost = 1`), so the
+	/// agent cannot profit from immediately selling a high-value target.
+	pub target_sell_value_one: bool,
+	/// Forced target jokers spawned into a Buffoon pack roll the regular
+	/// 30% Eternal sticker chance on stakes with Eternal enabled (Black+),
+	/// respecting each joker's `eternal_compat` flag.
+	pub target_eternal: bool,
 	/// Count every held joker's activation (antes held, antes triggered by
 	/// the target's trigger rule) in new-run episodes, for
 	/// [`BalEnv::take_joker_activation`](super::BalEnv::take_joker_activation);
@@ -221,6 +229,8 @@ impl Default for BalConfig {
 			target_sold_trigger_reward: 1.0,
 			target_trigger_reward: 0.0,
 			target_reset_penalty: 0.0,
+			target_sell_value_one: false,
+			target_eternal: false,
 			joker_activation_stats: false,
 		}
 	}

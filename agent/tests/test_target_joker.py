@@ -81,6 +81,8 @@ def test_vec_env_target_and_eval_default():
         "target_sold_trigger_reward": 1.0,
         "target_trigger_reward": 0.0,
         "target_reset_penalty": 0.0,
+        "target_sell_value_one": False,
+        "target_eternal": False,
         "target_weights": None,
     }
 
@@ -234,9 +236,9 @@ def test_default_new_options_leave_rollouts_unchanged():
 
 def test_new_options_reach_the_env_and_are_validated():
     env = BalatroEnv(target_frac=1.0, target_jokers="j_four_fingers", target_trigger_reward=0.5,
-                     target_sell_reward_mode="trigger", target_sold_penalty_notrigger=2.0,
+                     target_sell_reward_mode="trigger", target_sold_penalty_notrigger=3.0,
                      target_sold_trigger_reward=1.0, target_weights={"j_four_fingers": 1.0},
-                     target_reset_penalty=1.0)
+                     target_reset_penalty=1.0, target_sell_value_one=True, target_eternal=True)
     env.reset(seed=3)
     _, _, _, _, info = env.step(2)
     assert info["trigger_antes"] == 0

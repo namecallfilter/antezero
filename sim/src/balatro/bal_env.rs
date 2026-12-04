@@ -17,9 +17,11 @@ use super::obs::{DeckRows, OBS_SIZE, write_hand_ctx, write_obs, write_obs_select
 use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
-use super::target::{Target, draw, is_legendary, put_pack_joker, put_pack_soul, target_feature};
+use super::target::{
+	Target, draw, draw_eternal, is_legendary, put_pack_joker, put_pack_soul, target_feature,
+};
 use crate::actions::Action;
-use crate::card::{CardLike, CardMask, Kind, PlayingCard};
+use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
 use crate::data::{Back, Joker, Tarot};
 use crate::game::{Game, Phase, State, Watch};
 use crate::{SEED_CHARS, Stake, num};
@@ -166,6 +168,7 @@ impl BalEnv {
 				None
 			},
 			self.g.run.ante,
+			self.start.is_none() && draw_eternal(seed, &self.cfg),
 		);
 		// A start point inside a pack keeps its forced Soul.
 		self.g.watch = Watch {
@@ -396,12 +399,33 @@ impl BalEnv {
 			self.target.sold_ante = self.g.run.ante;
 			self.target_reward += Target::sale_reward(&self.cfg, self.g.watch.sell_fired);
 		}
-		let Some(slot) = self.target.after_action(&self.g) else {
+		let was_taken = self.target.taken;
+		let slot = self.target.after_action(&self.g);
+		if !was_taken
+			&& self.target.taken
+			&& self.cfg.target_sell_value_one
+			&& self.target.forced_spawn
+			&& let Some(j) = self.target.joker
+			&& let Some(c) = self
+				.g
+				.areas
+				.jokers
+				.iter_mut()
+				.rev()
+				.find(|c| c.kind == Kind::Joker(j))
+		{
+			c.core.base_cost = 1.0;
+			c.core.cost = 1.0;
+			c.core.sell_cost = 1.0;
+			self.refresh_core();
+		}
+		let Some(slot) = slot else {
 			return;
 		};
 		let j = self.target.joker.expect("a spawn needs a target");
 		if is_legendary(j) {
 			if put_pack_soul(&mut self.g, slot, j) {
+				self.target.forced_spawn = true;
 				self.recorder.push(Step::PackSoul { slot, joker: j });
 				self.refresh_core();
 			}
@@ -410,8 +434,28 @@ impl BalEnv {
 		let there = self.g.areas.pack_cards[slot]
 			.as_card()
 			.is_some_and(|c| c.kind == Kind::Joker(j));
+		let mut changed = false;
 		if !there && put_pack_joker(&mut self.g, slot, j) {
+			self.target.forced_spawn = true;
 			self.recorder.push(Step::PackJoker { slot, joker: j });
+			if self.target.eternal_roll
+				&& self.g.setup.modifiers.enable_eternals_in_shop
+				&& let AnyCard::Card(c) = &mut self.g.areas.pack_cards[slot]
+			{
+				c.make_eternal();
+			}
+			changed = true;
+		}
+		if self.cfg.target_sell_value_one
+			&& let AnyCard::Card(c) = &mut self.g.areas.pack_cards[slot]
+			&& c.kind == Kind::Joker(j)
+		{
+			c.core.base_cost = 1.0;
+			c.core.cost = 1.0;
+			c.core.sell_cost = 1.0;
+			changed = true;
+		}
+		if changed {
 			self.refresh_core();
 		}
 	}

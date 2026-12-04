@@ -371,3 +371,111 @@ fn legendaries_are_drawn_only_with_the_option() {
 		}) > 0
 	);
 }
+
+#[expect(clippy::fn_params_excessive_bools, reason = "test helper flags")]
+fn open_pack_and_pick_target(
+	target: Joker, stake: Stake, seed: u64, slot: usize, sell_value_one: bool, eternal: bool,
+) -> (f64, bool) {
+	let mut env = BalEnv::try_new(BalConfig {
+		back: Back::Yellow,
+		stake,
+		target_frac: 1.0,
+		target_jokers: vec![target],
+		target_legendary: is_legendary(target),
+		target_sell_value_one: sell_value_one,
+		target_eternal: eternal,
+		..BalConfig::default()
+	})
+	.expect("valid config");
+	env.reset_index(seed);
+	assert!(step_to_shop(&mut env), "reached shop for seed {seed}");
+	env.game_mut().run.dollars = 50.0;
+	env.refresh();
+	let open = env.step_select((ACT_OPEN + slot) as i32, &[]);
+	assert!(!open.illegal, "opening forced pack at slot {slot}");
+	let pick = env.step_select(ACT_PICK as i32, &[]);
+	assert!(!pick.illegal, "picking forced target");
+	let card = env
+		.game()
+		.areas
+		.jokers
+		.iter()
+		.find(|c| c.kind == Kind::Joker(target))
+		.expect("target acquired");
+	(card.core.sell_cost, card.ability.eternal())
+}
+
+#[test]
+fn target_sell_value_one_clamps_buffoon_and_soul_targets() {
+	// First shop always has a Buffoon pack at slot 0; Baron normally sells for $4.
+	let (b_seed, b_slot) = find_seed(|b| b.def().kind == PackKind::Buffoon);
+	let (baron_def, _) =
+		open_pack_and_pick_target(Joker::Baron, Stake::Gold, b_seed, b_slot, false, false);
+	assert_eq!(baron_def, 4.0);
+	let (baron_one, _) =
+		open_pack_and_pick_target(Joker::Baron, Stake::Gold, b_seed, b_slot, true, false);
+	assert_eq!(baron_one, 1.0);
+
+	// Caino (Soul legendary) normally sells for $10.
+	let (a_seed, a_slot) = find_seed(arcana);
+	let (caino_def, _) =
+		open_pack_and_pick_target(Joker::Caino, Stake::Gold, a_seed, a_slot, false, false);
+	assert_eq!(caino_def, 10.0);
+	let (caino_one, _) =
+		open_pack_and_pick_target(Joker::Caino, Stake::Gold, a_seed, a_slot, true, false);
+	assert_eq!(caino_one, 1.0);
+}
+
+#[test]
+fn target_eternal_rolls_30_percent_on_black_plus_respecting_compat() {
+	let mut n_gold_baron = 0;
+	let mut n_gold_inv = 0;
+	let mut n_white_baron = 0;
+	let mut n_gold_off = 0;
+	let mut tested = 0;
+	for seed in 1..=600 {
+		let mut probe = BalEnv::try_new(BalConfig {
+			back: Back::Yellow,
+			stake: Stake::Gold,
+			..BalConfig::default()
+		})
+		.expect("valid config");
+		probe.reset_index(seed);
+		if !step_to_shop(&mut probe) {
+			continue;
+		}
+		let Some(slot) = probe
+			.game()
+			.areas
+			.shop_boosters
+			.iter()
+			.position(|c| matches!(c.kind, Kind::Booster(b) if b.def().kind == PackKind::Buffoon))
+		else {
+			continue;
+		};
+		let (_, et_b) =
+			open_pack_and_pick_target(Joker::Baron, Stake::Gold, seed, slot, true, true);
+		n_gold_baron += usize::from(et_b);
+		let (_, et_i) =
+			open_pack_and_pick_target(Joker::Invisible, Stake::Gold, seed, slot, true, true);
+		n_gold_inv += usize::from(et_i);
+		let (_, et_w) =
+			open_pack_and_pick_target(Joker::Baron, Stake::White, seed, slot, true, true);
+		n_white_baron += usize::from(et_w);
+		let (_, et_o) =
+			open_pack_and_pick_target(Joker::Baron, Stake::Gold, seed, slot, true, false);
+		n_gold_off += usize::from(et_o);
+		tested += 1;
+		if tested == 50 {
+			break;
+		}
+	}
+	assert_eq!(tested, 50);
+	assert!(
+		(6..=26).contains(&n_gold_baron),
+		"expected ~30% eternal on Gold Baron, got {n_gold_baron}/50"
+	);
+	assert_eq!(n_gold_inv, 0, "Invisible Joker is not eternal_compat");
+	assert_eq!(n_white_baron, 0, "White stake has no eternals");
+	assert_eq!(n_gold_off, 0, "target_eternal=false gives no eternals");
+}

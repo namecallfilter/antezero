@@ -108,6 +108,8 @@ class Config:
     target_reset_penalty: float = 0.0  # taken once per ante in which the player reset the target's built value (Ride
     #                                    the Bus face card, Obelisk, Green Joker discarded to 0; never a round's own
     #                                    reset or decay); 0: off. The list is in sim/src/joker/trigger.rs
+    target_sell_value_one: bool = False  # forced target jokers (Buffoon pack or forced Soul) get $1 sell value
+    target_eternal: bool = False      # forced Buffoon-pack target jokers roll the 30% Eternal chance on Black+ stakes
     target_weights: str = ""          # JSON {joker_key: weight} for the target draw ("": uniform; missing keys get the
     #                                   median weight); made by scripts/target_weights.py
     joker_activation_stats: bool = True  # per joker: antes held / triggered (target trigger rule, metric only) in
