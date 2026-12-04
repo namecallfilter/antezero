@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .env import DECKS, JOKER_INDEX, BalatroVecEnv, _layout
+from .env import DECKS, JOKER_INDEX, BalatroVecEnv, _layout, filter_kwargs
 from .eval_jokers import act_greedy, load_policy
 
 REPORT_JOKERS = ["j_blackboard", "j_square", "j_green_joker", "j_blue_joker", "j_joker"]
@@ -38,7 +38,8 @@ def play(model, cfg, dev, decks, seeds, *, stake=8, envs=256, threads=8, amp=Fal
     E = min(envs, G)
     env = BalatroVecEnv(E, threads=threads, deck=decks[0], stake=stake, max_steps=max_steps, endless_ante=8,
                         disable_softlocks=cfg.disable_softlocks, obs_hide_face_down=cfg.obs_hide_face_down,
-                        reorder_mask=bool(getattr(cfg, "reorder_mask", False)), joker_activation_stats=True, **target)
+                        reorder_mask=bool(getattr(cfg, "reorder_mask", False)), joker_activation_stats=True,
+                        **filter_kwargs(model), **target)
     seeds = np.asarray(seeds, dtype=np.uint64)
     out = {k: np.zeros(G, t) for k, t in [("won", bool), ("ante", np.int64), ("steps", np.int64),
                                            ("trunc", bool), ("taken", bool), ("sold", bool),

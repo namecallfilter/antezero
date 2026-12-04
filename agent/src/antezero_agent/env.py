@@ -71,7 +71,8 @@ def _action_names():
     names += [f"REDEEM_{i}" for i in range(V)] + [f"OPEN_{i}" for i in range(B)] + [f"PICK_{i}" for i in range(P)]
     names += ["SKIP_PACK"] + [f"SELL_JOKER_{i}" for i in range(J)] + [f"SELL_CONS_{i}" for i in range(C)]
     names += [f"USE_CONS_{i}" for i in range(C)] + [f"JOKER_RIGHT_{i}" for i in range(J - 1)]
-    names += [f"JOKER_FRONT_{i}" for i in range(J)] + [f"JOKER_BACK_{i}" for i in range(J)]
+    # TRIGGER_JOKER_i (RLBalatro's "joker to front" ids): add joker i to the joker-trigger filter (joker_filters)
+    names += [f"TRIGGER_JOKER_{i}" for i in range(J)] + [f"JOKER_BACK_{i}" for i in range(J)]
     names += ["REORDER_JOKERS"] + PLAY_HAND_ACTIONS
     return names
 
@@ -157,7 +158,7 @@ class BalatroEnv(gym.Env if gym else object):
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
         self._mask = np.zeros(self.n_actions, dtype=np.uint8)
         self._specs = np.zeros((len(self.sel_verbs), 3), dtype=np.int32)
-        self._hctx = np.zeros(HS_CTX, dtype=np.int32)
+        self._hctx = np.zeros(self._core.hand_ctx_len, dtype=np.int32)
         self._seed_counter = 0
 
     @property
@@ -255,7 +256,7 @@ class BalatroVecEnv:
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
         self._specs = np.zeros((self.n, len(self.sel_verbs), 3), dtype=np.int32)
-        self._hctx = np.zeros((self.n, HS_CTX), dtype=np.int32)
+        self._hctx = np.zeros((self.n, self._core.hand_ctx_len), dtype=np.int32)
         self._cards = np.full((self.n, 5), -1, dtype=np.int32)
         self.next_seed = int(seed_start)
         self.reset_seeds = np.zeros(self.n, dtype=np.uint64)
@@ -425,7 +426,16 @@ def env_kwargs(cfg):
                    reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
                    money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
     options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
+    if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
+        options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options
+
+
+def filter_kwargs(model):
+    """The env options a model's joker-trigger filters need (none for a model without them)."""
+    if not getattr(model, "joker_filters", False):
+        return {}
+    return dict(joker_filters=True, joker_filter_sels=model.filter_sels)
 
 
 def load_target_weights(path):

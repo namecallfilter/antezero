@@ -47,6 +47,12 @@ class Config:
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
     reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
+    joker_filters: bool = False       # joker-trigger filters: TRIGGER_JOKER_i adds joker i to a filter the next action
+    #                                   must trigger all of (sim/src/balatro/joker_filter); joker rows get
+    #                                   triggerable / in-filter columns. Off: the env and model are the ones without
+    joker_filter_sels: int = 512      # joker_filters: the most pick sets the filter lists for the pick masks
+    joker_filter_gate_bias: float = -4.0  # joker_filters: the filter gate's logit offset; P(use a filter) starts at
+    #                                       sigmoid(bias) (-4: 1.8%) whatever the other actions' logits
 
     # ---- reward ------------------------------------------------------------------------------------------------------
     reward_mode: str = "blinds"       # blinds | best_score | money

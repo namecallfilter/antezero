@@ -35,6 +35,8 @@ def model_config(cfg):
         mc["deck_seal_tokens"] = True
     if cfg.readout_tokens > 1 or cfg.readout_readonly:   # (absent: one readout token)
         mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
+    if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
+        mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
     return mc
 
 
@@ -44,7 +46,8 @@ MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_
             "moe_bias_rate", "moe_aux_coef", "moe_impl")
 HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_capacity", "held_recompute")
 READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS
+FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS
 
 
 def value_spec(mc):

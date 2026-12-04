@@ -66,8 +66,10 @@ def _hand_tables(dev):
 
 VERBS = [("BUY_USE_", "shop"), ("BUY_", "shop"), ("REDEEM_", "vouchers"), ("OPEN_", "boosters"), ("PICK_", "pack"),
          ("SELL_JOKER_", "jokers"), ("SELL_CONS_", "consumables"), ("USE_CONS_", "consumables"),
-         ("JOKER_RIGHT_", "jokers"), ("JOKER_FRONT_", "jokers"), ("JOKER_BACK_", "jokers")]
-JOKER_MOVES = ("JOKER_RIGHT_", "JOKER_FRONT_", "JOKER_BACK_")
+         ("JOKER_RIGHT_", "jokers"), ("TRIGGER_JOKER_", "jokers"), ("JOKER_BACK_", "jokers")]
+# The joker-slot actions that share the two-level softmax under jmove_gate: of them only TRIGGER_JOKER_i is ever legal
+# (joker_filters), so the gate is the joker-trigger filter's.
+JOKER_MOVES = ("JOKER_RIGHT_", "TRIGGER_JOKER_", "JOKER_BACK_")
 
 
 def target_offset(groups):
@@ -153,7 +155,13 @@ class Policy(nn.Module):
     - readout_readonly: an attention mask so no non-readout token attends to a readout token (readouts attend to
       everything).
     value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
-    value_bins)."""
+    value_bins).
+    Joker-trigger filters (joker_filters; off by default, and then the model is exactly the one without): no new
+    parameters. TRIGGER_JOKER_i is scored from joker i's token (verb_head, zero weight) under the jmove_gate two-level
+    softmax, whose gate becomes a Bernoulli: P(filter) = sigmoid(jmove_gate(ro) + joker_filter_gate_bias), the other
+    actions sharing the rest as before (so a checkpoint without filters plays as before with P(filter) =
+    sigmoid(bias)). The joker rows' triggerable / in-filter columns (20, 21) enter through `num`'s zero input columns.
+    Card picks under a filter are masked by HS.FilterMasker (the env's listed pick sets in the hand context)."""
 
     def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None,
                  target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
@@ -161,7 +169,8 @@ class Policy(nn.Module):
                  moe_d_ff=64, moe_capacity_factor=2.0, moe_router="plain", moe_balance="bias", moe_bias_rate=1e-3,
                  moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
                  held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
-                 value_readouts=0, readout_readonly=False):
+                 value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
+                 joker_filter_gate_bias=-4.0):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -175,6 +184,8 @@ class Policy(nn.Module):
         else:
             ro_v = ro_p = list(range(K))
         self.n_ro, self.n_xro, self.readout_readonly = K, K - 1, bool(readout_readonly)
+        self.joker_filters, self.filter_sels = bool(joker_filters), int(joker_filter_sels)
+        self.filter_bias = float(joker_filter_gate_bias)
         dv, dp = len(ro_v) * d, len(ro_p) * d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
         self.deck_emb = nn.Embedding(20, d) if deck_emb else None
@@ -651,7 +662,11 @@ class Policy(nn.Module):
         m_jm = mask & self.jmove_mask
         m_other = mask & ~self.jmove_mask
         any_jm = m_jm.any(1, keepdim=True)
-        gate_l = self.jmove_gate(ro).float().masked_fill(~any_jm, -1e9)
+        gate_l = self.jmove_gate(ro).float()
+        if self.joker_filters:   # (a Bernoulli gate: its logit against the other actions' logsumexp)
+            other = logits.float().masked_fill(~m_other, -1e9).logsumexp(-1, keepdim=True)
+            gate_l = gate_l + self.filter_bias + other
+        gate_l = gate_l.masked_fill(~any_jm, -1e9)
         lp_top = F.log_softmax(torch.cat([logits.float().masked_fill(~m_other, -1e9), gate_l], 1), -1)
         lp_sub = F.log_softmax(logits.float().masked_fill(~m_jm, -1e9), -1)
         lp_all = torch.where(self.jmove_mask, lp_top[:, -1:] + lp_sub, lp_top[:, :-1]).masked_fill(~mask, -1e9)
@@ -690,7 +705,7 @@ class Policy(nn.Module):
         return hand_lut[chosen.any(1).long(), m[:, 0], m[:, 1], straight, flush.long()]
 
     def pick_cards(self, hand_h, ro, verb, lo, hi, elig, picks=None, hand_info=None, masker=None, pmask=None,
-                   record=False, joker_h=None, greedy=False):
+                   record=False, joker_h=None, greedy=False, fmask=None):
         """Card picks for the selection actions: a pointer head over the hand cards (joker slots for REORDER_JOKERS);
         greedy: each pick the most likely."""
         Bn, dev = hand_h.shape[0], hand_h.device
@@ -774,6 +789,9 @@ class Policy(nn.Module):
             if masker is not None:
                 card_ok, stop_ok = masker.card_stop(chosen)
                 allow = torch.where(masker.active[:, None], torch.cat([card_ok, stop_ok[:, None]], 1), allow)
+            if fmask is not None:   # the joker-trigger filter's listed pick sets
+                f_ok, f_stop = fmask.card_stop(chosen)
+                allow = allow & torch.where(fmask.active[:, None], torch.cat([f_ok, f_stop[:, None]], 1), True)
             allow[:, MAX_HAND] |= done | ~allow[:, :MAX_HAND].any(1)
             if record:
                 rec.append(HS.pack_allow(allow))
@@ -807,8 +825,9 @@ class Policy(nn.Module):
         hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
         tgt = torch.where((vi >= 0) & (hi_ >= 0), self.sel_ht[vi.clamp(min=0)], -1)
         msk = HS.HandMasker(hctx_t, tgt, boss=True, straight_tab=(mt, mvalid, mbits, mbT))
+        fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), self.filter_sels) if self.joker_filters else None
         pk, lp_pk, _, pm_ = self.pick_cards(hand_h.float(), sel_h.float(), vi, lo_, hi_, el_, hand_info=(hf, mods),
-                                            masker=msk, record=True, joker_h=joker_h.float())
+                                            masker=msk, record=True, joker_h=joker_h.float(), fmask=fm)
         return a, lp + lp_pk, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
     @torch.no_grad()
@@ -834,9 +853,11 @@ class Policy(nn.Module):
         hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
         tgt = torch.where((vi >= 0) & (hi_ >= 0), self.sel_ht[vi.clamp(min=0)], -1)
         msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
+        fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), self.filter_sels) if self.joker_filters else None
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             pk, lp_pk, _, pm_ = pick_fn(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
-                                        masker=msk, record=True, joker_h=out[5].float(), greedy=greedy)
+                                        masker=msk, record=True, joker_h=out[5].float(), greedy=greedy,
+                                        **({"fmask": fm} if fm is not None else {}))
         lp = lp + lp_pk
         return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 

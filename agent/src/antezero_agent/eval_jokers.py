@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from .config import Config
-from .env import BalatroVecEnv, DEFAULT_TARGET_JOKERS, JOKER_INDEX, LEGENDARY_KEYS, _layout
+from .env import BalatroVecEnv, DEFAULT_TARGET_JOKERS, JOKER_INDEX, LEGENDARY_KEYS, _layout, filter_kwargs
 from .models import build
 from .models import hand_select as HS
 from .models.policy import MAX_HAND
@@ -31,6 +31,9 @@ from .models.policy import MAX_HAND
 @torch.no_grad()
 def act_greedy(model, x, mask, spec_t, hctx_t, hctx_np=None, amp=False):
     """Greedy action and card-pick selection (argmax over masked logits)."""
+    if getattr(model, "joker_filters", False):   # (the model's own greedy act masks picks by the filter)
+        a, _, _, pk, _, _ = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, greedy=True)
+        return a, pk
     with torch.autocast("cuda", torch.bfloat16, enabled=amp):
         out = model(x, extra=True)
         logits = out[0]
@@ -132,7 +135,7 @@ def eval_joker(
         disable_softlocks=disable_softlocks, obs_hide_face_down=obs_hide_face_down,
         threads=min(threads, games), seed_start=seed_start,
         target_frac=1.0, target_jokers=joker_key, target_legendary=joker_key in LEGENDARY_KEYS,
-        target_sold_penalty=0.0,
+        target_sold_penalty=0.0, **filter_kwargs(model),
     )
     try:
         o, info = env.reset(seeds=seeds)
