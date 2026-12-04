@@ -13,13 +13,17 @@ use std::time::Instant;
 use std::{env, thread};
 
 use sim::balatro::{
-	ACT_TRIGGER_JOKER, BalConfig, BalEnv, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_SIZE,
-	SEL_F, SPEC_WIDTH, SelSpec, sel_verb_index,
+	BalConfig, BalEnv, HS_CTX, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH,
+	SelSpec, sel_verb_index, trigger_joker_slot,
 };
 use sim::data::ALL_JOKERS;
 use sim::inject::Inject;
 use sim::num;
 use sim::rng::Xorshift;
+
+/// The joker slots and hand cards the actions can name.
+const N_JOKER_SLOTS: usize = 20;
+const N_HAND_SLOTS: usize = 24;
 
 /// One benchmark case.
 #[derive(Clone, Copy)]
@@ -55,13 +59,13 @@ fn choose(env: &BalEnv, bufs: &Bufs, case: Case, rng: &mut Xorshift, picks: &mut
 	picks.clear();
 	let mut legal = [0usize; N_ACTIONS];
 	let mut n = 0;
-	let mut filters = [0usize; 20];
+	let mut filters = [0usize; N_JOKER_SLOTS];
 	let mut nf = 0;
 	for a in 0..N_ACTIONS {
 		if bufs.mask[a] == 0 {
 			continue;
 		}
-		if (ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + 20).contains(&a) {
+		if trigger_joker_slot(a).is_some() {
 			filters[nf] = a;
 			nf += 1;
 		} else {
@@ -86,7 +90,15 @@ fn choose(env: &BalEnv, bufs: &Bufs, case: Case, rng: &mut Xorshift, picks: &mut
 				eligible: row[2].cast_unsigned(),
 			};
 			let mut prefix = 0u32;
-			for (i, c) in env.game().areas.hand.cards.iter().take(24).enumerate() {
+			for (i, c) in env
+				.game()
+				.areas
+				.hand
+				.cards
+				.iter()
+				.take(N_HAND_SLOTS)
+				.enumerate()
+			{
 				if c.forced.is_locked() {
 					prefix |= 1 << i;
 				}
@@ -97,7 +109,7 @@ fn choose(env: &BalEnv, bufs: &Bufs, case: Case, rng: &mut Xorshift, picks: &mut
 					break;
 				}
 				let k = rng.below(num::index(rule.cards.count_ones()));
-				let c = (0..24usize)
+				let c = (0..N_HAND_SLOTS)
 					.filter(|&i| rule.cards >> i & 1 != 0)
 					.nth(k)
 					.expect("k is below the count");
@@ -115,6 +127,10 @@ fn run(case: Case, secs: f64, envs: usize, threads: usize) -> (f64, f64) {
 		joker_filters: case.filters,
 		..BalConfig::default()
 	};
+	assert!(
+		threads > 0 && envs.is_multiple_of(threads),
+		"{envs} envs must split evenly over {threads} threads"
+	);
 	let per = envs / threads;
 	let start = Instant::now();
 	let (steps, illegal) = thread::scope(|s| {
@@ -184,7 +200,6 @@ fn run(case: Case, secs: f64, envs: usize, threads: usize) -> (f64, f64) {
 			.fold((0, 0), |(steps, illegal), (s, i)| (steps + s, illegal + i))
 	});
 	let el = start.elapsed().as_secs_f64();
-	let _ = HS_CTX;
 	(
 		num::float(usize::try_from(steps).expect("fits")) / el,
 		num::float(usize::try_from(illegal).expect("fits")),

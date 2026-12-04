@@ -52,6 +52,13 @@ const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
 /// needs. The other entries are always 0.
 pub const SEL_F: usize = 8 + 12 + MAX_HAND;
 
+/// The column of a joker's card row that shows whether it is triggerable
+/// (joker-trigger filters; always 0 otherwise).
+pub(super) const COL_TRIGGERABLE: usize = 20;
+/// The column of a joker's card row that shows whether it is in the
+/// joker-trigger filter (always 0 otherwise).
+pub(super) const COL_IN_FILTER: usize = 21;
+
 /// The observation offset of joker `i`'s card row.
 pub(super) const fn joker_row_offset(i: usize) -> usize {
 	SCALAR_F + 12 * HAND_LEVEL_F + MAX_HAND * CARD_F + i * CARD_F

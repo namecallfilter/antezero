@@ -7,14 +7,15 @@ use super::actions::{
 	sell_possible, targets_matter, use_fires, use_possible,
 };
 use super::context::{Bits, Ctx, count};
-use super::play::{self, Held, Play};
+use super::play::{Held, Play};
+use super::possible;
 use crate::balatro::action_ids::{
 	ACT_BUY, ACT_BUY_USE, ACT_DISCARD, ACT_PICK, ACT_PLAY, ACT_PLAY_HAND, ACT_SELL_CONS,
 	ACT_SELL_JOKER, ACT_TRIGGER_JOKER, ACT_USE_CONS, MAX_PICKS, N_ACTIONS, N_SEL_VERBS,
 	SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_PLAY, SEL_VERB_PLAY_HAND, SEL_VERB_USE_CONS,
 	sel_verb_action,
 };
-use crate::balatro::hand_eval::{MAX_HAND, N_HANDS};
+use crate::balatro::hand_eval::{HS_ANY, MAX_HAND, N_HANDS};
 use crate::balatro::legal::{Legal, SelSpec};
 use crate::balatro::obs::{MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP};
 use crate::card::{AnyCard, Card, CardLike};
@@ -71,7 +72,9 @@ impl FilterEval {
 	/// Writes the filter's part of the hand context: the filter, the
 	/// triggerable jokers, the number of listed pick sets, then the
 	/// `max_sels` slots of the pick sets and those of their verbs. Only the
-	/// listed ones are written: the slots past them keep what they held.
+	/// listed ones are written: the slots past the count hold whatever they
+	/// held (a reader masks them by the count, as `FilterMasker` does; zeroing
+	/// them costs a 4 KB fill per environment and step).
 	pub(in crate::balatro) fn write_ctx(&self, out: &mut [i32], filter: u32, max_sels: usize) {
 		out[0] = filter.cast_signed();
 		out[1] = self.trig.cast_signed();
@@ -203,7 +206,7 @@ impl<'a, 'g> Search<'a, 'g> {
 			};
 			let b = 1u32 << slot;
 			s.slots |= b;
-			if hand_verbs && play::possible(cx, a) {
+			if hand_verbs && possible::possible(cx, a) {
 				s.may_play |= b;
 			}
 			if hand_verbs && discard_possible(cx, a) {
@@ -220,11 +223,7 @@ impl<'a, 'g> Search<'a, 'g> {
 		if hand.is_empty() {
 			return s;
 		}
-		for (i, c) in hand.iter().take(MAX_HAND).enumerate() {
-			if c.forced.is_locked() {
-				s.forced |= 1u64 << i;
-			}
-		}
+		s.forced = u64::from(legal.forced_bits());
 		if s.may_play != 0 {
 			s.play_spec = legal.select_spec(SEL_VERB_PLAY, m);
 		}
@@ -366,6 +365,31 @@ impl<'a, 'g> Search<'a, 'g> {
 		t
 	}
 
+	/// Whether a play of the pick set `p` triggers every joker of `filter` in
+	/// one of its outcomes (The Hook's discards), and if so, the joker slots
+	/// of `others` that trigger in such an outcome as well.
+	fn play_joint(&self, p: u32, filter: u32, others: u32, held: &mut Vec<Held>) -> Option<u32> {
+		if filter & !self.may_play != 0 {
+			return None;
+		}
+		let mut play = Play::new(u64::from(p) | self.forced);
+		play.outcomes(self.cx, held);
+		let mut ok = false;
+		let mut with = 0u32;
+		for &outcome in held.iter() {
+			if !Bits(u64::from(filter)).all(|slot| play.fires_in(self.cx, slot, outcome)) {
+				continue;
+			}
+			ok = true;
+			for slot in Bits(u64::from(others & self.may_play & !with)) {
+				if play.fires_in(self.cx, slot, outcome) {
+					with |= 1 << slot;
+				}
+			}
+		}
+		ok.then_some(with)
+	}
+
 	/// The joker slots (among `want`) a discard of the pick set `p` triggers.
 	fn discard(&self, p: u32, want: u32) -> u32 {
 		let s = u64::from(p) | self.forced;
@@ -446,71 +470,72 @@ pub(in crate::balatro) fn evaluate(
 		.chain(ACT_SELL_CONS..ACT_SELL_CONS + MAX_CONS)
 		.chain(ACT_USE_CONS..ACT_USE_CONS + MAX_CONS)
 		.filter(|&a| s.is_plain(a));
-	if filter == 0 {
-		// Which jokers are triggerable: stop once all are found.
-		let mut pending = s.reachable();
-		for a in plain_actions {
-			if pending == 0 {
-				break;
+	// Which jokers are triggerable (the observation's): stop once all are
+	// found.
+	let mut pending = s.reachable();
+	for a in plain_actions.clone() {
+		if pending == 0 {
+			break;
+		}
+		pending &= !s.plain(a, pending);
+	}
+	let by_cards = s.may_play | s.may_discard | s.may_use;
+	if pending & by_cards != 0 {
+		s.for_each_pick_set(|p| {
+			let v = s.verbs(p);
+			if v.play {
+				pending &= !s.play(p, pending, held);
 			}
-			pending &= !s.plain(a, pending);
-		}
-		let by_cards = s.may_play | s.may_discard | s.may_use;
-		if pending & by_cards != 0 {
-			s.for_each_pick_set(|p| {
-				let v = s.verbs(p);
-				if v.play {
-					pending &= !s.play(p, pending, held);
-				}
-				if v.discard {
-					pending &= !s.discard(p, pending);
-				}
-				for verb in Bits(u64::from(v.uses)) {
-					pending &= !s.use_on(verb, p, pending);
-				}
-				pending & by_cards != 0
-			});
-		}
-		out.trig = s.reachable() & !pending;
+			if v.discard {
+				pending &= !s.discard(p, pending);
+			}
+			for verb in Bits(u64::from(v.uses)) {
+				pending &= !s.use_on(verb, p, pending);
+			}
+			pending & by_cards != 0
+		});
+	}
+	out.trig = s.reachable() & !pending;
+	if filter == 0 {
 		out.can_add = out.trig;
 		return;
 	}
-	// With a filter: every candidate, every joker.
-	let want = s.slots;
-	let (mut trig, mut can_add) = (0u32, 0u32);
-	let mut note = |t: u32| -> bool {
-		trig |= t;
-		let all = t & filter == filter;
-		if all {
-			can_add |= t & !filter;
-		}
-		all
-	};
+	// With a filter: the candidates that trigger all its jokers (in one
+	// outcome of a play), and the jokers that trigger with them.
+	let mut can_add = 0u32;
 	for a in plain_actions {
-		if note(s.plain(a, want)) {
+		if s.plain(a, filter) == filter {
 			out.plain_ok.push(a);
+			can_add |= s.plain(a, s.slots & !filter & !can_add);
 		}
 	}
 	let list = &mut out.list;
 	s.for_each_pick_set(|p| {
 		let v = s.verbs(p);
 		let mut verbs = 0u32;
-		if v.play && note(s.play(p, want, held)) {
+		if v.play
+			&& let Some(with) = s.play_joint(p, filter, s.slots & !filter & !can_add, held)
+		{
+			can_add |= with;
 			let picked = p | u32::try_from(s.forced).expect("forced cards are among the first 24");
-			if m[ACT_PLAY] != 0 {
-				verbs |= 1 << SEL_VERB_PLAY;
-			}
-			for h in 0..N_HANDS - 1 {
-				if m[ACT_PLAY_HAND + h] != 0 && legal.hand_picks(h, picked).can_stop {
-					verbs |= 1 << (SEL_VERB_PLAY_HAND + h);
+			for h in (0..N_HANDS - 1).chain([HS_ANY]) {
+				let (action, verb) = if h == HS_ANY {
+					(ACT_PLAY, SEL_VERB_PLAY)
+				} else {
+					(ACT_PLAY_HAND + h, SEL_VERB_PLAY_HAND + h)
+				};
+				if m[action] != 0 && legal.hand_picks(h, picked).can_stop {
+					verbs |= 1 << verb;
 				}
 			}
 		}
-		if v.discard && note(s.discard(p, want)) && m[ACT_DISCARD] != 0 {
+		if v.discard && m[ACT_DISCARD] != 0 && s.discard(p, filter) == filter {
+			can_add |= s.discard(p, s.slots & !filter & !can_add);
 			verbs |= 1 << SEL_VERB_DISCARD;
 		}
 		for verb in Bits(u64::from(v.uses)) {
-			if note(s.use_on(verb, p, want)) && m[sel_verb_action(verb)] != 0 {
+			if m[sel_verb_action(verb)] != 0 && s.use_on(verb, p, filter) == filter {
+				can_add |= s.use_on(verb, p, s.slots & !filter & !can_add);
 				verbs |= 1 << verb;
 			}
 		}
@@ -519,6 +544,5 @@ pub(in crate::balatro) fn evaluate(
 		}
 		true
 	});
-	out.trig = trig;
 	out.can_add = can_add;
 }

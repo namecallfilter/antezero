@@ -281,6 +281,9 @@ impl BalConfig {
 		if self.joker_filters && !(1..=1 << 16).contains(&self.joker_filter_sels) {
 			return Err(ConfigError::JokerFilterSels(self.joker_filter_sels));
 		}
+		if self.joker_filters && self.hide_face_down {
+			return Err(ConfigError::FiltersSeeFaceDown);
+		}
 		if self.reward_money && !(self.money_per_reward.is_finite() && self.money_per_reward > 0.0)
 		{
 			return Err(ConfigError::MoneyPerReward(self.money_per_reward));
@@ -360,7 +363,11 @@ pub enum ConfigError {
 	/// A target reward option (named) is not finite, or a penalty is
 	/// negative.
 	TargetReward(&'static str, f32),
+	/// A `joker_filters` list size out of `1..=65536`.
 	JokerFilterSels(usize),
+	/// `joker_filters` with `hide_face_down`: the filters read the face-down
+	/// cards and would show them.
+	FiltersSeeFaceDown,
 }
 
 impl fmt::Display for ConfigError {
@@ -395,6 +402,10 @@ impl fmt::Display for ConfigError {
 			ConfigError::JokerFilterSels(n) => {
 				write!(f, "joker_filter_sels must be in 1..=65536, got {n}")
 			}
+			ConfigError::FiltersSeeFaceDown => write!(
+				f,
+				"joker_filters cannot be used with hide_face_down: the filters read face-down cards"
+			),
 		}
 	}
 }

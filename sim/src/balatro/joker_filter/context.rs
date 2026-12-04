@@ -200,6 +200,13 @@ pub(super) enum Retouch {
 	Vampire,
 }
 
+/// A joker that retouches the scoring cards, and its slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Retouching {
+	pub(super) slot: usize,
+	pub(super) kind: Retouch,
+}
+
 /// What the rules read of the game as it is now.
 pub(in crate::balatro) struct Ctx<'g> {
 	pub(super) g: &'g Game,
@@ -248,7 +255,7 @@ pub(in crate::balatro) struct Ctx<'g> {
 	pub(super) hook: bool,
 	/// The jokers that change the scoring cards' enhancements before they
 	/// score, by slot.
-	pub(super) retouch: [(usize, Retouch); 4],
+	pub(super) retouch: [Retouching; MAX_RULE_JOKERS],
 	pub(super) n_retouch: usize,
 	/// The poker hands some play of at most five hand cards may contain
 	/// (a necessary condition from the whole hand's ranks and suits).
@@ -310,7 +317,10 @@ impl<'g> Ctx<'g> {
 			rooms: limits.limit
 				- (num::float(g.areas.consumables.len()) + g.areas.consumable_buffer),
 			hook: g.blind.active(BlindKind::Hook),
-			retouch: [(0, Retouch::Midas); 4],
+			retouch: [Retouching {
+				slot: 0,
+				kind: Retouch::Midas,
+			}; MAX_RULE_JOKERS],
 			n_retouch: 0,
 			hands: HandSet::default(),
 		};
@@ -370,15 +380,17 @@ impl<'g> Ctx<'g> {
 			Joker::Business => self.has_business = true,
 			Joker::Trading if !actor.bp => self.has_trading = true,
 			Joker::SixthSense if !actor.bp => self.has_sixth = true,
-			Joker::MidasMask | Joker::Vampire
-				if !actor.bp && self.n_retouch < self.retouch.len() =>
-			{
-				let r = if actor.kind == Joker::MidasMask {
+			// (At most one per actor: the array has a place for each.)
+			Joker::MidasMask | Joker::Vampire if !actor.bp => {
+				let kind = if actor.kind == Joker::MidasMask {
 					Retouch::Midas
 				} else {
 					Retouch::Vampire
 				};
-				self.retouch[self.n_retouch] = (actor.slot, r);
+				self.retouch[self.n_retouch] = Retouching {
+					slot: actor.slot,
+					kind,
+				};
 				self.n_retouch += 1;
 			}
 			_ => {}
@@ -415,7 +427,7 @@ impl<'g> Ctx<'g> {
 	}
 
 	/// The `before` retouches of the scoring cards, in joker order.
-	pub(super) fn retouches(&self) -> &[(usize, Retouch)] {
+	pub(super) fn retouches(&self) -> &[Retouching] {
 		&self.retouch[..self.n_retouch]
 	}
 

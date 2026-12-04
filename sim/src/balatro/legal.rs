@@ -71,6 +71,18 @@ impl Legal<'_> {
 		av
 	}
 
+	/// The hand cards (of the first [`MAX_HAND`]) that every selection
+	/// includes, as a bit set.
+	pub(super) fn forced_bits(&self) -> u32 {
+		let mut forced = 0u32;
+		for (i, c) in self.g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
+			if c.forced.is_locked() {
+				forced |= 1 << i;
+			}
+		}
+		forced
+	}
+
 	/// [`core_rule`] for the hand being selected; nothing to pick if none is.
 	pub(super) fn hand_picks(&self, hand: usize, prefix: u32) -> Picks {
 		self.core

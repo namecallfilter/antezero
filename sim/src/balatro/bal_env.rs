@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use super::action_ids::{
 	ACT_CASH_OUT, ACT_PLAY, ACT_REORDER_JOKERS, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SKIP_BLIND,
-	ACT_TRIGGER_JOKER, MAX_PICKS, N_ACTIONS, N_SEL_VERBS, SEL_VERB_DISCARD, SEL_VERB_PICK,
-	SEL_VERB_USE_CONS, SPEC_WIDTH, decode_non_select_action, hand_verb_target, sel_verb_index,
-	simple_action, verb_card,
+	MAX_PICKS, N_ACTIONS, N_SEL_VERBS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
+	SPEC_WIDTH, decode_non_select_action, hand_verb_target, sel_verb_index, simple_action,
+	trigger_joker_slot, verb_card,
 };
 use super::activation::{Activation, ActivationCounts};
 use super::bal_config::{BalConfig, ConfigError};
@@ -18,8 +18,8 @@ use super::joker_filter::PickSet;
 use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
 use super::obs::{
-	DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset, write_hand_ctx, write_obs,
-	write_obs_selection,
+	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset,
+	write_hand_ctx, write_obs, write_obs_selection,
 };
 use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
@@ -406,9 +406,10 @@ impl BalEnv {
 			);
 			let mut m = self.legal;
 			self.jf.apply(&mut m, self.filter);
-			let other = m.iter().enumerate().any(|(a, &x)| {
-				x != 0 && !(ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS).contains(&a)
-			});
+			let other = m
+				.iter()
+				.enumerate()
+				.any(|(a, &x)| x != 0 && trigger_joker_slot(a).is_none());
 			if self.filter != 0 && !other {
 				self.filter = 0;
 				continue;
@@ -416,17 +417,6 @@ impl BalEnv {
 			self.legal = m;
 			return;
 		}
-	}
-
-	/// The hand cards that every selection includes, as a bit set.
-	fn forced_bits(&self) -> u32 {
-		let mut f = 0u32;
-		for (i, c) in self.g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
-			if c.forced.is_locked() {
-				f |= 1 << i;
-			}
-		}
-		f
 	}
 
 	/// The joker activation counts of the new-run episodes since the last
@@ -466,8 +456,11 @@ impl BalEnv {
 			}
 		};
 		if self.filter != 0 {
-			let (cards, stop) =
-				joker_filter::list_picks(self.jf.selections(), v, prefix & !self.forced_bits());
+			let (cards, stop) = joker_filter::list_picks(
+				self.jf.selections(),
+				v,
+				prefix & !self.legality().forced_bits(),
+			);
 			r.cards &= cards;
 			r.can_stop &= stop;
 		}
@@ -521,8 +514,9 @@ impl BalEnv {
 		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
 		for i in 0..nj {
 			let row = joker_row_offset(i);
-			obs_out[row + 20] = f32::from(u8::from(self.jf.triggerable() >> i & 1 != 0));
-			obs_out[row + 21] = f32::from(u8::from(self.filter >> i & 1 != 0));
+			obs_out[row + COL_TRIGGERABLE] =
+				f32::from(u8::from(self.jf.triggerable() >> i & 1 != 0));
+			obs_out[row + COL_IN_FILTER] = f32::from(u8::from(self.filter >> i & 1 != 0));
 		}
 		if self.filter != 0 {
 			for v in 0..N_SEL_VERBS {
@@ -714,8 +708,8 @@ impl BalEnv {
 		else {
 			return self.finish_step(Move::Illegal);
 		};
-		if (ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS).contains(&a) {
-			return self.finish_step(Move::Filter(a - ACT_TRIGGER_JOKER));
+		if let Some(slot) = trigger_joker_slot(a) {
+			return self.finish_step(Move::Filter(slot));
 		}
 		let Some(v) = sel_verb_index(a) else {
 			return self.finish_step(Move::Plain(a));

@@ -55,6 +55,8 @@ fn input<'a, T: Element, D: Dimension>(
 pub(crate) struct PyBalatroVecEnv {
 	envs: Vec<BalEnv>,
 	pool: rayon::ThreadPool,
+	/// Each env's hand context length (`BalEnv::hand_ctx_len`).
+	hctx_len: usize,
 }
 
 #[pymethods]
@@ -71,6 +73,7 @@ impl PyBalatroVecEnv {
 			return Err(PyValueError::new_err("threads must be > 0"));
 		}
 		let cfg = config(options)?;
+		let hctx_len = cfg.hand_ctx_len();
 		let pool = rayon::ThreadPoolBuilder::new()
 			.num_threads(threads)
 			.build()
@@ -84,6 +87,7 @@ impl PyBalatroVecEnv {
 		Ok(PyBalatroVecEnv {
 			envs: envs.map_err(config_error)?,
 			pool,
+			hctx_len,
 		})
 	}
 
@@ -104,8 +108,7 @@ impl PyBalatroVecEnv {
 	) -> PyResult<()> {
 		let n = self.envs.len();
 		let seeds = input(&seeds, "seeds", &[n])?;
-		let hctx_len = self.envs[0].hand_ctx_len();
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, hctx_len)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		py.detach(|| {
@@ -158,8 +161,7 @@ impl PyBalatroVecEnv {
 		let actions = input(&actions, "actions", &[n])?;
 		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
 		let reset_seeds = input(&reset_seeds, "reset_seeds", &[n])?;
-		let hctx_len = self.envs[0].hand_ctx_len();
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, hctx_len)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		let infos: Vec<BalStepInfo> = py.detach(|| {
@@ -208,7 +210,7 @@ impl PyBalatroVecEnv {
 	/// `BalatroCoreEnv.hand_ctx_len`).
 	#[getter]
 	fn hand_ctx_len(&self) -> usize {
-		self.envs[0].hand_ctx_len()
+		self.hctx_len
 	}
 
 	/// `BalatroCoreEnv.take_joker_activation`, summed over the envs.

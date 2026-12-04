@@ -58,6 +58,7 @@
 mod actions;
 mod context;
 mod play;
+mod possible;
 #[cfg(test)]
 mod scenarios;
 mod search;

@@ -93,6 +93,15 @@ pub(super) const SEL_VERB_REORDER_JOKERS: usize = SEL_VERB_PICK + MAX_PACK;
 pub(super) const SEL_VERB_PLAY_HAND: usize = SEL_VERB_REORDER_JOKERS + 1;
 const _: () = assert!(SEL_VERB_PLAY_HAND + (N_HANDS - 1) == N_SEL_VERBS);
 
+/// The joker slot of action `a` if it is an [`ACT_TRIGGER_JOKER`] action.
+#[inline]
+#[must_use]
+pub fn trigger_joker_slot(a: usize) -> Option<usize> {
+	(ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS)
+		.contains(&a)
+		.then(|| a - ACT_TRIGGER_JOKER)
+}
+
 /// The number of action `a` among the selection verbs, the actions that take
 /// cards: [`ACT_PLAY`], [`ACT_DISCARD`], the ten [`ACT_USE_CONS`] and the
 /// eight [`ACT_PICK`] actions, [`ACT_REORDER_JOKERS`] and the eleven

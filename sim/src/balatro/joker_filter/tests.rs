@@ -22,7 +22,7 @@ use crate::actions::Action;
 use crate::balatro::action_ids::{
 	ACT_BUY, ACT_BUY_USE, ACT_DISCARD, ACT_PICK, ACT_PLAY, ACT_REORDER_JOKERS, ACT_SELL_CONS,
 	ACT_SELL_JOKER, ACT_TRIGGER_JOKER, ACT_USE_CONS, MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD,
-	SEL_VERB_PICK, SEL_VERB_PLAY, SEL_VERB_USE_CONS, sel_verb_index,
+	SEL_VERB_PICK, SEL_VERB_PLAY, SEL_VERB_USE_CONS, sel_verb_index, trigger_joker_slot,
 };
 use crate::balatro::bal_config::BalConfig;
 use crate::balatro::bal_env::BalEnv;
@@ -218,12 +218,7 @@ fn candidates(env: &BalEnv) -> Vec<Cand> {
 	let m = env.action_mask();
 	let legal = env.legality();
 	let mut out = Vec::new();
-	let mut forced = 0u32;
-	for (i, c) in g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
-		if c.forced.is_locked() {
-			forced |= 1 << i;
-		}
-	}
+	let forced = legal.forced_bits();
 	let n = g.areas.hand.cards.len().min(MAX_HAND);
 	let free = CardMask::first(n).bits() & !forced;
 	let mut sets = Vec::new();
@@ -707,66 +702,112 @@ fn rules_match_clone_and_check() {
 
 #[test]
 fn filter_list_is_consistent() {
-	// Under a random filter, every listed pick set satisfies it by the rules,
-	// and every pick set that satisfies it is listed (the list is not full).
+	// Under a random filter of one or two jokers, in every state: each listed
+	// play triggers all of them in one outcome and each listed discard all of
+	// them; each play or discard that does is listed (the list is not full);
+	// random picks under the filter never dead-end; the next action clears it.
 	let mut rng = Xorshift::new(0x5eed_f11e_0002);
-	let mut n_checked = 0;
-	for k in 0..400u64 {
+	let (mut n_checked, mut n_pairs) = (0, 0);
+	for k in 0..600u64 {
 		let mut env = random_env(&mut rng, 10_000 + k);
 		for _ in 0..20 {
-			let trig = env.triggerable_jokers();
-			if trig != 0 && env.game().flow.state == State::SelectingHand {
-				let bits: Vec<usize> = (0..MAX_JOKERS).filter(|&i| trig >> i & 1 != 0).collect();
-				let i = bits[rng.below(bits.len())];
-				let info =
-					env.step_select(i32::try_from(ACT_TRIGGER_JOKER + i).expect("small"), &[]);
-				assert!(!info.illegal);
-				assert_eq!(env.joker_filter(), 1 << i);
+			let mut filter = 0u32;
+			for _ in 0..2 {
 				let m = env.action_mask();
-				assert!(m.iter().any(|&x| x != 0));
-				// Random picks under the filter never dead-end, and the
-				// action triggers the joker by the rules.
-				let g = env.game();
-				let cx = Ctx::new(g);
-				let mut held = Vec::new();
-				for sel in env.filter_selections() {
-					let s = u64::from(sel.picks) | forced_bits(g);
-					if sel.verbs >> SEL_VERB_PLAY & 1 != 0 {
-						let mut play = Play::new(s);
-						play.outcomes(&cx, &mut held);
-						assert!(
-							play.fires(&cx, i, &held),
-							"a listed play does not trigger joker {i}"
-						);
-					}
-					if sel.verbs >> SEL_VERB_DISCARD & 1 != 0 {
-						assert!(
-							discard_fires(&cx, i, s),
-							"a listed discard does not trigger joker {i}"
-						);
-					}
-				}
-				n_checked += 1;
-				if !random_step(&mut env, &mut rng) {
+				let can: Vec<usize> = (0..N_ACTIONS)
+					.filter_map(|a| trigger_joker_slot(a).filter(|_| m[a] != 0))
+					.collect();
+				if can.is_empty() || (filter != 0 && rng.below(2) == 0) {
 					break;
 				}
-				assert_eq!(env.joker_filter(), 0, "an action clears the filter");
-				continue;
+				let i = can[rng.below(can.len())];
+				let info =
+					env.step_select(i32::try_from(ACT_TRIGGER_JOKER + i).expect("small"), &[]);
+				assert!(!info.illegal, "a legal filter action was refused");
+				filter |= 1 << i;
+				assert_eq!(env.joker_filter(), filter);
+			}
+			if filter != 0 {
+				n_checked += 1;
+				n_pairs += usize::from(filter.count_ones() == 2);
+				assert!(
+					env.action_mask().iter().any(|&x| x != 0),
+					"a filter left no action"
+				);
+				check_listed(&env, filter);
 			}
 			if !random_step(&mut env, &mut rng) {
 				break;
 			}
+			assert_eq!(env.joker_filter(), 0, "an action clears the filter");
 		}
 	}
-	assert!(n_checked > 50, "too few filtered decisions: {n_checked}");
+	assert!(
+		n_checked > 200 && n_pairs > 30,
+		"too few filtered decisions: {n_checked}, {n_pairs} with two jokers"
+	);
 }
 
-fn forced_bits(g: &Game) -> u64 {
-	let mut f = 0;
-	for (i, c) in g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
-		if c.forced.is_locked() {
-			f |= 1 << i;
+/// The listed pick sets of `env` under `filter` against the rules: sound for
+/// plays and discards, and complete unless the list is full.
+fn check_listed(env: &BalEnv, filter: u32) {
+	let g = env.game();
+	let cx = Ctx::new(g);
+	let forced = env.legality().forced_bits();
+	let mut held = Vec::new();
+	let joint_play = |s: u64, held: &mut Vec<_>| {
+		let mut play = Play::new(s);
+		play.outcomes(&cx, held);
+		held.iter().any(|&o| {
+			(0..MAX_JOKERS)
+				.filter(|&i| filter >> i & 1 != 0)
+				.all(|i| play.fires_in(&cx, i, o))
+		})
+	};
+	let all_discard = |s: u64| {
+		(0..MAX_JOKERS)
+			.filter(|&i| filter >> i & 1 != 0)
+			.all(|i| discard_fires(&cx, i, s))
+	};
+	let list = env.filter_selections();
+	for sel in list {
+		let s = u64::from(sel.picks | forced);
+		if sel.verbs >> SEL_VERB_PLAY & 1 != 0 {
+			assert!(
+				joint_play(s, &mut held),
+				"a listed play does not trigger every joker of {filter:#b}"
+			);
+		}
+		if sel.verbs >> SEL_VERB_DISCARD & 1 != 0 {
+			assert!(
+				all_discard(s),
+				"a listed discard does not trigger every joker of {filter:#b}"
+			);
 		}
 	}
-	f
+	if list.len() >= BalConfig::default().joker_filter_sels {
+		return;
+	}
+	let listed = |picks: u32, v: usize| {
+		list.iter()
+			.any(|sel| sel.picks == picks && sel.verbs >> v & 1 != 0)
+	};
+	let m = env.action_mask();
+	for c in candidates(env) {
+		match c {
+			Cand::Play(s) if m[ACT_PLAY] != 0 && joint_play(s, &mut held) => {
+				assert!(
+					listed(mask32(s) & !forced, SEL_VERB_PLAY),
+					"a play that triggers {filter:#b} is not listed"
+				);
+			}
+			Cand::Discard(s) if m[ACT_DISCARD] != 0 && all_discard(s) => {
+				assert!(
+					listed(mask32(s) & !forced, SEL_VERB_DISCARD),
+					"a discard that triggers {filter:#b} is not listed"
+				);
+			}
+			_ => {}
+		}
+	}
 }
