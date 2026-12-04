@@ -16,7 +16,7 @@ use super::obs::{DeckRows, OBS_SIZE, write_hand_ctx, write_obs, write_obs_select
 use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
-use super::target::{Target, draw, put_pack_joker, target_feature};
+use super::target::{Target, draw, is_legendary, put_pack_joker, put_pack_soul, target_feature};
 use crate::actions::Action;
 use crate::card::{CardLike, CardMask, Kind, PlayingCard};
 use crate::data::{Back, Joker, Tarot};
@@ -163,7 +163,11 @@ impl BalEnv {
 			},
 			self.g.run.ante,
 		);
-		self.g.watch = Watch::new(self.target.joker);
+		// A start point inside a pack keeps its forced Soul.
+		self.g.watch = Watch {
+			soul: self.g.watch.soul,
+			..Watch::new(self.target.joker)
+		};
 		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
@@ -368,7 +372,8 @@ impl BalEnv {
 	}
 
 	/// The target's bookkeeping after an action: its sale, its spawn into a
-	/// Buffoon pack that just opened, and whether it is owned.
+	/// Buffoon pack (The Soul into an Arcana pack, for a legendary) that
+	/// just opened, and whether it is owned.
 	fn target_after_action(&mut self, sold_it: bool) {
 		if sold_it && !self.target.sold {
 			self.target.sold = true;
@@ -378,6 +383,13 @@ impl BalEnv {
 			return;
 		};
 		let j = self.target.joker.expect("a spawn needs a target");
+		if is_legendary(j) {
+			if put_pack_soul(&mut self.g, slot, j) {
+				self.recorder.push(Step::PackSoul { slot, joker: j });
+				self.refresh_core();
+			}
+			return;
+		}
 		let there = self.g.areas.pack_cards[slot]
 			.as_card()
 			.is_some_and(|c| c.kind == Kind::Joker(j));

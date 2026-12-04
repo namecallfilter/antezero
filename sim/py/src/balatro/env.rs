@@ -32,6 +32,7 @@ use crate::args::{parse_back, parse_deck, parse_stake};
 pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig> {
 	let mut c = BalConfig::default();
 	let mut weights: Option<HashMap<String, f64>> = None;
+	let mut jokers: Option<PyBackedStr> = None;
 	for (key, value) in options.into_iter().flatten() {
 		let key: PyBackedStr = key.extract()?;
 		let v = &value;
@@ -59,11 +60,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
 			"target_frac" => c.target_frac = option(&key, v)?,
-			"target_jokers" => {
-				let spec: Option<PyBackedStr> = option(&key, v)?;
-				c.target_jokers = parse_target_jokers(spec.as_deref().unwrap_or(""))
-					.map_err(PyValueError::new_err)?;
-			}
+			"target_jokers" => jokers = option(&key, v)?,
+			"target_legendary" => c.target_legendary = option(&key, v)?,
 			"target_sold_penalty" => c.target_sold_penalty = option(&key, v)?,
 			"target_weights" => weights = option(&key, v)?,
 			"target_sell_reward_mode" => {
@@ -83,6 +81,10 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			}
 		}
 	}
+	// After the loop: the default pool depends on `target_legendary`,
+	// whatever the order of the keywords.
+	c.target_jokers = parse_target_jokers(jokers.as_deref().unwrap_or(""), c.target_legendary)
+		.map_err(PyValueError::new_err)?;
 	if let Some(w) = weights.filter(|w| !w.is_empty()) {
 		let pairs: Vec<(String, f64)> = w.into_iter().collect();
 		c.target_weights =
@@ -170,7 +172,10 @@ enum Seed<'a> {
 /// to show nothing of face-down cards; `record` to keep the game's script;
 /// `target_frac`, the share of new runs that get a target joker (the
 /// target-joker curriculum), drawn from `target_jokers` (comma-separated
-/// joker keys, or `None` or `""` for every non-legendary joker), uniformly
+/// joker keys, or `None` or `""` for every non-legendary joker, and the five
+/// legendaries too with `target_legendary`; a legendary key needs
+/// `target_legendary`, which spawns a legendary target through The Soul in
+/// the first Arcana pack), uniformly
 /// or by `target_weights` (a dict of joker key to weight, `None` or empty
 /// for uniform; a target joker it does not name gets the median of the
 /// weights it gives the target jokers); `target_sell_reward_mode` `"flat"`,
@@ -186,7 +191,8 @@ enum Seed<'a> {
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
 /// or with `reward_best_score`, a `reward_deckfix` that is negative or not
-/// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key, or
+/// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key or
+/// a legendary one without `target_legendary`, or
 /// a `target_sold_penalty` that is negative or not finite, an unknown
 /// `target_sell_reward_mode`, a bad target weight, or a target reward that
 /// is not finite, or a negative `target_reset_penalty`.

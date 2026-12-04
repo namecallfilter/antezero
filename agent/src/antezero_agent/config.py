@@ -94,7 +94,10 @@ class Config:
 
     # ---- target joker curriculum -------------------------------------------------------------------------------------
     target_frac: float = 0.0          # share of fresh episodes given a target joker (0: off, bitwise identical)
-    target_jokers: str = ""           # comma list or single joker key ("": all 145 non-legendary Buffoon-pack jokers)
+    target_jokers: str = ""           # comma list or single joker key ("": all 145 non-legendary Buffoon-pack jokers,
+    #                                   + the 5 legendaries with target_legendary)
+    target_legendary: bool = False    # legendary targets: The Soul forced into slot 0 of the first Arcana pack makes
+    #                                   the target; a legendary key in target_jokers needs it
     target_sold_penalty: float = 1.0  # reward penalty applied once if the target joker is sold (sell mode "flat")
     target_sell_reward_mode: str = "flat"  # "flat": -target_sold_penalty on the first sale; "trigger": that sale pays
     target_sold_penalty_notrigger: float = 2.0  #   +target_sold_trigger_reward if it fired the joker's sell ability
@@ -355,11 +358,13 @@ class Config:
         if not (0 <= self.target_replays_from <= 1):
             bad("target_replays_from: a share in [0, 1]")
         if self.target_jokers:
-            from .env import JOKER_INDEX
+            from .env import JOKER_INDEX, LEGENDARY_KEYS
             for p in self.target_jokers.split(","):
                 k = p.strip()
                 if k not in JOKER_INDEX:
                     bad(f"target_jokers: unknown joker key {k!r}")
+                if k in LEGENDARY_KEYS and not self.target_legendary:
+                    bad(f"target_jokers: {k} is legendary: it needs target_legendary=1")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))

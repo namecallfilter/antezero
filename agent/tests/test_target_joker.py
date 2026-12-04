@@ -74,6 +74,7 @@ def test_vec_env_target_and_eval_default():
     assert target_kwargs(cfgd) == {
         "target_frac": 0.5,
         "target_jokers": "j_joker,j_baron",
+        "target_legendary": False,
         "target_sold_penalty": 1.5,
         "target_sell_reward_mode": "flat",
         "target_sold_penalty_notrigger": 2.0,
@@ -332,3 +333,33 @@ def test_109d_weights_file_covers_the_default_targets():
     assert set(w) == set(DEFAULT_TARGET_JOKERS)
     assert math.isclose(np.mean(list(w.values())), 1.0, rel_tol=1e-4)
     assert max(w.values()) / min(w.values()) <= 10 + 1e-4
+
+
+LEGENDARIES = {"j_caino", "j_triboulet", "j_yorick", "j_chicot", "j_perkeo"}
+
+
+def test_target_legendary_pool_and_validation():
+    from antezero_agent.env import LEGENDARY_KEYS
+    assert set(LEGENDARY_KEYS) == LEGENDARIES
+    pool = list(az.balatro_default_target_jokers(legendary=True))
+    assert len(pool) == 150 and set(pool) - set(DEFAULT_TARGET_JOKERS) == LEGENDARIES
+
+    # A legendary key needs target_legendary, whatever the keyword order.
+    with pytest.raises(ValueError):
+        BalatroEnv(target_frac=1.0, target_jokers="j_perkeo")
+    env = BalatroEnv(target_jokers="j_perkeo", target_frac=1.0, target_legendary=True)
+    env.reset(seed=5)
+    _, _, _, _, info = env.step(2)
+    assert info["target_key"] == "j_perkeo"
+
+    # With the option, the default pool draws legendaries too.
+    vec = BalatroVecEnv(256, threads=4, target_frac=1.0, target_legendary=True)
+    obs, _ = vec.reset(seeds=np.arange(256, dtype=np.uint64))
+    by_feature = {float(v + 1): k for k, v in IDS["center"].items()}
+    drawn = {by_feature[float(x)] for x in obs["target"][:, 0]}
+    vec.close()
+    assert drawn & LEGENDARIES
+
+    assert parse(["target_jokers=j_caino", "target_legendary=1", "embed_from=", "start_frac=0"]).target_legendary
+    with pytest.raises(SystemExit):
+        parse(["target_jokers=j_caino", "embed_from=", "start_frac=0"])

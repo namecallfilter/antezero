@@ -141,13 +141,15 @@ fn default_target_jokers_and_parser() {
 	for j in &defs {
 		assert!(!RARITY_POOL_4.contains(j), "{j:?} is legendary");
 	}
-	assert_eq!(parse_target_jokers("").unwrap(), defs);
-	assert_eq!(parse_target_jokers("j_joker").unwrap(), vec![Joker::Joker]);
-	assert_eq!(parse_target_jokers(" j_joker , j_baron ").unwrap(), vec![
-		Joker::Joker,
-		Joker::Baron
+	assert_eq!(parse_target_jokers("", false).unwrap(), defs);
+	assert_eq!(parse_target_jokers("j_joker", false).unwrap(), vec![
+		Joker::Joker
 	]);
-	assert!(parse_target_jokers("j_not_a_real_joker").is_err());
+	assert_eq!(
+		parse_target_jokers(" j_joker , j_baron ", false).unwrap(),
+		vec![Joker::Joker, Joker::Baron]
+	);
+	assert!(parse_target_jokers("j_not_a_real_joker", false).is_err());
 }
 
 #[test]

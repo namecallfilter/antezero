@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from .config import Config
-from .env import BalatroVecEnv, DEFAULT_TARGET_JOKERS, JOKER_INDEX, _layout
+from .env import BalatroVecEnv, DEFAULT_TARGET_JOKERS, JOKER_INDEX, LEGENDARY_KEYS, _layout
 from .models import build
 from .models import hand_select as HS
 from .models.policy import MAX_HAND
@@ -131,7 +131,8 @@ def eval_joker(
         games, deck=deck, stake=stake, max_steps=max_steps, endless_ante=endless_ante,
         disable_softlocks=disable_softlocks, obs_hide_face_down=obs_hide_face_down,
         threads=min(threads, games), seed_start=seed_start,
-        target_frac=1.0, target_jokers=joker_key, target_sold_penalty=0.0,
+        target_frac=1.0, target_jokers=joker_key, target_legendary=joker_key in LEGENDARY_KEYS,
+        target_sold_penalty=0.0,
     )
     try:
         o, info = env.reset(seeds=seeds)

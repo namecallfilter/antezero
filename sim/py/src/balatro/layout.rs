@@ -46,10 +46,12 @@ pub(crate) fn balatro_joker_keys() -> Vec<&'static str> {
 }
 
 /// The keys of the default target jokers: the 145 non-legendary jokers,
-/// which Buffoon packs can hold, in alphabetical order.
+/// which Buffoon packs can hold, plus the 5 legendaries with `legendary`
+/// (the pool of `target_legendary`), in alphabetical order.
 #[pyfunction]
-pub(crate) fn balatro_default_target_jokers() -> Vec<&'static str> {
-	balatro::default_target_jokers()
+#[pyo3(signature = (legendary = false))]
+pub(crate) fn balatro_default_target_jokers(legendary: bool) -> Vec<&'static str> {
+	balatro::target_pool(legendary)
 		.iter()
 		.map(|j| j.key())
 		.collect()

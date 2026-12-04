@@ -13,10 +13,10 @@ use super::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, Picks, core_rule};
 use super::obs::{MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH};
 use super::order_mask::order_may_matter;
 use super::script::skip_refused;
-use super::target::Target;
+use super::target::{Target, spawn_pack};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardMask, Kind, PlayingCard};
-use crate::data::{Edition, PackKind, Spectral};
+use crate::data::{Edition, Spectral};
 use crate::game::{Area, BlindSlot, Game, Phase, State};
 use crate::{consumables, num};
 
@@ -163,10 +163,15 @@ impl Legal<'_> {
 	}
 
 	/// The target-joker curriculum's forced moves: while the target waits
-	/// for a Buffoon pack and a joker slot is free, the shop allows only
-	/// opening its first Buffoon pack that can be opened; in the pack that
-	/// offers the target, only picking it.
+	/// for its pack (Buffoon, or Arcana for a legendary) and a joker slot is
+	/// free, the shop allows only opening its first pack of that kind that
+	/// can be opened; in the pack that offers the target (or The Soul),
+	/// only picking it.
 	fn force_target(&self, st: State, m: &mut [u8; N_ACTIONS]) {
+		let Some(j) = self.target.joker else {
+			return;
+		};
+		let kind = spawn_pack(j);
 		if self.target.pending
 			&& st == State::Shop
 			&& self.g.areas.joker_room()
@@ -178,7 +183,7 @@ impl Legal<'_> {
 				.take(MAX_BOOST)
 				.enumerate()
 				.find_map(|(i, c)| {
-					matches!(c.kind, Kind::Booster(b) if b.def().kind == PackKind::Buffoon)
+					matches!(c.kind, Kind::Booster(b) if b.def().kind == kind)
 						.then_some(i)
 						.filter(|&i| m[ACT_OPEN + i] != 0)
 				}) {
@@ -186,7 +191,7 @@ impl Legal<'_> {
 			m[ACT_OPEN + i] = 1;
 		}
 		if let Some(slot) = self.target.force
-			&& st == State::BuffoonPack
+			&& st == State::of_pack(kind)
 			&& m[ACT_PICK + slot] != 0
 		{
 			m.fill(0);

@@ -1,6 +1,7 @@
 //! The target-joker curriculum: some episodes get a target joker that the
-//! first Buffoon pack they open offers in its first slot, and that the
-//! policy must take.
+//! first Buffoon pack they open offers in its first slot (for a legendary
+//! target, The Soul in the first slot of the first Arcana pack), and that
+//! the policy must take.
 //!
 //! - **Draw.** At a reset into a new run (never a start point), the episode
 //!   is targeted with probability [`BalConfig::target_frac`] and its target
@@ -17,12 +18,33 @@
 //!   other pick, no skip, no sale, no use. A Mega pack's second pick is free.
 //!   The other slots are the seed's. Nothing is drawn from the game's random
 //!   streams (To Do List's poker hand comes from a fresh copy of the run's
-//!   seed's streams).
-//! - **Edge cases.** A pack that already holds the target forces that slot
-//!   and spawns nothing. A pack opened with no free joker slot is left as
-//!   the seed made it and the target waits for the next Buffoon pack. Once
-//!   the target is owned by any means (bought from the shop, say) nothing is
-//!   spawned or forced any more.
+//!   seed's streams). While the target waits for its pack and a joker slot
+//!   is free, the shop allows only opening its first Buffoon pack.
+//! - **Legendary targets** ([`BalConfig::target_legendary`]; Canio
+//!   `j_caino`, Triboulet `j_triboulet`, Yorick `j_yorick`, Chicot
+//!   `j_chicot`, Perkeo `j_perkeo`). No Buffoon pack can hold a legendary,
+//!   so the spawn goes through The Soul: when the first **Arcana** pack of
+//!   any size opens, its card in slot 0 is replaced by The Soul (the
+//!   replaced card's id reused, nothing drawn from the game's streams), and
+//!   the mask allows only picking (using) it. That Soul makes exactly the
+//!   target, plain: the real Soul's legendary can roll an edition (its
+//!   `create_card` polls `edi` + `sou`) and never gets stickers (it is not
+//!   made for the shop or a pack); here the edition is forced to none, and
+//!   the rarity roll, the pool draw and the edition poll are all skipped,
+//!   so using it draws nothing from the game's streams
+//!   ([`Watch::soul`](crate::joker::Watch::soul) carries the forced key).
+//!   An Arcana pack that already holds The Soul (a natural 0.3% roll) still
+//!   gets slot 0 forced and replaced: the natural Soul stays where it is,
+//!   and makes a legendary of the seed's own roll if a Mega pack's second
+//!   pick takes it. Buffoon packs are not touched for a legendary target,
+//!   Spectral packs never spawn, and the shop forcing opens the first
+//!   Arcana pack. The other rules (owned, no free slot, Mega) are the
+//!   Buffoon pack's, below.
+//! - **Edge cases.** A Buffoon pack that already holds the target forces
+//!   that slot and spawns nothing. A pack opened with no free joker slot is
+//!   left as the seed made it and the target waits for the next pack of its
+//!   kind. Once the target is owned by any means (bought from the shop, say)
+//!   nothing is spawned or forced any more.
 //! - **Sale.** The first sale of the target, once per episode: with
 //!   [`TargetSellMode::Flat`] (the default) it costs
 //!   [`BalConfig::target_sold_penalty`]; with [`TargetSellMode::Trigger`]
@@ -44,17 +66,25 @@
 //!   [`BalConfig::target_trigger_reward`] once, when the ante number changes
 //!   (an effect in the step that changes it belongs to the ante that ends),
 //!   and for the last ante when the episode ends. The step info counts
-//!   these antes whatever the reward.
+//!   these antes whatever the reward. The legendaries: Canio scales up
+//!   (`caino_xmult`) when face cards are destroyed and scores its ×mult;
+//!   Yorick scales up (`x_mult`) every 23 discards and scores its ×mult;
+//!   Triboulet scores ×2 for each scoring King or Queen; Perkeo's negative
+//!   copy of a consumable at the end of the shop is a real effect; Chicot
+//!   is passive (held at the ante's end) and also triggers when it
+//!   disables a boss blind as it is set.
 //! - **Reset.** An ante in which the target's built value was reset by the
 //!   player's choice (`joker::trigger` has the list: Ride the Bus scoring a
 //!   face card, Obelisk's most played hand, Green Joker discarded down to
 //!   0; never the round's own resets or decay) costs
 //!   [`BalConfig::target_reset_penalty`] once, closed and paid like a
 //!   triggered ante (an ante can be both). The step info counts these antes
-//!   whatever the penalty.
+//!   whatever the penalty. No legendary resets.
 //!
-//! The spawn is recorded in the episode's script as `dbg_pack_joker SLOT
-//! KEY` after the line that opened the pack, so the script replays it.
+//! The spawn is recorded in the episode's script after the line that
+//! opened the pack, so the script replays it: `dbg_pack_joker SLOT KEY` for
+//! a Buffoon pack, `dbg_pack_card SLOT c_soul KEY` for The Soul that makes
+//! the legendary `KEY`.
 
 use std::mem;
 
@@ -62,7 +92,7 @@ use super::BalConfig;
 use super::bal_config::TargetSellMode;
 use super::ids::{center_id, jokers_by_key};
 use crate::card::{AnyCard, CardLike, Kind};
-use crate::data::{Center, Joker, RARITY_POOL_4};
+use crate::data::{Center, Joker, PackKind, RARITY_POOL_4, Spectral};
 use crate::flow::{make_card, unmark_used};
 use crate::game::{Game, State};
 use crate::joker::is_passive;
@@ -73,23 +103,42 @@ use crate::rng::{PseudoRandom, splitmix64};
 /// non-legendary ones, in the observation's (alphabetical) order.
 #[must_use]
 pub fn default_target_jokers() -> Vec<Joker> {
+	target_pool(false)
+}
+
+/// The default target set with `legendary`
+/// ([`BalConfig::target_legendary`]): [`default_target_jokers`], plus the
+/// five legendaries if `legendary`, in the observation's (alphabetical)
+/// order.
+#[must_use]
+pub fn target_pool(legendary: bool) -> Vec<Joker> {
 	jokers_by_key()
 		.iter()
 		.copied()
-		.filter(|j| !RARITY_POOL_4.contains(j))
+		.filter(|j| legendary || !is_legendary(*j))
 		.collect()
 }
 
+/// Whether `j` is one of the five legendary jokers, which only The Soul
+/// makes.
+#[must_use]
+pub fn is_legendary(j: Joker) -> bool {
+	RARITY_POOL_4.contains(&j)
+}
+
 /// Parses a comma-separated list (or single key) of joker keys; empty string
-/// returns [`default_target_jokers`].
+/// returns [`target_pool`]`(legendary)`. A legendary key needs `legendary`
+/// ([`BalConfig::target_legendary`]): a legendary target is spawned through
+/// The Soul, which the option turns on.
 ///
 /// # Errors
 ///
-/// Returns an error naming the first unknown or empty key.
-pub fn parse_target_jokers(spec: &str) -> Result<Vec<Joker>, String> {
+/// Returns an error naming the first unknown or empty key, or the first
+/// legendary key if not `legendary`.
+pub fn parse_target_jokers(spec: &str, legendary: bool) -> Result<Vec<Joker>, String> {
 	let trimmed = spec.trim();
 	if trimmed.is_empty() {
-		return Ok(default_target_jokers());
+		return Ok(target_pool(legendary));
 	}
 	let mut out = Vec::new();
 	for part in trimmed.split(',') {
@@ -97,6 +146,11 @@ pub fn parse_target_jokers(spec: &str) -> Result<Vec<Joker>, String> {
 		let Some(j) = Joker::from_key(key) else {
 			return Err(format!("unknown target joker key {key:?}"));
 		};
+		if is_legendary(j) && !legendary {
+			return Err(format!(
+				"target joker {key} is legendary: it needs target_legendary"
+			));
+		}
 		out.push(j);
 	}
 	Ok(out)
@@ -191,7 +245,28 @@ pub(super) fn target_feature(j: Option<Joker>) -> f32 {
 /// streams. `false`, and `g` unchanged, if no Buffoon pack is open or it
 /// has no card `slot`.
 pub(crate) fn put_pack_joker(g: &mut Game, slot: usize, j: Joker) -> bool {
-	if g.flow.state != State::BuffoonPack {
+	put_pack_card(g, slot, State::BuffoonPack, Kind::Joker(j))
+}
+
+/// Replaces card `slot` of the open Arcana pack of `g` with The Soul, which
+/// keeps the replaced card's id and makes a plain `legendary` when it is
+/// used ([`Watch::soul`](crate::joker::Watch::soul)). Draws nothing from
+/// the game's random streams. `false`, and `g` unchanged, if no Arcana pack
+/// is open or it has no card `slot`.
+pub(crate) fn put_pack_soul(g: &mut Game, slot: usize, legendary: Joker) -> bool {
+	if !put_pack_card(g, slot, State::TarotPack, Kind::Spectral(Spectral::Soul)) {
+		return false;
+	}
+	let id = g.areas.pack_cards[slot].core().id;
+	g.watch.soul = Some((id, legendary));
+	true
+}
+
+/// Replaces card `slot` of the pack open in `state` with a plain `kind`
+/// that keeps the replaced card's id, drawing nothing from the game's
+/// random streams.
+fn put_pack_card(g: &mut Game, slot: usize, state: State, kind: Kind) -> bool {
+	if g.flow.state != state {
 		return false;
 	}
 	let Some(AnyCard::Card(old)) = g.areas.pack_cards.get(slot) else {
@@ -201,7 +276,7 @@ pub(crate) fn put_pack_joker(g: &mut Game, slot: usize, j: Joker) -> bool {
 	let next_id = g.areas.last_id;
 	let scratch = PseudoRandom::new_untraced(g.rng.seed());
 	let game_rng = mem::replace(&mut g.rng, scratch);
-	let mut c = make_card(g, Kind::Joker(j));
+	let mut c = make_card(g, kind);
 	g.rng = game_rng;
 	g.areas.last_id = next_id;
 	c.core.id = old.core.id;
@@ -210,16 +285,27 @@ pub(crate) fn put_pack_joker(g: &mut Game, slot: usize, j: Joker) -> bool {
 	true
 }
 
+/// The pack kind that spawns `j`: Arcana (through The Soul) for a
+/// legendary, else Buffoon.
+pub(super) fn spawn_pack(j: Joker) -> PackKind {
+	if is_legendary(j) {
+		PackKind::Arcana
+	} else {
+		PackKind::Buffoon
+	}
+}
+
 /// The target of an episode and how far it got.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Target {
 	/// The target joker; `None` for an untargeted episode.
 	pub(super) joker: Option<Joker>,
-	/// No Buffoon pack has offered it yet (and it is not owned).
+	/// No pack of its [`spawn_pack`] kind has offered it yet (and it is not
+	/// owned).
 	pub(super) pending: bool,
 	/// The pack slot that must be picked, while the forced pick is due.
 	pub(super) force: Option<usize>,
-	/// The largest card id of the last Buffoon pack looked at, to tell a
+	/// The largest card id of the last spawn pack looked at, to tell a
 	/// newly opened pack from the one already seen.
 	pub(super) pack_seen: u32,
 	/// The target has been owned this episode.
@@ -294,8 +380,9 @@ impl Target {
 	}
 
 	/// After an action changed `g`: notes the target owned, and returns the
-	/// slot of a Buffoon pack that just opened and must offer the target
-	/// (the caller spawns it there if it is not there yet).
+	/// slot of a pack of the target's [`spawn_pack`] kind that just opened
+	/// and must offer the target (the caller spawns it, or The Soul for a
+	/// legendary, there if it is not there yet).
 	pub(super) fn after_action(&mut self, g: &Game) -> Option<usize> {
 		let j = self.joker?;
 		let kind = Kind::Joker(j);
@@ -304,7 +391,7 @@ impl Target {
 			self.pending = false;
 			self.force = None;
 		}
-		if g.flow.state != State::BuffoonPack {
+		if g.flow.state != State::of_pack(spawn_pack(j)) {
 			self.force = None;
 			return None;
 		}
@@ -319,12 +406,16 @@ impl Target {
 		if !g.areas.joker_room() {
 			return None;
 		}
-		let slot = g
-			.areas
-			.pack_cards
-			.iter()
-			.position(|c| c.as_card().is_some_and(|c| c.kind == kind))
-			.unwrap_or(0);
+		// A legendary always takes slot 0, even from a natural Soul.
+		let slot = if is_legendary(j) {
+			0
+		} else {
+			g.areas
+				.pack_cards
+				.iter()
+				.position(|c| c.as_card().is_some_and(|c| c.kind == kind))
+				.unwrap_or(0)
+		};
 		self.pending = false;
 		self.force = Some(slot);
 		Some(slot)

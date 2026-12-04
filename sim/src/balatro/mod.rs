@@ -28,5 +28,7 @@ pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
 pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
-pub use self::target::{default_target_jokers, parse_target_jokers, target_weights_for};
+pub use self::target::{
+	default_target_jokers, is_legendary, parse_target_jokers, target_pool, target_weights_for,
+};
 pub use crate::joker::{PASSIVE_JOKERS, is_passive};

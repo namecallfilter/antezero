@@ -43,6 +43,7 @@ def _layout():
 JOKER_KEYS = list(antezero_sim.balatro_joker_keys())
 JOKER_INDEX = {k: i for i, k in enumerate(JOKER_KEYS)}
 DEFAULT_TARGET_JOKERS = list(antezero_sim.balatro_default_target_jokers())
+LEGENDARY_KEYS = [k for k in antezero_sim.balatro_default_target_jokers(legendary=True) if k not in DEFAULT_TARGET_JOKERS]
 VOUCHER_KEYS = list(antezero_sim.balatro_voucher_keys())
 HANDS = list(antezero_sim.balatro_hands())
 HAND_INDEX = {h: k for k, h in enumerate(HANDS)}
@@ -437,6 +438,7 @@ def target_kwargs(cfg):
     return dict(
         target_frac=cfg.get("target_frac", 0.0),
         target_jokers=cfg.get("target_jokers", ""),
+        target_legendary=cfg.get("target_legendary", False),
         target_sold_penalty=cfg.get("target_sold_penalty", 1.0),
         target_sell_reward_mode=cfg.get("target_sell_reward_mode", "flat"),
         target_sold_penalty_notrigger=cfg.get("target_sold_penalty_notrigger", 2.0),

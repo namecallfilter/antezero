@@ -57,8 +57,7 @@
 
 use super::effect::Effect;
 use crate::card::{Card, Kind};
-use crate::data::Joker;
-use crate::data::Joker as J;
+use crate::data::{Joker, Joker as J};
 use crate::game::Game;
 
 /// The jokers whose effect is a standing rule of the game while they are
@@ -113,6 +112,10 @@ pub struct Watch {
 	/// the boss, Diet Cola's tag, Invisible Joker's copy) since the flag was
 	/// cleared.
 	pub sell_fired: bool,
+	/// The Soul with card id `.0` makes the legendary `.1`, plain, drawing
+	/// nothing from the game's streams: the curriculum's spawn of a
+	/// legendary target (`balatro::target`). Taken when that card is used.
+	pub soul: Option<(u32, Joker)>,
 }
 
 impl Watch {
@@ -392,6 +395,47 @@ mod tests {
 			calc_scoring(&mut g, 0, ScoringCtx::Before, &sc);
 			assert_eq!(g.areas.jokers[1].ability.chips, 0.0);
 			assert!(!g.watch.fired, "{watched:?}");
+		}
+	}
+
+	#[test]
+	fn the_legendaries_trigger_by_their_own_rules() {
+		use crate::card::Consumable;
+		use crate::data::Tarot;
+		use crate::joker::{LifecycleCtx, calc_joker};
+
+		// Canio: a destroyed face card scales its ×mult up.
+		let (mut g, _) = scaling_game(Joker::Caino, &[Joker::Caino], 0);
+		calc_joker(&mut g, 0, LifecycleCtx::RemovePlayingCards {
+			faces: 0,
+			glass: 0,
+		});
+		assert!(!g.watch.fired);
+		calc_joker(&mut g, 0, LifecycleCtx::RemovePlayingCards {
+			faces: 1,
+			glass: 0,
+		});
+		assert_eq!(g.areas.jokers[0].ability.caino_xmult, 2.0);
+		assert!(g.watch.fired && !g.watch.reset);
+		// Yorick and Canio keep the value that scales.
+		let (g, _) = scaling_game(Joker::Yorick, &[Joker::Yorick], 0);
+		assert_eq!(stored(Joker::Yorick, &g.areas.jokers[0]), Some(1.0));
+
+		// Perkeo: the negative copy at the end of the shop, with a consumable.
+		let (mut g, _) = scaling_game(Joker::Perkeo, &[Joker::Perkeo], 0);
+		calc_joker(&mut g, 0, LifecycleCtx::EndingShop);
+		assert!(!g.watch.fired, "nothing to copy");
+		g.inject(Inject::Consumable {
+			card: Consumable::Tarot(Tarot::Fool),
+			edition: None,
+		});
+		calc_joker(&mut g, 0, LifecycleCtx::EndingShop);
+		assert!(g.watch.fired);
+
+		// Chicot is passive; the other four are not.
+		assert!(is_passive(Joker::Chicot));
+		for j in [Joker::Caino, Joker::Triboulet, Joker::Yorick, Joker::Perkeo] {
+			assert!(!is_passive(j), "{j:?}");
 		}
 	}
 

@@ -113,8 +113,18 @@ pub struct BalConfig {
 	/// turns it off.
 	pub target_frac: f32,
 	/// The jokers a target is drawn from: uniformly, or by
-	/// [`target_weights`](Self::target_weights).
+	/// [`target_weights`](Self::target_weights). A legendary needs
+	/// [`target_legendary`](Self::target_legendary). The default is
+	/// [`default_target_jokers`](super::default_target_jokers), without
+	/// legendaries: with `target_legendary`, give
+	/// [`target_pool`](super::target_pool)`(true)` (or parse the list with
+	/// [`parse_target_jokers`](super::parse_target_jokers), as the Python
+	/// options do) for the default pool with the legendaries.
 	pub target_jokers: Vec<Joker>,
+	/// Legendary jokers can be targets: spawned through The Soul in the
+	/// first Arcana pack (see the `target` module). Off by default, and off
+	/// a legendary in [`target_jokers`](Self::target_jokers) is refused.
+	pub target_legendary: bool,
 	/// The weight of each of [`target_jokers`](Self::target_jokers) in the
 	/// target draw, in its order; empty (the default) draws uniformly.
 	/// Finite, never negative, not all 0.
@@ -198,6 +208,7 @@ impl Default for BalConfig {
 			record: false,
 			target_frac: 0.0,
 			target_jokers: super::default_target_jokers(),
+			target_legendary: false,
 			target_weights: Vec::new(),
 			target_sold_penalty: 1.0,
 			target_sell_reward_mode: TargetSellMode::Flat,
@@ -239,6 +250,11 @@ impl BalConfig {
 		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
+		}
+		if !self.target_legendary
+			&& let Some(&j) = self.target_jokers.iter().find(|&&j| super::is_legendary(j))
+		{
+			return Err(ConfigError::TargetLegendary(j));
 		}
 		if !self.target_weights.is_empty()
 			&& (self.target_weights.len() != self.target_jokers.len()
@@ -292,6 +308,9 @@ pub enum ConfigError {
 	/// [`BalConfig::target_weights`] is not empty and not one finite,
 	/// non-negative weight per target joker with a positive sum.
 	TargetWeights,
+	/// [`BalConfig::target_jokers`] holds this legendary without
+	/// [`BalConfig::target_legendary`].
+	TargetLegendary(Joker),
 	/// A target reward option (named) is not finite, or a penalty is
 	/// negative.
 	TargetReward(&'static str, f32),
@@ -317,6 +336,11 @@ impl fmt::Display for ConfigError {
 			}
 			ConfigError::TargetWeights => f.write_str(
 				"target_weights must be empty or one finite weight >= 0 per target joker, not all 0",
+			),
+			ConfigError::TargetLegendary(j) => write!(
+				f,
+				"target joker {} is legendary: it needs target_legendary",
+				j.key()
 			),
 			ConfigError::TargetReward(name, x) => {
 				write!(f, "{name} must be finite (and >= 0 for a penalty), got {x}")
