@@ -21,7 +21,7 @@ enum Ctx<'sc> {
 /// scoring.
 #[inline]
 pub(crate) fn calc_joker(g: &mut Game, ji: usize, ctx: LifecycleCtx) -> Option<Effect> {
-	if g.watch.joker.is_none() {
+	if !g.watch.active() {
 		return calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None);
 	}
 	let b = trigger::before_call(g, ji);
@@ -44,7 +44,7 @@ pub(crate) fn calc_jokers(g: &mut Game, ctx: LifecycleCtx) {
 pub(crate) fn calc_scoring(
 	g: &mut Game, ji: usize, ctx: ScoringCtx, sc: &Scoring,
 ) -> Option<Effect> {
-	if g.watch.joker.is_none() {
+	if !g.watch.active() {
 		return calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None);
 	}
 	let b = trigger::before_call(g, ji);

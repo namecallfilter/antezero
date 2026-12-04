@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from ..env import HANDS
-from .trackers import CONS_EVENTS, PLANETS, SPECTRALS, TAROTS
+from .trackers import CONS_EVENTS, JOKER_COLUMNS, PLANETS, SPECTRALS, TAROTS
 
 
 def _fmt(v):
@@ -44,6 +44,34 @@ def _drop_rows_after(path, update):
         os.replace(tmp, path)
         print(f"{path.name}: dropped {len(rows) - len(keep)} rows past update {update} or cut short (logged after the "
               f"last checkpoint)", flush=True)
+
+
+def joker_activation_wandb(js, wb=None, top=5, min_antes=20):
+    """W&B values of the per-joker activation columns of an interval (js: flush() of the JokerTracker): the trigger
+    rate (antes_trig / antes_held) of every joker held in at least `min_antes` antes, as the mean and the top /
+    bottom `top` (jokers/trig_rate_mean, jokers/trig_top1_rate ...; names in a jokers/activation table), and the
+    same for the targets (jokers/tgt_trig_rate_mean)."""
+    i = {c: k for k, c in enumerate(JOKER_COLUMNS)}
+    out, rows = {}, []
+    for prefix, held, trig in (("", "antes_held", "antes_trig"), ("tgt_", "tgt_antes_held", "tgt_antes_trig")):
+        rates = sorted(((v[i[trig]] / v[i[held]], nm) for nm, v in js.items() if v[i[held]] >= min_antes),
+                       reverse=True)
+        if not rates:
+            continue
+        out[f"jokers/{prefix}trig_rate_mean"] = float(np.mean([r for r, _ in rates]))
+        for k, (r, nm) in enumerate(rates[:top]):
+            out[f"jokers/{prefix}trig_top{k + 1}_rate"] = r
+            rows.append([prefix + "top", k + 1, nm, r])
+        for k, (r, nm) in enumerate(rates[::-1][:top]):
+            out[f"jokers/{prefix}trig_bottom{k + 1}_rate"] = r
+            rows.append([prefix + "bottom", k + 1, nm, r])
+    if wb is not None and rows:
+        try:
+            import wandb
+        except ImportError:
+            return out
+        out["jokers/activation"] = wandb.Table(columns=["list", "rank", "joker", "trig_rate"], data=rows)
+    return out
 
 
 class RunLogger:
@@ -111,11 +139,27 @@ class RunLogger:
 
     def _append(self, name, header, rows):
         new = not (self.run / name).exists()
+        if not new:
+            self._widen(self.run / name, header)
         with open(self.run / name, "a", newline="") as f:
             w = csv.writer(f)
             if new:
                 w.writerow(header)
             w.writerows(rows)
+
+    @staticmethod
+    def _widen(path, header):
+        """A table that older code wrote with fewer columns (a prefix of `header`) gets the new ones, empty in its
+        rows."""
+        with open(path, newline="") as f:
+            rows = list(csv.reader(f))
+        if not rows or len(rows[0]) >= len(header) or rows[0] != header[:len(rows[0])]:
+            return
+        extra = len(header) - len(rows[0])
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", newline="") as f:
+            csv.writer(f).writerows([header] + [r + [""] * extra for r in rows[1:]])
+        os.replace(tmp, path)
 
     def interval_tables(self, update, steps, games, n_g, completion, cons, jok, hands, combos, best):
         head = [update, steps, games, n_g]
@@ -123,8 +167,8 @@ class RunLogger:
         cc, js, (hs, h_wins) = cons.flush(), jok.flush(), hands.flush()
         self._append("hands.csv", ["update", "steps", "games", "interval_games", "interval_wins", "hand", "plays",
                                    "plays_won"], [[*head, h_wins, nm, *hs[k]] for k, nm in enumerate(HANDS)])
-        self._append("jokers.csv", ["update", "steps", "games", "interval_games", "joker", "runs", "wins", "losses",
-                                    "ante_sum", "blinds"], [[*head, nm, *js[nm]] for nm in sorted(js)])
+        self._append("jokers.csv", ["update", "steps", "games", "interval_games", "joker", *JOKER_COLUMNS],
+                     [[*head, nm, *js[nm]] for nm in sorted(js)])
         self._append("consumables.csv", ["update", "steps", "games", "interval_games", "card", "set", *CONS_EVENTS],
                      [[*head, nm, st, *[cc.get(((nm, st), e), 0) for e in CONS_EVENTS]]
                       for nm, st in sorted({k[0] for k in cc})])
@@ -159,6 +203,7 @@ class RunLogger:
                     per[f"{st}/{nm}_sold_per_game"] = cc.get(((nm, st), "sold"), 0) / max(1, n_g)
             for k, nm in enumerate(HANDS):
                 per[f"hands/{nm.lower().replace(' ', '_')}_per_game"] = hs[k][0] / max(1, n_g)
+            per.update(joker_activation_wandb(js, self.wb))
             for deck, b in best.items():
                 per[f"best/{_deck(deck)}_stake"] = b["stake"]
             for st in completion.wins:

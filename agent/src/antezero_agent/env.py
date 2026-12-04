@@ -228,6 +228,10 @@ class BalatroEnv(gym.Env if gym else object):
         """The deck's card entropy (bits) now, and its lowest at a round start this episode."""
         return self._core.deck_entropy()
 
+    def take_joker_activation(self):
+        """As BalatroVecEnv.take_joker_activation, for this env."""
+        return self._core.take_joker_activation()
+
     def close(self):
         self._core = None
 
@@ -307,6 +311,11 @@ class BalatroVecEnv:
             infos["truncated"].astype(bool),
             infos,
         )
+
+    def take_joker_activation(self):
+        """int64 (150, 2) in JOKER_KEYS order: the antes each joker was held / triggered in over the finished antes
+        of new runs since the last call (option joker_activation_stats; all 0 without it)."""
+        return self._core.take_joker_activation()
 
     def close(self):
         self._core = None
@@ -397,6 +406,9 @@ class SplitBalatroVecEnv:
         info = {k: np.concatenate([r0[4][k], r1[4][k]], 0) for k in r0[4]}
         return o, rew, term, trunc, info
 
+    def take_joker_activation(self):
+        return sum(half.take_joker_activation() for half in self.halves)
+
     def close(self):
         for half in self.halves:
             half.close()
@@ -454,5 +466,5 @@ def make_vec_env(cfg):
     cfgd = dataclasses.asdict(cfg)
     cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
     return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
-               seed_start=cfg.seed * 1_000_000_000,
+               seed_start=cfg.seed * 1_000_000_000, joker_activation_stats=cfgd.get("joker_activation_stats", False),
                **env_kwargs(cfgd), **target_kwargs(cfgd))

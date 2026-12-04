@@ -323,6 +323,10 @@ pub(super) struct Target {
 	pub(super) reset: bool,
 	/// The antes counted as reset this episode.
 	pub(super) reset_antes: i32,
+	/// The target was held after some step of [`ante`](Self::ante).
+	pub(super) held_in_ante: bool,
+	/// The antes in which the target was held or triggered this episode.
+	pub(super) held_antes: i32,
 }
 
 /// The antes [`Target::after_step`] closed: as triggered, as reset (0 or 1
@@ -364,16 +368,19 @@ impl Target {
 		if mem::take(&mut g.watch.reset) {
 			self.reset = true;
 		}
+		let held = self.held(g);
+		self.held_in_ante |= held;
 		let ante = g.run.ante;
 		if ante == self.ante && !over {
 			return Closed::default();
 		}
 		self.ante = ante;
-		let passive = self.joker.is_some_and(is_passive) && self.held(g);
+		let passive = self.joker.is_some_and(is_passive) && held;
 		let closed = Closed {
 			triggered: i32::from(mem::take(&mut self.triggered) || passive),
 			reset: i32::from(mem::take(&mut self.reset)),
 		};
+		self.held_antes += i32::from(mem::take(&mut self.held_in_ante) || closed.triggered > 0);
 		self.trigger_antes += closed.triggered;
 		self.reset_antes += closed.reset;
 		closed

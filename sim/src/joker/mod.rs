@@ -20,4 +20,4 @@ pub(crate) use effect::{
 pub(crate) use event::{JokerEvent, run_event};
 pub(crate) use order_role::{BlindAct, Money, Op, OrderRole, Pass, Special, order_role};
 pub(crate) use trigger::oops_roll;
-pub use trigger::{PASSIVE as PASSIVE_JOKERS, Watch, is_passive};
+pub use trigger::{JokerBits, PASSIVE as PASSIVE_JOKERS, Watch, is_passive};

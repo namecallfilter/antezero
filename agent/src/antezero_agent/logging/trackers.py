@@ -16,8 +16,17 @@ CONS_EVENTS = ("used", "buy_use", "pack_pick", "bought", "sold")
 CENTER = IDS["center"]
 
 
+JOKER_COLUMNS = ("runs", "wins", "losses", "ante_sum", "blinds", "tgt_runs", "tgt_antes_held", "tgt_antes_trig",
+                 "tgt_antes_reset", "antes_held", "antes_trig")
+
+
 class JokerTracker:
-    """Per joker, like the game's own profile stats."""
+    """Per joker, like the game's own profile stats (JOKER_COLUMNS, jokers.csv): runs it was held in, won / lost with
+    it held at the end, the summed final ante and the blinds beaten holding it; over the new runs with it as the
+    target, tgt_runs and the antes it was held in (held after some step of the ante, or triggered), triggered in
+    (what target_trigger_reward pays) and was reset in (what target_reset_penalty charges); and, with
+    joker_activation_stats, the antes it was held / triggered in over every new run (the target's trigger rule
+    applied to every held joker)."""
 
     def __init__(self, n_env):
         self.names = {v + 1: k[2:] for k, v in CENTER.items() if k.startswith("j_")}
@@ -30,6 +39,8 @@ class JokerTracker:
         self.max_id = n
         self.stats = {}
         self.blinds = np.zeros(n + 1, np.int64)
+        self.tgt = {}
+        self.act = np.zeros((len(JOKER_KEYS), 2), np.int64)
         self.key_index = np.full(n + 2, -1, np.int64)
         for c, nm in self.names.items():
             self.key_index[c] = JOKER_INDEX["j_" + nm]
@@ -50,6 +61,18 @@ class JokerTracker:
                 if c in end:
                     st[1 if won else 2] += 1
         self.forget(i)
+
+    def target_over(self, key, held, trig, reset):
+        """A new run with target `key` (a JOKER_KEYS key) ended: its per-target counts."""
+        st = self.tgt.setdefault(key[2:], [0, 0, 0, 0])
+        st[0] += 1
+        st[1] += held
+        st[2] += trig
+        st[3] += reset
+
+    def add_activation(self, counts):
+        """(150, 2) antes held / triggered in JOKER_KEYS order (env.take_joker_activation())."""
+        self.act += np.asarray(counts, np.int64)
 
     def forget(self, i):
         """Env i's game ended uncounted."""
@@ -74,6 +97,14 @@ class JokerTracker:
             if c in self.names:
                 st[self.names[c]][4] = int(self.blinds[c])
         self.blinds[:] = 0
+        act = {JOKER_KEYS[k][2:]: [int(h), int(t)] for k, (h, t) in enumerate(self.act) if h or t}
+        for nm in set(self.tgt) | set(act):
+            st.setdefault(nm, [0, 0, 0, 0, 0])
+        for nm, v in st.items():
+            v.extend(self.tgt.get(nm, [0, 0, 0, 0]))
+            v.extend(act.get(nm, [0, 0]))
+        self.tgt = {}
+        self.act[:] = 0
         return st
 
 

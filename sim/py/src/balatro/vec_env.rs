@@ -3,15 +3,16 @@
 
 use numpy::ndarray::Dimension;
 use numpy::{
-	Element, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+	Element, PyArray2, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
+	PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS};
+use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS};
 
-use super::env::{config, config_error};
+use super::env::{activation_array, add_activation, config, config_error};
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, start_point};
 use super::step_info::infos_vec_to_dict;
@@ -133,7 +134,7 @@ impl PyBalatroVecEnv {
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
 	/// `won`, `illegal`, `dead_end`, `reorder_unneeded`, `round_start`,
 	/// `target_taken`, `target_sold` and `target_held`, int32
-	/// `target_trigger_antes` and `target_reset_antes`,
+	/// `target_trigger_antes`, `target_reset_antes` and `target_held_antes`,
 	/// float32 `deck_metrics`
 	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///
@@ -197,6 +198,17 @@ impl PyBalatroVecEnv {
 		let start = start_point(pool, id)?;
 		at_mut(&mut self.envs, i)?.set_start(start, reseed);
 		Ok(())
+	}
+
+	/// `BalatroCoreEnv.take_joker_activation`, summed over the envs.
+	fn take_joker_activation<'py>(
+		&mut self, py: Python<'py>,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		for env in &mut self.envs {
+			add_activation(&mut sum, &env.take_joker_activation());
+		}
+		activation_array(py, &sum)
 	}
 
 	/// The id of the start point the game of env `i` started from, `-1` for

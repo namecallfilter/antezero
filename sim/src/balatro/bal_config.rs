@@ -150,6 +150,11 @@ pub struct BalConfig {
 	/// by the player's choice (see the `target` module); 0, the default,
 	/// takes nothing. Finite and never negative.
 	pub target_reset_penalty: f32,
+	/// Count every held joker's activation (antes held, antes triggered by
+	/// the target's trigger rule) in new-run episodes, for
+	/// [`BalEnv::take_joker_activation`](super::BalEnv::take_joker_activation);
+	/// metric only, see the `activation` module.
+	pub joker_activation_stats: bool,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -216,6 +221,7 @@ impl Default for BalConfig {
 			target_sold_trigger_reward: 1.0,
 			target_trigger_reward: 0.0,
 			target_reset_penalty: 0.0,
+			joker_activation_stats: false,
 		}
 	}
 }

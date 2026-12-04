@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use numpy::PyArrayDyn;
+use numpy::{PyArray1, PyArray2, PyArrayDyn, PyArrayMethods};
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -11,8 +11,8 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	BalConfig, BalEnv, ConfigError, TargetSellMode, is_script_seed, parse_target_jokers,
-	target_weights_for,
+	ActivationCounts, BalConfig, BalEnv, ConfigError, N_JOKERS, TargetSellMode, is_script_seed,
+	jokers_by_key, parse_target_jokers, target_weights_for,
 };
 
 use super::outputs::Outputs;
@@ -73,6 +73,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"target_sold_trigger_reward" => c.target_sold_trigger_reward = option(&key, v)?,
 			"target_trigger_reward" => c.target_trigger_reward = option(&key, v)?,
 			"target_reset_penalty" => c.target_reset_penalty = option(&key, v)?,
+			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -108,6 +109,24 @@ fn option<'py, T: FromPyObjectOwned<'py>>(key: &str, value: &Bound<'py, PyAny>) 
 			named.set_cause(py, Some(e));
 			named
 		})
+}
+
+/// Adds the activation counts `c` (by `Joker::index`) to `sum` (in
+/// `jokers_by_key` order).
+pub(super) fn add_activation(sum: &mut [[i64; 2]; N_JOKERS], c: &ActivationCounts) {
+	for (k, j) in jokers_by_key().iter().enumerate() {
+		let [h, t] = c[j.index()];
+		sum[k][0] += i64::from(h);
+		sum[k][1] += i64::from(t);
+	}
+}
+
+/// The `(150, 2)` array of the activation counts `sum`.
+pub(super) fn activation_array<'py>(
+	py: Python<'py>, sum: &[[i64; 2]; N_JOKERS],
+) -> PyResult<Bound<'py, PyArray2<i64>>> {
+	let flat: Vec<i64> = sum.iter().flatten().copied().collect();
+	PyArray1::from_vec(py, flat).reshape([N_JOKERS, 2])
 }
 
 /// The `ValueError` of a refused [`BalConfig`].
@@ -185,7 +204,9 @@ enum Seed<'a> {
 /// `target_trigger_reward` paid once per ante in which the target had a
 /// real effect (or, for a passive joker, was held at the ante's end);
 /// `target_reset_penalty` taken once per ante in which the target's built
-/// value was reset by the player's choice.
+/// value was reset by the player's choice; `joker_activation_stats` to count,
+/// in new runs, every held joker's antes held and antes triggered (by the
+/// target's trigger rule, metric only; see `take_joker_activation`).
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
@@ -275,7 +296,8 @@ impl PyBalatroEnv {
 	/// episode's target joker's position in `balatro_joker_keys()`, `-1` if
 	/// untargeted) and `target_taken`, `target_sold`, `target_held` (bool),
 	/// `target_trigger_antes` (the antes the target triggered in so far) and
-	/// `target_reset_antes` (the antes its built value was reset in).
+	/// `target_reset_antes` (the antes its built value was reset in) and
+	/// `target_held_antes` (the antes it was held or triggered in).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or
@@ -319,6 +341,19 @@ impl PyBalatroEnv {
 	fn set_start(&mut self, pool: Option<&PyStartPool>, id: i32, reseed: bool) -> PyResult<()> {
 		self.env.set_start(start_point(pool, id)?, reseed);
 		Ok(())
+	}
+
+	/// The joker activation counts since the last call (option
+	/// `joker_activation_stats`): an int64 array `(150, 2)` in
+	/// `balatro_joker_keys()` order, the antes each joker was held in and
+	/// the antes it triggered in, over the finished antes of new runs; all
+	/// 0 with the option off. The counts start over.
+	fn take_joker_activation<'py>(
+		&mut self, py: Python<'py>,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		add_activation(&mut sum, &self.env.take_joker_activation());
+		activation_array(py, &sum)
 	}
 
 	/// The id of the start point the game started from, `-1` for a new run.

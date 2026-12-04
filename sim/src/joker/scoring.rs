@@ -30,7 +30,7 @@ pub(super) fn calculate(
 		scoring: sc,
 	};
 	let r = calculate_call(g, call, ctx);
-	if g.watch.joker.is_some() {
+	if g.watch.active() {
 		if r.is_some() && extra_is_real(j, ctx) {
 			trigger::note(g, copier.unwrap_or(ji));
 		}

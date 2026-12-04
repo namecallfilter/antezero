@@ -8,6 +8,7 @@ use super::action_ids::{
 	MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
 	decode_non_select_action, hand_verb_target, sel_verb_index, simple_action, verb_card,
 };
+use super::activation::{Activation, ActivationCounts};
 use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
 use super::hand_eval::{CoreCtx, MAX_HAND, Picks, core_ctx};
@@ -60,6 +61,8 @@ pub struct BalEnv {
 	/// The target's rewards (its sale, its triggers) not yet added to a
 	/// step's reward.
 	target_reward: f32,
+	/// The joker activation metrics (see the `activation` module).
+	activation: Activation,
 }
 
 /// Where resets start, see [`BalEnv::set_start`].
@@ -121,6 +124,7 @@ impl BalEnv {
 			recorder,
 			target: Target::default(),
 			target_reward: 0.0,
+			activation: Activation::default(),
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
@@ -168,6 +172,8 @@ impl BalEnv {
 			soul: self.g.watch.soul,
 			..Watch::new(self.target.joker)
 		};
+		let counted = self.cfg.joker_activation_stats && self.start.is_none();
+		self.activation.start(&mut self.g, counted);
 		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
@@ -276,6 +282,15 @@ impl BalEnv {
 	pub fn refresh(&mut self) {
 		self.refresh_core();
 		self.legal = self.legality().mask();
+	}
+
+	/// The joker activation counts of the new-run episodes since the last
+	/// take ([`BalConfig::joker_activation_stats`], see the `activation`
+	/// module): per joker kind, by [`Joker::index`](crate::data::Joker::index),
+	/// the antes held and the antes triggered; and starts them over. All 0
+	/// with the option off.
+	pub fn take_joker_activation(&mut self) -> ActivationCounts {
+		self.activation.take()
 	}
 
 	/// The target joker of the current episode, or `None` if untargeted.
@@ -751,8 +766,9 @@ impl BalEnv {
 		}
 
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
+		let over = info.terminated || info.truncated;
+		self.activation.after_step(&mut self.g, over);
 		if self.target.joker.is_some() {
-			let over = info.terminated || info.truncated;
 			let closed = self.target.after_step(&mut self.g, over);
 			if closed.triggered > 0 && self.cfg.target_trigger_reward != 0.0 {
 				self.target_reward += self.cfg.target_trigger_reward;
@@ -766,6 +782,7 @@ impl BalEnv {
 			info.target = Some(index);
 			info.target_trigger_antes = self.target.trigger_antes;
 			info.target_reset_antes = self.target.reset_antes;
+			info.target_held_antes = self.target.held_antes;
 			info.target_taken = self.target.taken;
 			info.target_sold = self.target.sold;
 			info.target_held = self.target.held(&self.g);

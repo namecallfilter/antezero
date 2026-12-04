@@ -57,7 +57,7 @@
 
 use super::effect::Effect;
 use crate::card::{Card, Kind};
-use crate::data::{Joker, Joker as J};
+use crate::data::{ALL_JOKERS, Joker, Joker as J};
 use crate::game::Game;
 
 /// The jokers whose effect is a standing rule of the game while they are
@@ -98,6 +98,51 @@ pub fn is_passive(j: Joker) -> bool {
 	PASSIVE.contains(&j)
 }
 
+/// A set of joker kinds, by [`Joker::index`]: a fixed bit set, no
+/// allocation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JokerBits([u64; 3]);
+
+impl JokerBits {
+	/// Adds `j`.
+	#[inline]
+	pub fn insert(&mut self, j: Joker) {
+		let i = j.index();
+		self.0[i / 64] |= 1 << (i % 64);
+	}
+
+	/// Whether `j` is in the set.
+	#[inline]
+	#[must_use]
+	pub fn contains(self, j: Joker) -> bool {
+		let i = j.index();
+		self.0[i / 64] & (1 << (i % 64)) != 0
+	}
+
+	/// Whether the set is empty.
+	#[inline]
+	#[must_use]
+	pub fn is_empty(self) -> bool {
+		self.0 == [0; 3]
+	}
+
+	/// The union of the two sets.
+	#[inline]
+	#[must_use]
+	pub fn union(self, other: JokerBits) -> JokerBits {
+		JokerBits([
+			self.0[0] | other.0[0],
+			self.0[1] | other.0[1],
+			self.0[2] | other.0[2],
+		])
+	}
+
+	/// The kinds in the set, by [`Joker::index`].
+	pub fn iter(self) -> impl Iterator<Item = Joker> {
+		ALL_JOKERS.into_iter().filter(move |&j| self.contains(j))
+	}
+}
+
 /// The joker kind being watched and whether it has triggered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Watch {
@@ -116,6 +161,13 @@ pub struct Watch {
 	/// nothing from the game's streams: the curriculum's spawn of a
 	/// legendary target (`balatro::target`). Taken when that card is used.
 	pub soul: Option<(u32, Joker)>,
+	/// Every joker kind is watched as well, for the activation metrics
+	/// (`BalConfig::joker_activation_stats`): the same rule as for
+	/// [`joker`](Self::joker), metric only.
+	pub all: bool,
+	/// With [`all`](Self::all), the joker kinds that had a real effect
+	/// since the set was cleared.
+	pub fired_kinds: JokerBits,
 }
 
 impl Watch {
@@ -128,10 +180,35 @@ impl Watch {
 		}
 	}
 
+	/// Whether any joker is watched, the target's kind or every kind.
+	#[inline]
+	pub(crate) fn active(self) -> bool {
+		self.joker.is_some() || self.all
+	}
+
 	/// Whether `c` is a card of the watched kind.
 	#[inline]
 	pub(crate) fn watches(self, c: &Card) -> bool {
 		self.joker.is_some_and(|j| c.kind == Kind::Joker(j))
+	}
+
+	/// The joker kind `j` had a real effect.
+	#[inline]
+	pub(crate) fn fire_kind(&mut self, j: Joker) {
+		if self.joker == Some(j) {
+			self.fired = true;
+		}
+		if self.all {
+			self.fired_kinds.insert(j);
+		}
+	}
+
+	/// The joker card `c` had a real effect.
+	#[inline]
+	pub(crate) fn fire(&mut self, c: &Card) {
+		if let Kind::Joker(j) = c.kind {
+			self.fire_kind(j);
+		}
 	}
 }
 
@@ -163,8 +240,8 @@ pub(crate) fn is_real(e: &Effect) -> bool {
 /// show: fires the watch if it is the watched kind.
 #[inline]
 pub(crate) fn note(g: &mut Game, actor: usize) {
-	if g.watch.joker.is_some() && g.watch.watches(&g.areas.jokers[actor]) {
-		g.watch.fired = true;
+	if g.watch.active() {
+		g.watch.fire(&g.areas.jokers[actor]);
 	}
 }
 
@@ -228,8 +305,11 @@ pub fn resets_on_choice(j: Joker, before: f64, after: f64) -> bool {
 /// What [`after_call`] needs from before a `calculate_joker` call.
 #[derive(Clone, Copy)]
 pub(crate) struct Before {
-	/// The called joker is watched.
-	watched: bool,
+	/// The called joker's kind, if it is watched (as the target, or by
+	/// [`Watch::all`]).
+	watched: Option<Joker>,
+	/// It is the target's kind (resets count for it only).
+	target: bool,
 	/// Its kind, id and [`stored`] value, if it is a watched scaling joker.
 	stored: Option<(Joker, u32, f64)>,
 }
@@ -238,12 +318,17 @@ pub(crate) struct Before {
 #[inline]
 pub(crate) fn before_call(g: &Game, ji: usize) -> Before {
 	let c = &g.areas.jokers[ji];
-	let watched = g.watch.watches(c);
-	let stored = match c.kind {
-		Kind::Joker(j) if watched => stored(j, c).map(|v| (j, c.core.id, v)),
+	let target = g.watch.watches(c);
+	let watched = match c.kind {
+		Kind::Joker(j) if target || g.watch.all => Some(j),
 		_ => None,
 	};
-	Before { watched, stored }
+	let stored = watched.and_then(|j| stored(j, c).map(|v| (j, c.core.id, v)));
+	Before {
+		watched,
+		target,
+		stored,
+	}
 }
 
 /// The joker at `actor` had a real effect by a successful probability roll
@@ -261,8 +346,10 @@ pub(crate) fn note_roll(g: &mut Game, actor: usize) {
 /// value fell by [`resets_on_choice`].
 #[inline]
 pub(crate) fn after_call(g: &mut Game, ji: usize, b: Before, r: Option<&Effect>) {
-	if b.watched && r.is_some_and(is_real) {
-		g.watch.fired = true;
+	if let Some(j) = b.watched
+		&& r.is_some_and(is_real)
+	{
+		g.watch.fire_kind(j);
 	}
 	if let Some((j, id, before)) = b.stored
 		&& let Some(c) = g.areas.jokers.get(ji)
@@ -270,8 +357,8 @@ pub(crate) fn after_call(g: &mut Game, ji: usize, b: Before, r: Option<&Effect>)
 		&& let Some(after) = stored(j, c)
 	{
 		if after > before {
-			g.watch.fired = true;
-		} else if resets_on_choice(j, before, after) {
+			g.watch.fire_kind(j);
+		} else if b.target && resets_on_choice(j, before, after) {
 			g.watch.reset = true;
 		}
 	}
@@ -282,8 +369,8 @@ pub(crate) fn after_call(g: &mut Game, ji: usize, b: Before, r: Option<&Effect>)
 /// `watch` if `c` is watched.
 #[inline]
 pub(crate) fn note_card(watch: &mut Watch, c: &Card) {
-	if watch.watches(c) {
-		watch.fired = true;
+	if watch.active() {
+		watch.fire(c);
 	}
 }
 
@@ -297,9 +384,10 @@ pub(crate) fn note_card(watch: &mut Watch, c: &Card) {
 /// Cavendish going extinct, The Wheel flipping a card face down.
 #[inline]
 pub(crate) fn oops_roll(watch: &mut Watch, jokers: &[Card]) {
-	if watch.joker == Some(J::Oops) && jokers.iter().any(|c| c.is_joker(J::Oops) && !c.core.debuff)
+	if (watch.joker == Some(J::Oops) || watch.all)
+		&& jokers.iter().any(|c| c.is_joker(J::Oops) && !c.core.debuff)
 	{
-		watch.fired = true;
+		watch.fire_kind(J::Oops);
 	}
 }
 

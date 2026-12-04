@@ -159,5 +159,17 @@ fn targeted_rollouts_with_default_options_match_7cf66ff() {
 	assert_eq!(d, DIGEST_HALF);
 }
 
+#[test]
+fn joker_activation_stats_change_no_game() {
+	let d = rollout_digest(
+		&BalConfig {
+			joker_activation_stats: true,
+			..cfg(0.5)
+		},
+		GAMES,
+	);
+	assert_eq!(d, DIGEST_HALF);
+}
+
 const DIGEST_OFF: u64 = 0xc45d_28db_196c_5a0d;
 const DIGEST_HALF: u64 = 0x89d7_959b_7718_e19f;

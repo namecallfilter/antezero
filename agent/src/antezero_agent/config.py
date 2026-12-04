@@ -110,6 +110,8 @@ class Config:
     #                                    reset or decay); 0: off. The list is in sim/src/joker/trigger.rs
     target_weights: str = ""          # JSON {joker_key: weight} for the target draw ("": uniform; missing keys get the
     #                                   median weight); made by scripts/target_weights.py
+    joker_activation_stats: bool = True  # per joker: antes held / triggered (target trigger rule, metric only) in
+    #                                      every new run, as jokers.csv antes_held / antes_trig and W&B jokers/*
     target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
     target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
 

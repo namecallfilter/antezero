@@ -30,6 +30,7 @@ class Trackers:
         self.target_replays = TargetReplays(run_dir, cfgd, cfg.resume)
         self.endless_ante = cfg.endless_ante
         self.fresh_games = 0
+        self.env = env
 
     def before_step(self, o, a_np, fresh, sl=slice(None), slot=0):
         """fresh: which envs play a new run (not a start-pool game)."""
@@ -56,6 +57,9 @@ class Trackers:
                     self.best.won(i, combo, info["score"][j], records, update)
             if t_idx >= 0:
                 self.target_replays.maybe_save(i, combo, JOKER_KEYS[t_idx], records, steps)
+                if "target_held_antes" in info:
+                    self.jok.target_over(JOKER_KEYS[t_idx], int(info["target_held_antes"][j]),
+                                         int(info["target_trigger_antes"][j]), int(info["target_reset_antes"][j]))
             self.jok.game_over(i, won, int(info["ante"][j]))
             self.hands.game_over(i, won, int(info["hand_played"][j]))
         else:
@@ -142,6 +146,8 @@ class Logger:
     def tables(self, state):
         """The interval tables (hands, jokers, consumables, combos, completion), written with each checkpoint."""
         tr = self.tr
+        if self.cfg.joker_activation_stats and hasattr(tr.env, "take_joker_activation"):
+            tr.jok.add_activation(tr.env.take_joker_activation())
         self.out.interval_tables(state.update, state.steps, state.games, tr.fresh_games,
                                  tr.completion, tr.cons, tr.jok, tr.hands, self.combos, tr.best.best)
         tr.fresh_games = 0

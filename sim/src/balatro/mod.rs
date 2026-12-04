@@ -5,6 +5,7 @@
 //! observation of 8283 floats.
 
 mod action_ids;
+mod activation;
 mod bal_config;
 mod bal_env;
 mod bal_step_info;
@@ -19,6 +20,7 @@ mod script;
 mod target;
 
 pub use self::action_ids::*;
+pub use self::activation::{ActivationCounts, N_JOKERS};
 pub use self::bal_config::{BalConfig, ConfigError, TargetSellMode};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;

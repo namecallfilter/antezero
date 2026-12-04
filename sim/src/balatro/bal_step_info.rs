@@ -89,6 +89,10 @@ pub struct BalStepInfo {
 	/// value reset by the player's choice, see the `target` module), closed
 	/// as for [`target_trigger_antes`](Self::target_trigger_antes).
 	pub target_reset_antes: i32,
+	/// The antes of the episode so far in which the target was held (among
+	/// the jokers after some step of the ante) or triggered, closed as for
+	/// [`target_trigger_antes`](Self::target_trigger_antes).
+	pub target_held_antes: i32,
 }
 
 impl BalStepInfo {
