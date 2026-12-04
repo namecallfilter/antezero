@@ -163,7 +163,8 @@ def _fp8_encoder(model):
     """fp8=1: the encoder's Linear layers (FastEncoderLayer linear1 / linear2 / out_proj, and the attention in_proj
     through a Float8Linear sharing its parameters, kept out of the module tree so the state dict is unchanged) as
     torchao Float8Linear (fp8 matmuls, weights / grads / optimizer states keep their dtype)."""
-    from torchao.float8 import Float8Linear, convert_to_float8_training
+    from torchao.float8 import convert_to_float8_training
+    from torchao.float8.float8_linear import Float8Linear
     from .layers import FastSelfAttention
     enc = model.enc
     convert_to_float8_training(enc, module_filter_fn=lambda m, fqn: isinstance(m, nn.Linear))
