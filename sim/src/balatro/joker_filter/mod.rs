@@ -51,9 +51,11 @@
 //!   first scoring card in play order not debuffed, and the play order is
 //!   the pick order, so the rule asks for none debuffed).
 //!
-//! For several jokers under chance (The Hook's random discards, the rolls),
-//! the joint test asks each joker's trigger to be possible, not all of them
-//! in one outcome.
+//! For several jokers, a play must trigger all of them in one outcome of
+//! The Hook's random discards. The rolls (8 Ball, Bloodstone, Glass cards,
+//! ...) count as possible for each joker; they may all succeed at once.
+//! Under a filter, the observation's triggerable jokers are still those of
+//! the whole decision.
 
 mod actions;
 mod context;
