@@ -42,6 +42,8 @@ def _layout():
 
 JOKER_KEYS = list(antezero_sim.balatro_joker_keys())
 JOKER_INDEX = {k: i for i, k in enumerate(JOKER_KEYS)}
+DEFAULT_TARGET_JOKERS = list(antezero_sim.balatro_default_target_jokers())
+LEGENDARY_KEYS = [k for k in antezero_sim.balatro_default_target_jokers(legendary=True) if k not in DEFAULT_TARGET_JOKERS]
 VOUCHER_KEYS = list(antezero_sim.balatro_voucher_keys())
 HANDS = list(antezero_sim.balatro_hands())
 HAND_INDEX = {h: k for k, h in enumerate(HANDS)}
@@ -69,7 +71,8 @@ def _action_names():
     names += [f"REDEEM_{i}" for i in range(V)] + [f"OPEN_{i}" for i in range(B)] + [f"PICK_{i}" for i in range(P)]
     names += ["SKIP_PACK"] + [f"SELL_JOKER_{i}" for i in range(J)] + [f"SELL_CONS_{i}" for i in range(C)]
     names += [f"USE_CONS_{i}" for i in range(C)] + [f"JOKER_RIGHT_{i}" for i in range(J - 1)]
-    names += [f"JOKER_FRONT_{i}" for i in range(J)] + [f"JOKER_BACK_{i}" for i in range(J)]
+    # TRIGGER_JOKER_i (RLBalatro's "joker to front" ids): add joker i to the joker-trigger filter (joker_filters)
+    names += [f"TRIGGER_JOKER_{i}" for i in range(J)] + [f"JOKER_BACK_{i}" for i in range(J)]
     names += ["REORDER_JOKERS"] + PLAY_HAND_ACTIONS
     return names
 
@@ -155,7 +158,7 @@ class BalatroEnv(gym.Env if gym else object):
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
         self._mask = np.zeros(self.n_actions, dtype=np.uint8)
         self._specs = np.zeros((len(self.sel_verbs), 3), dtype=np.int32)
-        self._hctx = np.zeros(HS_CTX, dtype=np.int32)
+        self._hctx = np.zeros(self._core.hand_ctx_len, dtype=np.int32)
         self._seed_counter = 0
 
     @property
@@ -205,6 +208,16 @@ class BalatroEnv(gym.Env if gym else object):
         info["action_mask"] = self.action_masks()
         for k in ("illegal", "won", "dead_end"):
             info[k] = bool(info[k])
+        t = int(info["target"])
+        info["targeted"] = t >= 0
+        info["target_key"] = JOKER_KEYS[t] if t >= 0 else None
+        info["taken"] = bool(info["target_taken"])
+        info["sold"] = bool(info["target_sold"])
+        info["sold_trig"] = bool(info["target_sold_trig"])
+        info["sold_ante"] = int(info["target_sold_ante"])
+        info["held_at_end"] = bool(info["target_held"])
+        info["trigger_antes"] = int(info["target_trigger_antes"])
+        info["reset_antes"] = int(info["target_reset_antes"])
         return self._obs(), float(info["reward"]), bool(info["terminated"]), bool(info["truncated"]), info
 
     def script(self):
@@ -217,6 +230,10 @@ class BalatroEnv(gym.Env if gym else object):
     def deck_entropy(self):
         """The deck's card entropy (bits) now, and its lowest at a round start this episode."""
         return self._core.deck_entropy()
+
+    def take_joker_activation(self):
+        """As BalatroVecEnv.take_joker_activation, for this env."""
+        return self._core.take_joker_activation()
 
     def close(self):
         self._core = None
@@ -239,7 +256,7 @@ class BalatroVecEnv:
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
         self._specs = np.zeros((self.n, len(self.sel_verbs), 3), dtype=np.int32)
-        self._hctx = np.zeros((self.n, HS_CTX), dtype=np.int32)
+        self._hctx = np.zeros((self.n, self._core.hand_ctx_len), dtype=np.int32)
         self._cards = np.full((self.n, 5), -1, dtype=np.int32)
         self.next_seed = int(seed_start)
         self.reset_seeds = np.zeros(self.n, dtype=np.uint64)
@@ -298,8 +315,106 @@ class BalatroVecEnv:
             infos,
         )
 
+    def take_joker_activation(self):
+        """int64 (150, 2) in JOKER_KEYS order: the antes each joker was held / triggered in over the finished antes
+        of new runs since the last call (option joker_activation_stats; all 0 without it)."""
+        return self._core.take_joker_activation()
+
     def close(self):
         self._core = None
+
+
+class SplitBalatroVecEnv:
+    """Two half-size BalatroVecEnvs behind the same interface, for within-rollout double-buffering (overlap GPU
+    model.act on one half with Rust env.step on the other, zero staleness)."""
+
+    def __init__(self, n, **kwargs):
+        self.n = int(n)
+        assert self.n >= 2, "SplitBalatroVecEnv requires n >= 2"
+        self.num_envs = self.n
+        h = self.n // 2
+        self.slices = (slice(0, h), slice(h, self.n))
+        self.offsets = (0, h)
+        seed_start = int(kwargs.pop("seed_start", 0))
+        self.halves = (
+            BalatroVecEnv(h, seed_start=seed_start, **kwargs),
+            BalatroVecEnv(self.n - h, seed_start=seed_start + h, **kwargs),
+        )
+        self.threads = self.halves[0].threads
+        self.groups = self.halves[0].groups
+        self.obs_size = self.halves[0].obs_size
+        self.actions = self.halves[0].actions
+        self.n_actions = self.halves[0].n_actions
+        self.sel_verbs = self.halves[0].sel_verbs
+        self.next_seed = seed_start
+        self.reset_seeds = np.zeros(self.n, dtype=np.uint64)
+
+    def set_deck(self, i, deck, stake):
+        h = self.offsets[1]
+        if i < h:
+            self.halves[0].set_deck(i, deck, stake)
+        else:
+            self.halves[1].set_deck(i - h, deck, stake)
+
+    def set_start(self, i, pool=None, k=-1, reseed=True):
+        h = self.offsets[1]
+        if i < h:
+            self.halves[0].set_start(i, pool, k, reseed)
+        else:
+            self.halves[1].set_start(i - h, pool, k, reseed)
+
+    def alloc_seeds(self, h):
+        """Reserve the next batch of reset seeds for half h on the main thread (thread-safe for worker step_half)."""
+        half = self.halves[h]
+        seeds = np.arange(self.next_seed, self.next_seed + half.n, dtype=np.uint64)
+        self.next_seed += half.n
+        self.reset_seeds[self.slices[h]] = seeds
+        return seeds
+
+    def reset_halves(self, seeds=None):
+        """Reset both halves and return [(o0, info0), (o1, info1)]."""
+        if seeds is None:
+            seeds = np.arange(self.next_seed, self.next_seed + self.n, dtype=np.uint64)
+            self.next_seed += self.n
+        seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
+        return [half.reset(seeds[sl]) for half, sl in zip(self.halves, self.slices)]
+
+    def step_half(self, h, actions, cards=None, reset_seeds=None):
+        if reset_seeds is None:
+            reset_seeds = self.alloc_seeds(h)
+        return self.halves[h].step(actions, cards, reset_seeds=reset_seeds)
+
+    def reset(self, seeds=None):
+        res = self.reset_halves(seeds)
+        o = {k: np.concatenate([res[0][0][k], res[1][0][k]], 0) for k in res[0][0]}
+        info = {k: np.concatenate([res[0][1][k], res[1][1][k]], 0) for k in res[0][1]}
+        return o, info
+
+    def step(self, actions, cards=None, reset_seeds=None):
+        if isinstance(actions, tuple):
+            actions, cards = actions
+        if reset_seeds is None:
+            s0, s1 = self.alloc_seeds(0), self.alloc_seeds(1)
+        else:
+            self.reset_seeds[:] = reset_seeds
+            s0, s1 = self.reset_seeds[self.slices[0]], self.reset_seeds[self.slices[1]]
+        c0 = None if cards is None else cards[self.slices[0]]
+        c1 = None if cards is None else cards[self.slices[1]]
+        r0 = self.halves[0].step(actions[self.slices[0]], c0, reset_seeds=s0)
+        r1 = self.halves[1].step(actions[self.slices[1]], c1, reset_seeds=s1)
+        o = {k: np.concatenate([r0[0][k], r1[0][k]], 0) for k in r0[0]}
+        rew = np.concatenate([r0[1], r1[1]], 0)
+        term = np.concatenate([r0[2], r1[2]], 0)
+        trunc = np.concatenate([r0[3], r1[3]], 0)
+        info = {k: np.concatenate([r0[4][k], r1[4][k]], 0) for k in r0[4]}
+        return o, rew, term, trunc, info
+
+    def take_joker_activation(self):
+        return sum(half.take_joker_activation() for half in self.halves)
+
+    def close(self):
+        for half in self.halves:
+            half.close()
 
 
 def env_kwargs(cfg):
@@ -311,11 +426,59 @@ def env_kwargs(cfg):
                    reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
                    money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
     options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
+    if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
+        options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options
+
+
+def filter_kwargs(model):
+    """The env options a model's joker-trigger filters need (none for a model without them)."""
+    if not getattr(model, "joker_filters", False):
+        return {}
+    return dict(joker_filters=True, joker_filter_sels=model.filter_sels)
+
+
+def load_target_weights(path):
+    """The {joker_key: weight} of a target weights file (scripts/target_weights.py). Raises ValueError for an
+    unknown key or a weight that is not a finite number >= 0."""
+    w = json.loads(Path(path).read_text())
+    if not isinstance(w, dict):
+        raise ValueError(f"{path}: a JSON object of joker key to weight")
+    out = {}
+    for k, v in w.items():
+        if k not in JOKER_INDEX:
+            raise ValueError(f"{path}: unknown joker key {k!r}")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v < float("inf"):
+            raise ValueError(f"{path}: weight of {k} must be a finite number >= 0, got {v!r}")
+        out[k] = float(v)
+    return out
+
+
+def target_kwargs(cfg):
+    """The target-joker curriculum settings of a run (a config dict). Kept separate from `env_kwargs` so natural-seed
+    evaluation paths default to `target_frac=0.0`. A config without the later options gets their defaults, which
+    leave the curriculum as it was (no trigger reward, uniform draw, flat sale penalty)."""
+    weights = cfg.get("target_weights", "")
+    return dict(
+        target_frac=cfg.get("target_frac", 0.0),
+        target_jokers=cfg.get("target_jokers", ""),
+        target_legendary=cfg.get("target_legendary", False),
+        target_sold_penalty=cfg.get("target_sold_penalty", 1.0),
+        target_sell_reward_mode=cfg.get("target_sell_reward_mode", "flat"),
+        target_sold_penalty_notrigger=cfg.get("target_sold_penalty_notrigger", 2.0),
+        target_sold_trigger_reward=cfg.get("target_sold_trigger_reward", 1.0),
+        target_trigger_reward=cfg.get("target_trigger_reward", 0.0),
+        target_reset_penalty=cfg.get("target_reset_penalty", 0.0),
+        target_sell_value_one=cfg.get("target_sell_value_one", False),
+        target_eternal=cfg.get("target_eternal", False),
+        target_weights=load_target_weights(weights) if weights else None,
+    )
 
 
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
-    return BalatroVecEnv(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
-                         seed_start=cfg.seed * 1_000_000_000,
-                         **env_kwargs(dataclasses.asdict(cfg)))
+    cfgd = dataclasses.asdict(cfg)
+    cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
+    return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
+               seed_start=cfg.seed * 1_000_000_000, joker_activation_stats=cfgd.get("joker_activation_stats", False),
+               **env_kwargs(cfgd), **target_kwargs(cfgd))

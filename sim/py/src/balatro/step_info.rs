@@ -20,6 +20,11 @@ fn hs_declared_id(s: &BalStepInfo) -> i32 {
 	s.hs_declared.map_or(-1, num::id)
 }
 
+/// The episode's target joker's position in `balatro_joker_keys()`, or -1.
+fn target_id(s: &BalStepInfo) -> i32 {
+	s.target.map_or(-1, num::id)
+}
+
 /// The deck's rank, suit and card entropy, its unreachable cards and its
 /// size at a round start; all 0 on any other step.
 fn deck_metrics_row(s: &BalStepInfo) -> [f32; DECK_METRICS] {
@@ -44,7 +49,7 @@ enum Field {
 }
 
 /// Every key but `deck_metrics`, in the order the dicts hold them.
-const FIELDS: [(&str, Field); 25] = [
+const FIELDS: [(&str, Field); 34] = [
 	("reward", Field::F32(|s| s.reward)),
 	("terminated", Field::Bool(|s| s.terminated)),
 	("truncated", Field::Bool(|s| s.truncated)),
@@ -70,6 +75,18 @@ const FIELDS: [(&str, Field); 25] = [
 	("hand_score", Field::F64(|s| s.hand_score)),
 	("deck_drop", Field::F32(|s| s.deck_drop)),
 	("round_start", Field::Bool(|s| s.deck_metrics.is_some())),
+	("target", Field::I32(target_id)),
+	("target_taken", Field::Bool(|s| s.target_taken)),
+	("target_sold", Field::Bool(|s| s.target_sold)),
+	("target_sold_trig", Field::Bool(|s| s.target_sold_trig)),
+	("target_sold_ante", Field::I32(|s| s.target_sold_ante)),
+	("target_held", Field::Bool(|s| s.target_held)),
+	(
+		"target_trigger_antes",
+		Field::I32(|s| s.target_trigger_antes),
+	),
+	("target_reset_antes", Field::I32(|s| s.target_reset_antes)),
+	("target_held_antes", Field::I32(|s| s.target_held_antes)),
 ];
 
 pub(super) fn step_info_to_dict<'py>(

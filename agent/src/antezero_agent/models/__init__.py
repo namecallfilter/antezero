@@ -22,9 +22,32 @@ MODELS = {"policy": Policy}
 
 def model_config(cfg):
     """What a checkpoint stores to rebuild its network (`load`)."""
-    return {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
-            "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes), "value_bins": cfg.value_bins,
-            "value_range": (cfg.value_min, cfg.value_max)}
+    mc = {"arch": cfg.model, "d_model": cfg.d_model, "layers": cfg.layers, "heads": cfg.heads,
+          "deck_emb": bool(cfg.curriculum or cfg.all_white or cfg.all_stakes), "value_bins": cfg.value_bins,
+          "value_range": (cfg.value_min, cfg.value_max)}
+    if cfg.target_token or cfg.joker_experts != "none":   # (joker conditioning; absent: off)
+        mc.update({k: getattr(cfg, k) for k in JOKER_KEYS})
+    if cfg.joker_experts == "moe":
+        mc.update({k: getattr(cfg, k) for k in MOE_KEYS})
+    if cfg.joker_experts == "held":
+        mc.update({k: getattr(cfg, k) for k in HELD_KEYS})
+    if cfg.deck_seal_tokens:
+        mc["deck_seal_tokens"] = True
+    if cfg.readout_tokens > 1 or cfg.readout_readonly:   # (absent: one readout token)
+        mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
+    if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
+        mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
+    return mc
+
+
+JOKER_KEYS = ("target_token", "joker_experts", "joker_lora_rank", "joker_mlp_dim",
+              "joker_expert_layers", "joker_expert_cap")
+MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_router", "moe_balance",
+            "moe_bias_rate", "moe_aux_coef", "moe_impl")
+HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_capacity", "held_recompute")
+READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
+FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS
 
 
 def value_spec(mc):
@@ -44,7 +67,8 @@ def check_value_spec(model, mc, src):
 def _make(mc, groups):
     bins, rng = value_spec(mc)
     return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
-                                            value_bins=bins, value_range=rng)
+                                            value_bins=bins, value_range=rng,
+                                            **{k: mc[k] for k in EXTRA_KEYS if k in mc})
 
 
 def load(path, groups, dev="cpu"):
@@ -74,20 +98,22 @@ def copy_text_embeddings(model, path, dev):
 
 @dataclass
 class Net:
-    """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables."""
+    """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables. pick_roll None:
+    the rollout's act samples through the model's compiled act_post_fn (compile_act_post=1)."""
     model: nn.Module
     pick_roll: object
     pick_train: object
     emb_params: list = field(default_factory=list)
 
     def init_from(self, src, groups, dev):
-        """Weights from another run or model file (deck / stake embeddings zeroed if that one had none)."""
+        """Weights from another run or model file (deck / stake embeddings zeroed if that one had none; joker
+        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero)."""
         init, mc = load(src, groups, dev)
         check_value_spec(self.model, mc, src)
         missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
-        assert all(k.startswith(("deck_emb", "stake_emb")) for k in missing), missing
+        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.")) for k in missing), missing
         with torch.no_grad():
-            for m in (self.model.deck_emb, self.model.stake_emb) if missing else ():
+            for m in (self.model.deck_emb, self.model.stake_emb) if any(k.startswith("deck_emb") for k in missing) else ():
                 m.weight.zero_()
         print(f"initialized from {src}", flush=True)
 
@@ -98,6 +124,7 @@ class Net:
         rng = torch.get_rng_state(), (torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
         t0 = time.time()
         try:
+            model.eval()
             a, _, _, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll)
             if greedy:
                 model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=self.pick_roll, greedy=True)
@@ -126,9 +153,34 @@ def _compile(model, cfg, dev):
         print(f"WARNING: compile=1: {SP.toolchain_problem()}; trying anyway", flush=True)
     SP.COMPILE_MODE["mode"] = cfg.compile_mode
     SP.configure()
-    _hand_tables(dev), HS._const(dev)
+    _hand_tables(dev), HS._const(dev), HS._spec(dev)
     model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
-    return SP.CompiledSite("pick_roll", model.pick_cards), SP.CompiledSite("pick_train", model.pick_cards)
+    pick_train = SP.CompiledSite("pick_train", model.pick_cards)
+    if cfg.compile_act_post:   # (act's pick_fn=None selects the fused act_post graph)
+        model.act_post_fn = SP.CompiledSite("act_post", model._act_post)
+        return None, pick_train
+    return SP.CompiledSite("pick_roll", model.pick_cards), pick_train
+
+
+def _fp8_encoder(model):
+    """fp8=1: the encoder's Linear layers (FastEncoderLayer linear1 / linear2 / out_proj, and the attention in_proj
+    through a Float8Linear sharing its parameters, kept out of the module tree so the state dict is unchanged) as
+    torchao Float8Linear (fp8 matmuls, weights / grads / optimizer states keep their dtype)."""
+    from torchao.float8 import Float8LinearConfig, convert_to_float8_training
+    from torchao.float8.float8_linear import Float8Linear
+    from .layers import FastSelfAttention
+    enc = model.enc
+    fc = Float8LinearConfig(pad_inner_dim=True)   # (the token count, the weight gradient's inner dim, is not a multiple of 16)
+    convert_to_float8_training(enc, module_filter_fn=lambda m, fqn: isinstance(m, nn.Linear), config=fc)
+    n = sum(isinstance(m, Float8Linear) for m in enc.modules())
+    for m in enc.modules():
+        if isinstance(m, FastSelfAttention):
+            w = m.in_proj_weight
+            shell = nn.Linear(w.shape[1], w.shape[0], device=w.device, dtype=w.dtype)
+            shell.weight, shell.bias = w, m.in_proj_bias
+            m.__dict__["in_proj_fp8"] = Float8Linear.from_float(shell, config=fc)
+            n += 1
+    print(f"fp8: {n} encoder Linear layers as Float8Linear", flush=True)
 
 
 def build(cfg, groups, dev):
@@ -136,6 +188,8 @@ def build(cfg, groups, dev):
     if cfg.model not in MODELS:
         raise SystemExit(f"config: model {cfg.model!r} is not one of {', '.join(MODELS)}")
     model = _make(model_config(cfg), groups).to(dev)
+    if cfg.fp8:
+        _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
     emb = copy_text_embeddings(model, cfg.embed_from, dev) if cfg.embed_from else []
     return Net(model, pick_roll, pick_train, emb)

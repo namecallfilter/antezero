@@ -71,6 +71,35 @@ pub struct BalStepInfo {
 	/// The deck's metrics if a round started this step (its first hand was
 	/// drawn).
 	pub deck_metrics: Option<DeckMetrics>,
+	/// The episode's target joker, its position in
+	/// [`jokers_by_key`](super::jokers_by_key); `None` for an untargeted
+	/// episode.
+	pub target: Option<usize>,
+	/// The target has been owned this episode.
+	pub target_taken: bool,
+	/// The target has been sold this episode.
+	pub target_sold: bool,
+	/// The target's first sale this episode fired its sell ability (the
+	/// sale [`TargetSellMode::Trigger`](super::TargetSellMode::Trigger)
+	/// pays), whatever the sell mode; metric only.
+	pub target_sold_trig: bool,
+	/// The ante of the target's first sale this episode, 0 if unsold;
+	/// metric only.
+	pub target_sold_ante: i32,
+	/// The target is among the jokers after the step.
+	pub target_held: bool,
+	/// The antes of the episode so far counted as triggered by the target
+	/// (see the `target` module): the antes closed, by a change of the ante
+	/// or the episode's end.
+	pub target_trigger_antes: i32,
+	/// The antes of the episode so far counted as reset (the target's built
+	/// value reset by the player's choice, see the `target` module), closed
+	/// as for [`target_trigger_antes`](Self::target_trigger_antes).
+	pub target_reset_antes: i32,
+	/// The antes of the episode so far in which the target was held (among
+	/// the jokers after some step of the ante) or triggered, closed as for
+	/// [`target_trigger_antes`](Self::target_trigger_antes).
+	pub target_held_antes: i32,
 }
 
 impl BalStepInfo {

@@ -62,12 +62,16 @@ pub const ACT_USE_CONS: usize = ACT_SELL_CONS + MAX_CONS;
 /// [`ACT_REORDER_JOKERS`]. The ids stay so that the later ones keep their
 /// numbers, which trained checkpoints depend on.
 pub const ACT_JOKER_RIGHT: usize = ACT_USE_CONS + MAX_CONS;
-/// 20 ids that are never legal, here as in `RLBalatro`, which names them for
-/// moving joker `i` to the front. Kept like [`ACT_JOKER_RIGHT`].
-pub const ACT_JOKER_FRONT: usize = ACT_JOKER_RIGHT + MAX_JOKERS - 1;
+/// `ACT_TRIGGER_JOKER + i` adds held joker `i` to the joker-trigger filter
+/// (see the `joker_filter` module): the next other action must trigger it.
+/// Legal only with [`BalConfig::joker_filters`](super::BalConfig::joker_filters),
+/// and then only where some legal action triggers it together with the
+/// jokers already in the filter. `RLBalatro` names these 20 ids for moving
+/// joker `i` to the front, which no mode of it here takes.
+pub const ACT_TRIGGER_JOKER: usize = ACT_JOKER_RIGHT + MAX_JOKERS - 1;
 /// 20 ids that are never legal, here as in `RLBalatro`, which names them for
 /// moving joker `i` to the back. Kept like [`ACT_JOKER_RIGHT`].
-pub const ACT_JOKER_BACK: usize = ACT_JOKER_FRONT + MAX_JOKERS;
+pub const ACT_JOKER_BACK: usize = ACT_TRIGGER_JOKER + MAX_JOKERS;
 /// Move the picked jokers to the front, in pick order. Legal with two jokers
 /// or more, once until another action is taken; with
 /// [`BalConfig::reorder_mask`](super::BalConfig::reorder_mask), only where
@@ -88,6 +92,15 @@ pub(super) const SEL_VERB_PICK: usize = SEL_VERB_USE_CONS + MAX_CONS;
 pub(super) const SEL_VERB_REORDER_JOKERS: usize = SEL_VERB_PICK + MAX_PACK;
 pub(super) const SEL_VERB_PLAY_HAND: usize = SEL_VERB_REORDER_JOKERS + 1;
 const _: () = assert!(SEL_VERB_PLAY_HAND + (N_HANDS - 1) == N_SEL_VERBS);
+
+/// The joker slot of action `a` if it is an [`ACT_TRIGGER_JOKER`] action.
+#[inline]
+#[must_use]
+pub fn trigger_joker_slot(a: usize) -> Option<usize> {
+	(ACT_TRIGGER_JOKER..ACT_TRIGGER_JOKER + MAX_JOKERS)
+		.contains(&a)
+		.then(|| a - ACT_TRIGGER_JOKER)
+}
 
 /// The number of action `a` among the selection verbs, the actions that take
 /// cards: [`ACT_PLAY`], [`ACT_DISCARD`], the ten [`ACT_USE_CONS`] and the

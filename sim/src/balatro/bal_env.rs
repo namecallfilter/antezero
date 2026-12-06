@@ -1,24 +1,36 @@
 //! The environment: a game, and the episode and the rewards around it.
 
+use std::mem;
 use std::sync::Arc;
 
 use super::action_ids::{
 	ACT_CASH_OUT, ACT_PLAY, ACT_REORDER_JOKERS, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SKIP_BLIND,
-	MAX_PICKS, N_ACTIONS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
-	decode_non_select_action, hand_verb_target, sel_verb_index, simple_action, verb_card,
+	MAX_PICKS, N_ACTIONS, N_SEL_VERBS, SEL_VERB_DISCARD, SEL_VERB_PICK, SEL_VERB_USE_CONS,
+	SPEC_WIDTH, decode_non_select_action, hand_verb_target, sel_verb_index, simple_action,
+	trigger_joker_slot, verb_card,
 };
+use super::activation::{Activation, ActivationCounts};
 use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
-use super::hand_eval::{CoreCtx, MAX_HAND, Picks, core_ctx};
+use super::hand_eval::{CoreCtx, HS_CTX, MAX_HAND, Picks, core_ctx};
+#[cfg(test)]
+use super::joker_filter::PickSet;
+use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
-use super::obs::{DeckRows, write_hand_ctx, write_obs, write_obs_selection};
+use super::obs::{
+	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset,
+	write_hand_ctx, write_obs, write_obs_selection,
+};
 use super::order_mask::order_may_matter;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
+use super::target::{
+	Target, draw, draw_eternal, is_legendary, put_pack_joker, put_pack_soul, target_feature,
+};
 use crate::actions::Action;
-use crate::card::{CardMask, Kind, PlayingCard};
-use crate::data::{Back, Tarot};
-use crate::game::{Game, Phase, State};
+use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
+use crate::data::{Back, Joker, Tarot};
+use crate::game::{Game, Phase, State, Watch};
 use crate::{SEED_CHARS, Stake, num};
 
 fn seed_from_index(i: u64) -> String {
@@ -53,6 +65,18 @@ pub struct BalEnv {
 	deck_rows: DeckRows,
 	rewards: Rewards,
 	recorder: Recorder,
+	/// The episode's target joker (see the `target` module).
+	target: Target,
+	/// The target's rewards (its sale, its triggers) not yet added to a
+	/// step's reward.
+	target_reward: f32,
+	/// The joker activation metrics (see the `activation` module).
+	activation: Activation,
+	/// The joker-trigger filter: the joker slots the next action must
+	/// trigger (see the `joker_filter` module).
+	filter: u32,
+	/// What the filter search found for the decision.
+	jf: FilterEval,
 }
 
 /// Where resets start, see [`BalEnv::set_start`].
@@ -83,6 +107,8 @@ enum Move<'a> {
 		action: usize,
 		selection: Selection<'a>,
 	},
+	/// [`ACT_TRIGGER_JOKER`] for joker slot `.0`.
+	Filter(usize),
 }
 
 impl BalEnv {
@@ -112,9 +138,15 @@ impl BalEnv {
 			deck_rows: DeckRows::default(),
 			rewards: Rewards::new(),
 			recorder,
+			target: Target::default(),
+			target_reward: 0.0,
+			activation: Activation::default(),
+			filter: 0,
+			jf: FilterEval::default(),
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
+		env.apply_filters();
 		Ok(env)
 	}
 
@@ -146,6 +178,23 @@ impl BalEnv {
 		}
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
+		self.target = Target::new(
+			if self.start.is_none() {
+				draw(seed, &self.cfg)
+			} else {
+				None
+			},
+			self.g.run.ante,
+			self.start.is_none() && draw_eternal(seed, &self.cfg),
+		);
+		// A start point inside a pack keeps its forced Soul.
+		self.g.watch = Watch {
+			soul: self.g.watch.soul,
+			..Watch::new(self.target.joker)
+		};
+		let counted = self.cfg.joker_activation_stats && self.start.is_none();
+		self.activation.start(&mut self.g, counted);
+		self.target_reward = 0.0;
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
 		self.jokers_reordered = false;
@@ -161,25 +210,31 @@ impl BalEnv {
 				back: self.cfg.back,
 				stake: self.cfg.stake,
 			});
+			if let Some(j) = self.target.joker {
+				self.recorder.note_target(j);
+			}
 		}
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
 		self.show_forced_cards();
 		self.rewards.start_deck(&self.g);
 		self.refresh_core();
+		self.filter = 0;
 		self.legal = self.legality().mask();
+		self.apply_filters();
 	}
 
 	fn refresh_core(&mut self) {
 		self.core_cache = core_ctx(&self.g, self.cfg.hide_face_down);
 	}
 
-	fn legality(&self) -> Legal<'_> {
+	pub(super) fn legality(&self) -> Legal<'_> {
 		Legal {
 			g: &self.g,
 			core: self.core_cache.as_ref(),
 			cfg: &self.cfg,
 			jokers_reordered: self.jokers_reordered,
+			target: &self.target,
 		}
 	}
 
@@ -236,6 +291,149 @@ impl BalEnv {
 		&self.g
 	}
 
+	/// Mutable access to the game being played (for tests and tooling).
+	/// Call [`refresh`](Self::refresh) after changing it.
+	#[must_use]
+	pub fn game_mut(&mut self) -> &mut Game {
+		&mut self.g
+	}
+
+	/// Recomputes what the environment caches of the game (its hand context
+	/// and legal actions), after a change through
+	/// [`game_mut`](Self::game_mut).
+	pub fn refresh(&mut self) {
+		self.refresh_core();
+		self.legal = self.legality().mask();
+		self.apply_filters();
+	}
+
+	/// The legal actions (all 0 once the episode is over), as
+	/// [`write_all_obs`](Self::write_all_obs) writes them.
+	#[must_use]
+	pub fn action_mask(&self) -> [u8; N_ACTIONS] {
+		self.legal
+	}
+
+	/// The length of the hand context [`write_all_obs`](Self::write_all_obs)
+	/// writes (see [`BalConfig::hand_ctx_len`]).
+	#[must_use]
+	pub fn hand_ctx_len(&self) -> usize {
+		self.cfg.hand_ctx_len()
+	}
+
+	/// The joker-trigger filter: the joker slots the next action must
+	/// trigger (always 0 without [`BalConfig::joker_filters`]).
+	#[must_use]
+	pub fn joker_filter(&self) -> u32 {
+		self.filter
+	}
+
+	/// The joker slots that some legal action triggers now (with
+	/// [`BalConfig::joker_filters`]; 0 otherwise).
+	#[must_use]
+	pub fn triggerable_jokers(&self) -> u32 {
+		self.jf.triggerable()
+	}
+
+	/// The pick sets the filter allows; empty without a filter.
+	#[cfg(test)]
+	#[must_use]
+	pub(super) fn filter_selections(&self) -> &[PickSet] {
+		self.jf.selections()
+	}
+
+	/// The joker-trigger filter's search for the decision and its mask
+	/// (with [`BalConfig::joker_filters`]): the triggerable jokers, the
+	/// jokers that can join the filter and, while it holds jokers, the
+	/// actions and picks that trigger them all. A filter that no action
+	/// satisfies any more (the game changed through
+	/// [`game_mut`](Self::game_mut)) is dropped.
+	fn apply_filters(&mut self) {
+		if !self.cfg.joker_filters {
+			return;
+		}
+		if self.g.areas.jokers.is_empty() || self.legal.iter().all(|&x| x == 0) {
+			self.filter = 0;
+			self.jf.clear();
+			return;
+		}
+		// The joker values derived from the deck and the other jokers, which
+		// the game refreshes every frame, as the rules read them.
+		let derived = self.g.areas.jokers.iter().any(|c| {
+			matches!(
+				c.kind,
+				Kind::Joker(
+					Joker::Throwback
+						| Joker::DriversLicense
+						| Joker::SteelJoker
+						| Joker::Stone
+						| Joker::Stencil
+						| Joker::Swashbuckler
+						| Joker::Blueprint
+						| Joker::Brainstorm
+				)
+			)
+		});
+		if derived {
+			self.g.update_derived();
+		}
+		loop {
+			let Self {
+				g,
+				core_cache,
+				cfg,
+				jokers_reordered,
+				target,
+				legal,
+				jf,
+				filter,
+				..
+			} = self;
+			let rules = Legal {
+				g,
+				core: core_cache.as_ref(),
+				cfg,
+				jokers_reordered: *jokers_reordered,
+				target,
+			};
+			joker_filter::evaluate(
+				&Ctx::new(g, cfg.hide_face_down),
+				&rules,
+				legal,
+				*filter,
+				cfg.joker_filter_sels,
+				jf,
+			);
+			let mut m = self.legal;
+			self.jf.apply(&mut m, self.filter);
+			let other = m
+				.iter()
+				.enumerate()
+				.any(|(a, &x)| x != 0 && trigger_joker_slot(a).is_none());
+			if self.filter != 0 && !other {
+				self.filter = 0;
+				continue;
+			}
+			self.legal = m;
+			return;
+		}
+	}
+
+	/// The joker activation counts of the new-run episodes since the last
+	/// take ([`BalConfig::joker_activation_stats`], see the `activation`
+	/// module): per joker kind, by [`Joker::index`](crate::data::Joker::index),
+	/// the antes held and the antes triggered; and starts them over. All 0
+	/// with the option off.
+	pub fn take_joker_activation(&mut self) -> ActivationCounts {
+		self.activation.take()
+	}
+
+	/// The target joker of the current episode, or `None` if untargeted.
+	#[must_use]
+	pub fn target_joker(&self) -> Option<Joker> {
+		self.target.joker
+	}
+
 	/// The rule that [`step_select`](Self::step_select) checks every pick
 	/// of selection verb `v` with.
 	///
@@ -245,17 +443,28 @@ impl BalEnv {
 	/// number of cards picked so far.
 	#[must_use]
 	pub fn pick_rule(&self, v: usize, spec: &SelSpec, prefix: u32, npicks: usize) -> Picks {
-		if let Some(ht) = hand_verb_target(v) {
-			return self.legality().hand_picks(ht, prefix);
+		let mut r = if let Some(ht) = hand_verb_target(v) {
+			self.legality().hand_picks(ht, prefix)
+		} else {
+			Picks {
+				cards: if npicks < spec.hi {
+					spec.eligible & !prefix
+				} else {
+					0
+				},
+				can_stop: npicks >= spec.lo,
+			}
+		};
+		if self.filter != 0 {
+			let (cards, stop) = joker_filter::list_picks(
+				self.jf.selections(),
+				v,
+				prefix & !self.legality().forced_bits(),
+			);
+			r.cards &= cards;
+			r.can_stop &= stop;
 		}
-		Picks {
-			cards: if npicks < spec.hi {
-				spec.eligible & !prefix
-			} else {
-				0
-			},
-			can_stop: npicks >= spec.lo,
-		}
+		r
 	}
 
 	/// Writes what a policy reads of the game:
@@ -291,21 +500,142 @@ impl BalEnv {
 		mask_out[..N_ACTIONS].copy_from_slice(&self.legal);
 		self.legality().sel_specs(&self.legal, specs_out);
 		write_hand_ctx(self.core_cache.as_ref(), hctx_out);
+		obs_out[OBS_SIZE - 1] = target_feature(self.target.joker);
+		if self.cfg.joker_filters {
+			self.write_filter_obs(obs_out, specs_out, hctx_out);
+		}
+	}
+
+	/// The joker-trigger filter's part of the arrays of
+	/// [`write_all_obs`](Self::write_all_obs): columns 20 (triggerable) and 21
+	/// (in the filter) of the joker rows, the specs of the verbs under the
+	/// filter, and the hand context past [`HS_CTX`].
+	fn write_filter_obs(&self, obs_out: &mut [f32], specs_out: &mut [i32], hctx_out: &mut [i32]) {
+		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
+		for i in 0..nj {
+			let row = joker_row_offset(i);
+			obs_out[row + COL_TRIGGERABLE] =
+				f32::from(u8::from(self.jf.triggerable() >> i & 1 != 0));
+			obs_out[row + COL_IN_FILTER] = f32::from(u8::from(self.filter >> i & 1 != 0));
+		}
+		if self.filter != 0 {
+			for v in 0..N_SEL_VERBS {
+				let row = &mut specs_out[v * SPEC_WIDTH..(v + 1) * SPEC_WIDTH];
+				if row[1] < 0 {
+					continue;
+				}
+				if let Some(ls) = joker_filter::list_spec(self.jf.selections(), v) {
+					row[0] = row[0].max(num::id(ls.lo));
+					row[1] = row[1].min(num::id(ls.hi));
+					row[2] &= ls.eligible.cast_signed();
+				}
+			}
+		}
+		self.jf.write_ctx(
+			&mut hctx_out[HS_CTX..self.cfg.hand_ctx_len()],
+			self.filter,
+			self.cfg.joker_filter_sels,
+		);
 	}
 
 	fn exec_action(&mut self, act: Action) -> bool {
+		let sells_target = match act {
+			Action::SellJoker(i) => self.target.joker.is_some_and(|j| {
+				self.g
+					.areas
+					.jokers
+					.get(usize::from(i))
+					.is_some_and(|c| c.kind == Kind::Joker(j))
+			}),
+			_ => false,
+		};
 		let forced = act == Action::SkipPack && self.cfg.disable_softlocks && skip_refused(&self.g);
 		let step = if forced {
 			Step::ForcedSkip
 		} else {
 			Step::Act(act)
 		};
+		self.g.watch.sell_fired = false;
 		let ok = self.rewards.apply(&mut self.g, act, step);
 		if ok {
 			self.recorder.push(step);
 			self.refresh_core();
+			if self.target.joker.is_some() {
+				self.target_after_action(sells_target);
+			}
 		}
 		ok
+	}
+
+	/// The target's bookkeeping after an action: its sale, its spawn into a
+	/// Buffoon pack (The Soul into an Arcana pack, for a legendary) that
+	/// just opened, and whether it is owned.
+	fn target_after_action(&mut self, sold_it: bool) {
+		if sold_it && !self.target.sold {
+			self.target.sold = true;
+			self.target.sold_fired = self.g.watch.sell_fired;
+			self.target.sold_ante = self.g.run.ante;
+			self.target_reward += Target::sale_reward(&self.cfg, self.g.watch.sell_fired);
+		}
+		let was_taken = self.target.taken;
+		let slot = self.target.after_action(&self.g);
+		if !was_taken
+			&& self.target.taken
+			&& self.cfg.target_sell_value_one
+			&& self.target.forced_spawn
+			&& let Some(j) = self.target.joker
+			&& let Some(c) = self
+				.g
+				.areas
+				.jokers
+				.iter_mut()
+				.rev()
+				.find(|c| c.kind == Kind::Joker(j))
+		{
+			c.core.base_cost = 1.0;
+			c.core.cost = 1.0;
+			c.core.sell_cost = 1.0;
+			self.refresh_core();
+		}
+		let Some(slot) = slot else {
+			return;
+		};
+		let j = self.target.joker.expect("a spawn needs a target");
+		if is_legendary(j) {
+			if put_pack_soul(&mut self.g, slot, j) {
+				self.target.forced_spawn = true;
+				self.recorder.push(Step::PackSoul { slot, joker: j });
+				self.refresh_core();
+			}
+			return;
+		}
+		let there = self.g.areas.pack_cards[slot]
+			.as_card()
+			.is_some_and(|c| c.kind == Kind::Joker(j));
+		let mut changed = false;
+		if !there && put_pack_joker(&mut self.g, slot, j) {
+			self.target.forced_spawn = true;
+			self.recorder.push(Step::PackJoker { slot, joker: j });
+			if self.target.eternal_roll
+				&& self.g.setup.modifiers.enable_eternals_in_shop
+				&& let AnyCard::Card(c) = &mut self.g.areas.pack_cards[slot]
+			{
+				c.make_eternal();
+			}
+			changed = true;
+		}
+		if self.cfg.target_sell_value_one
+			&& let AnyCard::Card(c) = &mut self.g.areas.pack_cards[slot]
+			&& c.kind == Kind::Joker(j)
+		{
+			c.core.base_cost = 1.0;
+			c.core.cost = 1.0;
+			c.core.sell_cost = 1.0;
+			changed = true;
+		}
+		if changed {
+			self.refresh_core();
+		}
 	}
 
 	fn auto_advance(&mut self, info: &mut BalStepInfo) {
@@ -378,6 +708,9 @@ impl BalEnv {
 		else {
 			return self.finish_step(Move::Illegal);
 		};
+		if let Some(slot) = trigger_joker_slot(a) {
+			return self.finish_step(Move::Filter(slot));
+		}
 		let Some(v) = sel_verb_index(a) else {
 			return self.finish_step(Move::Plain(a));
 		};
@@ -529,8 +862,12 @@ impl BalEnv {
 		let before = self.rewards.tally();
 		self.steps += 1;
 		info.reward -= self.cfg.step_cost;
+		if !matches!(mv, Move::Illegal | Move::Filter(_)) {
+			self.filter = 0;
+		}
 		match mv {
 			Move::Illegal => info.illegal = true,
+			Move::Filter(i) => self.filter |= 1 << i,
 			Move::Plain(a) => self.step_valid_action(a, None, &mut info),
 			Move::ReorderJokers(order) => {
 				self.jokers_reordered = true;
@@ -631,6 +968,10 @@ impl BalEnv {
 		} else {
 			self.legality().live_mask()
 		};
+		if terminal {
+			self.filter = 0;
+		}
+		self.apply_filters();
 		if self.endless && (terminal || self.g.run.ante > self.cfg.endless_ante) {
 			info.terminated = true;
 			info.won = true;
@@ -660,6 +1001,29 @@ impl BalEnv {
 		}
 
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
+		let over = info.terminated || info.truncated;
+		self.activation.after_step(&mut self.g, over);
+		if self.target.joker.is_some() {
+			let closed = self.target.after_step(&mut self.g, over);
+			if closed.triggered > 0 && self.cfg.target_trigger_reward != 0.0 {
+				self.target_reward += self.cfg.target_trigger_reward;
+			}
+			if closed.reset > 0 && self.cfg.target_reset_penalty != 0.0 {
+				self.target_reward -= self.cfg.target_reset_penalty;
+			}
+		}
+		info.reward += mem::take(&mut self.target_reward);
+		if let Some(index) = self.target.index() {
+			info.target = Some(index);
+			info.target_trigger_antes = self.target.trigger_antes;
+			info.target_reset_antes = self.target.reset_antes;
+			info.target_held_antes = self.target.held_antes;
+			info.target_taken = self.target.taken;
+			info.target_sold = self.target.sold;
+			info.target_sold_trig = self.target.sold_fired;
+			info.target_sold_ante = self.target.sold_ante;
+			info.target_held = self.target.held(&self.g);
+		}
 		info.ante = self.g.run.ante;
 		info.round = self.g.run.round;
 		#[expect(
@@ -669,5 +1033,209 @@ impl BalEnv {
 		let dollars = self.g.run.dollars as i32;
 		info.dollars = dollars;
 		info.steps = self.steps;
+	}
+}
+
+#[cfg(test)]
+mod target_tests {
+	use super::super::action_ids::{ACT_OPEN, ACT_PICK, ACT_SELL_JOKER, ACT_SKIP_PACK};
+	use super::*;
+	use crate::Stake;
+	use crate::data::Booster;
+	use crate::flow::make_card;
+	use crate::game::Phase;
+
+	fn act(a: usize) -> i32 {
+		i32::try_from(a).expect("an action id fits an i32")
+	}
+	use crate::inject::Inject;
+
+	fn shop_env_with_booster(target: Joker, booster: Booster, stake: Stake) -> (BalEnv, usize) {
+		let cfg = BalConfig {
+			stake,
+			target_frac: 1.0,
+			target_jokers: vec![target],
+			target_sold_penalty: 1.0,
+			..BalConfig::default()
+		};
+		let mut env = BalEnv::try_new(cfg).expect("a valid config");
+		env.reset("MASKTEST");
+		// Move to Shop with $100 and the requested booster in slot 0
+		env.g.flow.state = State::Shop;
+		env.g.flow.phase = Phase::Shop;
+		env.g.run.dollars = 100.0;
+		env.g.areas.shop_boosters.clear();
+		let bcard = make_card(&mut env.g, Kind::Booster(booster));
+		env.g.areas.shop_boosters.push(bcard);
+		env.refresh_core();
+		env.legal = env.legality().mask();
+		(env, 0)
+	}
+
+	#[test]
+	fn mask_forces_only_slot_0_and_plain_spawn_on_gold_stake() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::Gold);
+		// Open the Buffoon pack without auto_advance so we inspect the raw mask
+		assert!(!env.step_select(act(ACT_OPEN + slot), &[]).illegal);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, Some(0));
+
+		// Slot 0 is plain Baron (no edition, no stickers even on Gold stake)
+		let c0 = env.g.areas.pack_cards[0].as_card().unwrap();
+		assert_eq!(c0.kind, Kind::Joker(Joker::Baron));
+		assert_eq!(c0.core.edition, None);
+		assert!(!c0.ability.eternal());
+		assert!(!c0.ability.perishable());
+		assert!(!c0.ability.rental);
+
+		// Action mask allows ONLY ACT_PICK + 0 (no skip, no other pick, no sell/use)
+		let m = env.legality().mask();
+		assert_eq!(m[ACT_PICK], 1);
+		assert_eq!(m[ACT_SKIP_PACK], 0);
+		assert_eq!(m.iter().filter(|&&x| x != 0).count(), 1);
+	}
+
+	#[test]
+	fn no_forcing_when_already_owned() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.target.after_action(&env.g);
+		assert!(env.target.taken);
+		assert!(!env.target.pending);
+
+		assert!(!env.step_select(act(ACT_OPEN + slot), &[]).illegal);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, None);
+		let m = env.legality().mask();
+		assert_eq!(
+			m[ACT_SKIP_PACK], 1,
+			"skip must be allowed when already owned"
+		);
+		assert!(m.iter().filter(|&&x| x != 0).count() > 1);
+	}
+
+	#[test]
+	fn no_forcing_when_joker_slots_full() {
+		let (mut env, slot) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		for _ in 0..5 {
+			env.g.inject(Inject::joker(Joker::Joker));
+		}
+		assert!(!env.g.areas.joker_room());
+
+		assert!(!env.step_select(act(ACT_OPEN + slot), &[]).illegal);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		assert_eq!(env.target.force, None);
+		assert!(
+			env.target.pending,
+			"target stays pending when slots were full"
+		);
+		let m = env.legality().mask();
+		assert_eq!(
+			m[ACT_SKIP_PACK], 1,
+			"skip must be allowed when joker slots full"
+		);
+	}
+
+	#[test]
+	fn sold_penalty_applies_only_once() {
+		let (mut env, _) =
+			shop_env_with_booster(Joker::Baron, Booster::BuffoonNormal1, Stake::White);
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.g.inject(Inject::joker(Joker::Baron));
+		env.target.after_action(&env.g);
+		env.refresh_core();
+		env.legal = env.legality().mask();
+
+		// Blocked while ante <= 4
+		let blocked = env.step_select(act(ACT_SELL_JOKER), &[]);
+		assert!(blocked.illegal);
+		assert!(!blocked.target_sold);
+
+		// Allowed from ante 5 onward; penalty applies once
+		env.g.run.ante = 5;
+		env.legal = env.legality().mask();
+		let info1 = env.step_select(act(ACT_SELL_JOKER), &[]);
+		assert!(!info1.illegal);
+		assert_eq!(info1.reward, -1.0);
+		assert!(info1.target_sold);
+
+		let info2 = env.step_select(act(ACT_SELL_JOKER), &[]);
+		assert!(!info2.illegal);
+		assert_eq!(info2.reward, 0.0, "second sale must not penalize again");
+		assert!(info2.target_sold);
+	}
+
+	#[test]
+	fn mega_buffoon_pack_forces_first_pick_only_and_keeps_other_slots() {
+		// Untargeted Mega pack on same seed
+		let cfg_off = BalConfig::default();
+		let mut env_off = BalEnv::try_new(cfg_off).expect("a valid config");
+		env_off.reset("MEGATEST");
+		env_off.g.flow.state = State::Shop;
+		env_off.g.flow.phase = Phase::Shop;
+		env_off.g.run.dollars = 100.0;
+		env_off.g.areas.shop_boosters.clear();
+		let b0 = make_card(&mut env_off.g, Kind::Booster(Booster::BuffoonMega1));
+		env_off.g.areas.shop_boosters.push(b0);
+		env_off.refresh_core();
+		env_off.legal = env_off.legality().mask();
+		env_off.step_select(act(ACT_OPEN), &[]);
+		assert_eq!(env_off.g.flow.state, State::BuffoonPack);
+		let other_kinds: Vec<Kind> = env_off.g.areas.pack_cards[1..]
+			.iter()
+			.filter_map(|c| c.as_card().map(|c| c.kind))
+			.collect();
+		assert_eq!(other_kinds.len(), 3);
+
+		// Targeted Mega pack on same seed
+		let cfg = BalConfig {
+			target_frac: 1.0,
+			target_jokers: vec![Joker::Baron],
+			..BalConfig::default()
+		};
+		let mut env = BalEnv::try_new(cfg).expect("a valid config");
+		env.reset("MEGATEST");
+		env.g.flow.state = State::Shop;
+		env.g.flow.phase = Phase::Shop;
+		env.g.run.dollars = 100.0;
+		env.g.areas.shop_boosters.clear();
+		let b1 = make_card(&mut env.g, Kind::Booster(Booster::BuffoonMega1));
+		env.g.areas.shop_boosters.push(b1);
+		env.refresh_core();
+		env.legal = env.legality().mask();
+
+		env.step_select(act(ACT_OPEN), &[]);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		let m1 = env.legality().mask();
+		assert_eq!(m1[ACT_PICK], 1);
+		assert_eq!(m1[ACT_SKIP_PACK], 0);
+		assert_eq!(m1.iter().filter(|&&x| x != 0).count(), 1);
+
+		// Take 1st pick (forced Baron) -> pack stays open, 2nd pick is free
+		let info = env.step_select(act(ACT_PICK), &[]);
+		assert!(info.target_taken);
+		assert!(info.target_held);
+		assert_eq!(env.g.flow.state, State::BuffoonPack);
+		let rem_kinds: Vec<Kind> = env
+			.g
+			.areas
+			.pack_cards
+			.iter()
+			.filter_map(|c| c.as_card().map(|c| c.kind))
+			.collect();
+		if !other_kinds.contains(&Kind::Joker(Joker::Baron)) {
+			assert_eq!(
+				rem_kinds, other_kinds,
+				"other Mega pack slots match untargeted seed"
+			);
+		}
+		let m2 = env.legality().mask();
+		assert_eq!(m2[ACT_SKIP_PACK], 1, "skip allowed on Mega 2nd pick");
+		assert_eq!(m2[ACT_PICK], 1);
+		assert_eq!(m2[ACT_PICK + 1], 1);
+		assert_eq!(m2[ACT_PICK + 2], 1);
 	}
 }

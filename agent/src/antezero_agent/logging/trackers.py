@@ -16,8 +16,20 @@ CONS_EVENTS = ("used", "buy_use", "pack_pick", "bought", "sold")
 CENTER = IDS["center"]
 
 
+JOKER_COLUMNS = ("runs", "wins", "losses", "ante_sum", "blinds", "tgt_runs", "tgt_antes_held", "tgt_antes_trig",
+                 "tgt_antes_reset", "antes_held", "antes_trig", "tgt_sold", "tgt_sold_trig", "tgt_sold_ante_sum",
+                 "tgt_sold_a5", "tgt_sold_a6", "tgt_sold_a7p")
+N_TGT = 4  # tgt_runs .. tgt_antes_reset
+N_SOLD = 6  # tgt_sold .. tgt_sold_a7p (a target can be sold from ante 5 on)
+
+
 class JokerTracker:
-    """Per joker, like the game's own profile stats."""
+    """Per joker, like the game's own profile stats (JOKER_COLUMNS, jokers.csv): runs it was held in, won / lost with
+    it held at the end, the summed final ante and the blinds beaten holding it; over the new runs with it as the
+    target, tgt_runs and the antes it was held in (held after some step of the ante, or triggered), triggered in
+    (what target_trigger_reward pays) and was reset in (what target_reset_penalty charges); and, with
+    joker_activation_stats, the antes it was held / triggered in over every new run (the target's trigger rule
+    applied to every held joker)."""
 
     def __init__(self, n_env):
         self.names = {v + 1: k[2:] for k, v in CENTER.items() if k.startswith("j_")}
@@ -30,14 +42,17 @@ class JokerTracker:
         self.max_id = n
         self.stats = {}
         self.blinds = np.zeros(n + 1, np.int64)
+        self.tgt = {}
+        self.act = np.zeros((len(JOKER_KEYS), 2), np.int64)
         self.key_index = np.full(n + 2, -1, np.int64)
         for c, nm in self.names.items():
             self.key_index[c] = JOKER_INDEX["j_" + nm]
 
-    def observe(self, o):
+    def observe(self, o, sl=slice(None)):
         cid = np.clip(o["jokers"][..., 1].astype(np.int32), 0, self.max_id)
-        self.last = np.where(self.is_joker[cid], cid, 0)
-        self.held[self.rows, self.last] = True
+        last = np.where(self.is_joker[cid], cid, 0)
+        self.last[sl] = last
+        self.held[self.rows[sl], last] = True
 
     def game_over(self, i, won, ante):
         end = set(self.last[i][self.last[i] > 0].tolist())
@@ -50,15 +65,33 @@ class JokerTracker:
                     st[1 if won else 2] += 1
         self.forget(i)
 
+    def target_over(self, key, held, trig, reset, sold=False, sold_trig=False, sold_ante=0):
+        """A new run with target `key` (a JOKER_KEYS key) ended: its per-target counts (sold: the target was sold,
+        sold_trig: that first sale fired its sell ability, sold_ante: the ante of that sale)."""
+        st = self.tgt.setdefault(key[2:], [0] * (N_TGT + N_SOLD))
+        st[0] += 1
+        st[1] += held
+        st[2] += trig
+        st[3] += reset
+        if sold:
+            st[4] += 1
+            st[5] += bool(sold_trig)
+            st[6] += sold_ante
+            st[7 + min(max(sold_ante - 5, 0), 2)] += 1
+
+    def add_activation(self, counts):
+        """(150, 2) antes held / triggered in JOKER_KEYS order (env.take_joker_activation())."""
+        self.act += np.asarray(counts, np.int64)
+
     def forget(self, i):
         """Env i's game ended uncounted."""
         self.held[i] = False
 
-    def blinds_beaten(self, n):
+    def blinds_beaten(self, n, sl=slice(None)):
         i = np.flatnonzero(n)
         if len(i):
             h = np.zeros((len(i), self.held.shape[1]), bool)
-            h[np.arange(len(i))[:, None], self.last[i]] = True
+            h[np.arange(len(i))[:, None], self.last[sl][i]] = True
             h[:, 0] = False
             self.blinds += (h * n[i, None]).sum(0)
 
@@ -73,6 +106,16 @@ class JokerTracker:
             if c in self.names:
                 st[self.names[c]][4] = int(self.blinds[c])
         self.blinds[:] = 0
+        act = {JOKER_KEYS[k][2:]: [int(h), int(t)] for k, (h, t) in enumerate(self.act) if h or t}
+        for nm in set(self.tgt) | set(act):
+            st.setdefault(nm, [0, 0, 0, 0, 0])
+        for nm, v in st.items():
+            t = self.tgt.get(nm, [0] * (N_TGT + N_SOLD))
+            v.extend(t[:N_TGT])
+            v.extend(act.get(nm, [0, 0]))
+            v.extend(t[N_TGT:])
+        self.tgt = {}
+        self.act[:] = 0
         return st
 
 
@@ -115,8 +158,8 @@ class HandTracker:
         self.stats = np.zeros((len(HANDS), 2), np.int64)
         self.wins = 0
 
-    def observe(self, o):
-        np.copyto(self.last, o["hand_levels"][..., 3])
+    def observe(self, o, sl=slice(None)):
+        np.copyto(self.last[sl], o["hand_levels"][..., 3])
 
     def game_over(self, i, won, final_hand):
         """final_hand: the hand the game's last step played (-1: none), which no observation of the game shows."""
@@ -150,19 +193,20 @@ class ConsTracker:
                       "pack_pick": (*slots("PICK_"), "pack"), "bought": (*slots("BUY_"), "shop"),
                       "sold": (*slots("SELL_CONS_"), "consumables")}
         self.counts = {}
-        self.pending = []
+        self._pending = {}
 
-    def before(self, o, a, counted):
+    def before(self, o, a, counted, slot=0):
         """counted: the envs whose actions count."""
-        self.pending = []
+        pending = []
         for ev, (first, n, grp) in self.kinds.items():
             k = a - first
             hit = np.nonzero((k >= 0) & (k < n) & counted)[0]
             if len(hit):
-                self.pending.append((ev, hit, o[grp][hit, k[hit], 1].astype(int)))
+                pending.append((ev, hit, o[grp][hit, k[hit], 1].astype(int)))
+        self._pending[slot] = pending
 
-    def after(self, illegal):
-        for ev, hit, cid in self.pending:
+    def after(self, illegal, slot=0):
+        for ev, hit, cid in self._pending.get(slot, ()):
             for c in cid[illegal[hit] == 0]:
                 if c in self.names:
                     key = (self.names[c], ev)

@@ -33,13 +33,13 @@ class RolloutBuffer:
         self.sp = torch.zeros(T, E, 4, dtype=torch.long, device=dev)
         self.pm = torch.zeros(T, E, 5, dtype=torch.int32, device=dev)
 
-    def store_step(self, t, x, mask, a, lp, v, pk, sp, pm):
-        self.x[t], self.m[t], self.a[t], self.lp[t], self.v[t] = x, mask, a, lp, v
-        self.pk[t], self.sp[t], self.pm[t] = pk, sp, pm
+    def store_step(self, t, x, mask, a, lp, v, pk, sp, pm, sl=slice(None)):
+        self.x[t, sl], self.m[t, sl], self.a[t, sl], self.lp[t, sl], self.v[t, sl] = x, mask, a, lp, v
+        self.pk[t, sl], self.sp[t, sl], self.pm[t, sl] = pk, sp, pm
 
-    def store_outcome(self, t, r, done):
-        self.r[t] = torch.from_numpy(r).to(self.dev)
-        self.d[t] = torch.from_numpy(done.astype("float32")).to(self.dev)
+    def store_outcome(self, t, r, done, sl=slice(None)):
+        self.r[t, sl] = torch.from_numpy(r).to(self.dev, non_blocking=True)
+        self.d[t, sl] = torch.from_numpy(done.astype("float32")).to(self.dev, non_blocking=True)
 
     def gae(self, last_v, gamma, lam):
         """The flattened buffer with its advantages and returns (a Batch of T * E rows)."""

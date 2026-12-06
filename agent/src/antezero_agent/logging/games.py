@@ -1,11 +1,12 @@
 """Per-game bookkeeping: the totals of the games in progress, their actions (to replay one), and the best won game
 of each deck (best/<deck>.bal)."""
 import json
+import math
 from collections import deque
 
 import numpy as np
 
-from ..env import BalatroEnv, env_kwargs
+from ..env import BalatroEnv, env_kwargs, target_kwargs
 
 
 DECK_METRICS = ("deck_rank_ent", "deck_suit_ent", "deck_idol_ent", "deck_unreachable", "deck_cards")
@@ -34,37 +35,89 @@ class GameStats:
         self.ret, self.blinds, self.money, self.best, self.deck_bits = (np.zeros(E) for _ in range(5))
         self.deck = np.full((E, len(DECK_METRICS)), np.nan)
         self.recent, self.last = deque(maxlen=2000), deque(maxlen=2000)
+        self.targeted, self.untargeted = deque(maxlen=2000), deque(maxlen=2000)
         self.best_score = 0.0
 
-    def step(self, r, info):
-        self.ret += r
-        self.blinds += info["blinds"]
-        self.money += info["earned"]
-        np.maximum(self.best, info["hand_score"], out=self.best)
-        self.deck_bits += info["deck_drop"]
+    def step(self, r, info, sl=slice(None)):
+        self.ret[sl] += r
+        self.blinds[sl] += info["blinds"]
+        self.money[sl] += info["earned"]
+        np.maximum(self.best[sl], info["hand_score"], out=self.best[sl])
+        self.deck_bits[sl] += info["deck_drop"]
         rs = np.flatnonzero(info["round_start"])
         if rs.size:
-            self.deck[rs] = info["deck_metrics"][rs]
+            deck = self.deck[sl]
+            deck[rs] = info["deck_metrics"][rs]
 
-    def game_over(self, i, info, start_ante, endless_ante):
-        won, ante, score = bool(info["won"][i]), int(info["ante"][i]), float(info["score"][i])
+    def game_over(self, i, info, start_ante, endless_ante, info_i=None):
+        j = i if info_i is None else info_i
+        won, ante, score = bool(info["won"][j]), int(info["ante"][j]), float(info["score"][j])
         if start_ante is not None:
             self.last.append({"win": won, "blinds": self.blinds[i], "ante": ante, "ante_gain": ante - start_ante,
                               "return": self.ret[i], "deck_bits": self.deck_bits[i], **self._deck(i)})
         else:
             self.last.append(None)
             self.recent.append({"return": self.ret[i], "ante": ante, "win": won, "blinds": self.blinds[i],
-                                "game_steps": info["steps"][i], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
+                                "game_steps": info["steps"][j], "win_log10": np.log10(max(1.0, score)) if won else np.nan,
                                 "win_endless": won and endless_ante > 8 and ante > endless_ante,
                                 "money": self.money[i], "best_hand": np.log10(max(1.0, self.best[i])),
                                 "deck_bits": self.deck_bits[i], **self._deck(i)})
             if won:
                 self.best_score = max(self.best_score, score)
+            t_idx = int(info["target"][j]) if "target" in info else -1
+            if t_idx >= 0:
+                self.targeted.append({
+                    "win": won,
+                    "ante": ante,
+                    "taken": bool(info["target_taken"][j]),
+                    "sold": bool(info["target_sold"][j]),
+                    "held": bool(info["target_held"][j]),
+                    "trigger_antes": (float(info["target_trigger_antes"][j]) if "target_trigger_antes" in info
+                                      else float("nan")),
+                    "reset_antes": (float(info["target_reset_antes"][j]) if "target_reset_antes" in info
+                                    else float("nan")),
+                })
+            else:
+                self.untargeted.append({"win": won, "ante": ante})
         self.ret[i] = self.blinds[i] = self.money[i] = self.best[i] = self.deck_bits[i] = 0
         self.deck[i] = np.nan
 
     def _deck(self, i):
         return {k: float(v) for k, v in zip(DECK_METRICS, self.deck[i])}
+
+    def target_summary(self):
+        """Rolling stats for targeted vs untargeted fresh episodes (NaN when empty)."""
+        nan = float("nan")
+        if not self.targeted:
+            return {
+                "take_rate": nan,
+                "sell_rate": nan,
+                "held_rate": nan,
+                "trigger_antes": nan,
+                "reset_antes": nan,
+                "win": nan,
+                "ante": nan,
+                "untargeted_win": _mean([g["win"] for g in self.untargeted]),
+                "untargeted_ante": _mean([g["ante"] for g in self.untargeted]),
+            }
+        taken = [g for g in self.targeted if g["taken"]]
+        return {
+            "take_rate": _mean([g["taken"] for g in self.targeted]),
+            "sell_rate": _mean([g["sold"] for g in taken]) if taken else nan,
+            "held_rate": _mean([g["held"] for g in taken]) if taken else nan,
+            "trigger_antes": _mean([g["trigger_antes"] for g in self.targeted]),
+            "reset_antes": _mean([g["reset_antes"] for g in self.targeted]),
+            "win": _mean([g["win"] for g in self.targeted]),
+            "ante": _mean([g["ante"] for g in self.targeted]),
+            "untargeted_win": _mean([g["win"] for g in self.untargeted]),
+            "untargeted_ante": _mean([g["ante"] for g in self.untargeted]),
+        }
+
+    def target_wandb(self):
+        """W&B dict under `target/*` when targeted episodes have finished."""
+        if not self.targeted:
+            return {}
+        return {f"target/{k}": v for k, v in self.target_summary().items() if not math.isnan(v)}
 
     def row(self):
         """Every key on every row (NaN without games): log.csv takes its columns from the first row."""
@@ -72,6 +125,16 @@ class GameStats:
         starts = [g for g in self.last if g is not None]
         out["start_share"] = len(starts) / len(self.last) if self.last else float("nan")
         out.update({"start_" + k: _mean([g[k] for g in starts]) for k in START_KEYS})
+        ts = self.target_summary()
+        out["target_take_rate"] = ts["take_rate"]
+        out["target_sell_rate"] = ts["sell_rate"]
+        out["target_held_rate"] = ts["held_rate"]
+        out["target_trigger_antes"] = ts["trigger_antes"]
+        out["target_reset_antes"] = ts["reset_antes"]
+        out["target_win"] = ts["win"]
+        out["target_ante"] = ts["ante"]
+        out["untargeted_win"] = ts["untargeted_win"]
+        out["untargeted_ante"] = ts["untargeted_ante"]
         return out
 
 
@@ -86,10 +149,11 @@ class GameRecords:
         self.len = np.zeros(E, np.int64)
         self._rows = np.arange(E)
 
-    def step(self, a_np, pk_np):
-        k = np.minimum(self.len, self.acts.shape[1] - 1)
-        self.acts[self._rows, k], self.picks[self._rows, k] = a_np, pk_np
-        self.len += 1
+    def step(self, a_np, pk_np, sl=slice(None)):
+        rows = self._rows[sl]
+        k = np.minimum(self.len[sl], self.acts.shape[1] - 1)
+        self.acts[rows, k], self.picks[rows, k] = a_np, pk_np
+        self.len[sl] += 1
 
     def game_over(self, i, next_seed):
         self.seed[i], self.len[i] = next_seed, 0
@@ -125,3 +189,41 @@ class BestGames:
             self.best[d] = {"stake": int(s), "score": float(score), "seed": int(rec.seed[i]), "update": update}
             json.dump(self.best, open(self.run / "best.json", "w"), indent=1)
         e.close()
+
+
+class TargetReplays:
+    """Saves targeted-game replays to `<run>/target_replays/<joker>/` once `steps >= target_replays_from * total_steps`,
+    until each joker has `target_replays_per_joker` games (unselected, no cherry-picking)."""
+
+    def __init__(self, run_dir, cfgd, resume):
+        self.cfgd = cfgd
+        self.per_joker = int(cfgd.get("target_replays_per_joker", 0))
+        self.from_steps = int(round(float(cfgd.get("target_replays_from", 0.95)) * int(cfgd.get("total_steps", 0))))
+        self.root = run_dir / "target_replays"
+        self.counts = {}
+        if self.per_joker > 0 and resume and self.root.exists():
+            for d in self.root.iterdir():
+                if d.is_dir():
+                    self.counts[d.name] = sum(1 for p in d.iterdir() if p.suffix == ".bal")
+
+    def maybe_save(self, i, combo, target_key, records, steps):
+        """Replay env i's finished targeted game and write its `.bal` script if under quota."""
+        if self.per_joker <= 0 or steps < self.from_steps or not target_key or records is None:
+            return False
+        n = self.counts.get(target_key, 0)
+        if n >= self.per_joker:
+            return False
+        d, s = combo
+        seed = int(records.seed[i])
+        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd), **target_kwargs(self.cfgd))
+        try:
+            e.reset(seed=seed)
+            for a_, pk in zip(records.acts[i, :records.len[i]], records.picks[i, :records.len[i]]):
+                e.step((int(a_), [int(q) for q in pk if q >= 0]))
+            out_dir = self.root / target_key
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / f"{n:04d}_seed{seed}.bal").write_text(e.script())
+            self.counts[target_key] = n + 1
+            return True
+        finally:
+            e.close()

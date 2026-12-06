@@ -21,11 +21,12 @@ pub(crate) fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray
 /// The layout of the observation: `(groups, size)`, where `groups` lists
 /// `(name, offset, rows, columns)` for each group in order (it holds
 /// `rows * columns` floats from `offset` on) and `size` is the length of the
-/// observation, 8282.
+/// observation, 8283.
 ///
-/// The groups `stickers`, `hand_target`, `bounty` and `target` belong to
+/// The groups `stickers`, `hand_target`, `bounty` and `target_rlb` belong to
 /// training options of `RLBalatro` that are not implemented, and are always
-/// 0.
+/// 0. The last group, `target` (one column), is the episode's target joker
+/// in the encoding of a card row's `center_id` column, 0 for none.
 #[pyfunction]
 pub(crate) fn balatro_obs_layout() -> (Vec<(&'static str, usize, usize, usize)>, usize) {
 	let mut groups = Vec::with_capacity(OBS_GROUPS.len());
@@ -42,6 +43,18 @@ pub(crate) fn balatro_obs_layout() -> (Vec<(&'static str, usize, usize, usize)>,
 #[pyfunction]
 pub(crate) fn balatro_joker_keys() -> Vec<&'static str> {
 	balatro::jokers_by_key().iter().map(|j| j.key()).collect()
+}
+
+/// The keys of the default target jokers: the 145 non-legendary jokers,
+/// which Buffoon packs can hold, plus the 5 legendaries with `legendary`
+/// (the pool of `target_legendary`), in alphabetical order.
+#[pyfunction]
+#[pyo3(signature = (legendary = false))]
+pub(crate) fn balatro_default_target_jokers(legendary: bool) -> Vec<&'static str> {
+	balatro::target_pool(legendary)
+		.iter()
+		.map(|j| j.key())
+		.collect()
 }
 
 /// The keys of the 32 vouchers in the order of the owned-voucher flags of

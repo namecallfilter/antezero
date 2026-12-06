@@ -1,4 +1,4 @@
-//! `RLBalatro`'s observation (`OBS_SIZE = 8282` floats, `SEL_F = 44` floats,
+//! `RLBalatro`'s observation (`OBS_SIZE = 8283` floats, `SEL_F = 44` floats,
 //! `HS_CTX = 32` ints).
 
 use std::cmp::Ordering;
@@ -52,6 +52,18 @@ const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
 /// needs. The other entries are always 0.
 pub const SEL_F: usize = 8 + 12 + MAX_HAND;
 
+/// The column of a joker's card row that shows whether it is triggerable
+/// (joker-trigger filters; always 0 otherwise).
+pub(super) const COL_TRIGGERABLE: usize = 20;
+/// The column of a joker's card row that shows whether it is in the
+/// joker-trigger filter (always 0 otherwise).
+pub(super) const COL_IN_FILTER: usize = 21;
+
+/// The observation offset of joker `i`'s card row.
+pub(super) const fn joker_row_offset(i: usize) -> usize {
+	SCALAR_F + 12 * HAND_LEVEL_F + MAX_HAND * CARD_F + i * CARD_F
+}
+
 /// A group of the observation: `rows * columns` floats, row after row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObsGroup {
@@ -63,16 +75,22 @@ pub struct ObsGroup {
 /// The groups of the observation in order.
 ///
 /// The layout is `RLBalatro`'s, so that a policy made for it reads this
-/// observation. Four groups belong to training curricula of that environment
-/// that this one does not have, and are always 0: `stickers` (jokers marked
-/// from outside the game), `hand_target` (a poker hand to build for),
-/// `bounty` (a kind of card to collect) and `target` (a joker to use). For
-/// the same reason columns 20 (stickered) and 21 (the target joker) of a
+/// observation, with one column appended. Four groups belong to training
+/// curricula of that environment that this one does not have, and are always
+/// 0: `stickers` (jokers marked from outside the game), `hand_target` (a
+/// poker hand to build for), `bounty` (a kind of card to collect) and
+/// `target_rlb` (a joker to use; `RLBalatro` calls it `target`). For the
+/// same reason columns 20 (stickered) and 21 (the target joker) of a
 /// card row are always 0. Column 8 of a card row (selected) and scalar 25
 /// (cards selected) are 0 because no card is ever selected, see [`SEL_F`];
 /// scalar 32 (play blocked) is only set between the events of a draw, and
 /// scalar 46 (inflation) only in challenge runs, which are not simulated.
-pub const OBS_GROUPS: [ObsGroup; 18] = [
+///
+/// The last group, `target`, is this environment's own: one column, the
+/// episode's target joker (the target-joker curriculum) in the encoding of
+/// the `center_id` column (column 1) of a joker's card row, its center id + 1,
+/// and 0 for an untargeted episode.
+pub const OBS_GROUPS: [ObsGroup; 19] = [
 	ObsGroup {
 		name: "scalars",
 		rows: 1,
@@ -154,7 +172,7 @@ pub const OBS_GROUPS: [ObsGroup; 18] = [
 		columns: BOUNTY_F,
 	},
 	ObsGroup {
-		name: "target",
+		name: "target_rlb",
 		rows: 1,
 		columns: TARGET_F,
 	},
@@ -162,6 +180,11 @@ pub const OBS_GROUPS: [ObsGroup; 18] = [
 		name: "round_ctx",
 		rows: 1,
 		columns: ROUND_CTX_F,
+	},
+	ObsGroup {
+		name: "target",
+		rows: 1,
+		columns: 1,
 	},
 ];
 
@@ -175,7 +198,7 @@ pub const OBS_SIZE: usize = {
 	}
 	total
 };
-const _: () = assert!(OBS_SIZE == 8282);
+const _: () = assert!(OBS_SIZE == 8283);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayingZone {
@@ -492,7 +515,8 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 /// With `hide_face_down`, a card that lies face down in the hand or among the
 /// jokers shows only that it is there.
 /// `best_score` is the episode's best hand score, written as the last float
-/// with `reward_best_score` and left at 0 without.
+/// of `round_ctx` with `reward_best_score` and left at 0 without. The
+/// `target` group is left at 0 for the caller to write.
 pub(super) fn write_obs(
 	g: &mut Game, hide_face_down: bool, best_score: Option<f64>, deck_rows: &mut DeckRows,
 	out: &mut [f32],
@@ -532,7 +556,7 @@ pub(super) fn write_obs(
 	counts[7] = write_deck(&g.areas, &ox, &ox_open, deck_rows, rest.rows(MAX_DECK));
 	write_tail(g, &mut counts, rest);
 	if let Some(best) = best_score {
-		obs[OBS_SIZE - 1] = num::feat(best.max(0.0).ln_1p());
+		obs[OBS_SIZE - 2] = num::feat(best.max(0.0).ln_1p());
 	}
 }
 

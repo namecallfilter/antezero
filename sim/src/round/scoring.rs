@@ -42,6 +42,8 @@ struct CardEval {
 	p_dollars: Option<f64>,
 	/// The card's edition, unless it is debuffed (`ret.edition`).
 	edition: Option<Edition>,
+	/// A Lucky card roll succeeded (its +mult or its dollars).
+	lucky_hit: bool,
 }
 
 /// `eval_card(playing_card, {cardarea = G.play})` (RNG for Lucky cards).
@@ -62,6 +64,7 @@ fn eval_play_card(
 		let key = Key::new_with("lucky_mult");
 		if rng.random(&key) < prob / 5.0 {
 			c.lucky_trigger = true;
+			eval.lucky_hit = true;
 			c.enhancement.mult()
 		} else {
 			0.0
@@ -84,6 +87,7 @@ fn eval_play_card(
 		let key = Key::new_with("lucky_money");
 		if rng.random(&key) < prob / 15.0 {
 			c.lucky_trigger = true;
+			eval.lucky_hit = true;
 			ret += c.enhancement.p_dollars();
 		}
 	}
@@ -348,6 +352,9 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 				g.events.status_text(0.75);
 			}
 			let own = eval_play_card(&mut g.areas.play[pi], &mut g.run, &mut g.rng, &mut g.events);
+			if own.lucky_hit {
+				joker::oops_roll(&mut g.watch, &g.areas.jokers);
+			}
 			effects.clear();
 			for k in 0..g.areas.jokers.len() {
 				if let Some(e) = joker::calc_scoring(

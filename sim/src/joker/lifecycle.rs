@@ -8,6 +8,7 @@
 use super::calculate::calc_jokers;
 use super::effect::{Discarded, Effect, LifecycleCtx, queue_consumable};
 use super::event::{JokerEvent, schedule_self_destruct};
+use super::trigger::{note, note_roll};
 use crate::areas::Pile;
 use crate::card::{Card, Kind, SuitTest};
 use crate::data::{Edition, Joker, Rank, TagKind, Tarot};
@@ -27,15 +28,18 @@ pub(super) fn calculate(
 ) -> Option<Effect> {
 	use Joker as J;
 	let blueprinted = copier.is_some();
+	// The joker acting: a copier acts for the joker it copies.
+	let actor = copier.unwrap_or(ji);
 	match (ctx, j) {
 		(LifecycleCtx::OpenBooster, J::Hallucination) if g.areas.consumable_room_after_queued() => {
 			let key = g.run.key_ante("halu");
 			if g.rng.random(&key) < g.run.probabilities / 2.0 {
 				queue_consumable(&mut g.areas, &mut g.events, CardSet::Tarot, "hal");
 				g.events.status_extra();
+				note_roll(g, actor);
 			}
 		}
-		(LifecycleCtx::SellingSelf, _) => selling_self(g, ji, j, blueprinted),
+		(LifecycleCtx::SellingSelf, _) => sell_self(g, ji, j, copier),
 		(LifecycleCtx::SellingCard, J::Campfire) if !blueprinted => {
 			g.areas.jokers[ji].ability.x_mult += 0.25;
 			g.events.push(Event::StatusLater(0.75));
@@ -47,9 +51,11 @@ pub(super) fn calculate(
 		(LifecycleCtx::EndingShop, J::Perkeo) if !g.areas.consumables.is_empty() => {
 			g.events.push(Event::Joker(JokerEvent::PerkeoCopy));
 			g.events.status_extra();
+			note(g, actor);
 		}
 		(LifecycleCtx::SkipBlind, J::Throwback) if !blueprinted => {
 			g.events.push(Event::StatusLater(0.75));
+			note(g, ji);
 		}
 		(LifecycleCtx::SkippingBooster, J::RedCard) if !blueprinted => {
 			g.areas.jokers[ji].ability.mult += 3.0;
@@ -64,6 +70,7 @@ pub(super) fn calculate(
 		(LifecycleCtx::FirstHandDrawn, J::Certificate) => {
 			g.events.push(Event::Joker(JokerEvent::CertificateCard));
 			calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
+			note(g, actor);
 		}
 		(LifecycleCtx::SettingBlind { boss }, _) if !g.areas.jokers[ji].getting_sliced => {
 			setting_blind(g, ji, j, boss, copier);
@@ -99,9 +106,14 @@ pub(super) fn calculate(
 			g.events.hand_text(0.3);
 			flow::level_up_hand(&mut g.hands, &mut g.events, hand, 1.0);
 			g.events.hand_text(0.0);
+			note(g, actor);
 		}
 		(LifecycleCtx::Discard(d), _) => {
-			return discard(&mut g.areas, &g.round, &mut g.events, ji, j, blueprinted, d);
+			let (r, paid) = discard(&mut g.areas, &g.round, &mut g.events, ji, j, blueprinted, d);
+			if paid {
+				note(g, actor);
+			}
+			return r;
 		}
 		(LifecycleCtx::EndOfRound { game_over }, _) if !blueprinted => {
 			return end_of_round(g, ji, j, game_over);
@@ -118,17 +130,35 @@ pub(super) fn calculate(
 	None
 }
 
-/// `context.selling_self`.
-fn selling_self(g: &mut Game, ji: usize, j: Joker, blueprinted: bool) {
+/// `context.selling_self`, and the watch's note of a sell ability that
+/// fired.
+fn sell_self(g: &mut Game, ji: usize, j: Joker, copier: Option<usize>) {
+	if selling_self(g, ji, j, copier.is_some()) {
+		let actor = copier.unwrap_or(ji);
+		note(g, actor);
+		if g.watch.watches(&g.areas.jokers[actor]) {
+			g.watch.sell_fired = true;
+		}
+	}
+}
+
+/// `context.selling_self`; returns whether the sale fired the joker's sell
+/// ability: Luchador disabled a boss blind, Diet Cola made a Double Tag,
+/// Invisible Joker copied a joker.
+fn selling_self(g: &mut Game, ji: usize, j: Joker, blueprinted: bool) -> bool {
 	match j {
 		Joker::Luchador if !g.blind.disabled && g.blind.is_boss() => {
 			g.events.status_extra();
 			round::disable_blind(g);
+			true
 		}
-		Joker::DietCola => g.events.push(Event::Tag(TagEvent::Add {
-			kind: TagKind::Double,
-			orbital: None,
-		})),
+		Joker::DietCola => {
+			g.events.push(Event::Tag(TagEvent::Add {
+				kind: TagKind::Double,
+				orbital: None,
+			}));
+			true
+		}
 		Joker::Invisible if g.areas.jokers[ji].ability.invis_rounds >= 2.0 && !blueprinted => {
 			g.events.status_extra();
 			let others = |i, _: &Card| i != ji;
@@ -152,9 +182,11 @@ fn selling_self(g: &mut Game, ji: usize, j: Joker, blueprinted: bool) {
 				}
 				flow::add_to_deck(g, &mut c);
 				g.areas.jokers.push(c);
+				return true;
 			}
+			false
 		}
-		_ => {}
+		_ => false,
 	}
 }
 
@@ -164,9 +196,13 @@ fn selling_self(g: &mut Game, ji: usize, j: Joker, blueprinted: bool) {
 fn setting_blind(g: &mut Game, ji: usize, j: Joker, boss: bool, copier: Option<usize>) {
 	use Joker as J;
 	let blueprinted = copier.is_some();
-	let actor_intact = !g.areas.jokers[copier.unwrap_or(ji)].getting_sliced;
+	let actor = copier.unwrap_or(ji);
+	let actor_intact = !g.areas.jokers[actor].getting_sliced;
 	match j {
-		J::Chicot if !blueprinted && boss => g.events.push(Event::Joker(JokerEvent::ChicotOuter)),
+		J::Chicot if !blueprinted && boss => {
+			g.events.push(Event::Joker(JokerEvent::ChicotOuter));
+			note(g, actor);
+		}
 		J::Madness if !blueprinted && !boss => {
 			g.areas.jokers[ji].ability.x_mult += 0.5;
 			let victims = |i, c: &Card| i != ji && !c.ability.eternal() && !c.getting_sliced;
@@ -185,7 +221,10 @@ fn setting_blind(g: &mut Game, ji: usize, j: Joker, boss: bool, copier: Option<u
 				g.events.status_extra();
 			}
 		}
-		J::Burglar if actor_intact => g.events.push(Event::Joker(JokerEvent::Burglar)),
+		J::Burglar if actor_intact => {
+			g.events.push(Event::Joker(JokerEvent::Burglar));
+			note(g, actor);
+		}
 		J::RiffRaff
 			if actor_intact
 				&& (num::float(g.areas.jokers.len()) + g.areas.joker_buffer)
@@ -200,10 +239,12 @@ fn setting_blind(g: &mut Game, ji: usize, j: Joker, boss: bool, copier: Option<u
 				n: num::index32(num::trunc(n)),
 			}));
 			g.events.status_extra();
+			note(g, actor);
 		}
 		J::Cartomancer if actor_intact && g.areas.consumable_room_after_queued() => {
 			g.areas.consumable_buffer += 1.0;
 			g.events.push(Event::Joker(JokerEvent::CartomancerOuter));
+			note(g, actor);
 		}
 		J::Ceremonial
 			if !blueprinted
@@ -226,6 +267,7 @@ fn setting_blind(g: &mut Game, ji: usize, j: Joker, boss: bool, copier: Option<u
 			g.events.push(Event::Wait);
 			g.events.draw(Draw::next(Pile::Play, Pile::Deck), 0.1);
 			calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
+			note(g, actor);
 		}
 		_ => {}
 	}
@@ -252,8 +294,21 @@ fn using_consumable(
 	}
 }
 
-/// `context.discard`, once per discarded card.
+/// `context.discard`, once per discarded card. The flag: the joker paid
+/// money that its returned table does not show (Mail-In Rebate, Faceless
+/// Joker).
 fn discard(
+	areas: &mut Areas, round: &Round, events: &mut EventQueue, ji: usize, j: Joker,
+	blueprinted: bool, d: Discarded,
+) -> (Option<Effect>, bool) {
+	let faceless = j == Joker::Faceless && d.other == d.last && d.full_faces >= 3;
+	let r = discard_effect(areas, round, events, ji, j, blueprinted, d);
+	let paid = faceless || (j == Joker::Mail && r.is_some());
+	(r, paid)
+}
+
+/// [`discard`]'s effect table.
+fn discard_effect(
 	areas: &mut Areas, round: &Round, events: &mut EventQueue, ji: usize, j: Joker,
 	blueprinted: bool, d: Discarded,
 ) -> Option<Effect> {
@@ -366,6 +421,7 @@ fn end_of_round(g: &mut Game, ji: usize, j: Joker, game_over: bool) -> Option<Ef
 			g.areas.jokers[ji].ability.extra_value += 3.0;
 			Pricing::new(g.shop.discount_percent, &g.areas.jokers)
 				.set_cost(&mut g.areas.jokers[ji], Some(Area::Jokers));
+			note(g, ji);
 		}
 		J::Gift => {
 			let pricing = Pricing::new(g.shop.discount_percent, &g.areas.jokers);
@@ -378,6 +434,7 @@ fn end_of_round(g: &mut Game, ji: usize, j: Joker, game_over: bool) -> Option<Ef
 					pricing.set_cost(c, Some(area));
 				}
 			}
+			note(g, ji);
 		}
 		J::HitTheRoad if ab.x_mult > 1.0 => g.areas.jokers[ji].ability.x_mult = 1.0,
 		J::GrosMichel | J::Cavendish => {

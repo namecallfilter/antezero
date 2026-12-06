@@ -146,7 +146,7 @@ def test_a_checkpoint_from_before_the_round_context_grew_resumes(tmp_path):
     torch.save(ck, p)
     from antezero_agent.env import BalatroEnv
     model, _ = models.load(p, BalatroEnv().groups)
-    assert torch.equal(model.glob_ctx.weight[:, :-1], full[:, :-1]) and not model.glob_ctx.weight[:, -1].any()
+    assert torch.equal(model.glob_ctx.weight[:, :-1], full[:, :-1].to(model.glob_ctx.weight.device)) and not model.glob_ctx.weight[:, -1].any()
     main([*args, f"total_steps={3 * 8 * 16}"])
     after = torch.load(p, weights_only=False)
     assert after["state"]["update"] == 3 and after["model"]["glob_ctx.weight"].shape == full.shape

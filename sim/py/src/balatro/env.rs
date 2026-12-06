@@ -1,14 +1,19 @@
 //! `BalatroCoreEnv`: one game with `RLBalatro`'s lean actions and
 //! observation.
 
-use numpy::PyArrayDyn;
+use std::collections::HashMap;
+
+use numpy::{PyArray1, PyArray2, PyArrayDyn, PyArrayMethods};
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
-use sim::balatro::{BalConfig, BalEnv, ConfigError, is_script_seed};
+use sim::balatro::{
+	ActivationCounts, BalConfig, BalEnv, ConfigError, N_JOKERS, TargetSellMode, is_script_seed,
+	jokers_by_key, parse_target_jokers, target_weights_for,
+};
 
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
@@ -26,6 +31,8 @@ use crate::args::{parse_back, parse_deck, parse_stake};
 /// deck or stake.
 pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig> {
 	let mut c = BalConfig::default();
+	let mut weights: Option<HashMap<String, f64>> = None;
+	let mut jokers: Option<PyBackedStr> = None;
 	for (key, value) in options.into_iter().flatten() {
 		let key: PyBackedStr = key.extract()?;
 		let v = &value;
@@ -52,6 +59,25 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"disable_softlocks" => c.disable_softlocks = option(&key, v)?,
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
+			"target_frac" => c.target_frac = option(&key, v)?,
+			"target_jokers" => jokers = option(&key, v)?,
+			"target_legendary" => c.target_legendary = option(&key, v)?,
+			"target_sold_penalty" => c.target_sold_penalty = option(&key, v)?,
+			"target_weights" => weights = option(&key, v)?,
+			"target_sell_reward_mode" => {
+				let mode: PyBackedStr = option(&key, v)?;
+				c.target_sell_reward_mode =
+					TargetSellMode::parse(&mode).map_err(PyValueError::new_err)?;
+			}
+			"target_sold_penalty_notrigger" => c.target_sold_penalty_notrigger = option(&key, v)?,
+			"target_sold_trigger_reward" => c.target_sold_trigger_reward = option(&key, v)?,
+			"target_trigger_reward" => c.target_trigger_reward = option(&key, v)?,
+			"target_reset_penalty" => c.target_reset_penalty = option(&key, v)?,
+			"target_sell_value_one" => c.target_sell_value_one = option(&key, v)?,
+			"target_eternal" => c.target_eternal = option(&key, v)?,
+			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
+			"joker_filters" => c.joker_filters = option(&key, v)?,
+			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -59,6 +85,15 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 				)));
 			}
 		}
+	}
+	// After the loop: the default pool depends on `target_legendary`,
+	// whatever the order of the keywords.
+	c.target_jokers = parse_target_jokers(jokers.as_deref().unwrap_or(""), c.target_legendary)
+		.map_err(PyValueError::new_err)?;
+	if let Some(w) = weights.filter(|w| !w.is_empty()) {
+		let pairs: Vec<(String, f64)> = w.into_iter().collect();
+		c.target_weights =
+			target_weights_for(&c.target_jokers, &pairs).map_err(PyValueError::new_err)?;
 	}
 	Ok(c)
 }
@@ -78,6 +113,24 @@ fn option<'py, T: FromPyObjectOwned<'py>>(key: &str, value: &Bound<'py, PyAny>) 
 			named.set_cause(py, Some(e));
 			named
 		})
+}
+
+/// Adds the activation counts `c` (by `Joker::index`) to `sum` (in
+/// `jokers_by_key` order).
+pub(super) fn add_activation(sum: &mut [[i64; 2]; N_JOKERS], c: &ActivationCounts) {
+	for (k, j) in jokers_by_key().iter().enumerate() {
+		let [h, t] = c[j.index()];
+		sum[k][0] += i64::from(h);
+		sum[k][1] += i64::from(t);
+	}
+}
+
+/// The `(150, 2)` array of the activation counts `sum`.
+pub(super) fn activation_array<'py>(
+	py: Python<'py>, sum: &[[i64; 2]; N_JOKERS],
+) -> PyResult<Bound<'py, PyArray2<i64>>> {
+	let flat: Vec<i64> = sum.iter().flatten().copied().collect();
+	PyArray1::from_vec(py, flat).reshape([N_JOKERS, 2])
 }
 
 /// The `ValueError` of a refused [`BalConfig`].
@@ -109,7 +162,7 @@ enum Seed<'a> {
 /// hands, numbered 0 to 31 in this order. `reset_into` and `step_into` write
 /// five arrays, which must be C-contiguous and have these shapes and dtypes:
 ///
-/// - `obs`, float32 `(8282,)`: the observation (`balatro_obs_layout`);
+/// - `obs`, float32 `(8283,)`: the observation (`balatro_obs_layout`);
 /// - `sel`, float32 `(44,)`: all 0 but entry 7, the chips the blind still
 ///   needs;
 /// - `mask`, uint8 `(152,)`: 1 for each legal action (all 0 once the game is
@@ -139,13 +192,35 @@ enum Seed<'a> {
 /// from a joker reorder; `reorder_mask` to mask joker reorders where the
 /// order cannot change what the next action does; `disable_softlocks` to
 /// allow skipping a pack the game would be stuck in; `obs_hide_face_down`
-/// to show nothing of face-down cards; `record` to keep the game's script.
+/// to show nothing of face-down cards; `record` to keep the game's script;
+/// `target_frac`, the share of new runs that get a target joker (the
+/// target-joker curriculum), drawn from `target_jokers` (comma-separated
+/// joker keys, or `None` or `""` for every non-legendary joker, and the five
+/// legendaries too with `target_legendary`; a legendary key needs
+/// `target_legendary`, which spawns a legendary target through The Soul in
+/// the first Arcana pack), uniformly
+/// or by `target_weights` (a dict of joker key to weight, `None` or empty
+/// for uniform; a target joker it does not name gets the median of the
+/// weights it gives the target jokers); `target_sell_reward_mode` `"flat"`,
+/// where the target's first sale costs `target_sold_penalty`, or
+/// `"trigger"`, where it pays `target_sold_trigger_reward` if it fired the
+/// joker's sell ability and costs `target_sold_penalty_notrigger` if not;
+/// `target_trigger_reward` paid once per ante in which the target had a
+/// real effect (or, for a passive joker, was held at the ante's end);
+/// `target_reset_penalty` taken once per ante in which the target's built
+/// value was reset by the player's choice; `joker_activation_stats` to count,
+/// in new runs, every held joker's antes held and antes triggered (by the
+/// target's trigger rule, metric only; see `take_joker_activation`).
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
 /// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
-/// or with `reward_best_score`, or a `reward_deckfix` that is negative or not
-/// finite.
+/// or with `reward_best_score`, a `reward_deckfix` that is negative or not
+/// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key or
+/// a legendary one without `target_legendary`, or
+/// a `target_sold_penalty` that is negative or not finite, an unknown
+/// `target_sell_reward_mode`, a bad target weight, or a target reward that
+/// is not finite, or a negative `target_reset_penalty`.
 #[pyclass(name = "BalatroCoreEnv", module = "antezero_sim")]
 pub(crate) struct PyBalatroEnv {
 	env: BalEnv,
@@ -191,7 +266,16 @@ impl PyBalatroEnv {
 				));
 			}
 		};
-		let mut out = Outputs::borrow(py, &[], obs, sel, mask, specs, hctx)?;
+		let mut out = Outputs::borrow(
+			py,
+			&[],
+			obs,
+			sel,
+			mask,
+			specs,
+			hctx,
+			self.env.hand_ctx_len(),
+		)?;
 		let buffers = out.buffers()?;
 		match seed {
 			Seed::Text(seed) => self.env.reset(seed),
@@ -221,7 +305,14 @@ impl PyBalatroEnv {
 	/// step that played a hand `hand_played` (the hand's position in
 	/// `balatro_hands()`, else `-1`), `hs_declared` (the hand declared, 12
 	/// for action 0, else `-1`), `hand_score`, `played_cards`,
-	/// `played_scoring`, `blue_held` and `blue_played`.
+	/// `played_scoring`, `blue_held` and `blue_played`; `target` (the
+	/// episode's target joker's position in `balatro_joker_keys()`, `-1` if
+	/// untargeted) and `target_taken`, `target_sold`, `target_sold_trig`
+	/// (the first sale fired the sell ability), `target_held` (bool),
+	/// `target_sold_ante` (the ante of the first sale, 0 if unsold),
+	/// `target_trigger_antes` (the antes the target triggered in so far) and
+	/// `target_reset_antes` (the antes its built value was reset in) and
+	/// `target_held_antes` (the antes it was held or triggered in).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or
@@ -237,11 +328,30 @@ impl PyBalatroEnv {
 		mask: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
 		hctx: &Bound<'py, PyArrayDyn<i32>>,
 	) -> PyResult<Bound<'py, PyDict>> {
-		let mut out = Outputs::borrow(py, &[], obs, sel, mask, specs, hctx)?;
+		let mut out = Outputs::borrow(
+			py,
+			&[],
+			obs,
+			sel,
+			mask,
+			specs,
+			hctx,
+			self.env.hand_ctx_len(),
+		)?;
 		let buffers = out.buffers()?;
 		let info = self.env.step_select(action, &picks);
 		buffers.write(&mut self.env);
 		step_info_to_dict(py, &info)
+	}
+
+	/// The length of the hand context (`hctx`): 32, and with `joker_filters`
+	/// the filter's part after it: the filter's joker slots, the triggerable
+	/// ones (bit sets), then `joker_filter_sels` pick sets the filter allows
+	/// and as many sets of the selection verbs each is legal for (0 past the
+	/// list).
+	#[getter]
+	fn hand_ctx_len(&self) -> usize {
+		self.env.hand_ctx_len()
 	}
 
 	/// Sets the deck and the stake of the new runs that later resets start.
@@ -265,6 +375,19 @@ impl PyBalatroEnv {
 	fn set_start(&mut self, pool: Option<&PyStartPool>, id: i32, reseed: bool) -> PyResult<()> {
 		self.env.set_start(start_point(pool, id)?, reseed);
 		Ok(())
+	}
+
+	/// The joker activation counts since the last call (option
+	/// `joker_activation_stats`): an int64 array `(150, 2)` in
+	/// `balatro_joker_keys()` order, the antes each joker was held in and
+	/// the antes it triggered in, over the finished antes of new runs; all
+	/// 0 with the option off. The counts start over.
+	fn take_joker_activation<'py>(
+		&mut self, py: Python<'py>,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		add_activation(&mut sum, &self.env.take_joker_activation());
+		activation_array(py, &sum)
 	}
 
 	/// The id of the start point the game started from, `-1` for a new run.

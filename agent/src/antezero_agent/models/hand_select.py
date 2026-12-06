@@ -3,7 +3,7 @@ import antezero_sim
 import numpy as np
 import torch
 
-from ..env import PLAY_HAND_ACTIONS
+from ..env import HS_CTX, PLAY_HAND_ACTIONS
 
 MAX_HAND = 24
 HS_ANY = 12
@@ -107,10 +107,18 @@ def _spec(dev):
     return t
 
 
+def straight_modes(ctx_host):
+    """Distinct (Four Fingers * 2 + Shortcut) modes present in host hand_ctx, or all 4 when ctx_host is None."""
+    if ctx_host is None:
+        return (0, 1, 2, 3)
+    fl = np.asarray(ctx_host)[:, 25]
+    return tuple(np.unique((fl & 1) * 2 + ((fl >> 1) & 1)).tolist())
+
+
 class HandMasker:
     """Per-pick legality masks of declared-hand verbs for a batch (rows without a declared hand are not used)."""
 
-    def __init__(self, ctx, target, boss, ctx_host=None):
+    def __init__(self, ctx, target, boss, ctx_host=None, straight_tab=None):
         dev = ctx.device
         C = _const(dev)
         c = ctx.long()
@@ -154,9 +162,9 @@ class HandMasker:
         self.apen, self.bpen = pen((tot >= self.ka) & g_on), pen((tot >= self.kb) & g_on)
         self.spen = pen((self.stot >= self.need) & (f == 2)[:, None])
         self.anypen = pen(self.any_on)
-        fl = None if ctx_host is None else np.asarray(ctx_host)[:, 25]
-        modes = (0, 1, 2, 3) if fl is None else np.unique((fl & 1) * 2 + ((fl >> 1) & 1)).tolist()
-        mt, mvalid, self.mbits, self.mbT = straight_table(dev, modes)
+        if straight_tab is None:
+            straight_tab = straight_table(dev, straight_modes(ctx_host))
+        mt, mvalid, self.mbits, self.mbT = straight_tab
         have = ((self.tot > 0).long() * C["p2"]).sum(-1)
         mfeas = ((mt & ~have[..., None]) == 0) & mvalid[ff * 2 + sc][:, None, :]
         flush_too = (f == 3) & suited
@@ -217,6 +225,35 @@ class HandMasker:
             card_ok = self.present & ~P & (rr >= 1)[:, None] & (free[:, None] | ((cost <= rr)[:, None] & hit))
             stop_ok = (cost == 0) & (n >= self.lo) & (rr >= 0)
         return card_ok, stop_ok
+
+
+class FilterMasker:
+    """Per-pick masks of the joker-trigger filter (joker_filters) for a batch: the pick sets the env lists in the
+    hand context past its first HS_CTX entries (the filter's joker slots, the triggerable ones, the number of pick sets
+    listed, then K pick set slots and K slots of their selection verb bit sets; the slots past the listed ones hold
+    stale values). A card may be picked next if a listed pick set of the chosen verb holds it and the
+    picks so far; the picks may stop on a listed pick set. Rows without a filter (or without a verb) are inactive."""
+
+    def __init__(self, hctx, verb, n_sels):
+        c = hctx[:, HS_CTX:]
+        k = int(n_sels)
+        self.sels = c[:, 3:3 + k].long() & ((1 << MAX_HAND) - 1)
+        vb = c[:, 3 + k:3 + 2 * k].long() & 0xFFFFFFFF
+        v = verb.clamp(min=0).long()
+        self.active = (c[:, 0] != 0) & (verb >= 0)
+        listed = torch.arange(k, device=hctx.device) < c[:, 2:3].long()
+        self.valid = ((vb >> v[:, None]) & 1).bool() & self.active[:, None] & listed
+        sh = torch.arange(MAX_HAND, device=hctx.device)
+        self.cards = ((self.sels[..., None] >> sh) & 1).bool()   # (B, K, 24)
+
+    def card_stop(self, chosen):
+        """(card_ok (B, 24), stop_ok (B,)) after the picks chosen (B, 24) bool (forced cards excluded)."""
+        p = (chosen.long() * card_bits(chosen.device)).sum(-1, keepdim=True)
+        fits = self.valid & ((self.sels & p) == p)
+        card_ok = (self.cards & fits[..., None]).any(1) & ~chosen
+        stop_ok = (fits & (self.sels == p)).any(1)
+        return card_ok, stop_ok
+
 
 
 def verb_targets(sel_verbs):
