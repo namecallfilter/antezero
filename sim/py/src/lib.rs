@@ -33,6 +33,7 @@ fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add_function(wrap_pyfunction!(game::backs, m)?)?;
 	m.add_function(wrap_pyfunction!(game::centers, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_straight_lut, m)?)?;
+	m.add_function(wrap_pyfunction!(balatro::scaling_jokers, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_obs_layout, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_joker_keys, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_default_target_jokers, m)?)?;

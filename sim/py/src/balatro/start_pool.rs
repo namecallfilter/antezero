@@ -7,9 +7,10 @@ use numpy::{PyArray1, PyArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use sim::balatro::state_edit::{self, StateEdit};
 use sim::balatro::{StartPoint, load_starts};
 use sim::game::{Game, State};
-use sim::{Card, num};
+use sim::{Card, HandType, num};
 
 /// The dict of `BalatroCoreEnv.deck_stats` for `g`.
 pub(super) fn deck_stats_dict<'py>(py: Python<'py>, g: &Game) -> PyResult<Bound<'py, PyDict>> {
@@ -123,6 +124,65 @@ impl PyStartPool {
 	fn state_json(&self, id: i32) -> PyResult<String> {
 		Ok(point_of(self, id)?.game.to_dump().to_string())
 	}
+
+	/// Adds a copy of point `id` with `dollars` more money (above 0) and
+	/// returns the new point's id (see `sim::balatro::state_edit`).
+	///
+	/// Raises `ValueError` for an id the pool does not hold or an edit that
+	/// does not apply; no point is added then.
+	fn edit_money(&mut self, id: i32, dollars: f64) -> PyResult<i32> {
+		add_edited(self, id, StateEdit::Money { dollars })
+	}
+
+	/// Adds a copy of point `id` whose joker in slot `slot` (from 0) is
+	/// `steps` scaling steps further in its better direction, and returns
+	/// the new point's id (see `scaling_jokers`).
+	///
+	/// Raises `ValueError` for an id the pool does not hold or an edit that
+	/// does not apply; no point is added then.
+	fn edit_scaling(&mut self, id: i32, slot: usize, steps: u32) -> PyResult<i32> {
+		add_edited(self, id, StateEdit::Scaling { slot, steps })
+	}
+
+	/// Adds a copy of point `id` with one more level of the poker hand named
+	/// `hand` (e.g. `"Flush"`) and returns the new point's id.
+	///
+	/// Raises `ValueError` for an id the pool does not hold, an unknown hand
+	/// name, or an edit that does not apply; no point is added then.
+	fn edit_hand_level(&mut self, id: i32, hand: &str) -> PyResult<i32> {
+		let hand = HandType::ALL
+			.into_iter()
+			.find(|h| h.name() == hand)
+			.ok_or_else(|| PyValueError::new_err(format!("no poker hand is named {hand:?}")))?;
+		add_edited(self, id, StateEdit::HandLevel { hand })
+	}
+}
+
+/// Adds a copy of `pool`'s point `id` with `edit` applied. Its script is the
+/// original's with a comment line naming the edit, so a recording that starts
+/// there says it does not replay.
+fn add_edited(pool: &mut PyStartPool, id: i32, edit: StateEdit) -> PyResult<i32> {
+	let original = point_of(pool, id)?;
+	let mut game = original.game.clone();
+	state_edit::apply(&mut game, edit).map_err(|e| PyValueError::new_err(e.to_string()))?;
+	let new_id = num::id(pool.pts.len());
+	let point = StartPoint {
+		game,
+		script: format!("{}\n# edited: {edit:?}", original.script),
+		id: Some(new_id),
+	};
+	pool.pts.push(Arc::new(point));
+	Ok(new_id)
+}
+
+/// The jokers with a better direction for their counter, as `(key, ability
+/// field, step, cap or None)` (see `sim::balatro::state_edit`).
+#[pyfunction]
+pub(crate) fn scaling_jokers() -> Vec<(&'static str, &'static str, f64, Option<f64>)> {
+	state_edit::SCALING_JOKERS
+		.into_iter()
+		.filter_map(|j| state_edit::scaling(j).map(|s| (j.key(), s.field.name(), s.step, s.cap)))
+		.collect()
 }
 
 /// Point `id` of `pool`.

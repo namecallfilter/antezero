@@ -18,6 +18,7 @@ mod obs;
 mod order_mask;
 mod rewards;
 mod script;
+pub mod state_edit;
 mod target;
 
 pub use self::action_ids::*;
