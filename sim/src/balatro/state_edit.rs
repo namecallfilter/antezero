@@ -76,6 +76,19 @@ impl ScalingField {
 		}
 	}
 
+	fn get(self, ab: &Ability) -> f64 {
+		match self {
+			ScalingField::Chips => ab.chips,
+			ScalingField::Mult => ab.mult,
+			ScalingField::XMult => ab.x_mult,
+			ScalingField::CainoXMult => ab.caino_xmult,
+			ScalingField::Dollars => ab.dollars,
+			ScalingField::ExtraValue => ab.extra_value,
+			ScalingField::InvisRounds => ab.invis_rounds,
+			ScalingField::Extra => ab.extra,
+		}
+	}
+
 	fn get_mut(self, ab: &mut Ability) -> &mut f64 {
 		match self {
 			ScalingField::Chips => &mut ab.chips,
@@ -176,7 +189,7 @@ pub fn scaling(j: Joker) -> Option<Scaling> {
 /// Why an edit does not apply. The game is then unchanged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EditError {
-	/// A money edit of no more than $0.
+	/// A money edit of no more than $0, or not finite.
 	NotPositive,
 	/// No joker in the slot.
 	NoJoker { slot: usize },
@@ -192,7 +205,7 @@ pub enum EditError {
 impl fmt::Display for EditError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match *self {
-			EditError::NotPositive => write!(f, "a money edit must add more than $0"),
+			EditError::NotPositive => write!(f, "a money edit must add a finite amount above $0"),
 			EditError::NoJoker { slot } => write!(f, "no joker in slot {slot}"),
 			EditError::NotScaling { slot } => {
 				write!(f, "the joker in slot {slot} has no better direction")
@@ -215,7 +228,7 @@ impl error::Error for EditError {}
 pub fn apply(g: &mut Game, e: StateEdit) -> Result<(), EditError> {
 	match e {
 		StateEdit::Money { dollars } => {
-			if dollars.is_nan() || dollars <= 0.0 {
+			if !dollars.is_finite() || dollars <= 0.0 {
 				return Err(EditError::NotPositive);
 			}
 			g.run.dollars += dollars;
@@ -255,9 +268,7 @@ fn scaled(card: &Card, s: Scaling, steps: u32) -> Result<f64, Scaled> {
 	if steps == 0 {
 		return Err(Scaled::NoSteps);
 	}
-	let mut ab = card.ability;
-	let now = *s.field.get_mut(&mut ab);
-	let value = now + s.step * f64::from(steps);
+	let value = s.field.get(&card.ability) + s.step * f64::from(steps);
 	// (Ramen's 0.01 steps leave float noise; 1e-9 keeps 1.99 + 0.01 legal.)
 	if s.cap.is_some_and(|cap| value > cap + 1e-9) {
 		return Err(Scaled::PastCap);
@@ -269,7 +280,7 @@ fn scaled(card: &Card, s: Scaling, steps: u32) -> Result<f64, Scaled> {
 mod tests {
 	use super::*;
 	use crate::Stake;
-	use crate::data::Back;
+	use crate::data::{ALL_JOKERS, Back};
 	use crate::inject::Inject;
 
 	fn game_with(jokers: &[Joker]) -> Game {
@@ -347,9 +358,9 @@ mod tests {
 	}
 
 	#[test]
-	fn every_listed_joker_scales() {
-		for j in SCALING_JOKERS {
-			assert!(scaling(j).is_some(), "{j:?}");
+	fn the_list_and_the_table_agree() {
+		for j in ALL_JOKERS {
+			assert_eq!(scaling(j).is_some(), SCALING_JOKERS.contains(&j), "{j:?}");
 		}
 		assert!(scaling(Joker::HitTheRoad).is_none());
 		assert!(scaling(Joker::TurtleBean).is_none());

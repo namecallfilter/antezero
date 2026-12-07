@@ -175,15 +175,6 @@ fn add_edited(pool: &mut PyStartPool, id: i32, edit: StateEdit) -> PyResult<i32>
 	Ok(new_id)
 }
 
-/// The jokers with a better direction for their counter, as `(key, ability
-/// field, step, cap or None)` (see `sim::balatro::state_edit`).
-#[pyfunction]
-pub(crate) fn scaling_jokers() -> Vec<(&'static str, &'static str, f64, Option<f64>)> {
-	state_edit::SCALING_JOKERS
-		.into_iter()
-		.filter_map(|j| state_edit::scaling(j).map(|s| (j.key(), s.field.name(), s.step, s.cap)))
-		.collect()
-}
 
 /// Point `id` of `pool`.
 ///
