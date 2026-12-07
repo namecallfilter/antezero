@@ -170,13 +170,18 @@ class Policy(nn.Module):
                  moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
                  held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
                  value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
-                 joker_filter_gate_bias=-4.0):
+                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
-        if K < 1 or readout_mode not in ("shared", "split"):
-            raise ValueError(f"readout_tokens {K} >= 1; readout_mode {readout_mode!r}: shared or split")
-        if readout_mode == "split":
+        if K < 1 or readout_mode not in ("shared", "split", "value_token"):
+            raise ValueError(f"readout_tokens {K} >= 1; readout_mode {readout_mode!r}: shared, split or value_token")
+        self.value_token = readout_mode == "value_token"
+        if self.value_token:
+            if K != 2:
+                raise ValueError(f"readout_mode value_token: readout_tokens 2 (got {K})")
+            ro_v, ro_p = [1], [0]
+        elif readout_mode == "split":
             kv = int(value_readouts) or K // 2
             if not 1 <= kv < K:
                 raise ValueError(f"readout_mode split: 1 <= value_readouts ({kv}) < readout_tokens ({K})")
@@ -331,6 +336,29 @@ class Policy(nn.Module):
             is_ro = torch.zeros(self.n_slots(), dtype=torch.bool)
             is_ro[0], is_ro[self.base_slots:] = True, True
             self.register_buffer("ro_slot_mask", is_ro, persistent=False)
+        if self.value_token:   # (the value token's key: seen by its own query only)
+            is_v = torch.zeros(self.n_slots(), dtype=torch.bool)
+            is_v[self.base_slots] = True
+            self.register_buffer("vt_slot_mask", is_v, persistent=False)
+        # Injected value features (value_feats): a zero-initialised input to the value head's first layer, so a model
+        # warm-started from one without them values every state as before. value_mono: a monotone path, non-negative
+        # weights (softplus, starting near 0) on the features a better state can only raise, tilting the value
+        # distribution toward its higher bins.
+        self.vfeat = self.v_feat = None
+        if value_feats:
+            from .value_feats import ValueFeatures, scaling_table
+            self.vfeat = ValueFeatures(groups, scaling_table(), CENTER)
+            self.v_feat = nn.Linear(self.vfeat.dim, dv, bias=False)
+            nn.init.zeros_(self.v_feat.weight)
+            self.register_buffer("feat_mu", torch.zeros(self.vfeat.dim))
+            self.register_buffer("feat_sd", torch.ones(self.vfeat.dim))
+        self.v_mono = bool(value_mono)
+        if self.v_mono:
+            if not value_feats or not value_bins:
+                raise ValueError("value_mono needs value_feats and an HL-Gauss value head (value_bins)")
+            self.mono_w = nn.Parameter(torch.full((int(self.vfeat.mono.sum()),), -4.0))
+            c = self.v_centers.float()
+            self.register_buffer("tilt", (c - c.mean()) / c.std(), persistent=False)
 
     @property
     def moe(self):
@@ -517,6 +545,9 @@ class Policy(nn.Module):
         if self.readout_readonly:   # (queries x keys: a readout key only for readout queries)
             isr = self.ro_slot_mask[order]
             am = (keep[:, None, :] & (isr[:, :, None] | ~isr[:, None, :]))[:, None]
+        elif self.value_token:   # (the value token's key only for its own query)
+            isv = self.vt_slot_mask[order]
+            am = (keep[:, None, :] & (isv[:, :, None] | ~isv[:, None, :]))[:, None]
         if not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                           else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
@@ -531,7 +562,7 @@ class Policy(nn.Module):
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
-        v = self.v(ro_v).view(Bn, *self.v_shape)
+        v = self.v(ro_v).view(Bn, *self.v_shape) if self.vfeat is None else self._value_feats(x, ro_v)
         if not extra:
             return logits, v
         off = self.tok_off["hand"]
@@ -548,6 +579,16 @@ class Policy(nn.Module):
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
         return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h, ro
+
+    def _value_feats(self, x, ro_v):
+        """The value head's output with the injected features (value_feats, value_mono)."""
+        f = self.vfeat(x)
+        fz = ((f - self.feat_mu) / self.feat_sd).to(ro_v.dtype)
+        v = self.v[2](self.v[1](self.v[0](ro_v) + self.v_feat(fz)))
+        if self.v_mono:
+            lam = (F.softplus(self.mono_w) * f[:, self.vfeat.mono]).sum(1, keepdim=True)
+            v = v.float() + lam * self.tilt
+        return v.view(x.shape[0], *self.v_shape)
 
     def hl_gauss(self, target):
         """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""

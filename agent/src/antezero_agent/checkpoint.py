@@ -90,6 +90,8 @@ class Run:
         else (a fresh RunState, None). The curriculum and completion parts of the checkpoint are their owners'."""
         p = self.dir / "ckpt.pt"
         if not (self.cfg.resume and p.exists()):
+            if self.cfg.warm_start:
+                return self._warm_start(Path(self.cfg.warm_start), net, algo, env, dev)
             return RunState(), None
         ck = torch.load(p, map_location=dev, weights_only=False)
         check_value_spec(net.model, ck["config"], p)
@@ -98,6 +100,22 @@ class Run:
         state, algo_state, env.next_seed = RunState.from_dict(ck["state"])
         algo.load_state_dict(algo_state)
         print(f"resumed from {p} at update {state.update}", flush=True)
+        return state, ck
+
+    def _warm_start(self, p, net, algo, env, dev):
+        """warm_start: resume from another run's checkpoint `p` (see config). A model with parameters the checkpoint
+        lacks (value token, value features) gets them at their init and a fresh optimizer."""
+        ck = torch.load(p, map_location=dev, weights_only=False)
+        check_value_spec(net.model, ck["config"], p)
+        missing = net.load_weights(ck["model"])
+        if missing:
+            print(f"warm start: {len(missing)} new parameters at their init ({', '.join(missing[:4])}...); fresh "
+                  f"optimizer", flush=True)
+        else:
+            algo.opt.load_state_dict(ck["opt"])
+        state, algo_state, env.next_seed = RunState.from_dict(ck["state"])
+        algo.load_state_dict(algo_state)
+        print(f"warm start from {p} at update {state.update}", flush=True)
         return state, ck
 
     def init_source(self):

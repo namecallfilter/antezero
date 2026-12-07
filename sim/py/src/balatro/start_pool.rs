@@ -165,16 +165,21 @@ fn add_edited(pool: &mut PyStartPool, id: i32, edit: StateEdit) -> PyResult<i32>
 	let original = point_of(pool, id)?;
 	let mut game = original.game.clone();
 	state_edit::apply(&mut game, edit).map_err(|e| PyValueError::new_err(e.to_string()))?;
-	let new_id = num::id(pool.pts.len());
-	let point = StartPoint {
-		game,
-		script: format!("{}\n# edited: {edit:?}", original.script),
-		id: Some(new_id),
-	};
-	pool.pts.push(Arc::new(point));
-	Ok(new_id)
+	let script = format!("{}\n# edited: {edit:?}", original.script);
+	Ok(push_point(pool, game, script))
 }
 
+/// Adds `game` to `pool` as a new start point reached by `script`, and
+/// returns its id.
+pub(super) fn push_point(pool: &mut PyStartPool, game: Game, script: String) -> i32 {
+	let id = num::id(pool.pts.len());
+	pool.pts.push(Arc::new(StartPoint {
+		game,
+		script,
+		id: Some(id),
+	}));
+	id
+}
 
 /// Point `id` of `pool`.
 ///

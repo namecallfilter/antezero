@@ -21,7 +21,10 @@ from .algorithms.collector import Collector
 from .checkpoint import Run
 from .config import parse
 from .curriculum import Curriculum
-from .env import make_vec_env
+from .algorithms.dominance import DomBuilder, ProbeEnv
+from .algorithms.grouped import GroupedCollector, Lane
+from .algorithms.imitation import HumanBC
+from .env import SEL_FEATURES, make_vec_env
 from .evaluation import GreedyEval
 from .logging import Logger, Trackers
 
@@ -35,26 +38,42 @@ def main(argv=None):
     torch.backends.cuda.matmul.allow_tf32 = True
 
     # ---- env, network, algorithm; resumed, or fresh (optionally from other weights) ---------------------------------
-    env = make_vec_env(cfg)
+    # (grouped: `env` is the fresh-game lane, whose games give the run's game columns and checkpointed curriculum)
+    lane = Lane(cfg) if cfg.grouped else None
+    env = lane.env if cfg.grouped else make_vec_env(cfg)
     net = models.build(cfg, env.groups, dev)
     algo = algorithms.make(cfg, net, dev)
+    resumed = cfg.resume and (run.dir / "ckpt.pt").exists()
     state, saved = run.resume(net, algo, env, dev)
     if saved is None and cfg.init_from:
         net.init_from(run.init_source(), env.groups, dev)
+    if not resumed and cfg.critic_init:
+        net.init_critic(cfg.critic_init)
     run.save_config()
     params = sum(p.numel() for p in net.model.parameters())
     print(f"{cfg.name}: {params / 1e6:.2f}M params on {dev}, {cfg.num_envs} envs x {cfg.num_steps} steps, reward "
           f"{cfg.reward_mode}, algo {cfg.algo}", flush=True)
 
     # ---- first games ------------------------------------------------------------------------------------------------
-    plan = Curriculum(cfg, env, state.update, saved)
+    plan = Curriculum(lane.cfg if lane else cfg, env, state.update, saved)
     plan.start()
-    tally = Trackers(cfg, env, run.dir, saved)
-    collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
-    first = collector.reset(state)
-    if cfg.compile:
-        net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
-    algo.setup(first[0].shape[1], env.n_actions, collector.amp)
+    tally = Trackers(lane.cfg if lane else cfg, env, run.dir, saved)
+    if cfg.grouped:
+        lane.attach(plan, tally)
+        algo.setup(env.obs_size + len(SEL_FEATURES), env.n_actions, dev.type == "cuda" and cfg.bf16)
+        collector = GroupedCollector(cfg, net, dev, lane, run.dir, algo.buffer)
+        probe = ProbeEnv(cfg) if cfg.dom_weight > 0 or cfg.bc_weight > 0 else None
+        algo.attach(collector, DomBuilder(cfg, env.groups, probe) if cfg.dom_weight > 0 else None,
+                    HumanBC(cfg, probe) if cfg.bc_weight > 0 else None)
+        first = collector.reset(state)
+        if cfg.compile:
+            net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
+    else:
+        collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
+        first = collector.reset(state)
+        if cfg.compile:
+            net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
+        algo.setup(first[0].shape[1], env.n_actions, collector.amp)
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
     evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
@@ -66,7 +85,7 @@ def main(argv=None):
         t0 = time.perf_counter()
         roll = collector.collect(algo.buffer, state)
         t1 = time.perf_counter()
-        state.advance(cfg.num_steps * cfg.num_envs, roll)
+        state.advance(roll.get("steps", cfg.num_steps * cfg.num_envs), roll)
         metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         last = run.should_stop() or state.steps >= cfg.total_steps

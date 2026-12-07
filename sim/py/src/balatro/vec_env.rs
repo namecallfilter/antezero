@@ -14,7 +14,7 @@ use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS};
 
 use super::env::{activation_array, add_activation, config, config_error};
 use super::outputs::Outputs;
-use super::start_pool::{PyStartPool, start_point};
+use super::start_pool::{PyStartPool, push_point, start_point};
 use super::step_info::infos_vec_to_dict;
 use crate::args::{at, at_mut, parse_deck};
 
@@ -184,6 +184,73 @@ impl PyBalatroVecEnv {
 			})
 		});
 		infos_vec_to_dict(py, &infos)
+	}
+
+	/// Starts a new episode in the envs `ids` only, each with the seed index
+	/// at the same position of `seeds`, and writes their rows of the five
+	/// arrays (the other rows are left as they are). Each env starts as its
+	/// `set_deck` and `set_start` say, like a reset in `step_all`.
+	///
+	/// `ids` is an int64 array `(k,)` of distinct env indices and `seeds` a
+	/// uint64 array `(k,)`. Raises `ValueError`, and resets nothing, for an
+	/// index that is not an env or is listed twice, for arrays of other
+	/// lengths, or for an output array of the wrong shape or not
+	/// C-contiguous.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes the envs, their seeds and the five output arrays, and pyo3 extracts the two inputs as owned read guards"
+	)]
+	fn reset_some<'py>(
+		&mut self, py: Python<'py>, ids: PyReadonlyArray1<'py, i64>,
+		seeds: PyReadonlyArray1<'py, u64>, obs: &Bound<'py, PyArrayDyn<f32>>,
+		sel: &Bound<'py, PyArrayDyn<f32>>, masks: &Bound<'py, PyArrayDyn<u8>>,
+		specs: &Bound<'py, PyArrayDyn<i32>>, hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		let k = ids.len();
+		let picked = input(&ids, "ids", &[k])?;
+		let seeds = input(&seeds, "seeds", &[k])?;
+		let mut plan: Vec<Option<u64>> = vec![None; n];
+		for (&i, &seed) in picked.iter().zip(seeds) {
+			let slot = usize::try_from(i)
+				.ok()
+				.and_then(|i| plan.get_mut(i))
+				.ok_or_else(|| PyValueError::new_err(format!("env {i} is not an env of {n}")))?;
+			if slot.replace(seed).is_some() {
+				return Err(PyValueError::new_err(format!("env {i} is listed twice")));
+			}
+		}
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(&plan)
+					.zip(rows)
+					.for_each(|((env, seed), row)| {
+						if let Some(seed) = *seed {
+							env.reset_index(seed);
+							row.write(env);
+						}
+					});
+			});
+		});
+		Ok(())
+	}
+
+	/// Adds a copy of env `i`'s game as it is now to `pool` as a new start
+	/// point, and returns the point's id. Its script is the episode's
+	/// recording so far (empty unless the env `record`s). Raises
+	/// `ValueError` for an `i` that is not an env.
+	fn snapshot(&self, i: usize, mut pool: PyRefMut<'_, PyStartPool>) -> PyResult<i32> {
+		let env = at(&self.envs, i)?;
+		Ok(push_point(
+			&mut pool,
+			env.game().clone(),
+			env.script().to_owned(),
+		))
 	}
 
 	/// Sets the deck and the stake of the new runs env `i` starts from its

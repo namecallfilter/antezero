@@ -37,6 +37,8 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
     if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
         mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
+    if getattr(cfg, "value_feats", False):   # (absent: no injected value features)
+        mc.update({k: getattr(cfg, k) for k in VALUE_KEYS})
     return mc
 
 
@@ -47,7 +49,11 @@ MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_
 HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_capacity", "held_recompute")
 READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
 FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS
+VALUE_KEYS = ("value_feats", "value_mono")
+EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+# parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
+# the value token (copied from the readout token), the injected value features (zero weights), the monotone path
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w")
 
 
 def value_spec(mc):
@@ -110,12 +116,62 @@ class Net:
         conditioning parameters it had none of keep their init: target vectors random, adapters' B zero)."""
         init, mc = load(src, groups, dev)
         check_value_spec(self.model, mc, src)
-        missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
-        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.")) for k in missing), missing
+        missing = self.load_weights(init.state_dict())
         with torch.no_grad():
             for m in (self.model.deck_emb, self.model.stake_emb) if any(k.startswith("deck_emb") for k in missing) else ():
                 m.weight.zero_()
         print(f"initialized from {src}", flush=True)
+
+    def load_weights(self, sd):
+        """Load a state dict that may lack the joker-conditioning or new value parameters (they keep their init; a
+        value token missing from it starts as a copy of the readout token). Returns the missing keys."""
+        m = self.model
+        missing = m.load_state_dict(sd, strict=False).missing_keys
+        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.") + NEW_VALUE_PARAMS) for k in missing), \
+            missing
+        if "readout_x" in missing and getattr(m, "value_token", False):
+            with torch.no_grad():
+                m.readout_x[0].copy_(m.readout)
+        return missing
+
+    def init_critic(self, path):
+        """Value weights from a value-dominance critic file (scratch/vdom/vcritic.py save_critic): kind A1, a
+        fine-tuned value head (into model.v); kind A2 with paths=frozen, a value readout token and a head on [its
+        state, the injected features] (needs readout_mode=value_token and value_feats, + value_mono if it has a
+        monotone path). A2 with paths=copy (per-layer copies of the trunk for the token) does not fit this model."""
+        m = self.model
+        ck = torch.load(path, map_location="cpu", weights_only=False)
+        sd = ck["state_dict"]
+        with torch.no_grad():
+            if ck["kind"] == "A1":
+                m.v.load_state_dict({k[2:]: t for k, t in sd.items() if k.startswith("v.")})
+            elif ck["kind"] == "A2":
+                meta = ck["meta"]
+                if meta.get("paths") != "frozen":
+                    raise SystemExit(f"critic_init {path}: an A2 critic with paths={meta.get('paths')!r}; only "
+                                     f"paths=frozen fits (the value token uses the trunk's own layers)")
+                if not (getattr(m, "value_token", False) and m.vfeat is not None):
+                    raise SystemExit(f"critic_init {path}: an A2 critic needs readout_mode=value_token and value_feats=1")
+                if bool(meta.get("mono")) != m.v_mono:
+                    raise SystemExit(f"critic_init {path}: mono={meta.get('mono')} but value_mono={m.v_mono}")
+                d = m.d
+                h1w = sd["h1.weight"]
+                if h1w.shape[1] != d + m.vfeat.dim:
+                    raise SystemExit(f"critic_init {path}: {h1w.shape[1] - d} features, this model has {m.vfeat.dim}")
+                dev = m.readout.device
+                m.readout_x[0].copy_(sd["token"].to(dev))
+                m.v[0].weight.copy_(h1w[:, :d].to(dev))
+                m.v[0].bias.copy_(sd["h1.bias"].to(dev))
+                m.v_feat.weight.copy_(h1w[:, d:].to(dev))
+                m.v[2].weight.copy_(sd["h2.weight"].to(dev))
+                m.v[2].bias.copy_(sd["h2.bias"].to(dev))
+                m.feat_mu.copy_(sd["feat_mu"].to(dev))
+                m.feat_sd.copy_(sd["feat_sd"].to(dev))
+                if m.v_mono:
+                    m.mono_w.copy_(sd["mono_w"].to(dev))
+            else:
+                raise SystemExit(f"critic_init {path}: unknown critic kind {ck['kind']!r}")
+        print(f"critic from {path} ({ck['kind']})", flush=True)
 
     def probe(self, inputs, amp, opt, greedy):
         """Run every compiled site once on the first observations (the RNG state is kept); greedy: also the greedy

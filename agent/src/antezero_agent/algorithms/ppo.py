@@ -104,19 +104,18 @@ class PPO:
             ctl = self.state["share_ctl"]
             share_m = dict.fromkeys(("share_pg", "share_ent", "share_vl", "share_vf_ratio", "share_ent_ratio"),
                                     float("nan"))
-        with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-            _, last_out = self.model(last_x)
-        b = self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda)
-        n = self.buffer.T * self.buffer.E
+        b, rows = self.batch(last_x)
+        n = self.buffer.T * self.buffer.E if rows is None else len(rows)
         self.model.train()
         nan = float("nan")
         stats, norms, split_m = [], [], {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         for _ in range(c.epochs):
             perm = torch.randperm(n, device=self.dev)
+            if rows is not None:
+                perm = rows[perm]
             for i in range(0, n, c.minibatch_size):
                 jb = perm[i:i + c.minibatch_size]
-                a_mb = b.adv[jb]
-                a_mb = (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
+                a_mb = self.norm_adv(b.adv[jb])
                 while True:
                     # Out of GPU memory: use less (out_of_memory) and redo this minibatch (and the split). The
                     # microbatch only splits the gradient accumulation (losses are summed / the minibatch size), so
@@ -139,7 +138,7 @@ class PPO:
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     self.out_of_memory(cs)
-                    b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
+                    b = self.rebind_x(b)   # (the buffer's observations may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
                 if self.moe:
@@ -147,15 +146,39 @@ class PPO:
                 stats.append(acc)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
-        ret_var = float(b.ret.var())
-        out_of_range = float(((b.ret < c.value_min) | (b.ret > c.value_max)).float().mean()) if c.value_bins else nan
+        ret = b.ret if rows is None else b.ret[rows]
+        ret_var = float(ret.var())
+        out_of_range = float(((ret < c.value_min) | (ret > c.value_max)).float().mean()) if c.value_bins else nan
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
-                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, "ret_out_of_range": out_of_range,
+                "ev": self.explained_variance(b, rows, ret_var), "ret_out_of_range": out_of_range,
                 **split_m, **joker_m}
+
+    def batch(self, last_x):
+        """(the update's Batch, the rows of it to train on: None for all of its T * E rows). PPO: the rollout buffer
+        with its GAE advantages, bootstrapped from the values of last_x."""
+        c = self.cfg
+        with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+            _, last_out = self.model(last_x)
+        return self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda), None
+
+    def rebind_x(self, b):
+        """b with the buffer's observations as they are now (after out_of_memory moved them)."""
+        buf = self.buffer
+        return b._replace(x=buf.x.reshape(buf.T * buf.E, *buf.x.shape[2:]))
+
+    @staticmethod
+    def norm_adv(a_mb):
+        """A minibatch's advantages as the policy loss takes them: normalised to mean 0, std 1."""
+        return (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
+
+    @staticmethod
+    def explained_variance(b, rows, ret_var):
+        """The explained variance of the returns by the rollout's values (adv = ret - value under GAE)."""
+        return 1 - float(b.adv.var()) / ret_var if ret_var > 0 else float("nan")
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:

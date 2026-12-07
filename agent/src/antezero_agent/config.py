@@ -184,9 +184,16 @@ class Config:
     # feed only the value head, the rest only the policy readers. readout_readonly: no non-readout token attends to a
     # readout token.
     readout_tokens: int = 1
-    readout_mode: str = "shared"      # shared | split
+    readout_mode: str = "shared"      # shared | split | value_token
     value_readouts: int = 0
     readout_readonly: bool = False
+    # readout_mode value_token (readout_tokens 2): the first readout token feeds the policy readers only, as in the
+    # single-readout model, and a second one the value head only; no other token attends to the value token, so the
+    # policy's outputs do not depend on it. Warm-started from a model without it, it starts as a copy of the readout.
+    value_feats: bool = False         # inject scalar features (models/value_feats.py: money, log money, interest step,
+    #                                   scaling counters, hand levels, ante, blind, state) into the value head (zero
+    #                                   weights at the start)
+    value_mono: bool = False          # value_feats: + a monotone path on the features a better state can only raise
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -255,6 +262,67 @@ class Config:
                                       # vf_coef / ent_coef stay at the config values; the first move after it is
                                       # step-limited like any other (no jump)
 
+    # ---- warm start ---------------------------------------------------------------------------------------------------
+    # warm_start: a checkpoint (ckpt.pt / ckpts/ckpt_uN.pt) a run without its own ckpt.pt starts from as if resuming
+    # it: weights, optimizer (when the parameters match), update / step counters (so the lr schedule and the
+    # controllers go on from there) and the curriculum. The run directory and log are this run's own.
+    warm_start: str = ""
+    critic_init: str = ""             # value weights from a value-dominance critic file (A1 head / A2 frozen token)
+
+    # ---- grouped one-ante rollouts (algorithms/grouped.py; grouped=0 is the PPO above, unchanged) --------------------
+    # Groups of group_size copies start from one state with one RNG and each plays to the end of that ante: the first
+    # decision after the boss is beaten and cashed out (the shop's first state; the env cashes out by itself, there is
+    # no cash-out decision), a death, or the ante-8 win. A copy's return is its in-segment reward plus the value of the
+    # state it ends at (none for a death or a win); its steps' advantage is that return minus the mean return of the
+    # group's other copies (RLOO, no division by the group's std; losses summed over steps). Groups are packed whole
+    # into an update until it holds num_envs * num_steps rows.
+    grouped: bool = False
+    group_size: int = 16
+    group_reseed: bool = True         # pool / own starts: the copies share a reseeded RNG (a seed per group); 0: the
+    #                                   point's own random streams (a human start replays the human's RNG)
+    group_store_rows: int = 0         # row capacity of the segment store (0: 2 batches + 128 rows per env)
+    adv_mode: str = "rloo"            # rloo | gae (GAE within the segment, bootstrapped at its end) | mix
+    adv_mix: float = 0.5              # mix: adv = adv_mix * rloo + (1 - adv_mix) * gae
+    adv_norm: bool = True             # normalise advantages per minibatch (as PPO does; a scale over many groups)
+    value_target: str = "gae"         # the value target of each step: gae (lambda-return within the segment) | mc
+    #                                   (its reward to go in the segment + the end state's value)
+    # start states: shares of human-pool starts (start_pool) / the agent's own recent boss cash-out states / fresh
+    # ante-1 runs (the rest); pool and own starts pick their ante uniformly from start_antes first.
+    start_human_frac: float = 0.4
+    start_own_frac: float = 0.4
+    start_antes: str = "1-8"          # antes the pool / own starts are spread over (a range a-b or a comma list)
+    own_buffer: int = 512             # own boss cash-out states kept per ante (the newest)
+    own_keep_prob: float = 1.0        # share of cash-out states put in the own buffer
+    # Monte Carlo value targets. (a) the group's mean return is a free MC estimate of V(start), a value target at the
+    # start state with weight mc_group_weight (equivalent rows). (b) for a share mc_frac of the groups, every cash-out
+    # end state gets mc_conts continuations (seeds shared by the group, so the end states are compared on the same
+    # futures), each to the game's end (mc_horizon 0) or mc_horizon more antes then the value of where it stops; their
+    # mean is a value target at the end state with weight mc_cont_weight. Continuations sample at temperature 1 and
+    # are not trained on.
+    mc_group_weight: float = 1.0
+    mc_frac: float = 0.0
+    mc_conts: int = 8
+    mc_horizon: int = 0
+    mc_cont_weight: float = 0.25
+    # Dominance penalty on V (algorithms/dominance.py): each update dom_states states of the rollout get twins that
+    # are clearly no worse (more money, a scaling joker further in its better direction, a hand one level up); loss
+    # dom_weight * mean over pairs of w_rel * max(0, V(base) - V(twin) + dom_margin). 0: off.
+    dom_weight: float = 0.0
+    dom_margin: float = 0.0
+    dom_states: int = 256
+    dom_rel_weights: dict = field(default_factory=lambda: {"money": 1.0, "scaling": 1.0, "level_top": 1.0,
+                                                           "level_other": 1.0})
+    dom_money: str = "1,3,5,10"       # the +$ edits (one drawn per base state)
+    dom_scaling_steps: int = 1        # scaling edits: this many steps of the counter
+    # Imitation (algorithms/imitation.py): a behaviour-cloning loss on the human recordings' states (start_pool's
+    # recordings), blind play and shops alike, weight bc_weight decayed linearly to 0 over bc_decay_updates from the
+    # first update of this run; bc_batch states per update. 0: off.
+    bc_weight: float = 0.0
+    bc_decay_updates: int = 2000
+    bc_batch: int = 256
+    fresh_lane: int = 64              # grouped: envs that play whole fresh games beside the groups (not trained on),
+    #                                   for the fresh win / ante columns comparable to a normal run's
+
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
@@ -304,8 +372,14 @@ class Config:
             bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
         if self.moe_impl not in ("dense", "routed"):
             bad("moe_impl: dense or routed")
-        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split") or self.value_readouts < 0:
-            bad("readout_tokens >= 1; readout_mode: shared or split; value_readouts >= 0")
+        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split", "value_token") \
+                or self.value_readouts < 0:
+            bad("readout_tokens >= 1; readout_mode: shared, split or value_token; value_readouts >= 0")
+        if self.readout_mode == "value_token" and (self.readout_tokens != 2 or self.readout_readonly):
+            bad("readout_mode value_token: readout_tokens=2 and readout_readonly=0")
+        if self.value_mono and not (self.value_feats and self.value_bins):
+            bad("value_mono needs value_feats=1 and value_bins > 1")
+        self._check_grouped(bad)
         if self.readout_mode == "split" and not 1 <= (self.value_readouts or self.readout_tokens // 2) < self.readout_tokens:
             bad("readout_mode split: 1 <= value_readouts (0: readout_tokens // 2) < readout_tokens")
         if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
@@ -382,14 +456,66 @@ class Config:
                 if k in LEGENDARY_KEYS and not self.target_legendary:
                     bad(f"target_jokers: {k} is legendary: it needs target_legendary=1")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
-        if max(self.start_frac, self.start_frac_end) > 0:
+        if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
         if Path(self.init_from).suffix == ".pt":
             files.append(("init_from", self.init_from))
         for key, path in files:
             if not Path(path).exists():
                 bad(f"{key}: {path} does not exist (paths are relative to the working directory, {Path.cwd()})")
+        for p in (self.warm_start, self.critic_init):
+            if p and not Path(p).exists():
+                bad(f"{p} does not exist")
         return self
+
+    def _check_grouped(self, bad):
+        extras = {"mc_frac": self.mc_frac > 0, "dom_weight": self.dom_weight > 0, "bc_weight": self.bc_weight > 0}
+        if not self.grouped:
+            if any(extras.values()):
+                bad(f"{', '.join(k for k, on in extras.items() if on)} need grouped=1")
+            return
+        if self.group_size < 2:
+            bad("group_size: >= 2 (a leave-one-out baseline needs another copy)")
+        if self.adv_mode not in ("rloo", "gae", "mix") or not 0 <= self.adv_mix <= 1:
+            bad("adv_mode: rloo, gae or mix; adv_mix in [0, 1]")
+        if self.value_target not in ("gae", "mc"):
+            bad("value_target: gae or mc")
+        if self.start_human_frac < 0 or self.start_own_frac < 0 or self.start_human_frac + self.start_own_frac > 1:
+            bad("start_human_frac, start_own_frac: >= 0 with a sum <= 1 (the rest start fresh)")
+        if self.start_human_frac > 0 and not Path(self.start_pool).exists():
+            bad(f"start_pool {self.start_pool} does not exist")
+        if self.bc_weight > 0 and not (Path(self.start_pool) / "recordings").exists():
+            bad(f"bc_weight > 0: {Path(self.start_pool) / 'recordings'} does not exist")
+        try:
+            antes = parse_antes(self.start_antes)
+        except ValueError:
+            antes = []
+        if not antes or not all(1 <= a <= 8 for a in antes):
+            bad("start_antes: a range a-b or a comma list of antes 1..8")
+        if self.own_buffer < 1 or not 0 <= self.own_keep_prob <= 1:
+            bad("own_buffer >= 1; own_keep_prob in [0, 1]")
+        if not 0 <= self.mc_frac <= 1 or self.mc_conts < 1 or self.mc_horizon < 0 \
+                or self.mc_group_weight < 0 or self.mc_cont_weight < 0:
+            bad("mc_frac in [0, 1]; mc_conts >= 1; mc_horizon >= 0; mc_group_weight, mc_cont_weight >= 0")
+        if self.dom_weight < 0 or self.dom_states < 1 or self.dom_scaling_steps < 1:
+            bad("dom_weight >= 0; dom_states >= 1; dom_scaling_steps >= 1")
+        unknown = set(self.dom_rel_weights) - {"money", "scaling", "level_top", "level_other"}
+        if unknown or any(not w >= 0 for w in self.dom_rel_weights.values()):
+            bad("dom_rel_weights: {money, scaling, level_top, level_other: weight >= 0}")
+        try:
+            ks = [float(k) for k in self.dom_money.split(",")]
+        except ValueError:
+            ks = []
+        if not ks or not all(k > 0 for k in ks):
+            bad("dom_money: a comma list of dollar amounts > 0")
+        if self.bc_weight < 0 or self.bc_decay_updates < 1 or self.bc_batch < 1:
+            bad("bc_weight >= 0; bc_decay_updates >= 1; bc_batch >= 1")
+        if self.fresh_lane < 1:
+            bad("fresh_lane: >= 1 (the fresh games give the run's win / ante columns)")
+        if self.double_buffer:
+            bad("grouped=1 does not use double_buffer")
+        if self.group_size > self.num_envs:
+            bad("group_size: at most num_envs")
 
     def start_frac_at(self, update):
         """The share of games that start from a pool state at update `update` (the anneal, if on)."""
@@ -397,6 +523,19 @@ class Config:
             return self.start_frac
         t = min(1.0, update / self.start_frac_anneal_updates)
         return self.start_frac + (self.start_frac_end - self.start_frac) * t
+
+
+def parse_antes(spec):
+    """The antes of a start_antes spec ("1-8", "2,3,5"), sorted. Raises ValueError for a malformed one."""
+    out = set()
+    for part in spec.split(","):
+        lo_s, sep, hi_s = part.strip().partition("-")
+        lo = int(lo_s)
+        hi = int(hi_s) if sep else lo
+        if hi < lo:
+            raise ValueError(f"empty ante range {part!r}")
+        out.update(range(lo, hi + 1))
+    return sorted(out)
 
 
 def combo_weight_table(cw):
