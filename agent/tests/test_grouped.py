@@ -463,3 +463,54 @@ def test_freeze_policy_updates_only_value_head_and_keeps_trunk_bit_identical(tmp
     algo = algorithms.make(cfg_fp, models.build(cfg_fp, _layout()[0], dev), dev)
     gs = algo._grad_split(None, None, None, 0.01, 0.5)
     assert all(np.isnan(val) for val in gs.values())
+
+
+def test_batched_extras_backward_runs_once_per_epoch_and_preserves_total_loss():
+    """dom and aux run on k % mbs_per_epoch == 0 with concatenated base+twin forward, preserving total loss."""
+    algo = _algo(dom_weight=2.0, dom_margin=0.0, microbatch_size=2)
+    x = torch.zeros(4, 4)
+    x[:, 0] = torch.tensor([6.0, 5.0, 7.0, 4.0])
+    t = torch.zeros(4, 4)
+    t[:, 0] = torch.tensor([7.0, 4.0, 5.0, 6.0])
+    rw = torch.tensor([1.0, 0.5, 1.0, 0.25])
+    algo._prep = {"aux": (x[:2], torch.tensor([8.0, 6.0]), torch.tensor([1.0, 0.5])), "bc": None, "dom": (x, t, rw)}
+    algo._mbs_per_epoch = 4
+    algo._n_mb = 8   # 2 epochs x 4 minibatches/epoch
+    calls = 0
+    orig_fwd = algo.model.forward
+    def counting_fwd(inp, extra=False):
+        nonlocal calls
+        calls += 1
+        return orig_fwd(inp, extra)
+    algo.model.forward = counting_fwd
+    algo.model.w.grad = None
+    for k in range(algo._n_mb):
+        algo._extras_backward(k, nb=4, vf_coef=1.0)
+    # 2 epochs x (1 aux chunk + 2 dom chunks of 1 pair each because microbatch_size=2 -> cs=1) = 6 calls
+    # (and minibatches k=1,2,3,5,6,7 make 0 calls)
+    assert calls == 6
+    algo.model.forward = orig_fwd
+    vb = algo.model.value(algo.model(x)[1])
+    vt = algo.model.value(algo.model(t)[1])
+    # Each epoch takes half the pairs (2 pairs), scaled by mbs_per_epoch=4:
+    want_dom = 4 * 2.0 * ((rw[:2] * torch.relu(vb[:2] - vt[:2])).mean() + (rw[2:] * torch.relu(vb[2:] - vt[2:])).mean())
+    assert abs(algo._extra_m["dom_loss"] - float(want_dom)) < 1e-5
+    want_aux = float((torch.tensor([1.0, 0.5]) * algo.model.value_loss(algo.model(x[:2])[1], torch.tensor([8.0, 6.0]))).sum() / 4)
+    assert abs(algo._extra_m["aux_loss"] - want_aux) < 1e-5
+    assert algo.model.w.grad is not None and algo.model.w.grad != 0
+
+
+def test_compute_lr_handles_edge_cases():
+    from antezero_agent.algorithms.schedules import compute_lr
+    kl = {"m": 1.0}
+    # lr_floor == 0.5 * lr previously raised ZeroDivisionError (log(1.0) == 0)
+    cfg_half = SimpleNamespace(lr_schedule="exp", lr=2e-4, lr_floor=1e-4, lr_decay_updates=100, total_steps=1000)
+    lr0 = compute_lr(cfg_half, 0, 0, kl)
+    lr100 = compute_lr(cfg_half, 100, 500, kl)
+    assert abs(lr0 - 2e-4) < 1e-12 and 1e-4 < lr100 < 2e-4
+    # lr_floor >= lr returns cfg.lr directly
+    cfg_ge = SimpleNamespace(lr_schedule="exp", lr=1e-4, lr_floor=1e-4, lr_decay_updates=100, total_steps=1000)
+    assert compute_lr(cfg_ge, 50, 500, kl) == 1e-4
+    # lr_schedule == "const"
+    cfg_const = SimpleNamespace(lr_schedule="const", lr=3e-4, lr_floor=1e-5, lr_decay_updates=100, total_steps=1000)
+    assert compute_lr(cfg_const, 500, 999, {"m": 0.5}) == 1.5e-4

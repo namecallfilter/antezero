@@ -309,11 +309,28 @@ class GroupedCollector:
         self.stats = Counter()
         self.starts_log = Counter()
         self._zeros = np.zeros(E, np.uint64)
+        L = lane.env.n
+        N = E + L
+        pin = dev.type == "cuda"
+        obs_size, sel_size = self.env._obs.shape[1], self.env._sel.shape[1]
+        self._obs_pin = torch.zeros((N, obs_size), dtype=torch.float32, pin_memory=pin)
+        self._sel_pin = torch.zeros((N, sel_size), dtype=torch.float32, pin_memory=pin)
+        self._mask_pin = torch.zeros((N, self.env._masks.shape[1]), dtype=torch.uint8, pin_memory=pin)
+        self._spec_pin = torch.zeros((N, *self.env._specs.shape[1:]), dtype=torch.int32, pin_memory=pin)
+        self._hctx_pin = torch.zeros((N, *self.env._hctx.shape[1:]), dtype=torch.int32, pin_memory=pin)
+        self._hctx_np = self._hctx_pin.numpy()
+        for env_i, sl in ((self.env, slice(0, E)), (lane.env, slice(E, N))):
+            env_i._obs = self._obs_pin[sl].numpy()
+            env_i._sel = self._sel_pin[sl].numpy()
+            env_i._masks = self._mask_pin[sl].numpy()
+            env_i._specs = self._spec_pin[sl].numpy()
+            env_i._hctx = self._hctx_pin[sl].numpy()
+        self._x_gpu = torch.empty((N, obs_size + sel_size), dtype=torch.float32, device=dev)
 
     # (the training loop's interface: reset / collect / last_x, as Collector)
     @property
     def last_x(self):
-        return self._x
+        return self._x_gpu
 
     def reset(self, state):
         self.lane.reset()
@@ -323,18 +340,17 @@ class GroupedCollector:
 
     def _inputs(self):
         """The policy's inputs of the group envs then the lane's (x, mask, specs, hand context, its host copy)."""
-        envs = (self.env, self.lane.env)
-        obs = np.concatenate([e._obs for e in envs])
-        sel = np.concatenate([e._sel for e in envs])
-        dev = self.dev
-        x = torch.cat([torch.from_numpy(obs), torch.from_numpy(sel)], 1).to(dev, non_blocking=True)
-        if not (np.isfinite(obs).all() and np.isfinite(sel).all()):
+        dev, obs_size = self.dev, self.env.obs_size
+        nb = dev.type == "cuda"
+        x = self._x_gpu
+        x[:, :obs_size].copy_(self._obs_pin, non_blocking=nb)
+        x[:, obs_size:].copy_(self._sel_pin, non_blocking=nb)
+        mask = self._mask_pin.to(dev, non_blocking=nb).bool()
+        spec = self._spec_pin.to(dev, non_blocking=nb).long()
+        hctx_t = self._hctx_pin.to(dev, non_blocking=nb)
+        if not bool(torch.isfinite(x.sum())):
             raise RuntimeError("non-finite observation features in the grouped rollout")
-        mask = torch.from_numpy(np.concatenate([e._masks for e in envs])).to(dev).bool()
-        spec = torch.from_numpy(np.concatenate([e._specs for e in envs])).to(dev).long()
-        hctx_np = np.concatenate([e._hctx for e in envs])
-        self._x = x
-        return x, mask, spec, torch.from_numpy(hctx_np).to(dev), hctx_np
+        return x, mask, spec, hctx_t, self._hctx_np
 
     # ---- tasks ----
     def _seed(self):
@@ -512,6 +528,7 @@ class GroupedPPO(PPO):
         self.collector = self.dom = self.bc = None
         self._prep = None
         self._mb_k = 0
+        self._mbs_per_epoch = 1
         self._n_mb = 1
         self._extra_m = Counter()
         self.first_update = None
@@ -675,7 +692,8 @@ class GroupedPPO(PPO):
                 prep["bc"] = (coef, self.bc.sample(self.cfg.bc_batch, self.model))
             m["bc/coef"] = coef
         self._prep = prep
-        self._n_mb = c.epochs * max(1, math.ceil(len(rows) / c.minibatch_size))
+        self._mbs_per_epoch = max(1, math.ceil(len(rows) / c.minibatch_size))
+        self._n_mb = c.epochs * self._mbs_per_epoch
         self._extra_m = Counter()
         return m
 
@@ -684,30 +702,51 @@ class GroupedPPO(PPO):
         per = n / self._n_mb
         return slice(int(round(k * per)), int(round((k + 1) * per)))
 
+    @staticmethod
+    def _epoch_chunk(ep, n, n_epochs):
+        """The slice of n extra items that epoch ep of the update takes."""
+        per = n / n_epochs
+        return slice(int(round(ep * per)), int(round((ep + 1) * per)))
+
     def _extras_backward(self, k, nb, vf_coef):
-        """The minibatch's share of the extra losses (MC value targets, dominance hinge, imitation), backward."""
+        """The minibatch's share of the extra losses (MC value targets, dominance hinge, imitation), backward.
+        aux and dom run once per epoch (on the epoch's first minibatch) in large chunks up to microbatch_size,
+        with dom concatenating base and twin into one batched forward, preserving each epoch's total gradient."""
         p, model, c = self._prep, self.model, self.cfg
-        terms = []
-        if p["aux"] is not None:
-            ax, at, aw = p["aux"]
-            sl = self._chunk(k % self._n_mb, len(at))
-            if sl.stop > sl.start:
-                with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-                    _, vo = model(ax[sl])
-                loss = vf_coef * (aw[sl] * model.value_loss(vo.float(), at[sl])).sum() / nb
-                terms.append(loss)
-                self._extra_m["aux_loss"] += float(loss.detach())
-        if p["dom"] is not None:
-            xb, xt, rel_w = p["dom"]
-            sl = self._chunk(k % self._n_mb, len(rel_w))
-            if sl.stop > sl.start:
-                with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-                    _, vb = model(xb[sl])
-                    _, vt = model(xt[sl])
-                gap = model.value(vb) - model.value(vt) + c.dom_margin
-                loss = c.dom_weight * (rel_w[sl] * torch.relu(gap)).mean()
-                terms.append(loss)
-                self._extra_m["dom_loss"] += float(loss.detach())
+        mbs_ep = getattr(self, "_mbs_per_epoch", 1)
+        n_epochs = max(1, self._n_mb // mbs_ep)
+        if k % mbs_ep == 0:
+            ep = (k // mbs_ep) % n_epochs
+            if p["aux"] is not None:
+                ax, at, aw = p["aux"]
+                sl = self._epoch_chunk(ep, len(at), n_epochs)
+                n_aux = sl.stop - sl.start
+                if n_aux > 0:
+                    ax_s, at_s, aw_s = ax[sl], at[sl], aw[sl]
+                    cs = c.microbatch_size or n_aux
+                    for i in range(0, n_aux, cs):
+                        with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                            _, vo = model(ax_s[i:i + cs])
+                        loss = vf_coef * (aw_s[i:i + cs] * model.value_loss(vo.float(), at_s[i:i + cs])).sum() / nb
+                        loss.backward()
+                        self._extra_m["aux_loss"] += float(loss.detach())
+            if p["dom"] is not None:
+                xb, xt, rel_w = p["dom"]
+                sl = self._epoch_chunk(ep, len(rel_w), n_epochs)
+                n_dom = sl.stop - sl.start
+                if n_dom > 0:
+                    xb_s, xt_s, rw_s = xb[sl], xt[sl], rel_w[sl]
+                    cs = max(1, (c.microbatch_size or (2 * n_dom)) // 2)
+                    scale = mbs_ep * c.dom_weight / n_dom
+                    for i in range(0, n_dom, cs):
+                        xb_c, xt_c, rw_c = xb_s[i:i + cs], xt_s[i:i + cs], rw_s[i:i + cs]
+                        with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                            _, vo = model(torch.cat([xb_c, xt_c], 0))
+                        vb, vt = vo[:len(xb_c)], vo[len(xb_c):]
+                        gap = model.value(vb) - model.value(vt) + c.dom_margin
+                        loss = scale * (rw_c * torch.relu(gap)).sum()
+                        loss.backward()
+                        self._extra_m["dom_loss"] += float(loss.detach())
         if p["bc"] is not None and not self.freeze_policy:
             coef, data = p["bc"]
             sl = self._chunk(k % self._n_mb, len(data["a"]))
@@ -715,11 +754,9 @@ class GroupedPPO(PPO):
                 from .imitation import bc_logp
                 lp = bc_logp(model, {kk: vv[sl] for kk, vv in data.items()}, self.amp)
                 loss = -coef * lp.mean()
-                terms.append(loss)
+                loss.backward()
                 self._extra_m["bc_nll"] += float(-lp.detach().mean())
                 self._extra_m["bc_n"] += 1
-        if terms:
-            sum(terms).backward()
 
     def _release(self, groups, conts):
         st = self.buffer
