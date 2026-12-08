@@ -46,7 +46,7 @@ def muon_params(model, cfg, emb_params=()):
     table_ids = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
     heads = ("verb_head.", "glob_head.", "v.", "readout")   # (readout_x: the extra readout tokens, (K - 1, d))
     return [p for n, p in model.named_parameters()
-            if p.ndim == 2 and not n.startswith(heads) and "emb" not in n and id(p) not in emb_ids
+            if p.requires_grad and p.ndim == 2 and not n.startswith(heads) and "emb" not in n and id(p) not in emb_ids
             and not (cfg.embed_adam and id(p) in table_ids)]
 
 
@@ -56,9 +56,11 @@ def build_optimizer(model, cfg, dev, emb_params=()):
     fast = {"fused": True} if cfg.fast_opt and dev.type == "cuda" else {"foreach": True} if cfg.fast_opt else {}
     hidden = muon_params(model, cfg, emb_params) if cfg.optimizer == "muon" else []
     h_ids = {id(p) for p in hidden}
-    groups = [{"params": [p for p in model.parameters() if id(p) not in emb_ids and id(p) not in h_ids]}]
-    if emb_params:
-        groups.append({"params": list(emb_params)})
+    trainable_emb = [p for p in emb_params if p.requires_grad]
+    groups = [{"params": [p for p in model.parameters()
+                          if p.requires_grad and id(p) not in emb_ids and id(p) not in h_ids]}]
+    if trainable_emb:
+        groups.append({"params": trainable_emb})
     adam = torch.optim.Adam(groups, lr=cfg.lr, eps=1e-5, **fast)
     if not hidden:
         return Optimizers(adam), emb_ids

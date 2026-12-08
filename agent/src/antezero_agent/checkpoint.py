@@ -108,9 +108,9 @@ class Run:
         ck = torch.load(p, map_location=dev, weights_only=False)
         check_value_spec(net.model, ck["config"], p)
         missing = net.load_weights(ck["model"])
-        if missing:
-            print(f"warm start: {len(missing)} new parameters at their init ({', '.join(missing[:4])}...); fresh "
-                  f"optimizer", flush=True)
+        if missing or self.cfg.freeze_policy:
+            why = f"{len(missing)} new parameters at their init ({', '.join(missing[:4])}...)" if missing else "freeze_policy"
+            print(f"warm start: {why}; fresh optimizer", flush=True)
         else:
             algo.opt.load_state_dict(ck["opt"])
         state, algo_state, env.next_seed = RunState.from_dict(ck["state"])

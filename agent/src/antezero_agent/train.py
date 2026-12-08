@@ -46,7 +46,8 @@ def main(argv=None):
     resumed = cfg.resume and (run.dir / "ckpt.pt").exists()
     state, saved = run.resume(net, algo, env, dev)
     if saved is None and cfg.init_from:
-        net.init_from(run.init_source(), env.groups, dev)
+        net.init_from(run.init_source(), env.groups, dev,
+                      keep_value=not (cfg.reset_value_head or bool(cfg.critic_init)))
     if not resumed and cfg.critic_init:
         net.init_critic(cfg.critic_init)
     run.save_config()
@@ -62,9 +63,10 @@ def main(argv=None):
         lane.attach(plan, tally)
         algo.setup(env.obs_size + len(SEL_FEATURES), env.n_actions, dev.type == "cuda" and cfg.bf16)
         collector = GroupedCollector(cfg, net, dev, lane, run.dir, algo.buffer)
-        probe = ProbeEnv(cfg) if cfg.dom_weight > 0 or cfg.bc_weight > 0 else None
+        bc_on = cfg.bc_weight > 0 and not cfg.freeze_policy
+        probe = ProbeEnv(cfg) if cfg.dom_weight > 0 or bc_on else None
         algo.attach(collector, DomBuilder(cfg, env.groups, probe) if cfg.dom_weight > 0 else None,
-                    HumanBC(cfg, probe) if cfg.bc_weight > 0 else None)
+                    HumanBC(cfg, probe) if bc_on else None)
         first = collector.reset(state)
         if cfg.compile:
             net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)

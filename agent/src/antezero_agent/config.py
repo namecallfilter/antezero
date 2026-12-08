@@ -268,6 +268,8 @@ class Config:
     # controllers go on from there) and the curriculum. The run directory and log are this run's own.
     warm_start: str = ""
     critic_init: str = ""             # value weights from a value-dominance critic file (A1 head / A2 frozen token)
+    reset_value_head: bool = False    # init_from: drop the source's value head and skip the value-spec check
+    freeze_policy: bool = False       # train only the value head (v.*, v_feat.*, mono_w, readout_x if value_token)
 
     # ---- grouped one-ante rollouts (algorithms/grouped.py; grouped=0 is the PPO above, unchanged) --------------------
     # Groups of group_size copies start from one state with one RNG and each plays to the end of that ante: the first

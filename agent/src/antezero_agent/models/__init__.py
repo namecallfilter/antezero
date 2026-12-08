@@ -54,6 +54,15 @@ EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
 NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w")
+# parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
+VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt")
+
+
+def is_value_param(name, model):
+    """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
+    if name.startswith(("v.", "v_feat.")) or name == "mono_w":
+        return True
+    return name == "readout_x" and getattr(model, "value_token", False)
 
 
 def value_spec(mc):
@@ -111,24 +120,32 @@ class Net:
     pick_train: object
     emb_params: list = field(default_factory=list)
 
-    def init_from(self, src, groups, dev):
+    def init_from(self, src, groups, dev, keep_value=True):
         """Weights from another run or model file (deck / stake embeddings zeroed if that one had none; joker
-        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero)."""
+        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero).
+        With keep_value=False, skip the value-spec check and strip the source's value head so a fresh init or
+        critic_init provides it (cross-grid init)."""
         init, mc = load(src, groups, dev)
-        check_value_spec(self.model, mc, src)
-        missing = self.load_weights(init.state_dict())
+        sd = init.state_dict()
+        if keep_value:
+            check_value_spec(self.model, mc, src)
+        else:
+            sd = {k: v for k, v in sd.items() if not k.startswith(VALUE_HEAD_PREFIXES)}
+        missing = self.load_weights(sd, keep_value=keep_value)
         with torch.no_grad():
             for m in (self.model.deck_emb, self.model.stake_emb) if any(k.startswith("deck_emb") for k in missing) else ():
                 m.weight.zero_()
-        print(f"initialized from {src}", flush=True)
+        print(f"initialized from {src}" + (" (value head reset)" if not keep_value else ""), flush=True)
 
-    def load_weights(self, sd):
+    def load_weights(self, sd, keep_value=True):
         """Load a state dict that may lack the joker-conditioning or new value parameters (they keep their init; a
         value token missing from it starts as a copy of the readout token). Returns the missing keys."""
         m = self.model
         missing = m.load_state_dict(sd, strict=False).missing_keys
-        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.") + NEW_VALUE_PARAMS) for k in missing), \
-            missing
+        allowed = ("deck_emb", "stake_emb", "target_", "jexp.") + NEW_VALUE_PARAMS
+        if not keep_value:
+            allowed = allowed + VALUE_HEAD_PREFIXES
+        assert all(k.startswith(allowed) for k in missing), missing
         if "readout_x" in missing and getattr(m, "value_token", False):
             with torch.no_grad():
                 m.readout_x[0].copy_(m.readout)
@@ -144,6 +161,12 @@ class Net:
         sd = ck["state_dict"]
         with torch.no_grad():
             if ck["kind"] == "A1":
+                meta = ck.get("meta") or {}
+                if "bins" in meta and "vmin" in meta and "vmax" in meta:
+                    spec = (int(meta["bins"]), (float(meta["vmin"]), float(meta["vmax"])))
+                    if spec != m.value_spec:
+                        raise SystemExit(f"critic_init {path}: value head {spec} (bins, range), this run's is "
+                                         f"{m.value_spec}")
                 m.v.load_state_dict({k[2:]: t for k, t in sd.items() if k.startswith("v.")})
             elif ck["kind"] == "A2":
                 meta = ck["meta"]

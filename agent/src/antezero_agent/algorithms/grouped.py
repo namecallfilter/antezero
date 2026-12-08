@@ -669,7 +669,7 @@ class GroupedPPO(PPO):
             prep["dom"], m_dom = self.dom.build(pool, sids, self)
             m.update(m_dom)
         prep["bc"] = None
-        if self.bc is not None:
+        if self.bc is not None and not self.freeze_policy:
             coef = self.cfg.bc_weight * max(0.0, 1 - (state.update - 1 - self.first_update) / self.cfg.bc_decay_updates)
             if coef > 0:
                 prep["bc"] = (coef, self.bc.sample(self.cfg.bc_batch, self.model))
@@ -708,7 +708,7 @@ class GroupedPPO(PPO):
                 loss = c.dom_weight * (rel_w[sl] * torch.relu(gap)).mean()
                 terms.append(loss)
                 self._extra_m["dom_loss"] += float(loss.detach())
-        if p["bc"] is not None:
+        if p["bc"] is not None and not self.freeze_policy:
             coef, data = p["bc"]
             sl = self._chunk(k % self._n_mb, len(data["a"]))
             if sl.stop > sl.start:

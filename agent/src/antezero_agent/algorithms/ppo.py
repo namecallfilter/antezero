@@ -15,6 +15,7 @@ import torch
 import torch.nn as nn
 
 from .. import speed as SP
+from ..models import is_value_param
 from .optim import build_optimizer, muon_params
 from .rollout import RolloutBuffer
 from .schedules import compute_lr, update_ent_controller, update_kl_controller, update_share_controller
@@ -27,6 +28,10 @@ class PPO:
         """`net`: a models.Net (its model, card-picker call site and text-embedding tables). `opt` replaces the
         Muon + Adam optimizer (tests)."""
         self.cfg, self.net, self.model, self.dev = cfg, net, net.model, dev
+        self.freeze_policy = bool(getattr(cfg, "freeze_policy", False))
+        if self.freeze_policy:
+            for n, p in net.model.named_parameters():
+                p.requires_grad_(is_value_param(n, net.model))
         if opt is None:
             self.opt, self.emb_ids = build_optimizer(net.model, cfg, dev, net.emb_params)
         else:
@@ -34,7 +39,7 @@ class PPO:
         self.pick_train = net.pick_train or net.model.pick_cards
         self.moe = getattr(net.model, "moe", None) is not None
         self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
-        self.share = bool(getattr(cfg, "share_ctl", False))
+        self.share = bool(getattr(cfg, "share_ctl", False)) and not self.freeze_policy
         self._share_active = True   # step() sets it each update (False before share_start)
         if self.share:
             # the trunk (Muon's matrices, whether or not Muon is the optimizer), where the shares are measured
@@ -73,6 +78,10 @@ class PPO:
 
     def update(self, last_x, state):
         """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
+        if self.freeze_policy:
+            ent_coef = self.state["ent_ctl"]["coef"]
+            m = self.optimize(last_x, ent_coef, split=False)
+            return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
         split = state.update % GRAD_SPLIT_EVERY == 1
         if self.share:   # the gradient-share controller sets both coefficients (the entropy controller is bypassed)
             self._share_active = state.update >= self.cfg.share_start
@@ -141,7 +150,7 @@ class PPO:
                     b = self.rebind_x(b)   # (the buffer's observations may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
-                if self.moe:
+                if self.moe and not self.freeze_policy:
                     self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
         s = torch.stack(stats)
@@ -209,6 +218,12 @@ class PPO:
             xb = self.pgather(b.x, j)
         else:
             xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
+        if self.freeze_policy:
+            with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                _, vout = self.model(xb)
+            vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
+            z = torch.zeros((), device=self.dev)
+            return z, vl, z, torch.zeros(len(j), device=self.dev)
         lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
                                                         b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
         d = lp - b.logp[j]
@@ -223,19 +238,19 @@ class PPO:
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
-        if self.moe:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
+        if self.moe and not self.freeze_policy:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
             self.model.moe_aux_weight(getattr(c, "moe_aux_coef", 0.0) / nb)
         acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
             pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
-            loss = pg + vf_coef * vl - ent_coef * ent
+            loss = vf_coef * vl if self.freeze_policy else pg + vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
                 ratio = d.exp()
                 kl = (ratio - 1 - d).sum() / nb
                 clipped = (ratio != ratio.clamp(1 - c.clip, 1 + c.clip)).sum()
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
-        if self.moe:
+        if self.moe and not self.freeze_policy:
             self.model.moe_aux_weight(0.0)
         return acc
 
@@ -243,6 +258,9 @@ class PPO:
         """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss (a_: their
         normalised advantages), and their cosine. Each part has its own forward and backward, since a compiled
         graph's backward runs once."""
+        if self.freeze_policy:
+            nan = float("nan")
+            return {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         ps, gs = list(self.model.parameters()), []
         for value in (False, True):
             self.opt.zero_grad()
