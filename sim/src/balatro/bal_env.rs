@@ -956,6 +956,7 @@ impl BalEnv {
 			&& self.g.flow.state == State::RoundEval
 		{
 			self.endless = true;
+			info.won_now = true;
 			self.rewards
 				.endless_started(&self.cfg, self.g.round.chips, info);
 			self.recorder.push(Step::Endless);
@@ -982,6 +983,7 @@ impl BalEnv {
 			info.terminated = true;
 			let won = self.g.run_won() && self.g.flow.state != State::GameOver;
 			info.won = won;
+			info.won_now = won;
 			info.score = self.g.round.chips;
 			if won {
 				info.reward += win_reward(&self.cfg, self.g.round.chips);
