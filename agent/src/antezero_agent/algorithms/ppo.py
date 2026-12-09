@@ -126,7 +126,7 @@ class PPO:
                 perm = rows[perm]
             for i in range(0, n, c.minibatch_size):
                 jb = perm[i:i + c.minibatch_size]
-                a_mb = self.norm_adv(b.adv[jb])
+                a_mb = self.mb_adv(b, jb)
                 while True:
                     # Out of GPU memory: use less (out_of_memory) and redo this minibatch (and the split). The
                     # microbatch only splits the gradient accumulation (losses are summed / the minibatch size), so
@@ -157,17 +157,31 @@ class PPO:
                 stats.append(acc)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
-        ret = b.ret if rows is None else b.ret[rows]
-        ret_var = float(ret.var())
-        out_of_range = float(((ret < c.value_min) | (ret > c.value_max)).float().mean()) if c.value_bins else nan
+        ev, out_of_range = self.value_fit(b, rows)
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
-                "ev": self.explained_variance(b, rows, ret_var), "ret_out_of_range": out_of_range,
-                "t_value_pass": self.t_value_pass,
+                "ev": ev, "ret_out_of_range": out_of_range, "t_value_pass": self.t_value_pass,
                 **split_m, **joker_m}
+
+    def mb_adv(self, b, jb):
+        """The advantages the policy loss takes for the rows jb of the batch b."""
+        return self.norm_adv(b.adv[jb])
+
+    def value_term(self, vout, b, j, nb):
+        """Rows j's value loss, summed / nb."""
+        return self.model.value_loss(vout, b.ret[j]).sum() / nb
+
+    def value_fit(self, b, rows):
+        """(explained variance, share of returns outside the value range) of the update's batch."""
+        c = self.cfg
+        ret = b.ret if rows is None else b.ret[rows]
+        ret_var = float(ret.var())
+        out_of_range = (float(((ret < c.value_min) | (ret > c.value_max)).float().mean()) if c.value_bins
+                        else float("nan"))
+        return self.explained_variance(b, rows, ret_var), out_of_range
 
     def batch(self, last_x):
         """(the update's Batch, the rows of it to train on: None for all of its T * E rows). PPO: the rollout buffer
@@ -194,7 +208,7 @@ class PPO:
         t0 = time.perf_counter()
         was = model.training
         model.eval()
-        X, V = buf.x.reshape(buf.T * buf.E, -1), buf.v.view(-1)
+        X, V = buf.x.reshape(buf.T * buf.E, -1), buf.v.view(buf.T * buf.E, -1)   # (V: (rows, value heads))
         bs = int(getattr(self.cfg, "value_pass_batch", 8192))
         for s in range(0, X.shape[0], bs):
             xb = X[s:s + bs]
@@ -202,7 +216,7 @@ class PPO:
                 xb = xb.to(self.dev, non_blocking=True)
             with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
                 _, vout = model(xb)
-            V[s:s + bs] = model.value(vout).float()
+            V[s:s + bs] = model.value(vout).float().reshape(len(xb), -1)
         model.train(was)
         if torch.cuda.is_available():
             torch.cuda.synchronize()
@@ -255,7 +269,7 @@ class PPO:
         if self.freeze_policy:
             with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
                 _, vout = self.model(xb)
-            vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
+            vl = self.value_term(vout, b, j, nb)
             z = torch.zeros((), device=self.dev)
             return z, vl, z, torch.zeros(len(j), device=self.dev)
         lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
@@ -263,7 +277,7 @@ class PPO:
         d = lp - b.logp[j]
         ratio = d.exp()
         pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
-        vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
+        vl = self.value_term(vout, b, j, nb)
         return pg, vl, ent_sum / nb, d
 
     def _minibatch(self, jb, a_mb, b, ent_coef, vf_coef):
