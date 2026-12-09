@@ -42,15 +42,16 @@ class Data:
         self.x_dim, self.p_dim = int(d["x_dim"]), int(d["p_dim"])
         self.x_ptr = np.concatenate([[0], np.cumsum(d["x_len"])]).astype(np.int64)
         self.p_ptr = np.concatenate([[0], np.cumsum(d["p_len"])]).astype(np.int64)
-        self.x_idx, self.x_val = d["x_idx"].astype(np.int64), d["x_val"]
-        self.p_idx, self.p_val = d["p_idx"].astype(np.int64), d["p_val"]
+        self.x_idx, self.x_val = d["x_idx"], d["x_val"]   # (int16 column indices: widened per batch)
+        self.p_idx, self.p_val = d["p_idx"], d["p_val"]
         self.mask = d["mask"]
         self.game, self.ante, self.v0 = d["game"], d["ante"], d["v"]
         self.won = d["g_won"].astype(np.float32)
         self.y = self.won[self.game]
         self.n = len(self.game)
-        test = self.game % 5 == 0
-        self.test, self.train = np.flatnonzero(test), np.flatnonzero(~test)
+        test, valid = self.game % 5 == 0, self.game % 5 == 1   # (held out by game; valid: early stopping only)
+        self.test, self.valid = np.flatnonzero(test), np.flatnonzero(valid)
+        self.train = np.flatnonzero(~test & ~valid)
 
     @staticmethod
     def _dense(ptr, idx, val, rows, dim):
@@ -59,7 +60,7 @@ class Data:
         start = np.repeat(ptr[rows] - np.concatenate([[0], np.cumsum(lens)[:-1]]), lens)
         pos = start + np.arange(tot)
         out = np.zeros((len(rows), dim), np.float32)
-        out[np.repeat(np.arange(len(rows)), lens), idx[pos]] = val[pos]
+        out[np.repeat(np.arange(len(rows)), lens), idx[pos].astype(np.int64)] = val[pos]
         return out
 
     def batch(self, rows, priv):
@@ -142,6 +143,8 @@ def run_arm(arm, args, data, ck, groups, dev):
            "params_total": int(sum(p.numel() for p in m.parameters()))}
     p0, _ = predict(m, data, data.test)
     res["start"] = metrics(p0, data.y[data.test], data.ante[data.test])
+    pv0, _ = predict(m, data, data.valid)
+    res["best_valid"], res["best"] = (float(((pv0 - data.y[data.valid]) ** 2).mean()), 0), res["start"]
     lp0 = predict(m, data, drift_rows, policy=True)[1] if reaches_policy and arm != "sep_d256" else None
     lr = args.lr_scratch if arm == "sep_d256" else args.lr
     opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.95), weight_decay=0.0)
@@ -166,11 +169,16 @@ def run_arm(arm, args, data, ck, groups, dev):
         torch.cuda.synchronize()
         times.append(time.perf_counter() - t0)
         losses.append(loss.item())
-        if (s + 1) in args.eval_at:
+        if (s + 1) in args.eval_at or s + 1 == args.steps:
+            pv, _ = predict(m, data, data.valid)
+            vb = float(((pv - data.y[data.valid]) ** 2).mean())
             pm, _ = predict(m, data, data.test)
             e = metrics(pm, data.y[data.test], data.ante[data.test])
-            res.setdefault("curve", []).append({"step": s + 1, **e["all"]})
-            print(f"{arm} eval step {s + 1}: brier {e['all']['brier']:.5f}", flush=True)
+            res.setdefault("curve", []).append({"step": s + 1, "valid_brier": vb, **e["all"]})
+            if vb < res.get("best_valid", (np.inf,))[0]:   # (early stopping on the validation games)
+                res["best_valid"] = (vb, s + 1)
+                res["best"] = e
+            print(f"{arm} eval step {s + 1}: valid {vb:.5f} test brier {e['all']['brier']:.5f}", flush=True)
             m.train()
         if (s + 1) % 500 == 0:
             print(f"{arm} step {s + 1}: loss {np.mean(losses[-500:]):.4f}, {np.mean(times[-500:]) * 1e3:.1f} ms/step",
@@ -251,7 +259,7 @@ def main():
     import antezero_sim
     groups = antezero_sim.balatro_obs_layout()[0]
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
-    print(f"{data.n} states, train {len(data.train)} / test {len(data.test)}; win rate (states) {data.y.mean():.3f}, "
+    print(f"{data.n} states, train {len(data.train)} / valid {len(data.valid)} / test {len(data.test)}; win rate (states) {data.y.mean():.3f}, "
           f"(games) {data.won.mean():.3f}", flush=True)
     if args.timing:
         (out_dir / "timing.json").write_text(json.dumps(timing(args, data, ck, groups, dev), indent=1))
