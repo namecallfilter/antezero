@@ -20,6 +20,7 @@ C=${C:-/home/ksprague/claude_playground/claude-01}; T=${T:-$C/antezero-121}; PY=
 cd "$T/agent" || exit 1
 mkdir -p "$C/cache$NAME/tmp"
 export TMPDIR="$C/cache$NAME/tmp" TORCHINDUCTOR_CACHE_DIR="$C/cache$NAME/inductor" TRITON_CACHE_DIR="$C/cache$NAME/triton"
+export TORCHINDUCTOR_FX_GRAPH_CACHE=1 TORCHINDUCTOR_AUTOGRAD_CACHE=1   # (compiled graphs reused after a restart)
 export WANDB_BASE_URL=https://api.forge.coreweave.com
 export PYTHONPATH="$T/.pydeps:$T/agent/src:$T/bridge/src"
 CRITIC=()

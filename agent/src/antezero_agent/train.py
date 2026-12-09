@@ -94,7 +94,9 @@ def main(argv=None):
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         last = run.should_stop() or state.steps >= cfg.total_steps
         if run.save_due(state.update, last):
+            ts = time.perf_counter()
             run.save(state, net, algo, env, plan, tally)
+            print(f"checkpoint at update {state.update}: {time.perf_counter() - ts:.2f} s", flush=True)
             log.tables(state)
         if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
             log.eval(state, evaluator.run(net, plan.eval_combos(), collector.amp))
