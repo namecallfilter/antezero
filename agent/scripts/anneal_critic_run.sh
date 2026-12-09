@@ -1,6 +1,6 @@
 #!/bin/bash
-# anneal_critic_run.sh (runs 121 / 122; NOT launched): from scratch, anneal from a best_score + deck-fixing source
-# to the Gold 0/1 win over updates 0 -> 2000, 10,000 updates. Use 121_run.sh / 122_run.sh (they set NAME and ARM).
+# anneal_critic_run.sh (runs 120a / 120b / 120c): from scratch, anneal from a best_score + deck-fixing source
+# to the Gold 0/1 win over updates 0 -> 2000, 10,000 updates. Use 120a_run.sh / 120b_run.sh / 120c_run.sh (they set NAME and ARM).
 #   Source (alpha 0): reward_mode=best_score with Endless to ante 16, deck fixing reward_deckfix=2.0, White stake only
 #     (all 15 decks), human_wrg_v1 starts (its White-stake points: start_filter stake=1) at 20%.
 #   Target (alpha 1): 0/1 win, Gold stake, all 15 decks uniform, ended at the win, doc_human_gold_v1 starts at 20%.
@@ -13,10 +13,10 @@
 #     heads stay as an auxiliary trunk value loss (critic_trunk_aux, same vf_coef).
 #   ARM=C: a separate critic network of the actor's architecture (critic_separate; own everything, nothing shared),
 #     its values from the value pass; the shared heads stay as the auxiliary trunk loss as in B.
-#   T (the code tree) defaults to the box's antezero-121 snapshot; vast arms set T to their own tree.
+#   T (the code tree) defaults to the box's antezero-120b snapshot; vast arms set T to their own tree.
 #   Judge on gold_win / gold_ante (fresh Gold games) per update.
 NAME=${NAME:?}; ARM=${ARM:?}
-C=${C:-/home/ksprague/claude_playground/claude-01}; T=${T:-$C/antezero-121}; PY=${PY:-$C/antezero-deckent/.venv/bin/python}
+C=${C:-/home/ksprague/claude_playground/claude-01}; T=${T:-$C/antezero-120b}; PY=${PY:-$C/antezero-deckent/.venv/bin/python}
 cd "$T/agent" || exit 1
 mkdir -p "$C/cache$NAME/tmp"
 export TMPDIR="$C/cache$NAME/tmp" TORCHINDUCTOR_CACHE_DIR="$T/compile_cache/$NAME/inductor" \
