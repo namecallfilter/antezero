@@ -93,7 +93,23 @@ class Run:
             if self.cfg.warm_start:
                 return self._warm_start(Path(self.cfg.warm_start), net, algo, env, dev)
             return RunState(), None
-        ck = torch.load(p, map_location=dev, weights_only=False)
+        # (after a hard reset the newest file may be unreadable: fall back to ckpt.prev.pt, then the kept ckpts)
+        cands = [p, self.dir / "ckpt.prev.pt"] + sorted((self.dir / "ckpts").glob("ckpt_u*.pt"), reverse=True)
+        ck = None
+        for c in cands:
+            if not c.exists():
+                continue
+            try:
+                ck = torch.load(c, map_location=dev, weights_only=False)
+                ck["state"], ck["model"]   # noqa: B018  (a complete checkpoint)
+            except Exception as ex:   # noqa: BLE001
+                print(f"resume: {c} unreadable ({type(ex).__name__}: {str(ex)[:120]}); trying an older one", flush=True)
+                ck = None
+                continue
+            p = c
+            break
+        if ck is None:
+            raise SystemExit(f"resume: no readable checkpoint in {self.dir}")
         check_value_spec(net.model, ck["config"], p)
         net.model.load_state_dict(ck["model"])
         algo.opt.load_state_dict(ck["opt"])
@@ -142,10 +158,22 @@ class Run:
 
     def save(self, state, net, algo, env, plan, tally):
         c, d = self.cfg, self.dir
-        torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
-                    "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
-                    "completion": tally.completion.state()}, d / "ckpt.tmp")
+        with open(d / "ckpt.tmp", "wb") as f:   # (written, synced to disk, then renamed: a hard reset leaves the
+            # old or the new checkpoint whole; the previous one stays as ckpt.prev.pt for a fallback)
+            torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
+                        "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
+                        "completion": tally.completion.state()}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        if (d / "ckpt.pt").exists():
+            (d / "ckpt.prev.pt").unlink(missing_ok=True)
+            os.link(d / "ckpt.pt", d / "ckpt.prev.pt")
         os.replace(d / "ckpt.tmp", d / "ckpt.pt")
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
         (d / "last.pt").unlink(missing_ok=True)
         os.link(d / "ckpt.pt", d / "last.pt")
         if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:
