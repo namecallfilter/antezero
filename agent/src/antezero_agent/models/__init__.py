@@ -39,6 +39,8 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
     if getattr(cfg, "value_feats", False):   # (absent: no injected value features)
         mc.update({k: getattr(cfg, k) for k in VALUE_KEYS})
+    if getattr(cfg, "anneal", False):   # (absent: one value head) the anneal's 0/1 win head
+        mc["value_aux"] = [(cfg.win_bins, cfg.win_min, cfg.win_max)]
     return mc
 
 
@@ -50,17 +52,18 @@ HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_ca
 READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
 FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
 VALUE_KEYS = ("value_feats", "value_mono")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+EXTRA_KEYS = (JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+              + ("value_aux",))
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "v_aux.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
-VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt")
+VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
 
 def is_value_param(name, model):
     """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
-    if name.startswith(("v.", "v_feat.")) or name == "mono_w":
+    if name.startswith(("v.", "v_feat.", "v_aux.")) or name == "mono_w":
         return True
     return name == "readout_x" and getattr(model, "value_token", False)
 
@@ -195,6 +198,27 @@ class Net:
             else:
                 raise SystemExit(f"critic_init {path}: unknown critic kind {ck['kind']!r}")
         print(f"critic from {path} ({ck['kind']})", flush=True)
+
+    def init_win_head(self, path, readout=True):
+        """The 0/1 win head's (value_aux head 1) output layer from an A1 critic file (tools/distill_win_critic.py; a
+        2-layer head v.0 / v.2 on the readout state), whose bins and range must be the head's. readout: also its
+        first layer (v.0) into the shared value readout, so the win head is exactly the critic's (the source head's
+        output layer then reads that readout); without, only the output layer (v.2), on the readout as it is."""
+        m = self.model
+        ck = torch.load(path, map_location="cpu", weights_only=False)
+        if ck.get("kind") != "A1":
+            raise SystemExit(f"win_critic {path}: an A1 critic file, got kind {ck.get('kind')!r}")
+        meta = ck.get("meta") or {}
+        bins, lo, hi = m.value_aux[0]
+        if "bins" in meta and (int(meta["bins"]), float(meta["vmin"]), float(meta["vmax"])) != (bins, lo, hi):
+            raise SystemExit(f"win_critic {path}: head ({meta['bins']}, {meta['vmin']}, {meta['vmax']}), this run's "
+                             f"0/1 head is ({bins}, {lo}, {hi})")
+        sd = ck["state_dict"]
+        with torch.no_grad():
+            m.v_aux[0].load_state_dict({"weight": sd["v.2.weight"], "bias": sd["v.2.bias"]})
+            if readout:
+                m.v[0].load_state_dict({"weight": sd["v.0.weight"], "bias": sd["v.0.bias"]})
+        print(f"0/1 win head from {path}" + (" (with the shared value readout)" if readout else ""), flush=True)
 
     def probe(self, inputs, amp, opt, greedy):
         """Run every compiled site once on the first observations (the RNG state is kept); greedy: also the greedy

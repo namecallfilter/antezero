@@ -13,6 +13,7 @@ The older flags still work (L2DM/train/cloud/startup.sh uses them): `--name N`, 
 run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `ppo.*` aliases below.
 """
 import ast
+import math
 import dataclasses
 import sys
 from dataclasses import dataclass, field, fields
@@ -325,6 +326,48 @@ class Config:
     fresh_lane: int = 64              # grouped: envs that play whole fresh games beside the groups (not trained on),
     #                                   for the fresh win / ante columns comparable to a normal run's
 
+    # ---- anneal from a source training distribution to a target one (algorithms/anneal.py; anneal=0: unchanged) ----
+    # The SOURCE is the run's ordinary settings: reward_mode and its keys (reward_blind, reward_win, win_log,
+    # endless_ante, ...), the fresh-game combos (all_stakes + stakes / stake_only / combo_weights) and the start pool
+    # (start_pool, start_frac / start_frac_end). The TARGET is the tgt_* keys below, and its reward is always the 0/1
+    # win (1 for winning the run, 0 otherwise, discount tgt_gamma; the win ends a 0/1 game). alpha(update) goes from 0
+    # (before anneal_start) to 1 (from anneal_end on), linearly or on a half cosine.
+    # Per game, drawn at its start: its environment is the target's with probability alpha (else the source's):
+    # that spec's start-pool share picks a pool start, else a fresh run on that spec's (deck, stake) distribution.
+    # The value function has one HL-Gauss readout per reward on the shared trunk: v (the source reward, value_bins /
+    # value_min / value_max) and v_aux.0 (the 0/1 win, win_bins over [win_min, win_max]); both are trained on every
+    # game (the 0/1 head on its steps up to the win). Policy advantages (anneal_adv):
+    #   blend: every step A = (1 - alpha) norm(A_src) + alpha norm(A_win), each head normalised per minibatch as PPO
+    #          does; a step past the win (Endless Mode) has no A_win and takes norm(A_src) at full weight.
+    #   per_game: each game also draws its reward at its start (the 0/1 win with probability alpha, independent of
+    #          its environment draw), and its steps use that head's normalised advantage only.
+    # A game whose reward ends at the win while the source plays on (Endless) is ended at the win by the trainer;
+    # the source head bootstraps there from its own value of the state after the win (a truncation, not a terminal).
+    anneal: bool = False
+    anneal_start: int = 0             # alpha = 0 before this update
+    anneal_end: int = 0               # alpha = 1 from this update on (anneal_start == anneal_end: a step)
+    anneal_shape: str = "linear"      # linear | cosine
+    anneal_adv: str = "blend"         # blend | per_game
+    # Endless Mode anneal (a source in Endless Mode, endless_ante > 8; the target ends at the win): anneal_endless
+    # prob: each game plays on past the win with probability 1 - alpha | cap: at most round((1 - alpha)
+    # anneal_endless_cap_max) endless antes after the win | off: past the win until alpha is 1 | "": prob with an
+    # Endless source, else off. A game stopped there is a truncation for the source head (it bootstraps from its value
+    # of the stop state), never a terminal; the 0/1 head always ends at the win.
+    anneal_endless: str = ""
+    anneal_endless_cap_max: int = 4
+    tgt_stakes: str = "8"             # target fresh games: these stakes (comma list), every deck uniformly
+    tgt_combo_weights: dict = field(default_factory=dict)   # or {deck: [8 weights]} as combo_weights (replaces tgt_stakes)
+    tgt_start_pool: str = ""          # target start pool ("": none)
+    tgt_start_frac: float = 0.0       # share of target games that start from tgt_start_pool
+    tgt_gamma: float = 1.0            # discount of the 0/1 win return
+    win_bins: int = 51                # the 0/1 win head's HL-Gauss bins over [win_min, win_max]
+    win_min: float = -0.01
+    win_max: float = 1.01
+    win_critic: str = ""              # an A1 critic file (tools/distill_win_critic.py) for the 0/1 head's first weights
+    win_critic_readout: bool = True   # win_critic: its first layer also into the shared value readout (v.0), so the
+    #                                   0/1 head starts as the critic exactly; 0: its output layer only
+    value_head_weights: dict = field(default_factory=dict)   # {src: w, win: w} value-loss weight per head (default 1)
+
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
@@ -468,7 +511,57 @@ class Config:
         for p in (self.warm_start, self.critic_init):
             if p and not Path(p).exists():
                 bad(f"{p} does not exist")
+        self._check_anneal(bad)
         return self
+
+    def _check_anneal(self, bad):
+        if not self.anneal:
+            return
+        if self.grouped or self.double_buffer:
+            bad("anneal: not with grouped=1 or double_buffer=1")
+        if not self.all_stakes:
+            bad("anneal: needs all_stakes=1 (the source's combos)")
+        if not 0 <= self.anneal_start <= self.anneal_end:
+            bad("anneal: 0 <= anneal_start <= anneal_end")
+        if self.anneal_shape not in ("linear", "cosine") or self.anneal_adv not in ("blend", "per_game"):
+            bad("anneal_shape: linear or cosine; anneal_adv: blend or per_game")
+        if self.value_bins < 2 or self.win_bins < 2:
+            bad("anneal: HL-Gauss heads (value_bins > 1, win_bins > 1)")
+        from .models.policy import value_grid
+        if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
+            bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
+        if self.value_feats or self.value_mono:
+            bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
+        if self.tgt_combo_weights:
+            combo_weight_table(self.tgt_combo_weights)
+        elif not self.tgt_stakes or not all(p.strip().isdigit() and 1 <= int(p) <= 8 for p in self.tgt_stakes.split(",")):
+            bad("tgt_stakes: a comma list of 1..8")
+        if self.anneal_endless not in ("", "prob", "cap", "off") or self.anneal_endless_cap_max < 0:
+            bad("anneal_endless: prob, cap, off or \"\" (auto); anneal_endless_cap_max >= 0")
+        if set(self.value_head_weights) - {"src", "win"} or not all(
+                isinstance(w, (int, float)) and 0 <= w < float("inf") for w in self.value_head_weights.values()):
+            bad("value_head_weights: {src: w, win: w} with finite weights >= 0")
+        if not 0 <= self.tgt_start_frac <= 1:
+            bad("tgt_start_frac: a share in [0, 1]")
+        if self.tgt_start_frac > 0 and not Path(self.tgt_start_pool).exists():
+            bad(f"tgt_start_pool {self.tgt_start_pool!r} does not exist")
+        if not 0 < self.tgt_gamma <= 1:
+            bad("tgt_gamma: in (0, 1]")
+        if self.win_critic and not Path(self.win_critic).exists():
+            bad(f"win_critic {self.win_critic} does not exist")
+
+    def anneal_endless_mode(self):
+        """anneal_endless with "" resolved: prob for a source in Endless Mode, else off."""
+        return self.anneal_endless or ("prob" if self.endless_ante > 8 else "off")
+
+    def alpha_at(self, update):
+        """The anneal's alpha at update `update` (0 when anneal is off)."""
+        if not self.anneal or update < self.anneal_start:
+            return 0.0
+        if update >= self.anneal_end:
+            return 1.0
+        t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
+        return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
 
     def _check_grouped(self, bad):
         extras = {"mc_frac": self.mc_frac > 0, "dom_weight": self.dom_weight > 0, "bc_weight": self.bc_weight > 0}

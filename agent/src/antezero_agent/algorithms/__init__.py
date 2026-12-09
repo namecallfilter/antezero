@@ -13,6 +13,9 @@ def make(cfg, net, dev):
         raise SystemExit(f"config: algo {cfg.algo!r} is not one of {', '.join(ALGORITHMS)}")
     if getattr(cfg, "grouped", False):
         return GroupedPPO(cfg, net, dev)
+    if getattr(cfg, "anneal", False):
+        from .anneal import AnnealPPO
+        return AnnealPPO(cfg, net, dev)
     return ALGORITHMS[cfg.algo](cfg, net, dev)
 
 

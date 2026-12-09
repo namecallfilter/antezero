@@ -170,7 +170,7 @@ class Policy(nn.Module):
                  moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
                  held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
                  value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
-                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False):
+                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False, value_aux=()):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -244,6 +244,38 @@ class Policy(nn.Module):
             nn.init.orthogonal_(self.v[2].weight, gain=0.01)
             with torch.no_grad():
                 self.v[2].bias.copy_(self.hl_gauss(torch.zeros(())).clamp(min=1e-6).log())
+        # Extra value heads (value_aux, the anneal's 0/1 win head): the value function is one shared value readout
+        # h = value_readout(readout state) (v[0], v[1]: Linear + GELU) feeding a thin HL-Gauss output layer per reward,
+        # each with its own bin grid: v[2] the run's own reward (head 0), v_aux[k - 1] one more per (bins, lo, hi).
+        # With any, the forward's value output is the heads' logits side by side (B, sum of bins), value() gives
+        # (B, heads) and value_loss() takes and gives (B, heads). value_heads_out() names the output layers.
+        self.v_aux = None
+        self.n_vheads = 1
+        if value_aux:
+            if not value_bins or value_feats:
+                raise ValueError("value_aux needs an HL-Gauss value head (value_bins) and no value_feats")
+            self.v_aux = nn.ModuleList()
+            grids = [(value_bins, (float(value_range[0]), float(value_range[1])))]
+            for bins, lo, hi in value_aux:
+                self.v_aux.append(nn.Linear(dv, int(bins)))
+                grids.append((int(bins), (float(lo), float(hi))))
+            self.n_vheads = len(grids)
+            self.v_head_bins = [b for b, _ in grids]
+            self.v_shape = (sum(self.v_head_bins),)
+            self.v_head_grids = []
+            for k, (bins, (lo, hi)) in enumerate(grids):
+                grid = value_grid(lo, hi, bins)
+                if grid is None:
+                    raise ValueError(f"value_aux head {k}: no {bins} finite, distinct float32 bins over [{lo}, {hi}]")
+                if k:
+                    self.register_buffer(f"v_edges_{k}", grid[0], persistent=False)
+                    self.register_buffer(f"v_centers_{k}", grid[1], persistent=False)
+                    head = self.v_aux[k - 1]
+                    nn.init.orthogonal_(head.weight, gain=0.01)
+                    with torch.no_grad():
+                        head.bias.copy_(self._hl_gauss(torch.zeros(()), grid[0], grid[2]).clamp(min=1e-6).log())
+                self.v_head_grids.append(grid[2])
+            self.value_aux = tuple((int(b), float(lo), float(hi)) for b, lo, hi in value_aux)
         self.tok_off = {}
         off = 4
         for name in CARD_GROUPS:
@@ -562,7 +594,11 @@ class Policy(nn.Module):
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
-        v = self.v(ro_v).view(Bn, *self.v_shape) if self.vfeat is None else self._value_feats(x, ro_v)
+        if self.v_aux is not None:
+            hv = self.value_readout(ro_v)
+            v = torch.cat([self.v[2](hv)] + [out(hv) for out in self.v_aux], -1)
+        else:
+            v = self.v(ro_v).view(Bn, *self.v_shape) if self.vfeat is None else self._value_feats(x, ro_v)
         if not extra:
             return logits, v
         off = self.tok_off["hand"]
@@ -592,22 +628,54 @@ class Policy(nn.Module):
 
     def hl_gauss(self, target):
         """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""
-        t = target.float().clamp(self.v_edges[0], self.v_edges[-1])[..., None]
-        cdf = torch.special.ndtr((self.v_edges - t) / self.v_sigma)
+        return self._hl_gauss(target, self.v_edges, self.v_sigma)
+
+    @staticmethod
+    def _hl_gauss(target, edges, sigma):
+        t = target.float().clamp(edges[0], edges[-1])[..., None]
+        cdf = torch.special.ndtr((edges - t) / sigma)
         p = cdf[..., 1:] - cdf[..., :-1]
         return p / p.sum(-1, keepdim=True)
 
+    def _head_grid(self, k):
+        """(edges, centers, sigma) of value head k (value_aux)."""
+        if k == 0:
+            return self.v_edges, self.v_centers, self.v_sigma
+        return getattr(self, f"v_edges_{k}"), getattr(self, f"v_centers_{k}"), self.v_head_grids[k]
+
+    def value_readout(self, ro_v):
+        """The shared value representation (B, dv) of the value readout state(s) ro_v, which every value head's output
+        layer reads (value_aux)."""
+        return self.v[1](self.v[0](ro_v))
+
+    def value_heads_out(self):
+        """The value heads' output layers by name (value_aux): {"src": v[2], "win": v_aux[0]}."""
+        return {"src": self.v[2], **{("win" if k == 0 else f"aux{k}"): m for k, m in enumerate(self.v_aux)}}
+
+    def value_heads(self, vout):
+        """The forward's value output split per head (value_aux): a list of (B, bins_k) logits."""
+        return list(vout.split(self.v_head_bins, -1))
+
     def value(self, vout):
-        """The values (B,) of the forward's value output."""
+        """The values (B,) of the forward's value output; (B, heads) with value_aux."""
         if not self.v_bins:
             return vout.float()
+        if self.v_aux is not None:
+            return torch.stack([(lg.float().softmax(-1) * self._head_grid(k)[1]).sum(-1)
+                                for k, lg in enumerate(self.value_heads(vout))], -1)
         return (vout.float().softmax(-1) * self.v_centers).sum(-1)
 
     def value_loss(self, vout, target):
         """Each row's value loss (B,) against returns `target` (B,): half the squared error, or the HL-Gauss
-        cross-entropy."""
+        cross-entropy. With value_aux: per head, (B, heads) against `target` (B, heads)."""
         if not self.v_bins:
             return 0.5 * (vout - target) ** 2
+        if self.v_aux is not None:
+            out = []
+            for k, lg in enumerate(self.value_heads(vout)):
+                edges, _, sigma = self._head_grid(k)
+                out.append(-(self._hl_gauss(target[:, k], edges, sigma) * lg.float().log_softmax(-1)).sum(-1))
+            return torch.stack(out, -1)
         return -(self.hl_gauss(target) * vout.float().log_softmax(-1)).sum(-1)
 
     def target_ids(self, x):

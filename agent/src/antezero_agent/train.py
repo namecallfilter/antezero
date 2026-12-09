@@ -50,6 +50,8 @@ def main(argv=None):
                       keep_value=not (cfg.reset_value_head or bool(cfg.critic_init)))
     if not resumed and cfg.critic_init:
         net.init_critic(cfg.critic_init)
+    if not resumed and cfg.anneal and cfg.win_critic:
+        net.init_win_head(cfg.win_critic, readout=cfg.win_critic_readout)
     run.save_config()
     params = sum(p.numel() for p in net.model.parameters())
     print(f"{cfg.name}: {params / 1e6:.2f}M params on {dev}, {cfg.num_envs} envs x {cfg.num_steps} steps, reward "
@@ -95,7 +97,7 @@ def main(argv=None):
             run.save(state, net, algo, env, plan, tally)
             log.tables(state)
         if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
-            log.eval(state, evaluator.run(net, plan.combos.played(), collector.amp))
+            log.eval(state, evaluator.run(net, plan.eval_combos(), collector.amp))
     log.finish(stopped=run.stopped)
     run.finish(net)
 
