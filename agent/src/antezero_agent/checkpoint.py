@@ -108,7 +108,12 @@ class Run:
         ck = torch.load(p, map_location=dev, weights_only=False)
         check_value_spec(net.model, ck["config"], p)
         missing = net.load_weights(ck["model"])
-        if missing or self.cfg.freeze_policy:
+        stream_only = bool(missing) and all(k.startswith("cstream.") for k in missing)
+        if stream_only and not self.cfg.freeze_policy and hasattr(algo.opt, "load_state_dict_prefix") \
+                and algo.opt.load_state_dict_prefix(ck["opt"]):
+            print(f"warm start: {len(missing)} new critic stream parameters at their init; the optimizer state of the "
+                  f"others loaded", flush=True)
+        elif missing or self.cfg.freeze_policy:
             why = f"{len(missing)} new parameters at their init ({', '.join(missing[:4])}...)" if missing else "freeze_policy"
             print(f"warm start: {why}; fresh optimizer", flush=True)
         else:

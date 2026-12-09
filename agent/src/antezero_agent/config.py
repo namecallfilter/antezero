@@ -210,6 +210,25 @@ class Config:
     # actor's keys / values (own_qo), or its own Q/K/V/O (own: + K/V projections of every game token).
     critic_ffn: str = "replace"
     critic_attn: str = "shared"
+    # The critic stream (models/critic_stream.py): a second residual stream over every game token in the encoder's
+    # last critic_fork layers, initialised from the actor's stream at the fork, that only the value head reads (the
+    # policy is unchanged). critic_attn_map shared: it reuses the actor's attention probabilities with its own V / O
+    # projections (own: its own Q / K / V / O); its own MLP of hidden critic_ffn_dim (0: d_model) per layer and own
+    # norms. critic_stopgrad: no value gradient into any actor parameter. critic_stream_init copy | fresh and
+    # critic_ffn_add (auto: on iff critic_ffn_dim != 4 d_model: + the actor's FFN output of the layer): see the module.
+    # critic_sdpa fused | split | materialize: how the shared attention map is applied (fused: one SDPA call on
+    # [V_a, V_c]). critic_rollout: run the stream during the rollout too (default: a batched no-grad value pass of
+    # value_pass_batch rows before GAE gives the rollout's values).
+    critic_stream: bool = False
+    critic_fork: int = 8
+    critic_ffn_dim: int = 0
+    critic_attn_map: str = "shared"
+    critic_stopgrad: bool = True
+    critic_stream_init: str = "copy"
+    critic_ffn_add: str = "auto"
+    critic_sdpa: str = "fused"
+    critic_rollout: bool = False
+    value_pass_batch: int = 8192
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -403,6 +422,22 @@ class Config:
             bad(f"critic_ffn_init {self.critic_ffn_init!r}: copy or fresh")
         if self.critic_ffn not in ("replace", "add") or self.critic_attn not in ("shared", "own_qo", "own"):
             bad(f"critic_ffn {self.critic_ffn!r}: replace | add; critic_attn {self.critic_attn!r}: shared | own_qo | own")
+        if self.critic_stream:
+            ffn = self.critic_ffn_dim or self.d_model
+            add = ffn != 4 * self.d_model if self.critic_ffn_add == "auto" else self.critic_ffn_add == "1"
+            if self.critic_expert or self.fp8:
+                bad("critic_stream: not with critic_expert or fp8")
+            if self.critic_fork < 1 or self.critic_ffn_dim < 0 or self.value_pass_batch < 1:
+                bad("critic_fork >= 1 (>= layers: every layer); critic_ffn_dim >= 0; value_pass_batch >= 1")
+            if self.critic_attn_map not in ("shared", "own") or self.critic_stream_init not in ("copy", "fresh") \
+                    or self.critic_ffn_add not in ("auto", "0", "1") \
+                    or self.critic_sdpa not in ("fused", "split", "materialize"):
+                bad("critic_attn_map shared | own; critic_stream_init copy | fresh; critic_ffn_add auto | 0 | 1; "
+                    "critic_sdpa fused | split | materialize")
+            if not add and ffn != 4 * self.d_model and self.critic_stream_init == "copy":
+                bad("critic_ffn_add=0 with critic_stream_init=copy needs critic_ffn_dim = 4 d_model")
+            if self.grouped and not self.critic_rollout:
+                bad("critic_stream with grouped=1 needs critic_rollout=1 (the value pass is PPO's)")
         if self.value_mono and not (self.value_feats and self.value_bins):
             bad("value_mono needs value_feats=1 and value_bins > 1")
         self._check_grouped(bad)

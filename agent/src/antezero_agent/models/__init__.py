@@ -41,6 +41,8 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in VALUE_KEYS})
     if getattr(cfg, "critic_expert", False):   # (absent: no critic expert)
         mc.update({k: getattr(cfg, k) for k in CRITIC_KEYS})
+    if getattr(cfg, "critic_stream", False):   # (absent: no critic stream)
+        mc.update({k: getattr(cfg, k) for k in STREAM_KEYS})
     return mc
 
 
@@ -54,18 +56,20 @@ FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
 VALUE_KEYS = ("value_feats", "value_mono")
 CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "critic_priv_draw", "critic_ffn_init",
                "critic_ffn", "critic_attn")
-EXTRA_KEYS = (JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
+               "critic_stream_init", "critic_ffn_add", "critic_sdpa")
+EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt")
 
 
 def is_value_param(name, model):
     """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
-    if name.startswith(("v.", "v_feat.", "critic.")) or name == "mono_w":
+    if name.startswith(("v.", "v_feat.", "critic.", "cstream.")) or name == "mono_w":
         return True
     return name == "readout_x" and getattr(model, "value_token", False)
 
@@ -157,6 +161,9 @@ class Net:
         if "critic.token" in missing and getattr(m, "critic", None) is not None:   # (a critic expert made from a
             # checkpoint without one: copies of the actor's layers, its FFNs fresh with critic_ffn_init=fresh)
             m.critic.copy_from_actor(m, ffn=m.critic.ffn_init == "copy")
+        if getattr(m, "cstream", None) is not None and any(k.startswith("cstream.") for k in missing):
+            # (a critic stream added to a checkpoint without one: critic_stream_init from the loaded actor)
+            m.cstream.copy_from_actor(m)
         return missing
 
     def init_critic(self, path):
@@ -275,6 +282,8 @@ def build(cfg, groups, dev):
     if cfg.model not in MODELS:
         raise SystemExit(f"config: model {cfg.model!r} is not one of {', '.join(MODELS)}")
     model = _make(model_config(cfg), groups).to(dev)
+    if getattr(model, "cstream", None) is not None:
+        model.critic_rollout = bool(cfg.critic_rollout)
     if cfg.fp8:
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)

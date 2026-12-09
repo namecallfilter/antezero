@@ -40,6 +40,37 @@ class Optimizers:
                         st[k] = F.pad(v, (0, p.shape[1] - v.shape[1]))
 
 
+    def load_state_dict_prefix(self, d):
+        """Load state saved for a model whose parameters were a prefix of each of this one's parameter groups (new
+        parameters registered last, e.g. a critic stream added at warm start): the saved parameters' state and the
+        groups' hyperparameters; the new parameters start with no state. Returns False (nothing loaded) when the
+        saved groups do not fit that way (counts, or a state tensor's shape)."""
+        plans = []
+        for o, s in zip(self.opts, d):
+            cur = o.state_dict()
+            if len(s["param_groups"]) != len(cur["param_groups"]):
+                return False
+            params = [p for g in o.param_groups for p in g["params"]]
+            state = {}
+            for gs, gc in zip(s["param_groups"], cur["param_groups"]):
+                if len(gs["params"]) > len(gc["params"]):
+                    return False
+                for i_s, i_c in zip(gs["params"], gc["params"]):
+                    st = s["state"].get(i_s)
+                    if st is None:
+                        continue
+                    if any(torch.is_tensor(v) and v.ndim > 0 and v.shape != params[i_c].shape for v in st.values()):
+                        return False
+                    state[i_c] = st
+            groups = [{**gs, "params": gc["params"]} for gs, gc in zip(s["param_groups"], cur["param_groups"])]
+            plans.append((o, {"state": state, "param_groups": groups}))
+        if len(plans) != len(d):
+            return False
+        for o, sd in plans:
+            o.load_state_dict(sd)
+        return True
+
+
 def muon_params(model, cfg, emb_params=()):
     """The parameters Muon optimizes: the 2-D hidden matrices."""
     emb_ids = {id(q) for q in emb_params}

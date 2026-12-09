@@ -10,6 +10,7 @@ An algorithm (algorithms.ALGORITHMS) gives the training loop:
 - `update(last_x, state) -> metrics`, after it (state.update already counts this update).
 """
 import math
+import time
 
 import torch
 import torch.nn as nn
@@ -47,6 +48,7 @@ class PPO:
             self.state["share_ctl"] = new_share_ctl(cfg)
         self.buffer = self.buf_dev = self.pgather = None
         self.amp, self.lr = False, float("nan")
+        self.t_value_pass = float("nan")
 
     def state_dict(self):
         """The controllers' state (the KL controller's lr factor, the entropy coefficient, their EMAs; with
@@ -164,15 +166,47 @@ class PPO:
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
                 "ev": self.explained_variance(b, rows, ret_var), "ret_out_of_range": out_of_range,
+                "t_value_pass": self.t_value_pass,
                 **split_m, **joker_m}
 
     def batch(self, last_x):
         """(the update's Batch, the rows of it to train on: None for all of its T * E rows). PPO: the rollout buffer
         with its GAE advantages, bootstrapped from the values of last_x."""
         c = self.cfg
+        if self.needs_value_pass():
+            self.value_pass()
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
             _, last_out = self.model(last_x)
         return self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda), None
+
+    def needs_value_pass(self):
+        """Whether the rollout's stored values must be recomputed before GAE: a critic stream (critic_stream=1) that
+        the rollout did not run (critic_rollout=0), so act() stored the value head on the actor's stream."""
+        return getattr(self.model, "cstream", None) is not None and not self.model.critic_rollout
+
+    @torch.no_grad()
+    def value_pass(self):
+        """The rollout's values (buffer.v) from the full model (with its critic stream), in no-grad batches of
+        value_pass_batch rows (self.t_value_pass: its seconds)."""
+        buf, model = self.buffer, self.model
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        was = model.training
+        model.eval()
+        X, V = buf.x.reshape(buf.T * buf.E, -1), buf.v.view(-1)
+        bs = int(getattr(self.cfg, "value_pass_batch", 8192))
+        for s in range(0, X.shape[0], bs):
+            xb = X[s:s + bs]
+            if xb.device != self.dev:
+                xb = xb.to(self.dev, non_blocking=True)
+            with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                _, vout = model(xb)
+            V[s:s + bs] = model.value(vout).float()
+        model.train(was)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        self.t_value_pass = time.perf_counter() - t0
 
     def rebind_x(self, b):
         """b with the buffer's observations as they are now (after out_of_memory moved them)."""

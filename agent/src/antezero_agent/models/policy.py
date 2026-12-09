@@ -172,7 +172,9 @@ class Policy(nn.Module):
                  value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
                  joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False, critic_expert=False,
                  critic_kv_stopgrad=False, critic_privileged=False, critic_priv_draw=16, critic_ffn_init="copy",
-                 critic_ffn="replace", critic_attn="shared"):
+                 critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
+                 critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
+                 critic_sdpa="fused"):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -371,6 +373,16 @@ class Policy(nn.Module):
                                        critic_priv_draw, critic_ffn, critic_attn)
             self.critic.ffn_init = critic_ffn_init
             self.n_priv = self.critic.n_priv
+        # The critic stream (critic_stream; models/critic_stream.py): created last, so the model without it is
+        # unchanged. critic_rollout: whether act() runs it (default not: PPO's value pass gives the rollout's values).
+        self.cstream, self.critic_rollout = None, False
+        if critic_stream:
+            if critic_expert:
+                raise ValueError("critic_stream and critic_expert are exclusive")
+            from .critic_stream import CriticStream
+            self.cstream = CriticStream(d, layers, heads, critic_fork, critic_ffn_dim, critic_attn_map,
+                                        critic_stopgrad, critic_stream_init, critic_ffn_add, critic_sdpa)
+            self.cstream.copy_from_actor(self)
 
     @property
     def moe(self):
@@ -440,25 +452,27 @@ class Policy(nn.Module):
         return (4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
                 + int(self.target_token) + self.n_xro)
 
-    def forward(self, x, extra=False):
+    def forward(self, x, extra=False, critic=True):
+        """critic: with a critic stream, whether to run it (False: the value output is the value head on the actor's
+        stream, as without one)."""
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
-            return self._rows(x, extra)
+            return self._rows(x, extra, None, critic)
         rows = self._rows if self.rows_fn is None else self.rows_fn[self.training]
         S = self.n_slots()
         lens = self.row_lens(x)
         if self.len_buckets <= 1:
             ln = int(lens.max())
-            return rows(x, extra, min(S, -(-ln // self.len_round) * self.len_round))
+            return rows(x, extra, min(S, -(-ln // self.len_round) * self.len_round), critic)
         plan = SP.bucket_plan(torch.bincount(lens, minlength=S + 1).tolist(), self.len_buckets, self.len_round, S)
         if len(plan) == 1:
-            return rows(x, extra, plan[0][1])
+            return rows(x, extra, plan[0][1], critic)
         order = torch.argsort(lens, stable=True)
         inv = torch.empty_like(order)
         inv[order] = torch.arange(len(order), device=order.device)
         outs, s0 = [], 0
         for nb, L in plan:
             idx = order[s0:s0 + nb]
-            outs.append(rows(x.index_select(0, idx), extra, L))
+            outs.append(rows(x.index_select(0, idx), extra, L, critic))
             s0 += nb
 
         def merge(parts):
@@ -469,7 +483,7 @@ class Policy(nn.Module):
             return type(parts[0])(merge([p[i] for p in parts]) for i in range(len(parts[0])))
         return merge(outs)
 
-    def _rows(self, x, extra=False, L=None):
+    def _rows(self, x, extra=False, L=None, critic=True):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
@@ -560,14 +574,21 @@ class Policy(nn.Module):
         elif self.value_token:   # (the value token's key only for its own query)
             isv = self.vt_slot_mask[order]
             am = (keep[:, None, :] & (isv[:, :, None] | ~isv[:, None, :]))[:, None]
-        if self.critic is not None:
+        vrows = None
+        if self.cstream is not None:
+            vrows = inv[:, self.ro_v_slots] if self.n_xro else None
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, vrows=vrows, critic=critic)
+        elif self.critic is not None:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
         elif not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                           else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
         else:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
-        if self.critic is not None:   # (the value token's state, from the critic stream)
+        hc = None
+        if self.cstream is not None:
+            h, hc = h
+        if self.critic is not None:   # (the value token's state, from the critic expert)
             h, ro_v = h
             ro = h[:, 0]
         elif self.n_xro:
@@ -575,6 +596,8 @@ class Policy(nn.Module):
             ro = h.gather(1, inv[:, self.ro_p_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
         else:
             ro = ro_v = h[:, 0]
+        if hc is not None:   # (the value readout state(s), from the critic stream)
+            ro_v = hc.flatten(1)
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
@@ -633,7 +656,7 @@ class Policy(nn.Module):
             return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         return x[:, self.tgt_off].long().clamp(0, N_CENTER)
 
-    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None):
+    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None, vrows=None, critic=True):
         """The encoder with the joker experts (and / or the target token, packed in seq at slot tgt_slot)."""
         Bn = x.shape[0]
         route = None
@@ -653,6 +676,9 @@ class Policy(nn.Module):
                 pos = torch.cat([pos, inv[:, self.tgt_slot:self.tgt_slot + 1]], 1)
             tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
             route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
+        if self.cstream is not None:
+            hg, hc = self.cstream.encode(self.enc, seq, keep, attn_mask, self.jexp, route, vrows, run=critic)
+            return self.norm(hg), hc
         if self.critic is not None:
             priv = None
             if self.critic.privileged:
@@ -901,13 +927,13 @@ class Policy(nn.Module):
         compiled graph (_act_post); same distribution as the eager path."""
         if self.act_post_fn is not None and pick_fn is None and not greedy:
             with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-                out = self(x, extra=True)
+                out = self(x, extra=True, critic=self.critic_rollout)
                 st_tab = HS.straight_table(x.device, HS.straight_modes(hctx_np))
                 return self.act_post_fn(out[0], out[1], out[2], out[3], out[4][0], out[4][1], out[5], out[6],
                                         mask, spec_t, hctx_t, *st_tab)
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-            out = self(x, extra=True)
+            out = self(x, extra=True, critic=self.critic_rollout)
             logits, v = out[0], out[1]
             lp_a, _ = self.action_dist(logits, out[6], mask)
         a = lp_a.argmax(1) if greedy else torch.multinomial(lp_a.exp(), 1, True).squeeze(1)

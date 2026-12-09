@@ -25,14 +25,31 @@ ARMS = {
     "B1": dict(critic_expert=True),
     "B2": dict(critic_expert=True, critic_kv_stopgrad=True),
     "B2_add": dict(critic_expert=True, critic_kv_stopgrad=True, critic_ffn="add"),
+    "B1_add": dict(critic_expert=True, critic_ffn="add"),
     "sep_qo": dict(critic_expert=True, critic_kv_stopgrad=True, critic_attn="own_qo"),
     "B3": dict(critic_expert=True, critic_kv_stopgrad=True, critic_privileged=True),
     "B3_grad": dict(critic_expert=True, critic_privileged=True),
     "sep_qo_priv": dict(critic_expert=True, critic_kv_stopgrad=True, critic_attn="own_qo", critic_privileged=True),
     "sep_own": dict(critic_expert=True, critic_kv_stopgrad=True, critic_attn="own"),
     "sep_d256": "d256",
+    # the critic stream (critic_stream; models/critic_stream.py): cs<fork>_<ffn x d>_<attention map>_<sg: stopgrad | g>
+    "cs8_1x_sh_sg": dict(critic_stream=True, critic_fork=8, critic_ffn_dim=384, critic_attn_map="shared",
+                         critic_stopgrad=True),
+    "cs8_1x_sh_g": dict(critic_stream=True, critic_fork=8, critic_ffn_dim=384, critic_attn_map="shared",
+                        critic_stopgrad=False),
+    "cs4_1x_sh_sg": dict(critic_stream=True, critic_fork=4, critic_ffn_dim=384, critic_attn_map="shared",
+                         critic_stopgrad=True),
+    "cs2_1x_sh_sg": dict(critic_stream=True, critic_fork=2, critic_ffn_dim=384, critic_attn_map="shared",
+                         critic_stopgrad=True),
+    "cs8_4x_own_sg": dict(critic_stream=True, critic_fork=8, critic_ffn_dim=1536, critic_attn_map="own",
+                          critic_stopgrad=True),
 }
 N_ACT = 152
+
+
+def _sync():
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
 
 
 class Data:
@@ -67,7 +84,8 @@ class Data:
         x = self._dense(self.x_ptr, self.x_idx, self.x_val, rows, self.x_dim)
         if priv:
             x = np.concatenate([x, self._dense(self.p_ptr, self.p_idx, self.p_val, rows, self.p_dim)], 1)
-        x = torch.from_numpy(x).pin_memory().to(self.dev, non_blocking=True)
+        x = torch.from_numpy(x)
+        x = x.pin_memory().to(self.dev, non_blocking=True) if self.dev.type == "cuda" else x.to(self.dev)
         m = torch.from_numpy(np.unpackbits(self.mask[rows], axis=1)[:, :N_ACT].astype(bool)).to(self.dev)
         return x, m, torch.from_numpy(self.y[rows]).to(self.dev)
 
@@ -85,10 +103,16 @@ def build(arm, ck, groups, dev, embed256):
     return m
 
 
+def stopgrad(m):
+    """Whether the model's critic (expert or stream) sends no value gradient into the policy."""
+    c = getattr(m, "critic", None) or getattr(m, "cstream", None)
+    return c is not None and c.stopgrad
+
+
 def trainable(arm, m):
     """The parameters the value loss trains (and reaches): all, the value head only (control_frozen), or the value
-    parameters (critic expert with stopgrad: nothing else gets a gradient)."""
-    if arm == "control_frozen" or (getattr(m, "critic", None) is not None and m.critic.stopgrad):
+    parameters (critic expert / stream with stopgrad: nothing else gets a gradient)."""
+    if arm == "control_frozen" or stopgrad(m):
         names = [n for n, _ in m.named_parameters() if models.is_value_param(n, m)]
     else:
         names = [n for n, _ in m.named_parameters()]
@@ -137,7 +161,7 @@ def metrics(p, y, ante):
 def run_arm(arm, args, data, ck, groups, dev):
     m = build(arm, ck, groups, dev, args.embed256)
     params = trainable(arm, m)
-    reaches_policy = arm != "control_frozen" and not (getattr(m, "critic", None) is not None and m.critic.stopgrad)
+    reaches_policy = arm != "control_frozen" and not stopgrad(m)
     drift_rows = data.test[:args.drift_states]
     res = {"arm": arm, "params_trained": int(sum(p.numel() for p in params)),
            "params_total": int(sum(p.numel() for p in m.parameters()))}
@@ -156,7 +180,7 @@ def run_arm(arm, args, data, ck, groups, dev):
     for s in range(args.steps):
         rows = np.sort(order[s * args.batch:(s + 1) * args.batch])
         x, _, y = data.batch(rows, m.n_priv > 0)
-        torch.cuda.synchronize()
+        _sync()
         t0 = time.perf_counter()
         with torch.autocast("cuda", torch.bfloat16):
             _, v = m(x)
@@ -166,7 +190,7 @@ def run_arm(arm, args, data, ck, groups, dev):
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()
         sched.step()
-        torch.cuda.synchronize()
+        _sync()
         times.append(time.perf_counter() - t0)
         losses.append(loss.item())
         if (s + 1) in args.eval_at or s + 1 == args.steps:
@@ -174,7 +198,9 @@ def run_arm(arm, args, data, ck, groups, dev):
             vb = float(((pv - data.y[data.valid]) ** 2).mean())
             pm, _ = predict(m, data, data.test)
             e = metrics(pm, data.y[data.test], data.ante[data.test])
-            res.setdefault("curve", []).append({"step": s + 1, "valid_brier": vb, **e["all"]})
+            prev = res["curve"][-1]["step"] if res.get("curve") else 0
+            res.setdefault("curve", []).append({"step": s + 1, "train_ce": float(np.mean(losses[prev:])),
+                                                "valid_brier": vb, **e["all"]})
             if vb < res.get("best_valid", (np.inf,))[0]:   # (early stopping on the validation games)
                 res["best_valid"] = (vb, s + 1)
                 res["best"] = e
@@ -203,17 +229,17 @@ def timing(args, data, ck, groups, dev):
     batch of each arm's model, eager bf16, every parameter trainable."""
     rows = data.test[:args.time_batch]
     out = {}
-    for arm in ARMS:
+    for arm in args.arms.split(","):
         m = build(arm, ck, groups, dev, args.embed256)
         x, mask, y = data.batch(rows, m.n_priv > 0)
         fw, fb = [], []
         for it in range(25):
-            torch.cuda.synchronize()
+            _sync()
             t0 = time.perf_counter()
             with torch.no_grad(), torch.autocast("cuda", torch.bfloat16):
                 m.eval()
                 m(x, extra=True)
-            torch.cuda.synchronize()
+            _sync()
             t1 = time.perf_counter()
             m.train()
             with torch.autocast("cuda", torch.bfloat16):
@@ -222,7 +248,7 @@ def timing(args, data, ck, groups, dev):
             loss = m.value_loss(o[1].float(), y).mean() - (lp.exp() * lp).masked_fill(~mask, 0).sum(-1).mean()
             loss.backward()
             m.zero_grad(set_to_none=True)
-            torch.cuda.synchronize()
+            _sync()
             t2 = time.perf_counter()
             if it >= 5:
                 fw.append(t1 - t0), fb.append(t2 - t1)
@@ -249,10 +275,11 @@ def main():
     ap.add_argument("--embed256", default="data/text_embeddings_256_v2.pt")
     ap.add_argument("--eval_at", default="500,1000,2000", help="steps with an extra held-out evaluation")
     ap.add_argument("--timing", action="store_true")
+    ap.add_argument("--device", default="cuda", help="(cpu: a smoke test of the pipeline)")
     ap.add_argument("--time_batch", type=int, default=2048)
     args = ap.parse_args()
     args.eval_at = {int(t) for t in args.eval_at.split(",") if t}
-    dev = torch.device("cuda")
+    dev = torch.device(args.device)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     data = Data(args.data, dev)
