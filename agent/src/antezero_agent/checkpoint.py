@@ -95,6 +95,8 @@ class Run:
             return RunState(), None
         # (after a hard reset the newest file may be unreadable: fall back to ckpt.prev.pt, then the kept ckpts)
         cands = [p, self.dir / "ckpt.prev.pt"] + sorted((self.dir / "ckpts").glob("ckpt_u*.pt"), reverse=True)
+        if self.cfg.ckpt_backup_dir:
+            cands += sorted(Path(self.cfg.ckpt_backup_dir).glob("ckpt_u*.pt"), reverse=True)
         ck = None
         for c in cands:
             if not c.exists():
@@ -174,6 +176,22 @@ class Run:
             os.fsync(dfd)
         finally:
             os.close(dfd)
+        if c.ckpt_backup_dir:   # (a background copy of this checkpoint's file: its own open handle, so a later
+            # save that replaces ckpt.pt does not change what is copied)
+            import shutil
+            import threading
+            src = open(d / "ckpt.pt", "rb")
+            dst = Path(c.ckpt_backup_dir) / f"ckpt_u{state.update:05d}.pt"
+
+            def copy():
+                try:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    with src, open(dst.with_suffix(".tmp"), "wb") as f:
+                        shutil.copyfileobj(src, f, 16 << 20)
+                    os.replace(dst.with_suffix(".tmp"), dst)
+                except OSError as ex:
+                    print(f"checkpoint backup to {dst} failed: {ex}", flush=True)
+            threading.Thread(target=copy, daemon=True).start()
         (d / "last.pt").unlink(missing_ok=True)
         os.link(d / "ckpt.pt", d / "last.pt")
         if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:

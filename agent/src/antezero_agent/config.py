@@ -312,6 +312,8 @@ class Config:
     # it: weights, optimizer (when the parameters match), update / step counters (so the lr schedule and the
     # controllers go on from there) and the curriculum. The run directory and log are this run's own.
     warm_start: str = ""
+    ckpt_backup_dir: str = ""         # each checkpoint save also copies ckpt.pt to <dir>/ckpt_uNNNNN.pt in a background
+    #                                   thread (e.g. a big HDD); a resume falls back to the newest readable one there
     critic_init: str = ""             # value weights from a value-dominance critic file (A1 head / A2 frozen token)
     reset_value_head: bool = False    # init_from: drop the source's value head and skip the value-spec check
     freeze_policy: bool = False       # train only the value head (v.*, v_feat.*, mono_w, readout_x if value_token)
