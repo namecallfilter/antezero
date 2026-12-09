@@ -194,6 +194,22 @@ class Config:
     #                                   scaling counters, hand levels, ante, blind, state) into the value head (zero
     #                                   weights at the start)
     value_mono: bool = False          # value_feats: + a monotone path on the features a better state can only raise
+    # The critic expert (models/critic.py): a value token beside the encoder, attending to the game tokens with the
+    # shared attention weights (no game token attends to it: the policy is unchanged) through its own FFN per layer.
+    # critic_kv_stopgrad: no value gradient into the policy (game keys / values and shared attention weights detached).
+    # critic_privileged: + hidden-information tokens only the value token sees (the next critic_priv_draw draw-pile
+    # cards in draw order and the next ante's boss; the env's privileged_all columns appended to the input).
+    # critic_ffn_init: the critic FFNs of a model loaded from one without them: copy (each layer's) or fresh.
+    critic_expert: bool = False
+    critic_kv_stopgrad: bool = False
+    critic_privileged: bool = False
+    critic_priv_draw: int = 16
+    critic_ffn_init: str = "copy"
+    # critic_ffn: the value token's FFN is the critic expert alone (replace) or the actor's FFN + the expert (add,
+    # the expert's output starting at zero). critic_attn: the actor's Q/K/V/O (shared), its own Q and O over the
+    # actor's keys / values (own_qo), or its own Q/K/V/O (own: + K/V projections of every game token).
+    critic_ffn: str = "replace"
+    critic_attn: str = "shared"
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -379,6 +395,14 @@ class Config:
             bad("readout_tokens >= 1; readout_mode: shared, split or value_token; value_readouts >= 0")
         if self.readout_mode == "value_token" and (self.readout_tokens != 2 or self.readout_readonly):
             bad("readout_mode value_token: readout_tokens=2 and readout_readonly=0")
+        if self.critic_expert and (self.readout_tokens != 1 or self.readout_readonly or self.value_feats):
+            bad("critic_expert: readout_tokens=1, readout_readonly=0 and value_feats=0")
+        if (self.critic_kv_stopgrad or self.critic_privileged) and not self.critic_expert:
+            bad("critic_kv_stopgrad / critic_privileged need critic_expert=1")
+        if self.critic_ffn_init not in ("copy", "fresh"):
+            bad(f"critic_ffn_init {self.critic_ffn_init!r}: copy or fresh")
+        if self.critic_ffn not in ("replace", "add") or self.critic_attn not in ("shared", "own_qo", "own"):
+            bad(f"critic_ffn {self.critic_ffn!r}: replace | add; critic_attn {self.critic_attn!r}: shared | own_qo | own")
         if self.value_mono and not (self.value_feats and self.value_bins):
             bad("value_mono needs value_feats=1 and value_bins > 1")
         self._check_grouped(bad)

@@ -170,7 +170,9 @@ class Policy(nn.Module):
                  moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
                  held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
                  value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
-                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False):
+                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False, critic_expert=False,
+                 critic_kv_stopgrad=False, critic_privileged=False, critic_priv_draw=16, critic_ffn_init="copy",
+                 critic_ffn="replace", critic_attn="shared"):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -359,6 +361,16 @@ class Policy(nn.Module):
             self.mono_w = nn.Parameter(torch.full((int(self.vfeat.mono.sum()),), -4.0))
             c = self.v_centers.float()
             self.register_buffer("tilt", (c - c.mean()) / c.std(), persistent=False)
+        # The critic expert (critic_expert; models/critic.py): created last, so the model without it is unchanged.
+        self.critic, self.n_priv = None, 0
+        if critic_expert:
+            if K != 1 or self.readout_readonly or value_feats:
+                raise ValueError("critic_expert needs readout_tokens=1, readout_readonly=0 and value_feats=0")
+            from .critic import CriticExpert
+            self.critic = CriticExpert(d, layers, heads, self.cf, critic_kv_stopgrad, critic_privileged,
+                                       critic_priv_draw, critic_ffn, critic_attn)
+            self.critic.ffn_init = critic_ffn_init
+            self.n_priv = self.critic.n_priv
 
     @property
     def moe(self):
@@ -461,7 +473,7 @@ class Policy(nn.Module):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
-        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, -self.n_sel:]]
+        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, x.shape[1] - self.n_priv - self.n_sel:x.shape[1] - self.n_priv]]
         h0 = self.glob[0](symlog(torch.cat(parts, 1)))
         h0 = h0 + self.glob_ctx(self.part(x, "round_ctx")[:, 0])
         glob = self.glob[2](self.glob[1](h0))
@@ -548,12 +560,17 @@ class Policy(nn.Module):
         elif self.value_token:   # (the value token's key only for its own query)
             isv = self.vt_slot_mask[order]
             am = (keep[:, None, :] & (isv[:, :, None] | ~isv[:, None, :]))[:, None]
-        if not self.target_token and self.jexp is None:
+        if self.critic is not None:
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
+        elif not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                           else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
         else:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
-        if self.n_xro:
+        if self.critic is not None:   # (the value token's state, from the critic stream)
+            h, ro_v = h
+            ro = h[:, 0]
+        elif self.n_xro:
             ro_v = h.gather(1, inv[:, self.ro_v_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
             ro = h.gather(1, inv[:, self.ro_p_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
         else:
@@ -636,6 +653,12 @@ class Policy(nn.Module):
                 pos = torch.cat([pos, inv[:, self.tgt_slot:self.tgt_slot + 1]], 1)
             tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
             route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
+        if self.critic is not None:
+            priv = None
+            if self.critic.privileged:
+                priv = self.critic.priv_tokens(self, x[:, x.shape[1] - self.n_priv:])
+            hg, hv = self.critic.encode(self.enc, seq, keep, attn_mask, self.jexp, route, priv)
+            return self.norm(hg), hv
         if attn_mask is None:
             return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
         return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask))

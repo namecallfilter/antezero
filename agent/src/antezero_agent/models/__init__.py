@@ -39,6 +39,8 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
     if getattr(cfg, "value_feats", False):   # (absent: no injected value features)
         mc.update({k: getattr(cfg, k) for k in VALUE_KEYS})
+    if getattr(cfg, "critic_expert", False):   # (absent: no critic expert)
+        mc.update({k: getattr(cfg, k) for k in CRITIC_KEYS})
     return mc
 
 
@@ -50,17 +52,20 @@ HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_ca
 READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
 FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
 VALUE_KEYS = ("value_feats", "value_mono")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "critic_priv_draw", "critic_ffn_init",
+               "critic_ffn", "critic_attn")
+EXTRA_KEYS = (JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+              + CRITIC_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt")
 
 
 def is_value_param(name, model):
     """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
-    if name.startswith(("v.", "v_feat.")) or name == "mono_w":
+    if name.startswith(("v.", "v_feat.", "critic.")) or name == "mono_w":
         return True
     return name == "readout_x" and getattr(model, "value_token", False)
 
@@ -149,6 +154,9 @@ class Net:
         if "readout_x" in missing and getattr(m, "value_token", False):
             with torch.no_grad():
                 m.readout_x[0].copy_(m.readout)
+        if "critic.token" in missing and getattr(m, "critic", None) is not None:   # (a critic expert made from a
+            # checkpoint without one: copies of the actor's layers, its FFNs fresh with critic_ffn_init=fresh)
+            m.critic.copy_from_actor(m, ffn=m.critic.ffn_init == "copy")
         return missing
 
     def init_critic(self, path):

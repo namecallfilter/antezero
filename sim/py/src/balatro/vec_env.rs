@@ -4,13 +4,13 @@
 use numpy::ndarray::Dimension;
 use numpy::{
 	Element, PyArray2, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
-	PyUntypedArrayMethods,
+	PyReadwriteArray2, PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS};
+use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS, PRIV_SIZE};
 
 use super::env::{activation_array, add_activation, config, config_error};
 use super::outputs::Outputs;
@@ -278,6 +278,44 @@ impl PyBalatroVecEnv {
 	#[getter]
 	fn hand_ctx_len(&self) -> usize {
 		self.hctx_len
+	}
+
+	/// Writes every env's privileged observation of its game as it is now
+	/// (the critic's hidden information: the next draw-pile cards in draw
+	/// order, and the next ante's boss) to `out`, a float32 array
+	/// `(num_envs, privileged_len)`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of the wrong
+	/// shape or not C-contiguous.
+	fn privileged_all(
+		&mut self, py: Python<'_>, mut out: PyReadwriteArray2<'_, f32>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		if out.shape() != [n, PRIV_SIZE] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected {:?}",
+				out.shape(),
+				[n, PRIV_SIZE]
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(out.par_chunks_mut(PRIV_SIZE))
+					.for_each(|(env, row)| env.write_privileged(row));
+			});
+		});
+		Ok(())
+	}
+
+	/// The length of each env's privileged observation (`privileged_all`).
+	#[classattr]
+	fn privileged_len() -> usize {
+		PRIV_SIZE
 	}
 
 	/// `BalatroCoreEnv.take_joker_activation`, summed over the envs.
