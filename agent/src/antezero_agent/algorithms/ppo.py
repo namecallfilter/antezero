@@ -196,7 +196,8 @@ class PPO:
     def needs_value_pass(self):
         """Whether the rollout's stored values must be recomputed before GAE: a critic stream (critic_stream=1) that
         the rollout did not run (critic_rollout=0), so act() stored the value head on the actor's stream."""
-        return getattr(self.model, "cstream", None) is not None and not self.model.critic_rollout
+        m = self.model
+        return (getattr(m, "cstream", None) is not None or getattr(m, "sep", None) is not None) and not m.critic_rollout
 
     @torch.no_grad()
     def value_pass(self):
@@ -215,8 +216,8 @@ class PPO:
             if xb.device != self.dev:
                 xb = xb.to(self.dev, non_blocking=True)
             with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-                _, vout = model(xb)
-            V[s:s + bs] = model.value(vout).float().reshape(len(xb), -1)
+                vals = model.critic_values(xb)
+            V[s:s + bs] = vals.float().reshape(len(xb), -1)
         model.train(was)
         if torch.cuda.is_available():
             torch.cuda.synchronize()

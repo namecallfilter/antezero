@@ -128,3 +128,55 @@ def test_tiny_runs_of_both_arms(tmp_path):
                 assert k in r and r[k] != "", k
             assert np.isfinite(float(r["vl_deckfix"])) and np.isfinite(float(r["vl_win"]))
         assert all((r["t_value_pass"] not in ("", "nan")) == (name == "b") for r in rows)
+
+
+def test_separate_critic(tmp_path):
+    """critic_separate: a second network of the actor's architecture gives the values; the policy is unchanged, the
+    critic's loss reaches no actor parameter, a checkpoint without it loads (it starts as the actor), save / load."""
+    groups, x, _ = _obs()
+    base = _model(groups)
+    with torch.no_grad():
+        for p in base.parameters():
+            p.add_(torch.randn_like(p) * 0.05)
+    m = _model(groups, critic_separate=True)
+    assert m.sep is not None and m.sep.sep is None and m.sep.cstream is None
+    n_actor = sum(p.numel() for k, p in m.named_parameters() if not k.startswith("sep."))
+    assert sum(p.numel() for p in m.sep.parameters()) == n_actor   # (the same architecture)
+    missing = Net(m, None, None).load_weights(base.state_dict())
+    assert missing and all(k.startswith("sep.") for k in missing)
+    assert all(not any(p is q for q in m.sep.parameters()) for p in m.parameters() if p not in set(m.sep.parameters()))
+    with torch.no_grad():
+        ob, oc = base(x, extra=True), m(x, extra=True)
+        for i in POLICY_OUTS:
+            assert torch.equal(ob[i], oc[i]), i
+        assert torch.allclose(m.value(oc[1]), base.value(ob[1]), atol=1e-5)   # (copied from the actor)
+        assert torch.allclose(m.critic_values(x), m.value(oc[1]), atol=1e-5)
+        m.sep.v[2].weight.normal_()   # (a trained critic: only the values change)
+        oc2 = m(x, extra=True)
+        assert torch.equal(oc2[0], ob[0]) and not torch.allclose(m.value(oc2[1]), base.value(ob[1]), atol=1e-3)
+        assert torch.equal(oc2[1][:, m.v_width:], ob[1])
+    m.train()
+    tgt = torch.rand(x.shape[0], 3) * torch.tensor([10.0, 4.0, 1.0])
+    _, v = m(x)
+    m._value_loss1(v[:, :m.v_width], tgt).sum().backward()
+    for k, p in m.named_parameters():
+        if not k.startswith("sep."):
+            assert p.grad is None or torch.count_nonzero(p.grad) == 0, k
+    assert m.sep.enc.layers[0].linear1.weight.grad.abs().sum() > 0
+    mc = {"arch": "policy", "d_model": 32, "layers": 3, "heads": 4, "deck_emb": True, "value_bins": 64,
+          "value_range": (-1.0, 31.0), "value_aux": [(51, -0.25, 12.25), (51, -0.01, 1.01)], "critic_separate": True}
+    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "model.pt")
+    m2, _ = models.load(tmp_path / "model.pt", groups)
+    with torch.no_grad():
+        assert torch.equal(m2.eval()(x)[1], m.eval()(x)[1])
+
+
+def test_tiny_run_separate_critic(tmp_path):
+    base = [f"out_dir={tmp_path}", *TINY, "layers=2", *SRC, *TGT, "anneal_start=0", "anneal_end=2", "num_envs=16",
+            "num_steps=32", "minibatch_size=128", f"total_steps={3 * 16 * 32}", "name=c", "critic_separate=1"]
+    main(base)
+    rows = _rows(tmp_path / "c" / "log.csv")
+    assert len(rows) == 3 and all(r["t_value_pass"] not in ("", "nan") for r in rows)
+    assert all(np.isfinite(float(r["vl_win"])) for r in rows)
+    ck = torch.load(tmp_path / "c" / "ckpt.pt", weights_only=False)
+    assert any(k.startswith("sep.") for k in ck["model"]) and ck["config"]["critic_separate"]

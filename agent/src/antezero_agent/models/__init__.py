@@ -48,6 +48,8 @@ def model_config(cfg):
             + [(cfg.win_bins, cfg.win_min, cfg.win_max)]
     if getattr(cfg, "critic_trunk_aux", False):
         mc["critic_trunk_aux"] = True
+    if getattr(cfg, "critic_separate", False):
+        mc["critic_separate"] = True
     return mc
 
 
@@ -64,17 +66,17 @@ CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "crit
 STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
                "critic_stream_init", "critic_ffn_add", "critic_sdpa")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
-              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux"))
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
 
 def is_value_param(name, model):
     """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
-    if name.startswith(("v.", "v_feat.", "critic.", "cstream.", "v_aux.", "cv.")) or name == "mono_w":
+    if name.startswith(("v.", "v_feat.", "critic.", "cstream.", "v_aux.", "cv.", "sep.")) or name == "mono_w":
         return True
     return name == "readout_x" and getattr(model, "value_token", False)
 
@@ -95,9 +97,14 @@ def check_value_spec(model, mc, src):
 
 def _make(mc, groups):
     bins, rng = value_spec(mc)
-    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
-                                            value_bins=bins, value_range=rng,
-                                            **{k: mc[k] for k in EXTRA_KEYS if k in mc})
+    m = MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
+                                         value_bins=bins, value_range=rng,
+                                         **{k: mc[k] for k in EXTRA_KEYS if k in mc})
+    if mc.get("critic_separate"):   # (the separate critic: the same architecture, no critic of its own; created last)
+        m.sep = _make({k: v for k, v in mc.items() if k not in ("critic_separate", "critic_trunk_aux")
+                       and k not in STREAM_KEYS and k not in CRITIC_KEYS}, groups)
+        m.copy_separate_from_actor()
+    return m
 
 
 def load(path, groups, dev="cpu"):
@@ -169,6 +176,8 @@ class Net:
         if getattr(m, "cstream", None) is not None and any(k.startswith("cstream.") for k in missing):
             # (a critic stream added to a checkpoint without one: critic_stream_init from the loaded actor)
             m.cstream.copy_from_actor(m)
+        if getattr(m, "sep", None) is not None and any(k.startswith("sep.") for k in missing):
+            m.copy_separate_from_actor()   # (a separate critic added to a checkpoint without one: the actor's weights)
         if getattr(m, "cv", None) is not None and any(k.startswith("cv.") for k in missing):
             m.copy_critic_heads()   # (the critic's value heads <- the shared ones, as loaded)
         return missing
@@ -269,6 +278,9 @@ def _compile(model, cfg, dev):
     """compile=1: torch.compile'd forward / card picker sites (each falls back to eager if compiling fails)."""
     model.len_buckets = cfg.len_buckets
     model.len_round = cfg.len_round or (8 if cfg.len_buckets > 1 or cfg.compile else 1)
+    sep = getattr(model, "sep", None)
+    if sep is not None:   # (the separate critic's own forward, for the value pass)
+        sep.len_buckets, sep.len_round = model.len_buckets, model.len_round
     if not cfg.compile:
         return model.pick_cards, model.pick_cards
     if SP.toolchain_problem():
@@ -277,6 +289,8 @@ def _compile(model, cfg, dev):
     SP.configure()
     _hand_tables(dev), HS._const(dev), HS._spec(dev)
     model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
+    if sep is not None:
+        sep.rows_fn = {False: SP.CompiledSite("fwd_value_sep", sep._rows), True: sep._rows}
     pick_train = SP.CompiledSite("pick_train", model.pick_cards)
     if cfg.compile_act_post:   # (act's pick_fn=None selects the fused act_post graph)
         model.act_post_fn = SP.CompiledSite("act_post", model._act_post)

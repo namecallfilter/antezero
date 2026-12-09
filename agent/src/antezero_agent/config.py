@@ -227,13 +227,18 @@ class Config:
     critic_stopgrad: bool = True
     critic_stream_init: str = "copy"
     critic_ffn_add: str = "auto"
-    critic_sdpa: str = "fused"
+    critic_sdpa: str = "materialize"   # (the fastest measured: one compiled softmax(Q K^T) + both P V products)
     critic_rollout: bool = False
     value_pass_batch: int = 8192
     # critic_trunk_aux: with a critic stream, the critic gets its own copies of the value heads (cv.*), which give the
     # values and advantages; the shared value readout heads (v, v_aux) stay on the actor's readout as an auxiliary
     # value loss (same vf_coef, the same targets), so the trunk gets the value signal it gets without a critic stream.
     critic_trunk_aux: bool = False
+    # critic_separate: the values (and advantages) come from a second complete network of the actor's architecture
+    # (sep.*: its own embeddings, encoder, heads; nothing shared, so the value loss sends no gradient to the actor),
+    # not run during the rollout (PPO's value pass runs it alone). The actor's own value heads stay an auxiliary trunk
+    # loss as with critic_trunk_aux.
+    critic_separate: bool = False
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -495,8 +500,13 @@ class Config:
                 bad("critic_ffn_add=0 with critic_stream_init=copy needs critic_ffn_dim = 4 d_model")
             if self.critic_trunk_aux and not self.value_bins:
                 bad("critic_trunk_aux needs an HL-Gauss value head (value_bins)")
+            if self.critic_separate:
+                bad("critic_stream and critic_separate are exclusive")
             if self.grouped and not self.critic_rollout:
                 bad("critic_stream with grouped=1 needs critic_rollout=1 (the value pass is PPO's)")
+        if self.critic_separate and (self.critic_expert or self.fp8 or self.grouped or not self.value_bins
+                                     or self.value_feats):
+            bad("critic_separate: an HL-Gauss value head (value_bins), not with critic_expert / fp8 / grouped / value_feats")
         if self.value_mono and not (self.value_feats and self.value_bins):
             bad("value_mono needs value_feats=1 and value_bins > 1")
         self._check_grouped(bad)

@@ -14,7 +14,11 @@ kernel call as the critic's, equal to rounding; see the tests). The value head r
 the value readout token(s), after the stream's own final norm.
 
 Speed (see critic_sdpa):
-- fused (default): ONE scaled_dot_product_attention call per layer gives both streams' attention outputs: the shared Q / K
+- materialize (default; measured fastest on the RTX 5070 Ti, compiled: 106 ms fwd+bwd per 2048-row microbatch at fork
+  8 vs 124 fused / 139 split, control 90): P = softmax(Q K^T / sqrt(dh) masked) once, then P V_a and P V_c (P detached
+  for the critic under stopgrad); inductor fuses the masked softmax, and at these lengths (L <= ~100, dh 32) two
+  batched matmuls beat the memory-efficient attention kernels.
+- fused: ONE scaled_dot_product_attention call per layer gives both streams' attention outputs: the shared Q / K
   and V = [V_a, V_c] concatenated along the head dim (B, h, L, 2 dh); the output splits back into A V_a and A V_c.
   No probabilities are materialised. Under critic_stopgrad=1 with gradients on, the critic's half must not send a
   gradient into Q / K, so training uses split there (a fused kernel's backward cannot separate the two); no-grad
@@ -64,7 +68,7 @@ class CriticLayer(nn.Module):
 
 class CriticStream(nn.Module):
     def __init__(self, d, n_layers, heads, fork=8, ffn_dim=0, attn_map="shared", stopgrad=True, init="copy",
-                 ffn_add="auto", sdpa="fused"):
+                 ffn_add="auto", sdpa="materialize"):
         super().__init__()
         ffn_dim = int(ffn_dim) or d
         if int(fork) < 1:

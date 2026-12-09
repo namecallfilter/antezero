@@ -203,7 +203,7 @@ def test_fused_sdpa_equals_materialised_probabilities(mask_kind, stopgrad):
 
 def test_fused_no_grad_with_stopgrad_is_one_call(monkeypatch):
     q, k, va, vc, keep = _qkv()
-    cs = CriticStream(24, 2, 3, fork=1, stopgrad=True).double()
+    cs = CriticStream(24, 2, 3, fork=1, stopgrad=True, sdpa="fused").double()
     n = []
     orig = F.scaled_dot_product_attention
     monkeypatch.setattr(F, "scaled_dot_product_attention", lambda *a, **kw: n.append(a[2].shape[-1]) or orig(*a, **kw))

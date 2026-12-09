@@ -29,6 +29,7 @@ ARMS = {
                         critic_stopgrad=False),
     "cs4_1x_sh_sg": dict(critic_stream=True, critic_fork=4, critic_ffn_dim=384, critic_attn_map="shared",
                          critic_stopgrad=True),
+    "sep": dict(critic_separate=True),
     "cs8_1x_sh_sg_inroll": dict(critic_stream=True, critic_fork=8, critic_ffn_dim=384, critic_attn_map="shared",
                                 critic_stopgrad=True, critic_rollout=True),
 }
@@ -67,6 +68,7 @@ def main():
     ap.add_argument("--updates", type=int, default=60)
     ap.add_argument("--skip", type=int, default=10)
     ap.add_argument("--keep_runs", action="store_true")
+    ap.add_argument("--extra", default="", help="key=value overrides for every arm (e.g. compile_mode=...)")
     args = ap.parse_args()
     out, scratch = Path(args.out), Path(args.scratch)
     out.mkdir(parents=True, exist_ok=True)
@@ -83,7 +85,7 @@ def main():
         yml.write_text(json.dumps(cfg))   # (JSON is YAML)
         cmd = [sys.executable, "-u", "-m", "antezero_agent.train", str(yml), f"name={n}", f"out_dir={scratch}",
                f"warm_start={args.ckpt}", "wandb=", "eval_every=0", "save_every=1000000", "keep_ckpt_every=0",
-               "resume=0", f"total_steps={st['steps'] + args.updates * per_update}"]
+               "resume=0", f"total_steps={st['steps'] + args.updates * per_update}", *args.extra.split()]
         print(f"== {n}: {arm}: {' '.join(cmd)}", flush=True)
         with open(out / f"{n}_train.log", "w") as f:
             rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
@@ -93,6 +95,9 @@ def main():
             shutil.copy(log, out / f"{n}_log.csv")
             rows = list(csv.DictReader(open(log)))[args.skip:]
             col = lambda k: np.array([float(x[k]) for x in rows if x.get(k) not in (None, "", "nan")])   # noqa: E731
+            tlog = (out / f"{n}_train.log").read_text()
+            r["compile_probe_s"] = next((float(ln.split()[2]) for ln in tlog.splitlines()
+                                         if ln.startswith("compile probe")), None)
             if rows:
                 r.update(updates=len(rows), sps=float(np.median(col("sps"))), sps_mean=float(col("sps").mean()),
                          t_rollout=float(np.median(col("t_rollout"))), t_learn=float(np.median(col("t_learn"))))

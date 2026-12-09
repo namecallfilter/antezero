@@ -174,7 +174,7 @@ class Policy(nn.Module):
                  critic_kv_stopgrad=False, critic_privileged=False, critic_priv_draw=16, critic_ffn_init="copy",
                  critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
                  critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
-                 critic_sdpa="fused", value_aux=(), critic_trunk_aux=False):
+                 critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -428,6 +428,12 @@ class Policy(nn.Module):
             if self.v_aux is not None:
                 self.cv["v_aux"] = copy.deepcopy(self.v_aux)
         self.v_width = sum(self.v_head_bins) if self.v_aux is not None else max(1, value_bins)
+        # critic_separate: models._make attaches `sep`, a second Policy of the same architecture without any critic,
+        # whose value heads give the values (the forward's value output is [its heads, the shared heads] as with
+        # critic_trunk_aux). Nothing is shared with it.
+        self.sep, self.critic_separate = None, bool(critic_separate)
+        if critic_separate and (self.cstream is not None or not value_bins or value_feats or critic_expert):
+            raise ValueError("critic_separate: value_bins, and not with critic_stream / critic_expert / value_feats")
 
     @property
     def moe(self):
@@ -648,7 +654,11 @@ class Policy(nn.Module):
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
-        if self.cv is not None:   # (critic_trunk_aux: [the critic's heads on the stream, the shared heads])
+        if self.sep is not None:   # (critic_separate: [the separate critic's heads, the shared heads])
+            vt = self._heads(ro_v_a, self.v, self.v_aux, Bn)
+            vc = self.sep._rows(x, False, L, True)[1] if critic else vt
+            v = torch.cat([vc, vt], -1)
+        elif self.cv is not None:   # (critic_trunk_aux: [the critic's heads on the stream, the shared heads])
             vt = self._heads(ro_v_a, self.v, self.v_aux, Bn)
             vc = vt if hc is None else self._heads(ro_v, self.cv["v"], self.cv["v_aux"] if self.v_aux is not None
                                                    else None, Bn)
@@ -673,6 +683,24 @@ class Policy(nn.Module):
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
         return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h, ro
+
+    @property
+    def _vsplit(self):
+        """Whether the value output is [the critic's heads, the shared heads] (critic_trunk_aux / critic_separate)."""
+        return self.cv is not None or self.sep is not None
+
+    def critic_values(self, x):
+        """The values (B,) / (B, heads) the critic gives x (PPO's value pass): critic_separate runs the separate
+        network alone; otherwise the full forward."""
+        if self.sep is not None:
+            return self._value1(self.sep(x)[1])
+        return self.value(self(x)[1])
+
+    @torch.no_grad()
+    def copy_separate_from_actor(self):
+        """critic_separate made from a checkpoint without one: the separate network <- the actor's weights."""
+        own = {k: t for k, t in self.state_dict().items() if not k.startswith(("sep.", "cstream.", "cv."))}
+        self.sep.load_state_dict(own, strict=False)
 
     def _heads(self, ro_v, v, v_aux, Bn):
         """The value logits of value heads (v, v_aux) on the value readout state(s) ro_v."""
@@ -729,14 +757,14 @@ class Policy(nn.Module):
     def value_heads(self, vout):
         """The forward's value output split per head (value_aux): a list of (B, bins_k) logits (critic_trunk_aux: the
         critic's heads)."""
-        if self.cv is not None:
+        if self._vsplit:
             vout = vout[..., :self.v_width]
         return list(vout.split(self.v_head_bins, -1))
 
     def value(self, vout):
         """The values (B,) of the forward's value output; (B, heads) with value_aux (critic_trunk_aux: the critic's
         heads')."""
-        if self.cv is not None:
+        if self._vsplit:
             vout = vout[..., :self.v_width]
         return self._value1(vout)
 
@@ -744,7 +772,7 @@ class Policy(nn.Module):
         """Each row's value loss (B,) against returns `target` (B,): half the squared error, or the HL-Gauss
         cross-entropy. With value_aux: per head, (B, heads) against `target` (B, heads). critic_trunk_aux: the critic
         heads' loss + the shared heads' (the auxiliary trunk loss), per head."""
-        if self.cv is not None:
+        if self._vsplit:
             return self._value_loss1(vout[..., :self.v_width], target) + self._value_loss1(vout[..., self.v_width:],
                                                                                             target)
         return self._value_loss1(vout, target)
