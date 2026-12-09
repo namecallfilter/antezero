@@ -47,6 +47,27 @@ checkpoint. Config errors (an unknown key, a wrong type, a path that does
 not exist, a batch that leaves a one-row minibatch) stop the run before
 anything is written.
 
+### Annealing to a target distribution (anneal=1)
+
+`anneal=1` moves training from a **source** (the run's ordinary keys: `reward_mode` and its options, `stakes` /
+`combo_weights`, `start_pool` / `start_frac`) to a **target** (`tgt_stakes` or `tgt_combo_weights`,
+`tgt_start_pool`, `tgt_start_frac`; the target reward is always the 0/1 win, discount `tgt_gamma`) on
+alpha = 0 before `anneal_start`, 1 from `anneal_end` (`anneal_shape` linear | cosine). Without `anneal=1` nothing
+changes (bit-identical). See config.py's anneal block and algorithms/anneal.py for the details:
+
+- each game draws at its start: target environment with probability alpha; under `anneal_adv=per_game` also its
+  reward (0/1 with probability alpha, independently); with an Endless source, whether it plays past the win
+  (`anneal_endless` prob: 1 - alpha | cap: at most round((1 - alpha) * `anneal_endless_cap_max`) endless antes | off);
+- one shared value readout (`Policy.value_readout`) feeds a thin HL-Gauss layer per reward: `v.2` source,
+  `v_aux.0` 0/1 win (`win_bins` over [`win_min`, `win_max`]); both train on every game (the 0/1 head up to the win;
+  a trainer stop past the win is a truncation for the source head), per-head means times `value_head_weights`;
+- advantages: `blend` (default) (1 - alpha) norm(A_src) + alpha norm(A_win), or `per_game` (the game's own head);
+- logs: `alpha`, `anneal_*` shares, `vl_src` / `vl_win`, `ev_src` / `ev_win`, `gold_win` / `gold_ante` (fresh Gold
+  games, ante capped at 9); the greedy eval plays the target combos; `win_critic` seeds the 0/1 head from an A1 file.
+
+Example arm: `scripts/anneal_arm_example.sh` (best_score White / Red / Green for 1k updates, then to Gold / all
+decks / 0/1 over `ANNEAL_N` updates).
+
 ### Training on Vast.ai
 
 Linux torch needs a host driver with CUDA >= 13.0. Rent with the image
