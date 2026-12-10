@@ -76,6 +76,17 @@ class Config:
     # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
     # but pays nothing until the deck is fixed further. Logged as deck_bits (bits fixed per game). 0 = off.
     reward_deckfix: float = 0.0
+    # Reorder cost (the trainer's, algorithms/reorder_cost.py; ppo / anneal only): reorder_cost is subtracted from the
+    # reward of every REORDER_JOKERS step, reorder_cost_unneeded more from one the sim reports as reorder_unneeded
+    # (its order cannot matter: none with reorder_mask). With reorder_cost_exempt, a reorder whose order can matter
+    # (not reorder_unneeded) while a non-debuffed Blueprint or Brainstorm is held (the jokers before the step) pays
+    # neither. It is part of the env reward the source critic learns, so with anneal it goes to the source head
+    # (src: the reward minus its deck-fixing part) and is annealed out with it; the 0/1 win head never sees it.
+    # Logged per update: reorder_cost (total paid), reorders_charged, reorders_exempt. 120-series scale (shaped return
+    # ~6 per game, 15-25 reorders per game): 0.005 costs ~1-2% of a game's return.
+    reorder_cost: float = 0.0
+    reorder_cost_exempt: bool = True
+    reorder_cost_unneeded: float = 0.0
 
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
@@ -500,6 +511,10 @@ class Config:
             bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
+        if not (0 <= self.reorder_cost < float("inf") and 0 <= self.reorder_cost_unneeded < float("inf")):
+            bad("reorder_cost / reorder_cost_unneeded: finite and >= 0")
+        if (self.reorder_cost or self.reorder_cost_unneeded) and (self.grouped or self.algo != "ppo"):
+            bad("reorder_cost: the ppo collector only (not grouped=1)")
         if self.ent_exclude:
             from .env import ACTIONS
             kinds = {"play" if a.startswith("PLAY") else re.sub(r"_\d+$", "", a).lower() for a in ACTIONS}

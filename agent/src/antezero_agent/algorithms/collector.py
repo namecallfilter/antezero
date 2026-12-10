@@ -8,6 +8,7 @@ import torch
 
 from ..env import SEL_FEATURES, SplitBalatroVecEnv
 from ..logging.games import GameRecords
+from .reorder_cost import ReorderCost
 
 
 def _make_pins(vec_env):
@@ -72,6 +73,7 @@ class Collector:
         self.records = None
         self.prev_round, self.prev_ante = np.zeros(env.n, np.int32), np.zeros(env.n, np.int32)
         self.anneal = None
+        self.reorder_cost = ReorderCost(cfg)
         if getattr(plan, "anneal", None) is not None:
             from .anneal import AnnealSteps
             self.anneal = AnnealSteps(env, plan.anneal)
@@ -169,12 +171,13 @@ class Collector:
         inp, _ = self._inputs_from(self.env, self._pins, self._x_gpu, o, info, state, sync_check=True)
         return inp
 
-    def _finish_half(self, t, h, o, r, term, trunc, info, fresh, step_now, buffer, roll, state):
+    def _finish_half(self, t, h, o, r, term, trunc, info, fresh, step_now, buffer, roll, state, rc_pre=None):
         env, tr, plan, records = self.env, self.tr, self.plan, self.records
         sl = env.slices[h]
         off = env.offsets[h]
         done = term | trunc
         ok = ~info["illegal"].astype(bool)
+        self.reorder_cost.charge(rc_pre, r, info, roll)
         tr.after_step(r, info, ok, fresh, sl=sl, slot=h)
         roll["illegal"] += int((~ok).sum())
         roll["post_win"] += int((self.prev_ante[sl] > 8).sum())
@@ -210,7 +213,7 @@ class Collector:
         cfg, env, model, tr, plan, records = self.cfg, self.env, self.net.model, self.tr, self.plan, self.records
         model.eval()
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
-                "timeouts": 0, "reorders_unneeded": 0}
+                "timeouts": 0, "reorders_unneeded": 0, **ReorderCost.new_counts()}
         pending = None
         try:
             for t in range(cfg.num_steps):
@@ -232,21 +235,23 @@ class Collector:
                     apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
                     a_np, pk_np = apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32)
                     if pending is not None:
-                        pt, ph, pfut, pfresh, pstep_now = pending
+                        pt, ph, pfut, pfresh, pstep_now, prc = pending
                         pending = None
                         po, pr, pterm, ptrunc, pinfo = pfut.result()
-                        self._finish_half(pt, ph, po, pr, pterm, ptrunc, pinfo, pfresh, pstep_now, buffer, roll, state)
+                        self._finish_half(pt, ph, po, pr, pterm, ptrunc, pinfo, pfresh, pstep_now, buffer, roll, state,
+                                          prc)
                     records.step(a_np, pk_np, sl=sl)
                     fresh = plan.fresh()[sl]
                     tr.before_step(self._o_h[h], a_np, fresh, sl=sl, slot=h)
+                    rc = self.reorder_cost.pre(self._o_h[h], a_np)
                     seeds = env.alloc_seeds(h)
                     fut = self._pool.submit(env.halves[h].step, a_np, pk_np, seeds)
-                    pending = (t, h, fut, fresh, step_now)
+                    pending = (t, h, fut, fresh, step_now, rc)
             if pending is not None:
-                pt, ph, pfut, pfresh, pstep_now = pending
+                pt, ph, pfut, pfresh, pstep_now, prc = pending
                 pending = None
                 po, pr, pterm, ptrunc, pinfo = pfut.result()
-                self._finish_half(pt, ph, po, pr, pterm, ptrunc, pinfo, pfresh, pstep_now, buffer, roll, state)
+                self._finish_half(pt, ph, po, pr, pterm, ptrunc, pinfo, pfresh, pstep_now, buffer, roll, state, prc)
             if self._copy_stream is not None:
                 cur_stream = torch.cuda.current_stream(self.dev)
                 for h in (0, 1):
@@ -275,7 +280,7 @@ class Collector:
         o = self.o
         model.eval()
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
-                "timeouts": 0, "reorders_unneeded": 0}
+                "timeouts": 0, "reorders_unneeded": 0, **ReorderCost.new_counts()}
         for t in range(cfg.num_steps):
             a, lp, v, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=self.amp, pick_fn=self.net.pick_roll)
             buffer.store_step(t, x, mask, a, lp, v, pk, sp, pm)
@@ -284,7 +289,9 @@ class Collector:
             records.step(a_np, pk_np)
             fresh = plan.fresh()
             tr.before_step(o, a_np, fresh)
+            rc = self.reorder_cost.pre(o, a_np)   # (before the step overwrites o's arrays)
             o, r, term, trunc, info = env.step(a_np, pk_np)
+            self.reorder_cost.charge(rc, r, info, roll)   # (the source reward: trackers and buffer see it)
             if self.anneal is not None:   # (games the trainer stops end here, as won)
                 term = self.anneal.after_step(t, buffer, o, term, trunc, info)
             done = term | trunc

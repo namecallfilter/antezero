@@ -103,7 +103,9 @@ class Logger:
         ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
         charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
         win), new runs and start-pool games alike. reorder_unneeded_share: the share of the rollout's steps that
-        reordered the jokers where their order cannot change the next action (0 with reorder_mask)."""
+        reordered the jokers where their order cannot change the next action (0 with reorder_mask). With a reorder
+        cost: reorder_cost, the total the rollout's reorders paid (all envs), reorders_charged / reorders_exempt,
+        the reorders that paid / were exempt (reorder_cost.py)."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
@@ -114,6 +116,8 @@ class Logger:
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
                "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs),
                "reorder_unneeded_share": roll["reorders_unneeded"] / (self.cfg.num_steps * self.cfg.num_envs),
+               **({k: roll.get(k, 0) for k in ("reorder_cost", "reorders_charged", "reorders_exempt")}
+                  if self.cfg.reorder_cost or self.cfg.reorder_cost_unneeded else {}),
                **m, **times,
                "best_score": tr.games.best_score, "unlocked": len(combos.unlocked), "passed": len(combos.passed),
                "combos_won": sum(1 for c in combos.unlocked if combos.wins.get(c)), "dead_ends": roll["dead_ends"],
