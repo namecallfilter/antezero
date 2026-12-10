@@ -1,4 +1,6 @@
 """The policy: an entity Transformer over every card on the table, with pointer-style action heads."""
+import re
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -207,6 +209,8 @@ class Policy(nn.Module):
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
         self.act_post_fn = None
+        self.register_buffer("ent_excl", None, persistent=False)   # (set_ent_exclude: the actions the entropy bonus
+        #                                                              leaves out, (A,) bool; None: none)
         self.center = nn.Embedding(N_CENTER + 1, d)
         self.rank = nn.Embedding(16, d)
         self.suit = nn.Embedding(6, d)
@@ -968,7 +972,45 @@ class Policy(nn.Module):
         lp_all = torch.where(self.jmove_mask, lp_top[:, -1:] + lp_sub, lp_top[:, :-1]).masked_fill(~mask, -1e9)
         p_top, p_sub = lp_top.exp(), lp_sub.exp()
         ent = -(p_top * lp_top).sum(-1) + p_top[:, -1].detach() * (-(p_sub * lp_sub).sum(-1)) * any_jm.squeeze(1)
+        if self.ent_excl is not None:
+            ent = self._entropy_excl(logits, ro, mask & ~self.ent_excl)
         return lp_all, ent
+
+    def set_ent_exclude(self, names):
+        """The entropy bonus leaves out the actions of the kinds `names` (config ent_exclude: a comma list such as
+        reorder_jokers; a kind as in the act/* metrics, every PLAY_* is play, joker_right covers JOKER_RIGHT_i). Empty:
+        the entropy is the full distribution's, exactly as without. Returns the excluded action names."""
+        kinds = [k.strip().lower() for k in names.split(",") if k.strip()] if isinstance(names, str) else list(names)
+        if not kinds:
+            self.ent_excl = None
+            return []
+        kind = ["play" if a.startswith("PLAY") else re.sub(r"_\d+$", "", a).lower() for a in self.actions]
+        unknown = sorted(set(kinds) - set(kind))
+        if unknown:
+            raise ValueError(f"ent_exclude: unknown action kinds {unknown} (kinds: {', '.join(sorted(set(kind)))})")
+        excl = torch.tensor([k in kinds for k in kind], device=self.jmove_mask.device)
+        self.ent_excl = excl
+        return [a for a, e in zip(self.actions, excl.tolist()) if e]
+
+    def _entropy_excl(self, logits, ro, mask_e):
+        """(B,) the entropy of the policy renormalised over the legal non-excluded actions mask_e, in action_dist's
+        gate / sub-distribution structure with the excluded actions removed from the action set (so their logits
+        do not enter it: its gradient w.r.t. them is exactly 0). Under joker_filters the gate keeps P(filter) =
+        sigmoid(gate + bias) and the other actions share the rest renormalised over the non-excluded ones. Rows with
+        no legal non-excluded action: 0."""
+        m_jm = mask_e & self.jmove_mask
+        m_other = mask_e & ~self.jmove_mask
+        any_jm, any_other = m_jm.any(1, keepdim=True), m_other.any(1, keepdim=True)
+        gate_l = self.jmove_gate(ro).float()
+        if self.joker_filters:   # (no other action left: the gate alone, any finite logit)
+            other = logits.float().masked_fill(~m_other, -1e9).logsumexp(-1, keepdim=True)
+            gate_l = gate_l + self.filter_bias + torch.where(any_other, other, torch.zeros_like(other))
+        gate_l = gate_l.masked_fill(~any_jm, -1e9)
+        lp_top = F.log_softmax(torch.cat([logits.float().masked_fill(~m_other, -1e9), gate_l], 1), -1)
+        lp_sub = F.log_softmax(logits.float().masked_fill(~m_jm, -1e9), -1)
+        p_top, p_sub = lp_top.exp(), lp_sub.exp()
+        ent = -(p_top * lp_top).sum(-1) + p_top[:, -1].detach() * (-(p_sub * lp_sub).sum(-1)) * any_jm.squeeze(1)
+        return torch.where(mask_e.any(1), ent, torch.zeros_like(ent))
 
     @staticmethod
     def _prep_hand_info(hand_info):
@@ -1206,4 +1248,6 @@ class Policy(nn.Module):
             _, lp_pk, ent_pk = pick_fn(out[2].float(), out[3].float(), mb_sp[:, 0], mb_sp[:, 1], mb_sp[:, 2],
                                        mb_sp[:, 3], picks=mb_pk, hand_info=out[4], pmask=mb_pm,
                                        joker_h=out[5].float())
+        if self.ent_excl is not None:   # (rows that took an excluded action: no pick entropy either)
+            ent_pk = torch.where(self.ent_excl[mb_a], torch.zeros_like(ent_pk), ent_pk)
         return lp + lp_pk, v, ent_sum + ent_pk.sum()

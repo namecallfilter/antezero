@@ -14,6 +14,7 @@ run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `p
 """
 import ast
 import math
+import re
 import dataclasses
 import sys
 from dataclasses import dataclass, field, fields
@@ -315,6 +316,14 @@ class Config:
     ent_ema: float = 0.1
     ent_coef_min: float = 1e-4
     ent_coef_max: float = 0.05
+    # Entropy exclusion: a comma list of action kinds (as in the act/* metrics: reorder_jokers, play, buy, sell_joker,
+    # joker_right ...; a kind covers its numbered actions) that get no entropy gradient. The bonus takes the entropy
+    # of the policy renormalised over the legal non-excluded actions (the jmove gate / sub-distribution kept, the
+    # excluded logits left out entirely), and no card-pick entropy on rows whose stored action is excluded (e.g. the
+    # reorder permutation picks); rows with only excluded actions legal give 0. The logged `ent` and the entropy
+    # controller (ent_target, and share_ctl's entropy term) read this same entropy, so an ent_target tuned on a run
+    # without the exclusion may need retuning. Empty: the full entropy, bit for bit as before.
+    ent_exclude: str = ""
     vf_coef: float = 0.5              # value loss weight
     max_grad_norm: float = 0.5        # gradient norm clip
     # Gradient-share controller (off by default): sets vf_coef and ent_coef from the trunk (Muon matrices) gradient
@@ -491,6 +500,12 @@ class Config:
             bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
+        if self.ent_exclude:
+            from .env import ACTIONS
+            kinds = {"play" if a.startswith("PLAY") else re.sub(r"_\d+$", "", a).lower() for a in ACTIONS}
+            unknown = sorted({k.strip().lower() for k in self.ent_exclude.split(",") if k.strip()} - kinds)
+            if unknown:
+                bad(f"ent_exclude: unknown action kinds {unknown} (kinds: {', '.join(sorted(kinds))})")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
             bad("curriculum, all_white and all_stakes are exclusive")
         if self.all_decks and not self.curriculum:

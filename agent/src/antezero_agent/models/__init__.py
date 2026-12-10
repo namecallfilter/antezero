@@ -362,6 +362,8 @@ def build(cfg, groups, dev):
     model = _make(model_config(cfg), groups).to(dev)
     if getattr(model, "cstream", None) is not None:
         model.critic_rollout = bool(cfg.critic_rollout)
+    if getattr(cfg, "ent_exclude", "") and hasattr(model, "set_ent_exclude"):   # (a training option, not saved)
+        model.set_ent_exclude(cfg.ent_exclude)
     if cfg.fp8:
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
