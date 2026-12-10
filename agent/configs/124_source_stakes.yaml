@@ -1,0 +1,5 @@
+# Run 124's source (alpha 0) fresh-game (deck, stake) weights: every deck alike, stakes weighted so that, with 20% of
+# source games starting from pools/human_wrg_v1 (707 points: 284 White, 189 Red, 234 Green, kept at their own stake),
+# each of the 8 stakes is 1/8 of all source games: w_s = (1/8 - 0.2 q_s) / 0.8, q_s = the pool's share at stake s.
+combo_weights:
+  default: [0.055826, 0.089418, 0.073506, 0.15625, 0.15625, 0.15625, 0.15625, 0.15625]

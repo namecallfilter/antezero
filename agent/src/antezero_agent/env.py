@@ -434,6 +434,9 @@ def env_kwargs(cfg):
     options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
     if cfg["reward_mode"] == "clears":   # (other modes leave both options at the env's defaults)
         options.update(reward_final_blind=True, reward_lose_partial=False)
+    if cfg["reward_mode"] == "money_ante":   # the money earned over the ante, and nothing else
+        options.update(reward_money=True, money_per_ante=True, reward_win=0.0, reward_win_log=False,
+                       reward_lose_partial=False)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options

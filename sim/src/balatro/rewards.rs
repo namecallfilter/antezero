@@ -149,7 +149,8 @@ impl Rewards {
 	}
 
 	/// Writes what the step since `before` earned to `info`, with the Blue
-	/// Seals in `g`'s deck, and pays the Blue Seal, money and deck rewards.
+	/// Seals in `g`'s deck, and pays the Blue Seal, money and deck rewards
+	/// (the money over the ante with [`BalConfig::money_per_ante`]).
 	pub(super) fn end_step(
 		&mut self, cfg: &BalConfig, g: &Game, before: Tally, info: &mut BalStepInfo,
 	) {
@@ -162,7 +163,12 @@ impl Rewards {
 		self.blue_seals = blue;
 		info.blue_seals = blue;
 		if cfg.reward_money {
-			info.reward += info.earned / cfg.money_per_reward;
+			let per_ante = if cfg.money_per_ante {
+				num::feat(f64::from(g.run.ante.max(1)))
+			} else {
+				1.0
+			};
+			info.reward += info.earned / (cfg.money_per_reward * per_ante);
 		}
 		self.deckfix_round_start(cfg, g, info);
 	}
