@@ -174,7 +174,8 @@ class Policy(nn.Module):
                  critic_kv_stopgrad=False, critic_privileged=False, critic_priv_draw=16, critic_ffn_init="copy",
                  critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
                  critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
-                 critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False):
+                 critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False,
+                 num_enc="linear"):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -211,6 +212,7 @@ class Policy(nn.Module):
         self.seal = nn.Embedding(6, d)
         self.cf = self.g["hand"][2]
         self.n_num = self.cf - 6
+        self.num_enc = num_enc
         self.num = nn.Linear(14, d)
         pad_inputs(self.num, self.n_num)
         self.group = nn.Embedding(len(CARD_GROUPS) + 4, d)
@@ -218,6 +220,11 @@ class Policy(nn.Module):
         n_glob = self.g["scalars"][2] + self.g["hand_levels"][1] * self.g["hand_levels"][2] + self.g["counts"][2] \
             + self.n_sel
         self.glob = nn.Sequential(nn.Linear(n_glob, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
+        self.glob_num = None
+        if num_enc == "periodic":
+            from .num_enc import PeriodicNumEncoder
+            self.num = PeriodicNumEncoder(self.n_num, d, k=8, per_feat_dim=8)
+            self.glob_num = PeriodicNumEncoder(n_glob + self.g["round_ctx"][2], 2 * d, k=6, per_feat_dim=4)
         self.blind = nn.Embedding(N_BLIND + 1, d)
         self.boss = nn.Embedding(N_BLIND + 1, d)
         self.tag = nn.Embedding(N_TAG + 1, d)
@@ -543,8 +550,11 @@ class Policy(nn.Module):
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
         parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, x.shape[1] - self.n_priv - self.n_sel:x.shape[1] - self.n_priv]]
-        h0 = self.glob[0](symlog(torch.cat(parts, 1)))
-        h0 = h0 + self.glob_ctx(self.part(x, "round_ctx")[:, 0])
+        if self.glob_num is not None:
+            h0 = self.glob_num(torch.cat(parts + [self.part(x, "round_ctx")[:, 0]], 1))
+        else:
+            h0 = self.glob[0](symlog(torch.cat(parts, 1)))
+            h0 = h0 + self.glob_ctx(self.part(x, "round_ctx")[:, 0])
         glob = self.glob[2](self.glob[1](h0))
         bt = self.part(x, "blind_tags")[:, 0].long()
         blind = (self.blind(sc[:, 17].long().clamp(0, N_BLIND)) + self.boss(sc[:, 27].long().clamp(0, N_BLIND))
@@ -601,9 +611,10 @@ class Policy(nn.Module):
         cid = ids[..., 1].clamp(0, N_CENTER)
         gi = torch.where(sub < self.card_rows, self.card_gi[c_idx.clamp(max=self.card_rows - 1)], len(CARD_GROUPS) + 2)
         c_emb = F.embedding(cid, cw) if cw is not None else self.center(cid)
+        num_e = self.num(fc[..., 6:6 + self.n_num]) if self.num_enc == "periodic" else self.num(symlog(fc[..., 6:6 + self.n_num]))
         ct = (c_emb + self.rank(ids[..., 2].clamp(0, 15))
               + self.suit(ids[..., 3].clamp(0, 5)) + self.edition(ids[..., 4].clamp(0, 5))
-              + self.seal(ids[..., 5].clamp(0, 5)) + self.num(symlog(fc[..., 6:6 + self.n_num]))
+              + self.seal(ids[..., 5].clamp(0, 5)) + num_e
               + self.group(gi) + self.slot(self.card_si[c_idx.clamp(max=self.card_rows - 1)]))
         h_id = torch.where(cid == self.todo_feature, ids[..., 18] - 1, self.card_hand[cid])
         ct = ct + self.hand_emb(h_id.clamp(0, 12)) * (h_id >= 0)[..., None]

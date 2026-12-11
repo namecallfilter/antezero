@@ -50,6 +50,8 @@ def model_config(cfg):
         mc["critic_trunk_aux"] = True
     if getattr(cfg, "critic_separate", False):
         mc["critic_separate"] = True
+    if getattr(cfg, "num_enc", "linear") != "linear":
+        mc["num_enc"] = cfg.num_enc
     if getattr(cfg, "ent_enc", "none") != "none":
         mc.update({k: getattr(cfg, k) for k in ENT_ENC_KEYS})
         mc["ent_out_std"] = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else 1.0
@@ -72,7 +74,7 @@ STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_ma
 ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "ent_rank", "ent_layers", "ent_heads",
                 "ent_role_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
-              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc"))
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
 NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.")
