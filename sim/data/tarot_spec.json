@@ -977,7 +977,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "money_doubled_cap",
+     "per": {
+      "count": "money",
+      "zone": "wallet",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -1280,7 +1285,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "sell_value_of_jokers",
+     "per": {
+      "count": "sell_value",
+      "zone": "jokers",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }

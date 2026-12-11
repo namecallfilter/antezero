@@ -1307,7 +1307,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "hands_played_run",
+     "per": {
+      "count": "hand_played",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -1346,7 +1351,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "unused_discards_run",
+     "per": {
+      "count": "discard_unused",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2065,7 +2075,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "blinds_skipped",
+     "per": {
+      "count": "blind_skipped",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2209,7 +2224,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "money_doubled_cap",
+     "per": {
+      "count": "money",
+      "zone": "wallet",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }

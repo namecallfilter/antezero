@@ -34,7 +34,7 @@ J["j_mime"] = dict(clauses=[C("on_held_card", "retrigger", 1)], notes="retrigger
 J["j_credit_card"] = dict(clauses=[C("passive", "debt", 20)])
 J["j_ceremonial"] = dict(clauses=[C("on_blind_select", "destroy_joker", 1, "joker_right_neighbour"),
                                   C("joker_pass", "plus_mult", "live:mult")],
-                         scale=S("blind_select_destroy", "2x_sell_value"),
+                         scale=S("blind_select_destroy", "twice_destroyed_sell_value"),
                          notes="destroys the joker to its right (not eternal) and adds 2x its sell value to its mult")
 J["j_banner"] = dict(clauses=[C("joker_pass", "plus_chips", 30, per="discards_left")])
 J["j_mystic_summit"] = dict(clauses=[C("joker_pass", "plus_mult", 15, "discards_left_eq", [0])])

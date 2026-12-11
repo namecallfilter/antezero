@@ -1,5 +1,5 @@
 {
- "_doc": "Shared semantic vocabulary for every spec family (sim/data/*_spec.json). Each section maps an allowed value to its meaning in plain words. Ids for the model are 1 + the value's position in its section (0 = none / padding). Numbers are allowed in cond_value where the cond_kind is numeric.",
+ "_doc": "Shared semantic vocabulary for every spec family (sim/data/*_spec.json). Each section maps an allowed value to its meaning in plain words. Ids for the model are 1 + the value's position in its section (0 = none / padding). Numbers are allowed in cond_value where the cond_kind is numeric. A clause's `per` is {count, zone, filter, step}: count is a per_count value, zone a per_zone value, filter a list of vocab refs '<section>:<value>' (each a graph edge), step the divisor.",
  "suit": {
   "Spades": "Spades",
   "Hearts": "Hearts",
@@ -237,31 +237,36 @@
   "live:most_played": "the most played hand",
   "live:played_hand": "the played hand",
   "small_blind": "the Small Blind",
-  "spectral_in_shop": "Spectral cards in the shop"
+  "spectral_in_shop": "Spectral cards in the shop",
+  "distinct": "distinct ones only"
  },
- "per": {
-  "blinds_skipped": "per blind skipped this run",
-  "cards_below_starting_deck": "per card below the starting deck size",
-  "cards_in_draw_pile": "per card left in the draw pile",
-  "discards_left": "per discard left",
-  "empty_joker_slots": "per empty joker slot",
-  "jokers_held": "per joker held",
-  "money": "per $1",
-  "money_div_5": "per $5",
-  "money_doubled_cap": "your money, capped",
-  "nines_in_full_deck": "per 9 in the deck",
-  "rank_value": "x the rank value",
-  "sell_value_of_jokers": "the jokers' total sell value",
-  "sell_value_of_other_jokers": "the other jokers' total sell value",
-  "steel_cards_in_full_deck": "per Steel card in the deck",
-  "stone_cards_in_full_deck": "per Stone card in the deck",
-  "tarots_used": "per Tarot used this run",
-  "times_hand_type_played": "per time this hand type was played",
-  "unique_planets_used": "per distinct Planet used this run",
-  "cards_played": "per card played",
-  "hands_left": "per hand left",
-  "hands_played_run": "per hand played this run",
-  "unused_discards_run": "per unused discard this run"
+ "per_count": {
+  "card": "cards",
+  "joker": "jokers",
+  "joker_slot_empty": "empty joker slots",
+  "money": "dollars",
+  "sell_value": "sell value ($)",
+  "hand_played": "hands played",
+  "hand_left": "hands left",
+  "discard_left": "discards left",
+  "discard_unused": "discards not used",
+  "blind_skipped": "blinds skipped",
+  "consumable_used": "consumables used",
+  "rank_value": "the rank's chip value",
+  "card_shortfall": "cards short of the starting deck size"
+ },
+ "per_zone": {
+  "full_deck": "in the full deck",
+  "remaining_deck": "in the draw pile",
+  "held": "held in hand",
+  "played": "in the played hand",
+  "scored": "among the scoring cards",
+  "jokers": "among the jokers",
+  "other_jokers": "among the other jokers",
+  "consumables": "among the consumables",
+  "wallet": "in your money",
+  "round": "this round",
+  "run": "this run"
  },
  "magnitude_token": {
   "live:mult": "its stored +mult",
@@ -270,7 +275,8 @@
   "live:caino_xmult": "its stored xmult",
   "live:dollars": "its stored payout",
   "live:extra": "its stored amount",
-  "random:0-23": "random 0 to 23"
+  "random:0-23": "random 0 to 23",
+  "twice_destroyed_sell_value": "twice the sell value of the joker it destroys"
  },
  "scale_on": {
   "hand_played": "each hand played",
@@ -415,5 +421,20 @@
   "rerolls": "rerolls",
   "disables": "disables",
   "condition": "conditions on"
+ },
+ "concept": {
+  "selected_card": "the cards selected when it is used",
+  "held_card": "a card held in hand",
+  "boss_blind": "the Boss Blind",
+  "played_hand": "the played poker hand",
+  "held_joker": "a joker you hold",
+  "other_jokers": "the other jokers",
+  "right_joker": "the joker to the right",
+  "leftmost_joker": "the leftmost joker",
+  "discarded_hand": "the discarded cards",
+  "held_consumable": "a held consumable",
+  "last_tarot_planet": "the last Tarot or Planet used",
+  "most_played_hand": "the most played poker hand",
+  "next_tag": "the next Tag"
  }
 }

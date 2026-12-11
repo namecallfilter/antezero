@@ -188,6 +188,27 @@
    "auto_conflicts": [],
    "produces": [
     {
+     "target": "e_foil",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "e_holo",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "e_polychrome",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
      "target": "v_glow_up",
      "weight": 1,
      "role": "unlocks",
@@ -226,6 +247,27 @@
    },
    "auto_conflicts": [],
    "produces": [
+    {
+     "target": "e_foil",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "e_holo",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "e_polychrome",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
     {
      "target": "v_hone",
      "weight": 1,
@@ -383,6 +425,13 @@
    "auto_conflicts": [],
    "produces": [
     {
+     "target": "entity_kind:spectral",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
      "target": "v_crystal_ball",
      "weight": 1,
      "role": "requires",
@@ -422,6 +471,13 @@
    "auto_conflicts": [],
    "produces": [
     {
+     "target": "entity_kind:planet",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
      "target": "v_observatory",
      "weight": 1,
      "role": "unlocks",
@@ -460,6 +516,13 @@
    },
    "auto_conflicts": [],
    "produces": [
+    {
+     "target": "entity_kind:planet",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
     {
      "target": "v_telescope",
      "weight": 1,
@@ -656,6 +719,13 @@
    "auto_conflicts": [],
    "produces": [
     {
+     "target": "entity_kind:tarot",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
      "target": "v_tarot_tycoon",
      "weight": 1,
      "role": "unlocks",
@@ -694,6 +764,13 @@
    },
    "auto_conflicts": [],
    "produces": [
+    {
+     "target": "entity_kind:tarot",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
     {
      "target": "v_tarot_merchant",
      "weight": 1,
@@ -734,6 +811,13 @@
    "auto_conflicts": [],
    "produces": [
     {
+     "target": "entity_kind:planet",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
      "target": "v_planet_tycoon",
      "weight": 1,
      "role": "unlocks",
@@ -772,6 +856,13 @@
    },
    "auto_conflicts": [],
    "produces": [
+    {
+     "target": "entity_kind:planet",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
     {
      "target": "v_planet_merchant",
      "weight": 1,

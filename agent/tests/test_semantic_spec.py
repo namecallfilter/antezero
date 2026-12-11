@@ -107,3 +107,83 @@ def test_every_tarot_and_spectral_produces_something():
     for fam in ("tarot", "spectral"):
         for k, e in ss.load(fam).items():
             assert e["produces"] or e.get("produces_none"), (fam, k)
+
+
+# Fields that carry meaning for the model; text, notes, names, ids, game_config and a produces entry's `rule` / `source`
+# are documentation.
+SEMANTIC_FIELDS = ("clauses", "scale", "copy", "economy", "order_role", "rarity", "kind", "pack_kind", "effect",
+                   "resource", "extra_effects", "suit", "rank", "rankclass")
+
+
+def _vocab_value(v):
+    if isinstance(v, (int, float)) or v is None:      # numbers, booleans, None
+        return True
+    return ss.is_ref(v) or v in ss.entity_keys() or any(v in sec for sec in ss.vocab().values())
+
+
+def _walk(x, path, bad):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            _walk(v, f"{path}.{k}", bad)
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            _walk(v, f"{path}[{i}]", bad)
+    elif not _vocab_value(x):
+        bad.append(f"{path}: {x!r}")
+
+
+def test_no_free_text_semantic_fields():
+    """Every semantic value is a number, a vocab value, a '<section>:<value>' vocab ref or an entity key."""
+    bad = []
+    for fam in ss.FAMILIES:
+        for k, e in ss.load(fam).items():
+            for f in SEMANTIC_FIELDS:
+                if f in e:
+                    _walk(e[f], f"{fam}/{k}.{f}", bad)
+            for i, x in enumerate(e.get("produces", [])):
+                _walk({"target": x["target"], "role": x["role"], "weight": x["weight"]}, f"{fam}/{k}.produces[{i}]",
+                      bad)
+    assert not bad, bad[:20]
+
+
+def test_per_is_structured():
+    pers = [(k, c["per"]) for fam in ss.FAMILIES for k, e in ss.load(fam).items() for c in e.get("clauses", [])
+            if c.get("per") is not None]
+    assert len(pers) >= 25
+    for k, p in pers:
+        assert isinstance(p, dict) and set(p) == set(ss.PER_KEYS), k
+        assert all(ss.is_ref(r) for r in p["filter"]), k
+    assert dict(pers)["j_cloud_9"] == {"count": "card", "zone": "full_deck", "filter": ["rank:9"], "step": 1}
+    assert dict(pers)["j_steel_joker"]["filter"] == ["enhancement:steel"]
+
+
+def test_game_texts_fully_linked():
+    """Every rank, suit, hand, enhancement / edition / seal, rarity and consumable kind a game text names is a vocab
+    ref somewhere in the entry (clauses, per, scale, produces)."""
+    assert ss.text_mentions("Earn $1 for each 9 in your full deck") == {"rank:9"}
+    assert ss.text_mentions("Doubles all listed probabilities (ex: 1 in 3 -> 2 in 3)") == set()
+    assert ss.text_mentions("Discards 2 random cards per hand played") == set()
+    assert ss.all_missing_mentions() == {}
+
+
+def test_metagraph():
+    g = ss.metagraph()
+    assert len(g["nodes"]) == len(ss.entity_keys())
+    E = {frozenset((e["a"], e["b"])): e for e in g["edges"]}
+    e = E[frozenset(("j_cloud_9", "card_H9"))]
+    assert any(s["concept"] == "rank:9" for s in e["shared"])
+    e = E[frozenset(("j_bloodstone", "bl_head"))]
+    assert {s["concept"]: (s["role_a"], s["role_b"]) for s in e["shared"]}["suit:Hearts"] in (
+        ("condition", "debuff"), ("debuff", "condition"))
+    assert g["idf"]["rank:9"] > g["idf"]["timing:on_scored_card"]
+    assert ss.load_metagraph()["edges"] == g["edges"], "semantic_metagraph.json is stale: run gen_metagraph.py"
+    keys = sorted(ss.load("joker"))
+    A = ss.metagraph_adjacency(keys)
+    assert A.shape == (len(keys), len(keys)) and (A == A.T).all() and A.max() > 0
+
+
+def test_per_arrays():
+    a = ss.family_arrays("joker")
+    r = a["keys"].index("j_cloud_9")
+    assert a["clause_int"][r, 0, 3] == list(ss.vocab()["per_count"]).index("card") + 1
+    assert a["clause_per_filter"][r, 0, ss.ref_tokens().index("rank:9")] == 1

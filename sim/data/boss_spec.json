@@ -1304,7 +1304,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "cards_played",
+     "per": {
+      "count": "card",
+      "zone": "played",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }

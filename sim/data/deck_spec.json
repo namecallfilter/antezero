@@ -124,7 +124,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "hands_left",
+     "per": {
+      "count": "hand_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     },
@@ -135,7 +140,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "discards_left",
+     "per": {
+      "count": "discard_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     },

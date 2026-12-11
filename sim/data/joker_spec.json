@@ -1040,7 +1040,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "empty_joker_slots",
+     "per": {
+      "count": "joker_slot_empty",
+      "zone": "jokers",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -1305,7 +1310,7 @@
    "scale": {
     "on": "blind_select_destroy",
     "on_value": [],
-    "step": "2x_sell_value",
+    "step": "twice_destroyed_sell_value",
     "reset": null,
     "decay": false,
     "down_on": null,
@@ -1386,7 +1391,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "discards_left",
+     "per": {
+      "count": "discard_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2005,7 +2015,12 @@
      "cond_kind": "held_lowest_rank",
      "cond_value": [],
      "probability": null,
-     "per": "rank_value",
+     "per": {
+      "count": "rank_value",
+      "zone": "held",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2197,7 +2212,14 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "steel_cards_in_full_deck",
+     "per": {
+      "count": "card",
+      "zone": "full_deck",
+      "filter": [
+       "enhancement:steel"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2322,7 +2344,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "jokers_held",
+     "per": {
+      "count": "joker",
+      "zone": "jokers",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2385,7 +2412,12 @@
      "cond_kind": "no_discards_used",
      "cond_value": [],
      "probability": null,
-     "per": "discards_left",
+     "per": {
+      "count": "discard_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -2940,7 +2972,14 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "times_hand_type_played",
+     "per": {
+      "count": "hand_played",
+      "zone": "run",
+      "filter": [
+       "cond_token:live:played_hand"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -3010,7 +3049,9 @@
    ],
    "scale": {
     "on": "hand_played_without_scoring_face",
-    "on_value": [],
+    "on_value": [
+     "face"
+    ],
     "step": 1,
     "reset": "face_card_scored",
     "decay": false,
@@ -3059,7 +3100,7 @@
     "scale.down_on": "default",
     "scale.down_step": "default",
     "scale.on": "hand",
-    "scale.on_value": "default",
+    "scale.on_value": "hand",
     "scale.reset": "hand",
     "scale.step": "auto:game_lua",
     "text": "auto:en_us"
@@ -3642,7 +3683,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "cards_in_draw_pile",
+     "per": {
+      "count": "card",
+      "zone": "remaining_deck",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -3908,7 +3954,9 @@
    ],
    "scale": {
     "on": "planet_used",
-    "on_value": [],
+    "on_value": [
+     "planet"
+    ],
     "step": 0.1,
     "reset": null,
     "decay": false,
@@ -3956,7 +4004,7 @@
     "scale.down_on": "default",
     "scale.down_step": "default",
     "scale.on": "hand",
-    "scale.on_value": "default",
+    "scale.on_value": "hand",
     "scale.reset": "default",
     "scale.step": "auto:game_lua",
     "text": "auto:en_us"
@@ -4039,7 +4087,8 @@
      "magnitude": 5,
      "cond_kind": "discard_face_count_ge",
      "cond_value": [
-      3
+      3,
+      "face"
      ],
      "probability": null,
      "per": null,
@@ -5620,7 +5669,9 @@
    ],
    "scale": {
     "on": "enhanced_card_scored",
-    "on_value": [],
+    "on_value": [
+     "enhanced"
+    ],
     "step": 0.1,
     "reset": null,
     "decay": false,
@@ -5678,7 +5729,7 @@
     "scale.down_on": "default",
     "scale.down_step": "default",
     "scale.on": "hand",
-    "scale.on_value": "default",
+    "scale.on_value": "hand",
     "scale.reset": "default",
     "scale.step": "auto:game_lua",
     "text": "auto:en_us"
@@ -6136,7 +6187,14 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "nines_in_full_deck",
+     "per": {
+      "count": "card",
+      "zone": "full_deck",
+      "filter": [
+       "rank:9"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -6691,7 +6749,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "cards_below_starting_deck",
+     "per": {
+      "count": "card_shortfall",
+      "zone": "full_deck",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -7247,7 +7310,14 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "tarots_used",
+     "per": {
+      "count": "consumable_used",
+      "zone": "run",
+      "filter": [
+       "entity_kind:tarot"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -7430,7 +7500,14 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "stone_cards_in_full_deck",
+     "per": {
+      "count": "card",
+      "zone": "full_deck",
+      "filter": [
+       "enhancement:stone"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -7695,7 +7772,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "money",
+     "per": {
+      "count": "money",
+      "zone": "wallet",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -8950,7 +9032,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "sell_value_of_other_jokers",
+     "per": {
+      "count": "sell_value",
+      "zone": "other_jokers",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -9615,7 +9702,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "blinds_skipped",
+     "per": {
+      "count": "blind_skipped",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -9999,7 +10091,9 @@
    ],
    "scale": {
     "on": "glass_card_destroyed",
-    "on_value": [],
+    "on_value": [
+     "glass"
+    ],
     "step": 0.75,
     "reset": null,
     "decay": false,
@@ -10047,7 +10141,7 @@
     "scale.down_on": "default",
     "scale.down_step": "default",
     "scale.on": "hand",
-    "scale.on_value": "default",
+    "scale.on_value": "hand",
     "scale.reset": "default",
     "scale.step": "auto:game_lua",
     "text": "auto:en_us"
@@ -10113,7 +10207,36 @@
     "text": "auto:en_us"
    },
    "auto_conflicts": [],
-   "produces": []
+   "produces": [
+    {
+     "target": "entity_kind:joker",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "entity_kind:tarot",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "entity_kind:planet",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    },
+    {
+     "target": "entity_kind:spectral",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "named in the game text",
+     "source": "hand"
+    }
+   ]
   },
   "j_flower_pot": {
    "key": "j_flower_pot",
@@ -10129,7 +10252,12 @@
      "effect": "x_mult",
      "magnitude": 3,
      "cond_kind": "hand_has_all_suits",
-     "cond_value": [],
+     "cond_value": [
+      "Diamonds",
+      "Clubs",
+      "Hearts",
+      "Spades"
+     ],
      "probability": null,
      "per": null,
      "first_only": false,
@@ -10153,7 +10281,7 @@
    "game_config": "{extra = 3}",
    "source": {
     "clauses[0].cond_kind": "hand",
-    "clauses[0].cond_value": "default",
+    "clauses[0].cond_value": "hand",
     "clauses[0].effect": "auto:order_role",
     "clauses[0].first_only": "default",
     "clauses[0].magnitude": "auto:game_lua",
@@ -10646,7 +10774,9 @@
      "effect": "x_mult",
      "magnitude": 2,
      "cond_kind": "hand_has_club_and_other",
-     "cond_value": [],
+     "cond_value": [
+      "Clubs"
+     ],
      "probability": null,
      "per": null,
      "first_only": false,
@@ -10670,7 +10800,7 @@
    "game_config": "{extra = 2}",
    "source": {
     "clauses[0].cond_kind": "hand",
-    "clauses[0].cond_value": "default",
+    "clauses[0].cond_value": "hand",
     "clauses[0].effect": "auto:order_role",
     "clauses[0].first_only": "default",
     "clauses[0].magnitude": "auto:game_lua",
@@ -11393,7 +11523,15 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "unique_planets_used",
+     "per": {
+      "count": "consumable_used",
+      "zone": "run",
+      "filter": [
+       "entity_kind:planet",
+       "cond_token:distinct"
+      ],
+      "step": 1
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -11517,7 +11655,8 @@
      "magnitude": 3,
      "cond_kind": "enhanced_cards_in_deck_ge",
      "cond_value": [
-      16
+      16,
+      "enhanced"
      ],
      "probability": null,
      "per": null,
@@ -11930,7 +12069,12 @@
      "cond_kind": "none",
      "cond_value": [],
      "probability": null,
-     "per": "money_div_5",
+     "per": {
+      "count": "money",
+      "zone": "wallet",
+      "filter": [],
+      "step": 5
+     },
      "first_only": false,
      "oops_scaled": false
     }
@@ -12001,7 +12145,9 @@
    ],
    "scale": {
     "on": "face_card_destroyed",
-    "on_value": [],
+    "on_value": [
+     "face"
+    ],
     "step": 1,
     "reset": null,
     "decay": false,
@@ -12049,7 +12195,7 @@
     "scale.down_on": "default",
     "scale.down_step": "default",
     "scale.on": "hand",
-    "scale.on_value": "default",
+    "scale.on_value": "hand",
     "scale.reset": "default",
     "scale.step": "auto:game_lua",
     "text": "auto:en_us"

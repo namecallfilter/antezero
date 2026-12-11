@@ -338,18 +338,34 @@ def is_suit(c, s):
 
 
 def per_count(ctx, per, s):
+    """The count a structured `per` {count, zone, filter, step} multiplies by in this context (None = unknown)."""
     if per is None:
         return 1
     held = s["hand"]
     full = s["deck"] + s["hand"] + s["discard"]
-    return {"discards_left": ctx.discards_left, "money": ctx.dollars, "money_div_5": ctx.dollars // 5,
-            "jokers_held": 1, "empty_joker_slots": 1, "cards_in_draw_pile": len(s["deck"]),
-            "steel_cards_in_full_deck": sum(c["key"] == "m_steel" for c in full),
-            "stone_cards_in_full_deck": sum(c["key"] == "m_stone" for c in full),
-            "nines_in_full_deck": sum(c["rank"] == 9 for c in full), "tarots_used": ctx.tarots_used, "blinds_skipped": ctx.skips,
-            "times_hand_type_played": 1, "unique_planets_used": 0,
-            "cards_below_starting_deck": max(0, 52 - len(full)),
-            "sell_value_of_other_jokers": 1, "rank_value": 1 if held else 0}.get(per)
+    cnt, zone, filt, step = per["count"], per["zone"], per["filter"], per["step"]
+
+    def card_ok(c):
+        for r in filt:
+            sec, _, val = r.partition(":")
+            if sec == "rank" and str(c["rank"] if c["rank"] <= 10 else "JQKA"[c["rank"] - 11]) != val:
+                return False
+            if sec == "enhancement" and c["key"] != "m_" + val:
+                return False
+        return True
+
+    if cnt == "card":
+        pool = {"full_deck": full, "remaining_deck": s["deck"], "held": held}.get(zone)
+        if zone == "played":
+            return len(ctx.played)
+        return None if pool is None else sum(map(card_ok, pool)) // step
+    n = {("discard_left", "round"): ctx.discards_left, ("money", "wallet"): ctx.dollars, ("joker", "jokers"): 1,
+         ("joker_slot_empty", "jokers"): 1, ("blind_skipped", "run"): ctx.skips, ("hand_played", "run"): 1,
+         ("card_shortfall", "full_deck"): max(0, 52 - len(full)), ("sell_value", "other_jokers"): 1,
+         ("rank_value", "held"): 1 if held else 0}.get((cnt, zone))
+    if cnt == "consumable_used":
+        n = ctx.tarots_used if filt == ["entity_kind:tarot"] else 0
+    return None if n is None else n // step
 
 
 def predicate(c, ctx, s, hand_name):
@@ -368,7 +384,7 @@ def predicate(c, ctx, s, hand_name):
     sc = ctx.spec.get("scale")
     if isinstance(c["magnitude"], str) and sc and RESET_CTX.get(sc.get("reset")) == "play":
         return None
-    if c["per"] in ("money", "money_div_5") and any(x["seal"] == "Gold" or x["enh"] == 8 for x in played):
+    if (c["per"] or {}).get("count") == "money" and any(x["seal"] == "Gold" or x["enh"] == 8 for x in played):
         return None                  # money earned while scoring counts (dollar_buffer), as in the game
     n = per_count(ctx, c["per"], s)
     if n is None:

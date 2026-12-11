@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Balatro semantic spec</title>
-<meta name="claude:search" content="A sortable, filterable reference table of the semantic spec for every Balatro entity in the simulator: jokers, card modifiers, playing cards, tarots, spectrals, planets, vouchers, blinds, tags, packs, decks and stakes. Each row shows the in-game text, the timing, effect and condition fields in plain words, where each field came from, and whether a simulator check agrees. Includes a missing-links report and a graph of entity-to-concept links.">
+<meta name="claude:search" content="A sortable, filterable reference table of the semantic spec for every Balatro entity in the simulator: jokers, card modifiers, playing cards, tarots, spectrals, planets, vouchers, blinds, tags, packs, decks and stakes. Each row shows the in-game text, the timing, effect and condition fields in plain words, where each field came from, and whether a simulator check agrees. Includes a missing-links report an entity metagraph that links entities sharing concepts, and a graph of entity-to-concept links.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap">
 <style>
 /* VOICE clinical work reference, every row checkable
@@ -40,10 +40,12 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px}
 .legend{font-size:13px;color:var(--mute)}
 .vocab{columns:3 18em;font-size:13px}.vocab div{break-inside:avoid;margin-bottom:10px}
 #graph{display:none}
+.mleg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0}.mleg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#mcv{touch-action:none;cursor:grab}
 .gwrap{display:grid;grid-template-columns:minmax(0,1fr) 22em;gap:12px}
 .fig{position:relative;min-height:620px;background:var(--panel);border:1px solid var(--rule);border-radius:8px}
 .fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
-#side{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:12px;max-height:620px;overflow:auto;font-size:13px}
+#side,#bside{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:12px;max-height:620px;overflow:auto;font-size:13px}
 @media(max-width:900px){.gwrap{grid-template-columns:1fr}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 8px;padding-inline-start:8em;text-align:start;max-width:none}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
@@ -65,16 +67,25 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px}
 <th data-k="name">Name</th><th data-k="text">In-game text</th><th data-k="sem">Semantics (plain words)</th><th data-k="attr">Attributes</th><th data-k="prod">Produces / links</th><th data-k="src">Source</th><th data-k="status">Sim check</th><th data-k="notes">Notes</th>
 </tr></thead><tbody></tbody></table></div>
 <h2>Possible missing links</h2>
-<p class="sub">Entities with no outgoing semantic edge, entities only reachable through their id, and descriptions that name a suit, rank, hand, rarity, kind, enhancement, edition or seal that none of the entity's spec fields or links carry.</p>
+<p class="sub">Entities with no outgoing semantic edge, entities only reachable through their id, and game texts that name something no field or link of the entity carries. The text check reads ranks (digits 2 to 10, Ace, King, Queen, Jack, "nine"), face cards, suits, poker hands, enhancement, edition and seal names, rarities, consumable kinds and "Enhanced", and looks for each as a vocab ref anywhere in the entry: clauses, the structured <i>per</i> filter, scale, produces. In-game texts show the values a new run displays; a #n# left in a text depends on the run's state.</p>
 <div class="scroll"><table class="stack" id="miss"><thead><tr><th>Entity</th><th>Family</th><th>Finding</th></tr></thead><tbody></tbody></table></div>
 <section id="probe"></section>
 <h2>Vocabulary</h2><div class="vocab" id="vocab"></div>
 </section>
-<section id="graph"><p class="sub" id="gnote">Click a node to see its neighbourhood; search to jump. Solid edges are fixed fields; dotted edges are weighted links (a random choice, a variable condition or a probability), with width and opacity proportional to the weight: weight = the chance that one produced item or one value of the variable is that target (1/n for n equally likely values, rarity odds for jokers, edition odds for editions).</p>
+<section id="graph">
+<div class="tabs" role="group" aria-label="Graph kind"><button id="gkm" aria-pressed="true">Entity metagraph</button><button id="gkb" aria-pressed="false">Concept graph (entities and concepts)</button></div>
+<div id="metaview"><p class="sub">Every entity is a node. Two entities are linked when they share a concept (a rank, suit, timing, effect, condition, counted card class and so on); the link weight sums each shared concept's IDF, so rare concepts like rank 9 count far more than common ones like "when a card scores". Dotted purple links are <i>produces</i> links (a tarot creating cards, a pack containing jokers). Click an entity to pull its neighbours in around it, strongest closest; click the background or press Esc to let go. Drag nodes, drag the background to pan, scroll to zoom.</p>
+<div class="filters"><input id="mq" list="ml" placeholder="Jump to an entity" aria-label="Jump to an entity"><datalist id="ml"></datalist>
+<label class="legend" style="display:flex;align-items:center;gap:8px">Minimum weight <input id="mminw" type="range" min="0" max="16" step="0.5" style="min-height:auto;padding:0;width:10em"> <b id="mminv"></b></label>
+<span class="legend" id="mcount"></span></div>
+<details><summary>Concept sections in the projection</summary><div class="tabs" id="msec"></div></details>
+<div class="mleg legend" id="mlegend"></div>
+<div class="gwrap"><div class="fig" id="mfig"><canvas id="mcv" aria-label="Entity metagraph"></canvas></div><aside id="side"><p class="legend">Click an entity to pull its neighbours in.</p></aside></div></div>
+<div id="bipview" style="display:none"><p class="sub" id="gnote">Entities and concepts as separate nodes. Click a node to see its neighbourhood; search to jump. Solid edges are fixed fields; dotted edges are weighted links (a random choice, a variable condition or a probability), with width and opacity proportional to the weight.</p>
 <div class="filters"><input id="gq" list="gl" placeholder="Search a node" aria-label="Search node"><datalist id="gl"></datalist>
 <select id="gmode" aria-label="Mode"><option value="ego">1-hop of the selected node</option><option value="proj">Entities sharing concepts with the selected node</option><option value="full">Full graph (filtered)</option></select>
 <select id="grole" aria-label="Edge role"><option value="">Edge role: any</option></select>
-<span id="gfam" class="tabs" style="margin:0"></span></div><div class="gwrap"><div class="fig" id="gfig"><canvas id="gcv"></canvas></div><aside id="side"></aside></div></section>
+<span id="gfam" class="tabs" style="margin:0"></span></div><div class="gwrap"><div class="fig" id="gfig"><canvas id="gcv"></canvas></div><aside id="bside"></aside></div></div></section>
 </main>
 <script>
 {
@@ -85,12 +96,14 @@ const FAMN={all:'All',joker:'Jokers',card_mod:'Card mods',card:'Playing cards',t
 const word=(sec,v)=>D.vocab[sec]?.[v]??v;
 const fmtNum=v=>typeof v==='number'?(Math.abs(v)<1&&v!==0?(+v.toFixed(4)).toString():(+v.toFixed(3)).toString()):v;
 function f(cls,txt){return `<span class="f-${cls.startsWith('auto')?'auto':cls}" title="${esc(cls)}">${esc(txt)}</span>`}
+const refWord=r=>{const [sec,...v]=r.split(':'),val=v.join(':');return D.vocab[sec]?.[val]??val};
+function perText(p){return `× (${word('per_count',p.count)} ${word('per_zone',p.zone)}${p.filter.length?' that are '+p.filter.map(refWord).join(' + '):''}${p.step!==1?' \u00f7 '+p.step:''})`}
 function clauseText(c){
   const s=c.src,parts=[];
   parts.push(f(s.timing,word('timing',c.timing))+':');
   let mag=c.magnitude==null?'':(typeof c.magnitude==='string'?word('magnitude_token',c.magnitude):fmtNum(c.magnitude));
   parts.push(f(s.effect,word('effect',c.effect))+(mag!==''?' '+f(s.magnitude,mag):''));
-  if(c.per)parts.push(f(s.per,word('per',c.per)));
+  if(c.per)parts.push(f(s.per,perText(c.per)));
   if(c.cond_kind&&c.cond_kind!=='none'){
     const vals=(c.cond_value||[]).map(v=>{for(const sec of ['cond_token','suit','rank','hand','rankclass','enhancement','edition','seal','rarity'])if(D.vocab[sec]?.[v]!==undefined)return D.vocab[sec][v];return v}).join(', ');
     parts.push('if '+f(s.cond_kind,word('cond_kind',c.cond_kind))+(vals?' '+f(s.cond_value,vals):''));
@@ -122,7 +135,7 @@ let FAMI={};
 function render(){
   const R=rows();$('#count').textContent=`${R.length} rows`;
   $('#tbl tbody').innerHTML=R.map(r=>`<tr><td class="name">${esc(r.name)}<small>${esc(r.key)} · ${esc(FAMN[r.fam])}</small></td>
-  <td class="text">${esc(r.text)}</td><td>${r.clauses.map(clauseText).join('')}${scaleText(r)}${r.extra.copy?`<div class="cl">${f('auto:order_role','copies '+word('copy',r.extra.copy))}</div>`:''}</td>
+  <td class="text" title="${esc(r.text_raw)}">${esc(r.text)}</td><td>${r.clauses.map(clauseText).join('')}${scaleText(r)}${r.extra.copy?`<div class="cl">${f('auto:order_role','copies '+word('copy',r.extra.copy))}</div>`:''}</td>
   <td class="prod">${attrText(r)}</td><td class="prod">${prodText(r)}</td>
   <td><span class="pill src-${r.src}">${r.src}</span>${r.hand_fields.length?`<div class="legend">hand: ${esc(r.hand_fields.join(', '))}</div>`:''}${r.auto_from.length?`<details><summary>auto from</summary>${esc(r.auto_from.join(', '))}</details>`:''}${r.conflicts.map(c=>`<div class="f-hand">${esc(c)}</div>`).join('')}</td>
   <td><span class="pill s-${esc(r.status)}">${esc(r.status)}</span>${r.reasons.length||r.untestable.length||r.prob.length?`<ul class="rs">${[...r.reasons,...r.untestable,...r.prob].map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</td>
@@ -132,7 +145,7 @@ function init(){
   D.families.forEach((x,i)=>FAMI[x]=i);
   const cnt=(k,v)=>D.rows.filter(r=>r[k]===v).length;
   const st=['pass','partial','fail','untestable','pending','n/a'];
-  $('#strip').innerHTML=[[D.rows.length,'entities'],[D.rows.filter(r=>r.fam==='joker').length,'jokers'],[cnt('src','auto'),'all-auto rows'],[cnt('src','mixed'),'mixed rows'],[cnt('src','hand'),'hand-only rows'],...st.map(s=>[cnt('status',s),'check '+s]),[D.edges.length,'graph edges']].map(([n,l])=>`<div class="stat"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
+  $('#strip').innerHTML=[[D.rows.length,'entities'],[D.rows.filter(r=>r.fam==='joker').length,'jokers'],[cnt('src','auto'),'all-auto rows'],[cnt('src','mixed'),'mixed rows'],[cnt('src','hand'),'hand-only rows'],...st.map(s=>[cnt('status',s),'check '+s]),[D.rows.filter(r=>r.mentions.length).length,'texts naming an unlinked term']].map(([n,l])=>`<div class="stat"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
   $('#famtabs').innerHTML=['all',...D.families].map(x=>`<button data-f="${x}" aria-pressed="${x===fam}">${FAMN[x]} <small>${x==='all'?D.rows.length:D.rows.filter(r=>r.fam===x).length}</small></button>`).join('');
   $('#famtabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;fam=b.dataset.f;for(const x of $('#famtabs').children)x.setAttribute('aria-pressed',x===b);render()};
   const uniq=fn=>[...new Set(D.rows.flatMap(fn))].sort();
@@ -149,13 +162,19 @@ function init(){
   render();
   window.rowHTML=k=>{const r=D.rows.find(x=>x.key===k);if(!r)return '';return `<p><b>${esc(r.name)}</b> <span class="legend">${esc(r.key)} · ${esc(FAMN[r.fam])}</span></p><p class="legend">${esc(r.text)}</p>${r.clauses.map(clauseText).join('')}${scaleText(r)}<p class="prod">${attrText(r)}</p><p><span class="pill src-${r.src}">${r.src}</span> <span class="pill s-${esc(r.status)}">${esc(r.status)}</span></p>${r.notes?`<p class="legend">${esc(r.notes)}</p>`:''}`};
   if(window.initGraph)window.initGraph(D);
+  if(window.initMeta)window.initMeta(D);
+  $('#gkm').onclick=()=>gkind(true);$('#gkb').onclick=()=>gkind(false);
   if(location.hash==='#graph')view(true);}
 function renderProbe(P){$('#probe').innerHTML=`<h2>${esc(P.title)}</h2><p class="sub">${esc(P.summary)}</p><div class="scroll"><table class="stack"><thead><tr>${P.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${P.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${(P.notes||[]).map(n=>`<p class="sub">${esc(n)}</p>`).join('')}`}
-function view(g){$('#table').style.display=g?'none':'';$('#graph').style.display=g?'block':'none';$('#vt').setAttribute('aria-pressed',!g);$('#vg').setAttribute('aria-pressed',g);if(g&&window.drawGraph)window.drawGraph()}
+let metaOn=true;window.metaActive=()=>metaOn&&$('#graph').style.display!=='none';
+function gkind(m){metaOn=m;$('#metaview').style.display=m?'':'none';$('#bipview').style.display=m?'none':'';$('#gkm').setAttribute('aria-pressed',m);$('#gkb').setAttribute('aria-pressed',!m);if(m)window.drawMeta?.();else window.drawGraph?.()}
+function view(g){$('#table').style.display=g?'none':'';$('#graph').style.display=g?'block':'none';$('#vt').setAttribute('aria-pressed',!g);$('#vg').setAttribute('aria-pressed',g);if(g)gkind(metaOn)}
 $('#vt').onclick=()=>{view(false);try{history.replaceState(null,'',location.pathname)}catch(e){}};$('#vg').onclick=()=>{view(true);location.hash='graph'};
 addEventListener('hashchange',()=>view(location.hash==='#graph'));
 fetch('data.json').then(r=>r.json()).then(d=>{D=d;init()}).catch(e=>{$('#strip').textContent='Could not load data.json: '+e});
 }
 </script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 <script src="graph.js"></script>
+<script src="meta.js"></script>
 </body></html>

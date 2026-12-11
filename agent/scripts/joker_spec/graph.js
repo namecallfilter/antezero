@@ -2,7 +2,7 @@
 const FAMC={joker:'#c8371e',card_mod:'#8a5a00',card:'#777',tarot:'#6b3fa0',spectral:'#1f7a8c',planet:'#1f5c8a',voucher:'#2d6a3e',boss:'#4a4a4a',tag:'#b5651d',booster:'#a0527a',deck:'#556b2f',stake:'#999',concept:'#111'};
 const FAMN={joker:'Jokers',card_mod:'Card mods',card:'Cards',tarot:'Tarots',spectral:'Spectrals',planet:'Planets',voucher:'Vouchers',boss:'Blinds',tag:'Tags',booster:'Packs',deck:'Decks',stake:'Stakes',concept:'Concepts'};
 let D,N,byId,adj,sel=null,mode='ego',role='',fams=new Set(Object.keys(FAMC)),pos=null,view=[];
-const cv=document.getElementById('gcv'),side=document.getElementById('side'),$=s=>document.querySelector(s);
+const cv=document.getElementById('gcv'),side=document.getElementById('bside'),$=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 window.initGraph=d=>{D=d;N=D.nodes;byId=Object.fromEntries(N.map(n=>[n.id,n]));adj={};
   for(const [s,t,r,w,dot] of D.edges){(adj[s]??=[]).push({o:t,r,w,dot,out:1});(adj[t]??=[]).push({o:s,r,w,dot,out:0})}
@@ -16,10 +16,10 @@ window.initGraph=d=>{D=d;N=D.nodes;byId=Object.fromEntries(N.map(n=>[n.id,n]));a
     for(const v of view){const d=(v.x-x)**2+(v.y-y)**2;if(d<bd){bd=d;best=v}}if(best)select(best.id)};
   cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=100;
     for(const v of view){const d=(v.x-x)**2+(v.y-y)**2;if(d<bd){bd=d;best=v}}cv.title=best?`${best.label}${best.info?' — '+best.info:''}`:''};
-  new ResizeObserver(()=>{if(document.getElementById('graph').style.display!=='none')draw()}).observe(cv.parentElement);
+  new ResizeObserver(()=>{if(document.getElementById('bipview').style.display!=='none'&&document.getElementById('graph').style.display!=='none')draw()}).observe(cv.parentElement);
   select('c_wraith',true)};
-window.drawGraph=()=>draw();
-function select(id,quiet){sel=id;panel();if(!quiet)draw();else if(document.getElementById('graph').style.display!=='none')draw()}
+window.drawGraph=()=>draw();window.selectBipartite=id=>select(id);
+function select(id,quiet){sel=id;panel();if(!quiet)draw();else if(document.getElementById('bipview').style.display!=='none'&&document.getElementById('graph').style.display!=='none')draw()}
 const ok=n=>fams.has(n.fam);
 function nbrs(id){return (adj[id]||[]).filter(e=>(!role||e.r===role)&&ok(byId[e.o]))}
 function proj(id){const m={};for(const e of adj[id]||[]){if(e.r==='timing')continue;for(const f of adj[e.o]||[]){if(f.o===id||byId[f.o].fam==='concept'||!ok(byId[f.o]))continue;
