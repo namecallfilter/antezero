@@ -161,3 +161,12 @@ def test_role_fix_preserves_init_and_scales_table(kind):
     m2 = models._make(mc, GROUPS)
     m2.load_state_dict(m1.state_dict())
     assert torch.allclose(m1.entity_encoder.encode().detach(), m2.entity_encoder.encode().detach(), atol=1e-5)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_bf16_autocast_forward_backward(kind):
+    m = net(kind, ["ent_role_fix=1", "ent_delta_wd=0"])
+    m.train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out_sum(m, states()).backward()
+    assert m.entity_encoder.concept_emb.weight.grad is not None

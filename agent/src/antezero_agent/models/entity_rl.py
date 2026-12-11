@@ -264,7 +264,8 @@ class DeepSetsEncoder(_Head):
     def forward(self, spec, C, R):
         v = self.bags(spec, C)
         x = torch.cat([R[spec.t_role].to(v.dtype), v], 1) / self.scale()
-        s = v.new_zeros(spec.n_ent, self.d).index_add(0, spec.t_ent, self.phi(x))
+        p = self.phi(x)
+        s = p.new_zeros(spec.n_ent, self.d).index_add(0, spec.t_ent, p)
         return self.norm(s + self.rho(self.norm(s) / self.scale()))
 
 
