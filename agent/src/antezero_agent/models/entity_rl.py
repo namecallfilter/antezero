@@ -201,9 +201,10 @@ class _Head(nn.Module):
     then the shared trunk tables); R: the role table [n_roles, d]. Each head owns its number projection and output
     gain (RMS norm x gain, gain initialised at the trunk tables' scale)."""
 
-    def __init__(self, spec, d, out_std, **_):
+    def __init__(self, spec, d, out_std, role_scale=1.0, **_):
         super().__init__()
         self.d = d
+        self.role_scale = float(role_scale)
         self.num = nn.Linear(N_PLE, d)
         with torch.no_grad():
             self.num.weight.mul_(out_std / self.num.weight.std().clamp_min(1e-9) / math.sqrt(N_PLE / 4))
@@ -227,14 +228,15 @@ class SumEncoder(_Head):
 
     def forward(self, spec, C, R):
         v = self.bags(spec, C)
-        return self.norm(v.new_zeros(spec.n_ent, self.d).index_add(0, spec.t_ent, R[spec.t_role].to(v.dtype) * v))
+        r = R[spec.t_role].to(v.dtype) * self.role_scale if self.role_scale != 1.0 else R[spec.t_role].to(v.dtype)
+        return self.norm(v.new_zeros(spec.n_ent, self.d).index_add(0, spec.t_ent, r * v))
 
 
 class RoleMatEncoder(_Head):
     """B: rho(sum_tokens W_role (bag + num)), W_role = diag(R_role) + U_role V_role (low rank, U = 0 at init)."""
 
-    def __init__(self, spec, d, out_std, rank=16, generator=None, **_):
-        super().__init__(spec, d, out_std)
+    def __init__(self, spec, d, out_std, rank=16, generator=None, role_scale=1.0, **_):
+        super().__init__(spec, d, out_std, role_scale=role_scale)
         nR = spec.n_roles
         self.rm_u_emb = nn.Parameter(torch.zeros(nR, d, rank))
         self.rm_v_emb = nn.Parameter(torch.randn(nR, rank, d, generator=generator) / math.sqrt(d))
@@ -246,7 +248,8 @@ class RoleMatEncoder(_Head):
         agg = v.new_zeros(n * nR, d).index_add(0, spec.t_ent * nR + spec.t_role, v).view(n, nR, d)
         low = torch.einsum("nrk,rdk->nd", torch.einsum("nrd,rkd->nrk", agg, self.rm_v_emb.to(v.dtype)),
                            self.rm_u_emb.to(v.dtype))
-        s = v.new_zeros(n, d).index_add(0, spec.t_ent, R[spec.t_role].to(v.dtype) * v) + low
+        r = R[spec.t_role].to(v.dtype) * self.role_scale if self.role_scale != 1.0 else R[spec.t_role].to(v.dtype)
+        s = v.new_zeros(n, d).index_add(0, spec.t_ent, r * v) + low
         return self.norm(s + self.rho(self.norm(s) / self.scale()))
 
 
@@ -269,8 +272,8 @@ class XfmrEncoder(_Head):
     """D: tokens role (*) (bag + num) -> attention within each clause (c0.*, c1.*, the entity-level fields) -> PMA
     per clause (+ a clause embedding) -> attention over the entity's clause tokens -> PMA -> Linear."""
 
-    def __init__(self, spec, d, out_std, layers=1, heads=4, **_):
-        super().__init__(spec, d, out_std)
+    def __init__(self, spec, d, out_std, layers=1, heads=4, role_scale=1.0, **_):
+        super().__init__(spec, d, out_std, role_scale=role_scale)
         t_ent, grp = spec.t_ent.cpu().numpy(), spec.t_clause.cpu().numpy()
         n = spec.n_ent
         G = int(grp.max()) + 1
@@ -310,7 +313,8 @@ class XfmrEncoder(_Head):
         v = self.bags(spec, C)
         n, T, G, d = spec.n_ent, self.T, self.G, self.d
         sc = self.scale()
-        x = v.new_zeros(n * T, d).index_copy(0, self.x_slot, R[spec.t_role].to(v.dtype) * v).view(n, T, d)
+        r = R[spec.t_role].to(v.dtype) * self.role_scale if self.role_scale != 1.0 else R[spec.t_role].to(v.dtype)
+        x = v.new_zeros(n * T, d).index_copy(0, self.x_slot, r * v).view(n, T, d)
         x = self.in_norm(x / sc)
         for layer in self.l1:
             x = layer(x, self.x_m1)
@@ -325,7 +329,7 @@ ENCODERS = {"sum": SumEncoder, "rolemat": RoleMatEncoder, "deepsets": DeepSetsEn
 
 class EntityRL(nn.Module):
     def __init__(self, trunk, base, kind, out_std, id_dropout=0.1, delta_wd=0.1, shrink_max=20.0, rank=16,
-                 layers=1, heads=4, seed=0, skip_text_init=False):
+                 layers=1, heads=4, seed=0, skip_text_init=False, role_fix=False):
         super().__init__()
         assert kind in KINDS, kind
         g = torch.Generator().manual_seed(seed)
@@ -378,6 +382,7 @@ class EntityRL(nn.Module):
         self._base = [base]
         self._cache = None
         self.out_std = float(out_std)
+        self.role_fix = bool(role_fix)
         self._seed = int(seed)
 
         # tables (named *emb*: Adam's embedding group, never Muon)
@@ -388,10 +393,12 @@ class EntityRL(nn.Module):
         if not skip_text_init:
             self.init_from_text(out_std=out_std, seed=seed)
         self.register_buffer("t_clause", L(_clause_ids(self.roles, [t[1] for t in toks])), persistent=False)
-        self.encoder = ENCODERS[kind](self, d, out_std, rank=rank, layers=layers, heads=heads, generator=g)
+        rscale = (1.0 / self.out_std) if (self.role_fix and kind != "deepsets" and self.out_std > 0) else 1.0
+        self.encoder = ENCODERS[kind](self, d, out_std, rank=rank, layers=layers, heads=heads, generator=g,
+                                      role_scale=rscale)
 
     def init_from_text(self, out_std=None, seed=None):
-        """Initialise concept_emb (text_reg) and role_emb (+-1 text sign, or text for deepsets) at out_std."""
+        """Initialise concept_emb (text_reg) and role_emb (+-1 text sign, or +-out_std with role_fix, or text for deepsets)."""
         out_std = self.out_std if out_std is None else float(out_std)
         seed = self._seed if seed is None else int(seed)
         g = torch.Generator().manual_seed(seed)
@@ -399,7 +406,10 @@ class EntityRL(nn.Module):
         dev, dt = self.concept_emb.weight.device, self.concept_emb.weight.dtype
         with torch.no_grad():
             self.concept_emb.weight.copy_((vec * math.sqrt(self.d) * out_std).to(device=dev, dtype=dt))
-            r_w = rtext * math.sqrt(self.d) * out_std if self.kind == "deepsets" else rsign
+            if self.kind == "deepsets":
+                r_w = rtext * math.sqrt(self.d) * out_std
+            else:
+                r_w = rsign * out_std if self.role_fix else rsign
             self.role_emb.weight.copy_(r_w.to(device=dev, dtype=dt))
             self.concept_init.copy_(self.concept_emb.weight)
             self.role_init.copy_(self.role_emb.weight)
@@ -506,7 +516,7 @@ def attach_from_mc(model, mc, skip_text_init=True):
         model, base, mc["ent_enc"], out_std, id_dropout=mc.get("ent_id_dropout", 0.1),
         delta_wd=mc.get("ent_delta_wd", 0.1), shrink_max=mc.get("ent_shrink_max", 20.0),
         rank=mc.get("ent_rank", 16), layers=mc.get("ent_layers", 1), heads=mc.get("ent_heads", 4),
-        seed=mc.get("ent_seed", 0), skip_text_init=skip_text_init,
+        seed=mc.get("ent_seed", 0), skip_text_init=skip_text_init, role_fix=mc.get("ent_role_fix", False),
     ).to(base.weight.device)
     model.center = EncodedCenter(base, enc)
     model.entity_encoder = enc
@@ -517,22 +527,26 @@ def attach(model, cfg):
     """Replace model.center by an EncodedCenter (cfg.ent_enc != 'none') or finalise one attached by _make.
     Call after the text embeddings are copied and emb_fix's rescale. Returns the encoder."""
     enc = getattr(model, "entity_encoder", None)
+    role_fix = bool(getattr(cfg, "ent_role_fix", False))
     if enc is None:
         base = model.center
         out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
         enc = EntityRL(model, base, cfg.ent_enc, out_std, id_dropout=cfg.ent_id_dropout, delta_wd=cfg.ent_delta_wd,
                        shrink_max=cfg.ent_shrink_max, rank=cfg.ent_rank, layers=cfg.ent_layers, heads=cfg.ent_heads,
-                       seed=cfg.seed).to(base.weight.device)
+                       seed=cfg.seed, role_fix=role_fix).to(base.weight.device)
         model.center = EncodedCenter(base, enc)
         model.entity_encoder = enc
     else:
         base = model.center.base
         out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
         enc.out_std = out_std
+        enc.role_fix = role_fix
+        enc.encoder.role_scale = (1.0 / out_std) if (role_fix and enc.kind != "deepsets" and out_std > 0) else 1.0
         enc.init_from_text(out_std=out_std, seed=cfg.seed)
     with torch.no_grad():
         base.weight[enc.rows] = 0                       # delta starts at 0: rows start from the spec
     n = sum(p.numel() for p in enc.parameters())
     print(f"entity encoder {cfg.ent_enc}: {len(enc.keys)} entities, {enc.n_tok} tokens, {len(enc.roles)} roles, "
-          f"{len(enc.own_concepts)} own concepts, {n / 1e3:.0f}k params, out std {out_std:.3g}", flush=True)
+          f"{len(enc.own_concepts)} own concepts, {n / 1e3:.0f}k params, out std {out_std:.3g}"
+          + (" (role_fix)" if role_fix else ""), flush=True)
     return enc

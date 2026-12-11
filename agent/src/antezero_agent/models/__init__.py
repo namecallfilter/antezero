@@ -69,7 +69,8 @@ CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "crit
                "critic_ffn", "critic_attn")
 STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
                "critic_stream_init", "critic_ffn_add", "critic_sdpa")
-ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "ent_rank", "ent_layers", "ent_heads")
+ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "ent_rank", "ent_layers", "ent_heads",
+                "ent_role_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):

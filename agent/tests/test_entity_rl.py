@@ -139,3 +139,25 @@ def test_eval_cache_and_drift_stats():
     assert {"ent_delta_ratio", "ent_enc_rms", "ent_delta_rms", "ent_own_drift", "ent_own_cos",
             "ent_role_drift", "ent_role_cos"} <= set(s)
     assert s["ent_own_drift"] < 1e-6 and s["ent_own_cos"] > 0.9999
+
+
+@pytest.mark.parametrize("kind", ("sum", "rolemat", "xfmr"))
+def test_role_fix_preserves_init_and_scales_table(kind):
+    m0 = net(kind, ["ent_role_fix=0", "ent_delta_wd=0"])
+    m1 = net(kind, ["ent_role_fix=1", "ent_delta_wd=0"])
+    e0, e1 = m0.entity_encoder, m1.entity_encoder
+    # role_emb stored at +-out_std (0.02), forward pass matches +-1 at step 0
+    assert abs(float(e1.role_emb.weight.detach().abs().mean()) - 0.02) < 1e-5
+    assert torch.allclose(e0.encode().detach(), e1.encode().detach(), atol=1e-5)
+    # ent_delta_wd=0 does not decay delta_id
+    with torch.no_grad():
+        m1.center.base.weight[e1.rows] = 0.01
+    e1.post_step(0.01)
+    assert torch.allclose(m1.center.base.weight[e1.rows], torch.full_like(m1.center.base.weight[e1.rows], 0.01))
+    # checkpoint roundtrip preserves ent_role_fix
+    cfg = parse(SMALL + [f"ent_enc={kind}", "ent_role_fix=1", "ent_delta_wd=0"])
+    mc = models.model_config(cfg)
+    assert mc["ent_role_fix"] is True
+    m2 = models._make(mc, GROUPS)
+    m2.load_state_dict(m1.state_dict())
+    assert torch.allclose(m1.entity_encoder.encode().detach(), m2.entity_encoder.encode().detach(), atol=1e-5)
