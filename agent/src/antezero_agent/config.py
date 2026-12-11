@@ -269,7 +269,7 @@ class Config:
     ent_layers: int = 1               # ent_enc=xfmr: attention layers per level
     ent_heads: int = 4                # ent_enc=xfmr: heads
     ent_role_fix: bool = False        # ent_enc: store multiplicative role_emb at +-out_std (0.02) and rescale by 1/out_std in forward so Adam moves it at the same relative rate as concept_emb
-    num_enc: str = "linear"           # numeric feature encoder: linear (default, bit-identical) | periodic (PLR / RealMLP, ported from 125b)
+    num_enc: str = "linear"           # numeric feature encoder: linear (default, bit-identical) | periodic (125b) | periodic_clean (no symlog on already-logged round_ctx)
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -466,8 +466,8 @@ class Config:
             raise SystemExit(f"config: {msg}")
         if self.ent_enc not in ("none", "sum", "rolemat", "deepsets", "xfmr"):
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
-        if self.num_enc not in ("linear", "periodic"):
-            bad("num_enc: one of linear, periodic")
+        if self.num_enc not in ("linear", "periodic", "periodic_clean"):
+            bad("num_enc: one of linear, periodic, periodic_clean")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):

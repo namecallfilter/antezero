@@ -32,11 +32,12 @@ class PeriodicNumEncoder(nn.Module):
     Then flattens e across features and projects to out_dim.
     """
 
-    def __init__(self, n_features, out_dim, k=8, per_feat_dim=8, sigma=0.1, clip=10.0):
+    def __init__(self, n_features, out_dim, k=8, per_feat_dim=8, sigma=0.1, clip=10.0, use_symlog=True):
         super().__init__()
         self.n_features = n_features
         self.k = k
         self.per_feat_dim = per_feat_dim
+        self.use_symlog = bool(use_symlog)
         self.prep = SmoothClip(n_features, clip=clip)
         self.freq = nn.Parameter(torch.randn(n_features, k) * sigma)
         in_per = 1 + 2 * k
@@ -47,7 +48,7 @@ class PeriodicNumEncoder(nn.Module):
         self.proj = nn.Linear(n_features * per_feat_dim, out_dim)
 
     def forward(self, x):
-        z = self.prep(symlog(x))
+        z = self.prep(symlog(x) if self.use_symlog else x)
         ang = (2.0 * math.pi) * z[..., None] * self.freq
         feat = torch.cat([z[..., None], torch.sin(ang), torch.cos(ang)], dim=-1)   # (..., F, 1 + 2k)
         # Per-feature projection via einsum: works for both (B, F, ...) and (B, L, F, ...)

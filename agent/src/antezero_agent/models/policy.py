@@ -221,10 +221,15 @@ class Policy(nn.Module):
             + self.n_sel
         self.glob = nn.Sequential(nn.Linear(n_glob, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
         self.glob_num = None
-        if num_enc == "periodic":
+        self.glob_ctx_num = None
+        if num_enc in ("periodic", "periodic_clean"):
             from .num_enc import PeriodicNumEncoder
-            self.num = PeriodicNumEncoder(self.n_num, d, k=8, per_feat_dim=8)
-            self.glob_num = PeriodicNumEncoder(n_glob + self.g["round_ctx"][2], 2 * d, k=6, per_feat_dim=4)
+            self.num = PeriodicNumEncoder(self.n_num, d, k=8, per_feat_dim=8, use_symlog=True)
+            if num_enc == "periodic":
+                self.glob_num = PeriodicNumEncoder(n_glob + self.g["round_ctx"][2], 2 * d, k=6, per_feat_dim=4, use_symlog=True)
+            else:
+                self.glob_num = PeriodicNumEncoder(n_glob, 2 * d, k=6, per_feat_dim=4, use_symlog=True)
+                self.glob_ctx_num = PeriodicNumEncoder(self.g["round_ctx"][2], 2 * d, k=6, per_feat_dim=4, use_symlog=False)
         self.blind = nn.Embedding(N_BLIND + 1, d)
         self.boss = nn.Embedding(N_BLIND + 1, d)
         self.tag = nn.Embedding(N_TAG + 1, d)
@@ -550,7 +555,9 @@ class Policy(nn.Module):
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
         parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, x.shape[1] - self.n_priv - self.n_sel:x.shape[1] - self.n_priv]]
-        if self.glob_num is not None:
+        if self.glob_ctx_num is not None:
+            h0 = self.glob_num(torch.cat(parts, 1)) + self.glob_ctx_num(self.part(x, "round_ctx")[:, 0])
+        elif self.glob_num is not None:
             h0 = self.glob_num(torch.cat(parts + [self.part(x, "round_ctx")[:, 0]], 1))
         else:
             h0 = self.glob[0](symlog(torch.cat(parts, 1)))
@@ -611,7 +618,7 @@ class Policy(nn.Module):
         cid = ids[..., 1].clamp(0, N_CENTER)
         gi = torch.where(sub < self.card_rows, self.card_gi[c_idx.clamp(max=self.card_rows - 1)], len(CARD_GROUPS) + 2)
         c_emb = F.embedding(cid, cw) if cw is not None else self.center(cid)
-        num_e = self.num(fc[..., 6:6 + self.n_num]) if self.num_enc == "periodic" else self.num(symlog(fc[..., 6:6 + self.n_num]))
+        num_e = self.num(fc[..., 6:6 + self.n_num]) if self.num_enc in ("periodic", "periodic_clean") else self.num(symlog(fc[..., 6:6 + self.n_num]))
         ct = (c_emb + self.rank(ids[..., 2].clamp(0, 15))
               + self.suit(ids[..., 3].clamp(0, 5)) + self.edition(ids[..., 4].clamp(0, 5))
               + self.seal(ids[..., 5].clamp(0, 5)) + num_e
