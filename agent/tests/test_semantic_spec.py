@@ -62,17 +62,19 @@ def test_no_auto_conflicts():
 
 def test_arrays_aligned_to_center_ids():
     a = ss.family_arrays("joker")
-    assert [CENTER[k] for k in a["keys"]] == list(a["row_ids"])
+    assert [CENTER[k] + 1 for k in a["keys"]] == list(a["row_ids"])   # the model's center table: row = id + 1
     t = ss.center_arrays()
-    bs = CENTER["j_bloodstone"]
+    assert t["clause_int"].shape[0] == 301 and not t["clause_int"][0].any()   # nn.Embedding(N_CENTER + 1, d)
+    ROW = {k: v + 1 for k, v in CENTER.items()}
+    bs = ROW["j_bloodstone"]
     timing = list(ss.vocab()["timing"]).index("on_scored_card") + 1
     effect = list(ss.vocab()["effect"]).index("x_mult") + 1
     assert t["clause_int"][bs, 0, 0] == timing and t["clause_int"][bs, 0, 1] == effect
     assert np.isclose(t["clause_float"][bs, 0, 2], 0.5) and np.isclose(t["clause_float"][bs, 0, 0], 1.5)
     assert t["clause_values"][bs, 0, ss.value_tokens().index("Hearts")] == 1
-    assert t["clause_int"][CENTER["b_red"], 0, 1] == list(ss.vocab()["effect"]).index("plus_discards") + 1
-    assert not t["clause_int"][CENTER["c_base"]].any()
-    jup = CENTER["c_jupiter"]
+    assert t["clause_int"][ROW["b_red"], 0, 1] == list(ss.vocab()["effect"]).index("plus_discards") + 1
+    assert not t["clause_int"][ROW["c_base"]].any()
+    jup = ROW["c_jupiter"]
     assert t["clause_values"][jup, 0, ss.value_tokens().index("Flush")] == 1
 
 

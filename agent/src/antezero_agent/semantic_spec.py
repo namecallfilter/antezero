@@ -1,7 +1,8 @@
 """Loader for the semantic spec files (sim/data/<family>_spec.json + shared_vocab.json).
 
-`family_arrays(family)` turns one family into per-entry int / float feature arrays, row-aligned to the model's ids:
-center ids (`IDS["center"]`) for jokers, tarots, planets, spectrals and vouchers, and the sim's enum ids for the card
+`family_arrays(family)` turns one family into per-entry int / float feature arrays, row-aligned to the model's
+embedding tables: row = id + 1 (row 0 = none, as in the model's nn.Embedding(N + 1, d) tables) of `IDS["center"]` for
+jokers, tarots, planets, spectrals and vouchers (`IDS["blind"]` / `IDS["tag"]` for bosses / tags), and the sim's enum ids for the card
 modifiers (Enhancement 0-8, Edition 0-4 and Seal 0-4, 0 = none). Int features are vocab ids: 1 + the value's position
 in its vocab section, 0 = none / padding. `center_arrays()` stacks the center families into one table indexed by center
 id (rows of other centers are zero).
@@ -25,6 +26,7 @@ ID_TABLE = {**{f: "center" for f in CENTER_FAMILIES}, "boss": "blind", "tag": "t
 MAX_CLAUSES = 3
 # Sections whose values may appear in a clause's cond_value / a scale's on_value.
 VALUE_SECTIONS = ("suit", "rank", "rankclass", "hand", "enhancement", "edition", "seal", "rarity", "cond_token")
+N_CENTER = 300   # the model's center table has N_CENTER + 1 rows (models/policy.py)
 CARD_MOD_IDS = {"enhancement": "m_", "edition": "e_", "seal": "s_"}
 
 
@@ -190,7 +192,7 @@ def _row_ids(family, entries):
         return np.array([e["sim_id"] for e in entries.values()])
     if family not in ID_TABLE:
         return np.arange(len(entries))
-    return np.array([IDS[ID_TABLE[family]][k] for k in entries])
+    return np.array([IDS[ID_TABLE[family]][k] + 1 for k in entries])   # the model's table row (0 = none)
 
 
 def family_arrays(family):
@@ -243,8 +245,9 @@ def family_arrays(family):
 
 
 def center_arrays():
-    """The center families stacked into tables indexed by center id ([n_center, ...]; other centers zero)."""
-    n = max(IDS["center"].values()) + 1
+    """The center families stacked into tables indexed like the model's center embedding: row = center id + 1, row 0 =
+    none ([n_center + 1, ...]; other rows zero)."""
+    n = N_CENTER + 1
     out = None
     for fam in CENTER_FAMILIES:
         a = family_arrays(fam)
@@ -494,3 +497,118 @@ def metagraph_adjacency(keys, use_produces=True):
                 A[i, j] += x["weight"]
                 A[j, i] += x["weight"]
     return A
+
+
+# ---- entity tokens: one entry as a set of (role, concepts, number) tokens, for a set encoder -------------------------
+NUM_FIELDS = {"cost": "cost", "tier": "tier", "level_chips": "level_chips", "level_mult": "level_mult",
+              "choose": "pack_choose", "extra": "pack_extra"}
+
+
+def entity_tokens(fam, e):
+    """The entry as tokens [(role, [(concept, weight)], number or None)]. A concept is a vocab ref
+    '<section>:<value>', an entity key, or 'flag:<name>' / 'entity:<key>' for things with no vocab section; a token's
+    concepts are summed with their weights (a bag: one token per produces role, a rank class with its member ranks).
+    Roles name the slot ('c0.effect', 'scale.on', 'produces.creates', ...). Live values (Ancient's suit, counters)
+    appear only as their 'live:*' token; their per-state value is the trunk's input."""
+    out = []
+
+    def ref(role, r, w=1.0):
+        out.append((role, _bag(r, w), None))
+
+    def num(role, x):
+        if _is_num(x):
+            out.append((role, [], float(x)))
+
+    for i, c in enumerate(e.get("clauses", [])):
+        p = f"c{i}"
+        ref(f"{p}.timing", f"timing:{c['timing']}")
+        ref(f"{p}.effect", f"effect:{c['effect']}")
+        if c["cond_kind"] != "none":
+            ref(f"{p}.cond_kind", f"cond_kind:{c['cond_kind']}")
+        for v in c["cond_value"]:
+            r = value_ref(v, c["cond_kind"])
+            if r:
+                ref(f"{p}.cond_value", r)
+            elif _is_num(v):
+                num(f"{p}.cond_num", v)
+            elif isinstance(v, str):
+                ref(f"{p}.cond_value", f"cond_token:{v}")
+        m = c["magnitude"]
+        if isinstance(m, str):
+            ref(f"{p}.magnitude", f"magnitude_token:{m}")
+        num(f"{p}.magnitude", m)
+        num(f"{p}.probability", c["probability"])
+        if c.get("first_only"):
+            ref(f"{p}.flag", "flag:first_only")
+        if c.get("oops_scaled"):
+            ref(f"{p}.flag", "flag:oops_scaled")
+        per = c.get("per")
+        if per:
+            ref(f"{p}.per_count", f"per_count:{per['count']}")
+            ref(f"{p}.per_zone", f"per_zone:{per['zone']}")
+            for r in per["filter"]:
+                ref(f"{p}.per_filter", r)
+            num(f"{p}.per_step", per["step"])
+    s = e.get("scale")
+    if s:
+        ref("scale.on", f"scale_on:{s['on']}")
+        for v in s.get("on_value") or []:
+            r = value_ref(v, s["on"])
+            ref("scale.on_value", r) if r else num("scale.on_num", v)
+        if isinstance(s["step"], str):
+            ref("scale.step", f"magnitude_token:{s['step']}")
+        num("scale.step", s["step"])
+        if s.get("reset"):
+            ref("scale.reset", f"reset:{s['reset']}")
+        if s.get("decay"):
+            ref("scale.flag", "flag:decay")
+        if s.get("down_on"):
+            ref("scale.down_on", f"scale_on:{s['down_on']}")
+            num("scale.down_step", s.get("down_step"))
+    for f, sec in (("copy", "copy"), ("economy", "economy"), ("rarity", "rarity"), ("pack_kind", "pack_kind")):
+        if e.get(f):
+            ref(f, f"{sec}:{e[f]}")
+    for f, sec in (("pass", "order_pass"), ("op", "order_op"), ("at_blind", "order_at_blind"),
+                   ("special", "order_special")):
+        v = (e.get("order_role") or {}).get(f)
+        if v:
+            ref(f"order.{f}", f"{sec}:{v}")
+    if fam == "card_mod":
+        ref("kind", f"card_mod_kind:{e['kind']}")
+        if e["key"][2:] in vocab()[e["kind"]]:
+            ref("own", f"{e['kind']}:{e['key'][2:]}")
+    if fam == "voucher":
+        ref("voucher.effect", f"voucher_effect:{e['effect']}")
+        ref("voucher.resource", f"resource:{e['resource']}")
+        num("voucher.magnitude", e.get("magnitude"))
+        for x in e.get("extra_effects", []):
+            ref("voucher.effect", f"voucher_effect:{x['effect']}")
+            ref("voucher.resource", f"resource:{x['resource']}")
+    for f, role in NUM_FIELDS.items():
+        num(role, e.get(f))
+    num("targets_max", (e.get("targets") or {}).get("max"))
+    for k, v in (e.get("compat") or {}).items():
+        if v:
+            ref("compat", f"flag:compat_{k}")
+    by_role = {}
+    for x in e.get("produces", []):
+        by_role.setdefault(x["role"], []).extend(_bag(x["target"], x["weight"]))
+    for role, bag in by_role.items():
+        out.append((f"produces.{role}", bag, None))
+    return out
+
+
+def _bag(r, w=1.0):
+    """A concept and the concepts it stands for: a rank class adds its member ranks (sharing 1/n of the weight), a
+    playing card is its suit + rank, an entity with no table of its own (deck, stake) is 'entity:<key>'."""
+    sec, _, val = r.partition(":")
+    if sec == "rankclass":
+        ranks = RANKCLASS_RANKS.get(val, "").split()
+        return [(r, w)] + [(f"rank:{x}", w / len(ranks)) for x in ranks]
+    fam = entity_keys().get(r)
+    if fam == "card":
+        c = load("card")[r]
+        return [(f"suit:{c['suit']}", w), (f"rank:{c['rank']}", w)]
+    if fam in ("deck", "stake"):
+        return [(f"entity:{r}", w)]
+    return [(r, w)]

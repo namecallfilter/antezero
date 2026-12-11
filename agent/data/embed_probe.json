@@ -14,67 +14,67 @@
    "timing",
    "15",
    "0.43",
-   "0.21 (lambda 100)",
-   "0.20 (lambda 10)",
-   "0.21 (lambda 1)"
+   "0.74 (lambda 100)",
+   "0.74 (lambda 100)",
+   "0.75 (lambda 1)"
   ],
   [
    "effect",
    "30",
    "0.22",
-   "0.15 (lambda 1)",
-   "0.13 (lambda 1)",
-   "0.14 (lambda 1)"
+   "0.79 (lambda 1000)",
+   "0.79 (lambda 1000)",
+   "0.79 (lambda 1000)"
   ],
   [
    "cond_kind",
    "35",
    "0.49",
-   "0.20 (lambda 10)",
-   "0.20 (lambda 10)",
-   "0.21 (lambda 10)"
+   "0.57 (lambda 10)",
+   "0.57 (lambda 100)",
+   "0.57 (lambda 100)"
   ],
   [
    "cond suit",
    "6",
    "0.94",
-   "0.70 (lambda 1)",
-   "0.66 (lambda 1)",
-   "0.67 (lambda 1)"
+   "0.75 (lambda 10)",
+   "0.71 (lambda 1)",
+   "0.74 (lambda 1)"
   ],
   [
    "cond rank",
    "2",
    "0.88",
-   "0.69 (lambda 1)",
-   "0.70 (lambda 1)",
-   "0.69 (lambda 1)"
+   "0.81 (lambda 10)",
+   "0.79 (lambda 1)",
+   "0.81 (lambda 1)"
   ],
   [
    "probabilistic",
    "2",
    "0.95",
-   "0.74 (lambda 1)",
-   "0.71 (lambda 1)",
-   "0.73 (lambda 1)"
+   "0.87 (lambda 1)",
+   "0.87 (lambda 1)",
+   "0.87 (lambda 1)"
   ],
   [
    "scaling",
    "2",
    "0.81",
-   "0.57 (lambda 100)",
-   "0.58 (lambda 100)",
-   "0.59 (lambda 100)"
+   "0.77 (lambda 10)",
+   "0.76 (lambda 10)",
+   "0.78 (lambda 10)"
   ]
  ],
  "notes": [
   "120a u10000: joker rows moved 1.8% from the text init (median relative change; max 5.0%); median cosine to the init row 1.000.",
   "120d u3215: joker rows moved 1.6% from the text init (median relative change; max 4.6%); median cosine to the init row 1.000.",
-  "init (text) nearest neighbours: Bloodstone: Lusty Joker #76 (cos 0.02); 8 Ball #46 (cos 0.10) (top 3: Pareidolia, Dusk, Troubadour) | Lusty Joker: Bloodstone #78 (cos 0.02); 8 Ball #55 (cos 0.09) (top 3: Crafty Joker, Ice Cream, Zany Joker) | 8 Ball: Bloodstone #36 (cos 0.10); Lusty Joker #39 (cos 0.09) (top 3: Troubadour, Dusk, Mr. Bones) | Baron: Mime #80 (cos -0.06); Shoot the Moon #26 (cos 0.08) (top 3: Burglar, Mystic Summit, Blueprint) | Mime: Baron #119 (cos -0.06); Shoot the Moon #76 (cos 0.01) (top 3: Popcorn, Sock and Buskin, Perkeo) | Shoot the Moon: Baron #28 (cos 0.08); Mime #64 (cos 0.01) (top 3: Egg, Misprint, Space Joker)",
-  "120a u10000 nearest neighbours: Bloodstone: Lusty Joker #75 (cos 0.02); 8 Ball #44 (cos 0.10) (top 3: Pareidolia, Dusk, Troubadour) | Lusty Joker: Bloodstone #76 (cos 0.02); 8 Ball #55 (cos 0.09) (top 3: Crafty Joker, Ice Cream, Zany Joker) | 8 Ball: Bloodstone #33 (cos 0.10); Lusty Joker #39 (cos 0.09) (top 3: Troubadour, Dusk, Mr. Bones) | Baron: Mime #80 (cos -0.06); Shoot the Moon #30 (cos 0.08) (top 3: Burglar, Mystic Summit, Blueprint) | Mime: Baron #119 (cos -0.06); Shoot the Moon #78 (cos 0.01) (top 3: Popcorn, Sock and Buskin, Perkeo) | Shoot the Moon: Baron #28 (cos 0.08); Mime #68 (cos 0.01) (top 3: Egg, Misprint, Space Joker)",
-  "120d u3215 nearest neighbours: Bloodstone: Lusty Joker #75 (cos 0.02); 8 Ball #45 (cos 0.10) (top 3: Pareidolia, Dusk, Troubadour) | Lusty Joker: Bloodstone #77 (cos 0.02); 8 Ball #55 (cos 0.09) (top 3: Crafty Joker, Ice Cream, Zany Joker) | 8 Ball: Bloodstone #35 (cos 0.10); Lusty Joker #39 (cos 0.09) (top 3: Troubadour, Dusk, Mr. Bones) | Baron: Mime #80 (cos -0.05); Shoot the Moon #30 (cos 0.08) (top 3: Burglar, Mystic Summit, Blueprint) | Mime: Baron #119 (cos -0.05); Shoot the Moon #78 (cos 0.01) (top 3: Popcorn, Sock and Buskin, Perkeo) | Shoot the Moon: Baron #28 (cos 0.08); Mime #68 (cos 0.01) (top 3: Egg, Misprint, Space Joker)",
+  "init (text) nearest neighbours: Bloodstone: Lusty Joker #4 (cos 0.40); 8 Ball #42 (cos 0.13) (top 3: Onyx Agate, The Idol, Greedy Joker) | Lusty Joker: Bloodstone #11 (cos 0.40); 8 Ball #115 (cos -0.08) (top 3: Greedy Joker, Wrathful Joker, Gluttonous Joker) | 8 Ball: Bloodstone #18 (cos 0.13); Lusty Joker #113 (cos -0.08) (top 3: Hallucination, Vagabond, Cartomancer) | Baron: Mime #47 (cos 0.14); Shoot the Moon #2 (cos 0.49) (top 3: The Trio, Shoot the Moon, The Family) | Mime: Baron #10 (cos 0.14); Shoot the Moon #16 (cos 0.12) (top 3: Seltzer, Dusk, Raised Fist) | Shoot the Moon: Baron #1 (cos 0.49); Mime #34 (cos 0.12) (top 3: Baron, Triboulet, The Trio)",
+  "120a u10000 nearest neighbours: Bloodstone: Lusty Joker #4 (cos 0.40); 8 Ball #42 (cos 0.12) (top 3: Onyx Agate, The Idol, Greedy Joker) | Lusty Joker: Bloodstone #11 (cos 0.40); 8 Ball #115 (cos -0.08) (top 3: Greedy Joker, Wrathful Joker, Gluttonous Joker) | 8 Ball: Bloodstone #18 (cos 0.12); Lusty Joker #113 (cos -0.08) (top 3: Hallucination, Vagabond, Cartomancer) | Baron: Mime #47 (cos 0.14); Shoot the Moon #2 (cos 0.49) (top 3: The Trio, Shoot the Moon, The Family) | Mime: Baron #10 (cos 0.14); Shoot the Moon #16 (cos 0.12) (top 3: Seltzer, Dusk, Raised Fist) | Shoot the Moon: Baron #1 (cos 0.49); Mime #35 (cos 0.12) (top 3: Baron, Triboulet, The Trio)",
+  "120d u3215 nearest neighbours: Bloodstone: Lusty Joker #4 (cos 0.40); 8 Ball #42 (cos 0.12) (top 3: Onyx Agate, The Idol, Greedy Joker) | Lusty Joker: Bloodstone #11 (cos 0.40); 8 Ball #115 (cos -0.08) (top 3: Greedy Joker, Wrathful Joker, Gluttonous Joker) | 8 Ball: Bloodstone #19 (cos 0.12); Lusty Joker #113 (cos -0.08) (top 3: Hallucination, Vagabond, Cartomancer) | Baron: Mime #47 (cos 0.14); Shoot the Moon #2 (cos 0.49) (top 3: The Trio, Shoot the Moon, The Family) | Mime: Baron #10 (cos 0.14); Shoot the Moon #16 (cos 0.12) (top 3: Seltzer, Dusk, Raised Fist) | Shoot the Moon: Baron #1 (cos 0.49); Mime #35 (cos 0.12) (top 3: Baron, Triboulet, The Trio)",
   "init (text): no suit table in this file (the text init has none), so no suit alignment.",
-  "120a u10000: cosine between the joker suit-condition direction and the suit embedding's direction, per suit (jokers per suit: Spades 2, Hearts 2, Clubs 2, Diamonds 2): Spades -0.00, Hearts -0.04, Clubs +0.04, Diamonds +0.06",
-  "120d u3215: cosine between the joker suit-condition direction and the suit embedding's direction, per suit (jokers per suit: Spades 2, Hearts 2, Clubs 2, Diamonds 2): Spades -0.00, Hearts -0.04, Clubs +0.04, Diamonds +0.06"
+  "120a u10000: cosine between the joker suit-condition direction and the suit embedding's direction, per suit (jokers per suit: Spades 2, Hearts 2, Clubs 2, Diamonds 2): Spades -0.02, Hearts -0.05, Clubs -0.01, Diamonds -0.04",
+  "120d u3215: cosine between the joker suit-condition direction and the suit embedding's direction, per suit (jokers per suit: Spades 2, Hearts 2, Clubs 2, Diamonds 2): Spades -0.02, Hearts -0.04, Clubs -0.01, Diamonds -0.04"
  ]
 }

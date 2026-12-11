@@ -2,6 +2,10 @@
 page: a table per family, the missing-links report, and the graph (entity -> concept and entity -> entity links).
 
     python render_html.py --out DIR      # writes DIR/index.html and DIR/data.json
+    python3 sprites.py --out DIR         # (optional, needs Pillow + a local game install) DIR/sprites.png + .json
+
+Each row carries `d`, the plain-English breakdown from describe.py (flows, chip groups, produces, live values), and
+`raw`, the spec entry itself for the page's "Details / verify" section.
 """
 import argparse
 import json
@@ -19,6 +23,7 @@ sys.path.insert(0, str(REPO / "agent" / "src"))
 from antezero_agent import semantic_spec as S  # noqa: E402
 
 import loc_text  # noqa: E402
+from describe import describe  # noqa: E402
 
 
 def load():
@@ -93,7 +98,8 @@ def build(specs, vocab, check):
                 "prob": (ck or {}).get("prob", []), "mentions": mentions,
                 "no_out": not out_sem and f not in ("card",) and k not in ("m_base", "e_base", "s_none",
                                                                             "bl_small", "bl_big", "v_blank"),
-                "no_in": k not in incoming and not out_sem and f != "card"})
+                "no_in": k not in incoming and not out_sem and f != "card",
+                "d": describe(f, k, e, specs, vocab), "raw": e})
     g = S.metagraph()
     prof = {k: [[c, r, w] for c, (r, w) in S.concept_profile(S.entity_keys()[k], S.load(S.entity_keys()[k])[k]).items()]
              for k in S.entity_keys()}
@@ -114,7 +120,7 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "data.json").write_text(json.dumps(d, separators=(",", ":")))
     (a.out / "index.html").write_text((Path(__file__).with_name("page.html")).read_text())
-    for js in ("graph.js", "meta.js"):
+    for js in ("graph.js", "meta.js", "panel.js"):
         (a.out / js).write_text((Path(__file__).with_name(js)).read_text())
     print(f"render: {len(d['rows'])} rows, {len(d['nodes'])} nodes, {len(d['edges'])} edges -> {a.out}")
 

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Balatro semantic spec</title>
-<meta name="claude:search" content="A sortable, filterable reference table of the semantic spec for every Balatro entity in the simulator: jokers, card modifiers, playing cards, tarots, spectrals, planets, vouchers, blinds, tags, packs, decks and stakes. Each row shows the in-game text, the timing, effect and condition fields in plain words, where each field came from, and whether a simulator check agrees. Includes a missing-links report an entity metagraph that links entities sharing concepts, and a graph of entity-to-concept links.">
+<meta name="claude:search" content="An interactive graph of every Balatro entity in the simulator's semantic spec: jokers, card modifiers, playing cards, tarots, spectrals, planets, vouchers, blinds, tags, packs, decks and stakes, drawn with their game sprites. An entity metagraph links entities that share concepts; a two-column view links entities to concepts. Clicking an entity shows what it does in plain words (when, if, chance, effect), its fields, what it can create, and a details section for verification.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap">
 <style>
 /* VOICE clinical work reference, every row checkable
@@ -42,51 +42,82 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px}
 #graph{display:none}
 .mleg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0}.mleg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 #mcv{touch-action:none;cursor:grab}
-.gwrap{display:grid;grid-template-columns:minmax(0,1fr) 22em;gap:12px}
+.gwrap{display:grid;grid-template-columns:minmax(0,1fr) 27em;gap:12px}
 .fig{position:relative;min-height:620px;background:var(--panel);border:1px solid var(--rule);border-radius:8px}
 .fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
-#side,#bside{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:12px;max-height:620px;overflow:auto;font-size:13px}
+#side,#bside{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:14px;max-height:760px;overflow:auto;font-size:13px}
+.fig{min-height:760px}
+.spr{display:inline-block;background-repeat:no-repeat;image-rendering:pixelated;flex:none;vertical-align:middle}
+td.name .spr{float:left;margin:0 8px 4px 0;image-rendering:auto}
+.ent .eh{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.ent h3{font-size:22px;line-height:1.1;margin:0 0 2px}
+.ent .gt{margin:8px 0 0;font-size:14px;line-height:1.4}
+.ent .lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
+.what{border-top:2px solid var(--ink);padding-top:10px;margin-bottom:12px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;margin:0 0 10px;font-size:15px;line-height:1.25}
+.step{display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 8px;border-radius:8px;background:color-mix(in srgb,var(--sc) 13%,var(--panel));border:1px solid color-mix(in srgb,var(--sc) 45%,transparent);color:var(--ink);font-weight:600}
+.step svg,.step .gl{width:16px;height:16px;flex:none;color:var(--sc);font-size:16px;line-height:16px;text-align:center;font-style:normal}
+.step em{font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase;color:#fff;background:var(--sc);border-radius:4px;padding:0 4px}
+.step.live{border-style:dashed;border-width:2px}
+.k-when{--sc:#1f5c8a}.k-if{--sc:#a06a00}.k-chance{--sc:#6b3fa0}.k-effect{--sc:#c8371e}.k-reset{--sc:#6d6a64}.k-note{--sc:#6d6a64}
+.arr{color:var(--mute);font-weight:700;padding:0 1px}
+.livebox{border:2px dashed #a06a00;border-radius:8px;padding:6px 10px;margin:0 0 12px;font-size:13px}
+.livebox em{font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase;color:#fff;background:#a06a00;border-radius:4px;padding:0 4px;margin-right:4px}
+.groups{display:grid;gap:6px;margin:0 0 12px}
+.grp{display:grid;grid-template-columns:7.5em 1fr;gap:4px 8px;align-items:baseline}.grp .lbl{margin:0;padding-top:3px}.grp .cs{display:flex;flex-wrap:wrap;gap:4px}
+.seg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.seg .step{white-space:normal}
+.chip{display:inline-block;font:inherit;font-size:12.5px;font-weight:600;min-height:0;padding:2px 9px;border-radius:99px;border:1px solid var(--cc);color:var(--cc);background:color-mix(in srgb,var(--cc) 8%,var(--panel));cursor:default}
+:root[data-theme=dark] .chip,.chip{color:color-mix(in srgb,var(--cc) 70%,var(--ink))}
+button.chip{cursor:pointer}button.chip[aria-pressed=true]{background:var(--cc);color:#fff}
+.prods{margin:0 0 12px}.ph{margin:8px 0 4px}
+.pts{display:flex;flex-wrap:wrap;gap:6px}
+a.pt{display:inline-flex;flex-direction:column;align-items:center;text-decoration:none;color:var(--ink);font-size:11px}
+details.more summary,details.verify summary{font-size:13px}
+details.verify{border-top:1px solid var(--rule);padding-top:8px;margin-top:8px}
+.srcs{display:grid;grid-template-columns:1fr;gap:2px;margin:6px 0;font-size:12px}
+.sb{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid currentColor}.sb-hand{color:var(--brick)}.sb-auto{color:var(--auto)}.sb-def{color:var(--mute)}
+.verify pre{font-size:11px;white-space:pre-wrap;max-height:300px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px}
+.tip{position:absolute;pointer-events:none;z-index:3;max-width:26em;background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:0 4px 14px rgb(0 0 0/.18);display:none}
+.tip div{margin-top:3px}
+.hlbar{font-size:13px;margin:0 0 6px;min-height:1.4em}
+h4.rel{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);border-top:2px solid var(--ink);padding-top:10px;margin:16px 0 6px}
+.hd{padding-bottom:10px}.hd h1{font-size:clamp(24px,3vw,34px)}
+.drawers{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;position:relative}
+.drawers>details>summary{list-style:none;cursor:pointer;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:6px 12px}
+.drawers>details[open]>summary{background:var(--ink);color:var(--bg)}
+.dpanel{position:absolute;left:0;right:0;top:44px;z-index:10;background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:14px;max-height:60vh;overflow:auto;box-shadow:0 8px 24px rgb(0 0 0/.2)}
+ul.miss{margin:6px 0 0;padding-left:18px;font-size:13px;columns:2 26em}
+.mleg button,#gfam button{min-height:0;padding:2px 10px;font-size:13px}.mleg button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+footer.band{color:var(--mute);font-size:13px;border-top:1px solid var(--rule)}
 @media(max-width:900px){.gwrap{grid-template-columns:1fr}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 8px;padding-inline-start:8em;text-align:start;max-width:none}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
-<header class="band"><h1>Every Balatro entity, as the model will read it</h1>
-<p class="sub">One row per joker, card modifier, playing card, tarot, spectral, planet, voucher, blind, tag, pack, deck and stake: the game's own text beside the spec's timing, effect and condition fields. <span class="f-auto">Blue</span> fields are confirmed by a sim or game-data extractor, <span class="f-hand">brick</span> fields are hand-annotated. Rows that need eyes first (hand-annotated, check failures) sort to the top.</p>
-<div class="strip" id="strip">Loading spec data…</div></header>
+<header class="band hd"><h1>Every Balatro entity, as the model will read it</h1>
+<p class="sub">Each node is a joker, card modifier, playing card, tarot, spectral, planet, voucher, blind, tag, pack, deck or stake from the semantic spec. Click one to see what it does, in plain words generated from its spec fields, and which entities share its concepts.</p>
+<div class="drawers">
+<details><summary>Summary counts</summary><div class="dpanel"><div class="strip" id="strip">Loading spec data…</div></div></details>
+<details><summary>Possible missing links <span id="nmiss"></span></summary><div class="dpanel"><p class="legend">Entities with no outgoing semantic edge, entities only reachable through their id, and game texts that name something (a rank, suit, hand, enhancement, edition, seal, rarity or consumable kind) that no field or link carries. Click one to open it in the graph.</p><ul class="miss" id="miss"></ul></div></details>
+<details><summary>Embedding probe</summary><div class="dpanel" id="probe"></div></details>
+<details><summary>Vocabulary</summary><div class="dpanel"><div class="vocab" id="vocab"></div></div></details>
+</div></header>
 <main class="band" style="padding-top:0">
-<div class="tabs" role="group" aria-label="View"><button id="vt" aria-pressed="true">Table</button><button id="vg" aria-pressed="false">Graph</button></div>
-<section id="table">
-<div class="tabs" id="famtabs" role="group" aria-label="Family"></div>
-<div class="filters">
-<input id="q" type="search" placeholder="Search name, text, notes" aria-label="Search">
-<select id="fTiming" aria-label="Timing"></select><select id="fEffect" aria-label="Effect"></select>
-<select id="fCond" aria-label="Condition kind"></select><select id="fSrc" aria-label="Source"></select>
-<select id="fStatus" aria-label="Sim check"></select>
-</div>
-<p class="legend" id="count"></p>
-<div class="scroll"><table class="stack" id="tbl"><thead><tr>
-<th data-k="name">Name</th><th data-k="text">In-game text</th><th data-k="sem">Semantics (plain words)</th><th data-k="attr">Attributes</th><th data-k="prod">Produces / links</th><th data-k="src">Source</th><th data-k="status">Sim check</th><th data-k="notes">Notes</th>
-</tr></thead><tbody></tbody></table></div>
-<h2>Possible missing links</h2>
-<p class="sub">Entities with no outgoing semantic edge, entities only reachable through their id, and game texts that name something no field or link of the entity carries. The text check reads ranks (digits 2 to 10, Ace, King, Queen, Jack, "nine"), face cards, suits, poker hands, enhancement, edition and seal names, rarities, consumable kinds and "Enhanced", and looks for each as a vocab ref anywhere in the entry: clauses, the structured <i>per</i> filter, scale, produces. In-game texts show the values a new run displays; a #n# left in a text depends on the run's state.</p>
-<div class="scroll"><table class="stack" id="miss"><thead><tr><th>Entity</th><th>Family</th><th>Finding</th></tr></thead><tbody></tbody></table></div>
-<section id="probe"></section>
-<h2>Vocabulary</h2><div class="vocab" id="vocab"></div>
-</section>
-<section id="graph">
-<div class="tabs" role="group" aria-label="Graph kind"><button id="gkm" aria-pressed="true">Entity metagraph</button><button id="gkb" aria-pressed="false">Concept graph (entities and concepts)</button></div>
+<section id="graph" style="display:block">
+<div class="tabs" role="group" aria-label="Graph kind"><button id="gkm" aria-pressed="true">Entity metagraph</button><button id="gkb" aria-pressed="false">Entities ↔ concepts</button></div>
 <div id="metaview"><p class="sub">Every entity is a node. Two entities are linked when they share a concept (a rank, suit, timing, effect, condition, counted card class and so on); the link weight sums each shared concept's IDF, so rare concepts like rank 9 count far more than common ones like "when a card scores". Dotted purple links are <i>produces</i> links (a tarot creating cards, a pack containing jokers). Click an entity to pull its neighbours in around it, strongest closest; click the background or press Esc to let go. Drag nodes, drag the background to pan, scroll to zoom.</p>
 <div class="filters"><input id="mq" list="ml" placeholder="Jump to an entity" aria-label="Jump to an entity"><datalist id="ml"></datalist>
 <label class="legend" style="display:flex;align-items:center;gap:8px">Minimum weight <input id="mminw" type="range" min="0" max="16" step="0.5" style="min-height:auto;padding:0;width:10em"> <b id="mminv"></b></label>
 <span class="legend" id="mcount"></span></div>
 <details><summary>Concept sections in the projection</summary><div class="tabs" id="msec"></div></details>
-<div class="mleg legend" id="mlegend"></div>
-<div class="gwrap"><div class="fig" id="mfig"><canvas id="mcv" aria-label="Entity metagraph"></canvas></div><aside id="side"><p class="legend">Click an entity to pull its neighbours in.</p></aside></div></div>
-<div id="bipview" style="display:none"><p class="sub" id="gnote">Entities and concepts as separate nodes. Click a node to see its neighbourhood; search to jump. Solid edges are fixed fields; dotted edges are weighted links (a random choice, a variable condition or a probability), with width and opacity proportional to the weight.</p>
-<div class="filters"><input id="gq" list="gl" placeholder="Search a node" aria-label="Search node"><datalist id="gl"></datalist>
-<select id="gmode" aria-label="Mode"><option value="ego">1-hop of the selected node</option><option value="proj">Entities sharing concepts with the selected node</option><option value="full">Full graph (filtered)</option></select>
-<select id="grole" aria-label="Edge role"><option value="">Edge role: any</option></select>
-<span id="gfam" class="tabs" style="margin:0"></span></div><div class="gwrap"><div class="fig" id="gfig"><canvas id="gcv"></canvas></div><aside id="bside"></aside></div></div></section>
+<div class="mleg legend" id="mlegend" role="group" aria-label="Families shown"></div>
+<p class="hlbar legend" id="hlbar"></p>
+<div class="gwrap"><div class="fig" id="mfig"><canvas id="mcv" aria-label="Entity metagraph"></canvas><div class="tip" id="mtip"></div></div><aside id="side"><p class="legend">Click an entity to pull its neighbours in.</p></aside></div></div>
+<div id="bipview" style="display:none"><p class="sub" id="gnote">Entities on the left, grouped by family; concepts on the right, grouped by vocab section. Each edge is one field or link of an entity: solid for fixed fields, dotted for weighted ones (a random choice, a variable condition, a probability), coloured by role when highlighted. Click an entity or a concept to highlight its edges. Scroll to move down; ctrl + scroll to zoom; drag to pan.</p>
+<div class="filters"><input id="gq" list="gl" placeholder="Jump to an entity or concept" aria-label="Jump to a node"><datalist id="gl"></datalist>
+<select id="grole" aria-label="Edge role"></select></div>
+<div class="mleg" id="gfam" role="group" aria-label="Families shown"></div>
+<div class="gwrap"><div class="fig" id="gfig"><canvas id="gcv" aria-label="Entity to concept graph" style="touch-action:none;cursor:grab"></canvas></div><aside id="bside"></aside></div></div></section>
 </main>
+<footer class="band">Card, joker and icon art is from Balatro by LocalThunk, published by Playstack, cropped from a local copy of the game. It is shown here for private research use only.</footer>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -134,7 +165,7 @@ function rows(){
 let FAMI={};
 function render(){
   const R=rows();$('#count').textContent=`${R.length} rows`;
-  $('#tbl tbody').innerHTML=R.map(r=>`<tr><td class="name">${esc(r.name)}<small>${esc(r.key)} · ${esc(FAMN[r.fam])}</small></td>
+  $('#tbl tbody').innerHTML=R.map(r=>`<tr><td class="name">${window.sprHTML?.(r.key,0.5)??''}${esc(r.name)}<small>${esc(r.key)} · ${esc(FAMN[r.fam])}</small></td>
   <td class="text" title="${esc(r.text_raw)}">${esc(r.text)}</td><td>${r.clauses.map(clauseText).join('')}${scaleText(r)}${r.extra.copy?`<div class="cl">${f('auto:order_role','copies '+word('copy',r.extra.copy))}</div>`:''}</td>
   <td class="prod">${attrText(r)}</td><td class="prod">${prodText(r)}</td>
   <td><span class="pill src-${r.src}">${r.src}</span>${r.hand_fields.length?`<div class="legend">hand: ${esc(r.hand_fields.join(', '))}</div>`:''}${r.auto_from.length?`<details><summary>auto from</summary>${esc(r.auto_from.join(', '))}</details>`:''}${r.conflicts.map(c=>`<div class="f-hand">${esc(c)}</div>`).join('')}</td>
@@ -146,35 +177,27 @@ function init(){
   const cnt=(k,v)=>D.rows.filter(r=>r[k]===v).length;
   const st=['pass','partial','fail','untestable','pending','n/a'];
   $('#strip').innerHTML=[[D.rows.length,'entities'],[D.rows.filter(r=>r.fam==='joker').length,'jokers'],[cnt('src','auto'),'all-auto rows'],[cnt('src','mixed'),'mixed rows'],[cnt('src','hand'),'hand-only rows'],...st.map(s=>[cnt('status',s),'check '+s]),[D.rows.filter(r=>r.mentions.length).length,'texts naming an unlinked term']].map(([n,l])=>`<div class="stat"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
-  $('#famtabs').innerHTML=['all',...D.families].map(x=>`<button data-f="${x}" aria-pressed="${x===fam}">${FAMN[x]} <small>${x==='all'?D.rows.length:D.rows.filter(r=>r.fam===x).length}</small></button>`).join('');
-  $('#famtabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;fam=b.dataset.f;for(const x of $('#famtabs').children)x.setAttribute('aria-pressed',x===b);render()};
-  const uniq=fn=>[...new Set(D.rows.flatMap(fn))].sort();
-  opts('#fTiming','Timing',uniq(r=>r.clauses.map(c=>c.timing)));opts('#fEffect','Effect',uniq(r=>r.clauses.map(c=>c.effect)));
-  opts('#fCond','Condition',uniq(r=>r.clauses.map(c=>c.cond_kind)));opts('#fSrc','Source',['auto','mixed','hand']);opts('#fStatus','Check',st);
-  for(const id of ['#q','#fTiming','#fEffect','#fCond','#fSrc','#fStatus'])$(id).addEventListener('input',render);
-  for(const th of document.querySelectorAll('#tbl th'))th.onclick=()=>{const k=th.dataset.k;sortDir=sortK===k?-sortDir:1;sortK=k;render()};
   const M=[];for(const r of D.rows){if(r.no_out)M.push([r,'no outgoing semantic edge']);if(r.no_in)M.push([r,'only reachable through its id']);
     if(r.mentions.length)M.push([r,'text names '+r.mentions.join(', ')+' but no field or link carries it']);
     if((r.fam==='tarot'||r.fam==='spectral')&&!r.prod.length)M.push([r,'consumable with an empty produces list'])}
-  $('#miss tbody').innerHTML=M.map(([r,m])=>`<tr><td>${esc(r.name)} <small class="legend">${esc(r.key)}</small></td><td>${esc(FAMN[r.fam])}</td><td>${esc(m)}</td></tr>`).join('')||'<tr><td colspan="3">None found.</td></tr>';
+  $('#nmiss').textContent=`(${M.length})`;
+  $('#miss').innerHTML=M.map(([r,m])=>`<li><a href="#" data-id="${esc(r.key)}">${esc(r.name)}</a> <span class="legend">${esc(FAMN[r.fam])}</span> · ${esc(m)}</li>`).join('')||'<li>None found.</li>';
+  $('#miss').onclick=e=>{const a=e.target.closest('a[data-id]');if(!a)return;e.preventDefault();a.closest('details').open=false;window.focusEntity?.(a.dataset.id)};
   $('#vocab').innerHTML=Object.entries(D.vocab).map(([s,v])=>`<div><b>${esc(s)}</b> (${Object.keys(v).length})<br>${Object.entries(v).map(([k,d])=>`${esc(k)}${d!==k?' <span class="legend">'+esc(d)+'</span>':''}`).join('<br>')}</div>`).join('');
   if(D.probe)renderProbe(D.probe);
-  render();
-  window.rowHTML=k=>{const r=D.rows.find(x=>x.key===k);if(!r)return '';return `<p><b>${esc(r.name)}</b> <span class="legend">${esc(r.key)} · ${esc(FAMN[r.fam])}</span></p><p class="legend">${esc(r.text)}</p>${r.clauses.map(clauseText).join('')}${scaleText(r)}<p class="prod">${attrText(r)}</p><p><span class="pill src-${r.src}">${r.src}</span> <span class="pill s-${esc(r.status)}">${esc(r.status)}</span></p>${r.notes?`<p class="legend">${esc(r.notes)}</p>`:''}`};
+  window.ROWS=Object.fromEntries(D.rows.map(r=>[r.key,r]));window.rowHTML=k=>window.entityHTML(k);window.onSprites=()=>{window.drawGraph?.()};
   if(window.initGraph)window.initGraph(D);
   if(window.initMeta)window.initMeta(D);
   $('#gkm').onclick=()=>gkind(true);$('#gkb').onclick=()=>gkind(false);
-  if(location.hash==='#graph')view(true);}
-function renderProbe(P){$('#probe').innerHTML=`<h2>${esc(P.title)}</h2><p class="sub">${esc(P.summary)}</p><div class="scroll"><table class="stack"><thead><tr>${P.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${P.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${(P.notes||[]).map(n=>`<p class="sub">${esc(n)}</p>`).join('')}`}
-let metaOn=true;window.metaActive=()=>metaOn&&$('#graph').style.display!=='none';
+  gkind(true);}
+function renderProbe(P){$('#probe').innerHTML=`<h3>${esc(P.title)}</h3><p class="sub">${esc(P.summary)}</p><div class="scroll"><table class="stack"><thead><tr>${P.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${P.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${(P.notes||[]).map(n=>`<p class="sub">${esc(n)}</p>`).join('')}`}
+let metaOn=true;window.metaActive=()=>metaOn;
 function gkind(m){metaOn=m;$('#metaview').style.display=m?'':'none';$('#bipview').style.display=m?'none':'';$('#gkm').setAttribute('aria-pressed',m);$('#gkb').setAttribute('aria-pressed',!m);if(m)window.drawMeta?.();else window.drawGraph?.()}
-function view(g){$('#table').style.display=g?'none':'';$('#graph').style.display=g?'block':'none';$('#vt').setAttribute('aria-pressed',!g);$('#vg').setAttribute('aria-pressed',g);if(g)gkind(metaOn)}
-$('#vt').onclick=()=>{view(false);try{history.replaceState(null,'',location.pathname)}catch(e){}};$('#vg').onclick=()=>{view(true);location.hash='graph'};
-addEventListener('hashchange',()=>view(location.hash==='#graph'));
 fetch('data.json').then(r=>r.json()).then(d=>{D=d;init()}).catch(e=>{$('#strip').textContent='Could not load data.json: '+e});
 }
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="panel.js"></script>
 <script src="graph.js"></script>
 <script src="meta.js"></script>
 </body></html>

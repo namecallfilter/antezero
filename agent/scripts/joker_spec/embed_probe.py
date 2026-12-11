@@ -21,7 +21,7 @@ from antezero_agent.env import IDS  # noqa: E402
 
 SPEC = json.loads((REPO / "sim" / "data" / "joker_spec.json").read_text())["entries"]
 KEYS = list(SPEC)
-ROWS = [IDS["center"][k] for k in KEYS]
+ROWS = [IDS["center"][k] + 1 for k in KEYS]   # the model's center table: row 0 = none, key k at id + 1
 SUITS = ["Spades", "Hearts", "Clubs", "Diamonds"]
 PAIRS = [("j_bloodstone", "j_lusty_joker", "j_8_ball"), ("j_baron", "j_mime", "j_shoot_the_moon")]
 
