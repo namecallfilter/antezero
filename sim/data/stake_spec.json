@@ -1,0 +1,298 @@
+{
+ "_doc": "Stakes (game.lua order).",
+ "entries": {
+  "stake_white": {
+   "key": "stake_white",
+   "name": "White Chip",
+   "text": "Base Difficulty",
+   "clauses": [],
+   "level": 1,
+   "notes": "base difficulty; includes every lower stake",
+   "game_config": "name = 'White Chip',   unlocked = true,  order = 1, pos = {x = 0,y = 0}, stake_level = 1, set = 'Stake'},",
+   "source": {
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_red": {
+   "key": "stake_red",
+   "name": "Red Chip",
+   "text": "Small Blind gives no reward money Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "no_blind_reward",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [
+      "small_blind"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 2,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Red Chip',     unlocked = false, order = 2, pos = {x = 1,y = 0}, stake_level = 2, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_green": {
+   "key": "stake_green",
+   "name": "Green Chip",
+   "text": "Required score scales faster for each Ante Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "blind_scaling",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 3,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Green Chip',   unlocked = false, order = 3, pos = {x = 2,y = 0}, stake_level = 3, set = 'Stake'},  ",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_black": {
+   "key": "stake_black",
+   "name": "Black Chip",
+   "text": "Shop can have Eternal Jokers (Can't be sold or destroyed) Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "eternal_sticker",
+     "magnitude": 0.3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 4,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Black Chip',   unlocked = false, order = 4, pos = {x = 4,y = 0}, stake_level = 4, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_blue": {
+   "key": "stake_blue",
+   "name": "Blue Chip",
+   "text": "-1 Discard Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "plus_discards",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 5,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Blue Chip',    unlocked = false, order = 5, pos = {x = 3,y = 0}, stake_level = 5, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_purple": {
+   "key": "stake_purple",
+   "name": "Purple Chip",
+   "text": "Required score scales faster for each Ante Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "blind_scaling",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 6,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Purple Chip',  unlocked = false, order = 6, pos = {x = 0,y = 1}, stake_level = 6, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_orange": {
+   "key": "stake_orange",
+   "name": "Orange Chip",
+   "text": "Shop can have Perishable Jokers (Debuffed after 5 Rounds) Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "perishable_sticker",
+     "magnitude": 0.3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 7,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Orange Chip',  unlocked = false, order = 7, pos = {x = 1,y = 1}, stake_level = 7, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "stake_gold": {
+   "key": "stake_gold",
+   "name": "Gold Chip",
+   "text": "Shop can have Rental Jokers (Costs $3 per round) Applies all previous Stakes",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "rental_sticker",
+     "magnitude": 0.3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "level": 8,
+   "notes": "includes every lower stake",
+   "game_config": "name = 'Gold Chip',    unlocked = false, order = 8, pos = {x = 2,y = 1}, stake_level = 8, set = 'Stake'},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "level": "auto:game_lua",
+    "name": "auto:game_lua",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  }
+ }
+}

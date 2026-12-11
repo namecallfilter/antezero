@@ -1,0 +1,1017 @@
+{
+ "_doc": "The 52 playing cards (suit, rank, rank classes).",
+ "entries": {
+  "card_S2": {
+   "key": "card_S2",
+   "name": "2 of Spades",
+   "suit": "Spades",
+   "rank": "2",
+   "rankclass": [
+    "even",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S3": {
+   "key": "card_S3",
+   "name": "3 of Spades",
+   "suit": "Spades",
+   "rank": "3",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S4": {
+   "key": "card_S4",
+   "name": "4 of Spades",
+   "suit": "Spades",
+   "rank": "4",
+   "rankclass": [
+    "even",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S5": {
+   "key": "card_S5",
+   "name": "5 of Spades",
+   "suit": "Spades",
+   "rank": "5",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S6": {
+   "key": "card_S6",
+   "name": "6 of Spades",
+   "suit": "Spades",
+   "rank": "6",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S7": {
+   "key": "card_S7",
+   "name": "7 of Spades",
+   "suit": "Spades",
+   "rank": "7",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S8": {
+   "key": "card_S8",
+   "name": "8 of Spades",
+   "suit": "Spades",
+   "rank": "8",
+   "rankclass": [
+    "even",
+    "fib",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_S9": {
+   "key": "card_S9",
+   "name": "9 of Spades",
+   "suit": "Spades",
+   "rank": "9",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_ST": {
+   "key": "card_ST",
+   "name": "10 of Spades",
+   "suit": "Spades",
+   "rank": "10",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_SJ": {
+   "key": "card_SJ",
+   "name": "J of Spades",
+   "suit": "Spades",
+   "rank": "J",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_SQ": {
+   "key": "card_SQ",
+   "name": "Q of Spades",
+   "suit": "Spades",
+   "rank": "Q",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_SK": {
+   "key": "card_SK",
+   "name": "K of Spades",
+   "suit": "Spades",
+   "rank": "K",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_SA": {
+   "key": "card_SA",
+   "name": "A of Spades",
+   "suit": "Spades",
+   "rank": "A",
+   "rankclass": [
+    "odd",
+    "fib",
+    "ace"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H2": {
+   "key": "card_H2",
+   "name": "2 of Hearts",
+   "suit": "Hearts",
+   "rank": "2",
+   "rankclass": [
+    "even",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H3": {
+   "key": "card_H3",
+   "name": "3 of Hearts",
+   "suit": "Hearts",
+   "rank": "3",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H4": {
+   "key": "card_H4",
+   "name": "4 of Hearts",
+   "suit": "Hearts",
+   "rank": "4",
+   "rankclass": [
+    "even",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H5": {
+   "key": "card_H5",
+   "name": "5 of Hearts",
+   "suit": "Hearts",
+   "rank": "5",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H6": {
+   "key": "card_H6",
+   "name": "6 of Hearts",
+   "suit": "Hearts",
+   "rank": "6",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H7": {
+   "key": "card_H7",
+   "name": "7 of Hearts",
+   "suit": "Hearts",
+   "rank": "7",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H8": {
+   "key": "card_H8",
+   "name": "8 of Hearts",
+   "suit": "Hearts",
+   "rank": "8",
+   "rankclass": [
+    "even",
+    "fib",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_H9": {
+   "key": "card_H9",
+   "name": "9 of Hearts",
+   "suit": "Hearts",
+   "rank": "9",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_HT": {
+   "key": "card_HT",
+   "name": "10 of Hearts",
+   "suit": "Hearts",
+   "rank": "10",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_HJ": {
+   "key": "card_HJ",
+   "name": "J of Hearts",
+   "suit": "Hearts",
+   "rank": "J",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_HQ": {
+   "key": "card_HQ",
+   "name": "Q of Hearts",
+   "suit": "Hearts",
+   "rank": "Q",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_HK": {
+   "key": "card_HK",
+   "name": "K of Hearts",
+   "suit": "Hearts",
+   "rank": "K",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_HA": {
+   "key": "card_HA",
+   "name": "A of Hearts",
+   "suit": "Hearts",
+   "rank": "A",
+   "rankclass": [
+    "odd",
+    "fib",
+    "ace"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C2": {
+   "key": "card_C2",
+   "name": "2 of Clubs",
+   "suit": "Clubs",
+   "rank": "2",
+   "rankclass": [
+    "even",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C3": {
+   "key": "card_C3",
+   "name": "3 of Clubs",
+   "suit": "Clubs",
+   "rank": "3",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C4": {
+   "key": "card_C4",
+   "name": "4 of Clubs",
+   "suit": "Clubs",
+   "rank": "4",
+   "rankclass": [
+    "even",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C5": {
+   "key": "card_C5",
+   "name": "5 of Clubs",
+   "suit": "Clubs",
+   "rank": "5",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C6": {
+   "key": "card_C6",
+   "name": "6 of Clubs",
+   "suit": "Clubs",
+   "rank": "6",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C7": {
+   "key": "card_C7",
+   "name": "7 of Clubs",
+   "suit": "Clubs",
+   "rank": "7",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C8": {
+   "key": "card_C8",
+   "name": "8 of Clubs",
+   "suit": "Clubs",
+   "rank": "8",
+   "rankclass": [
+    "even",
+    "fib",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_C9": {
+   "key": "card_C9",
+   "name": "9 of Clubs",
+   "suit": "Clubs",
+   "rank": "9",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_CT": {
+   "key": "card_CT",
+   "name": "10 of Clubs",
+   "suit": "Clubs",
+   "rank": "10",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_CJ": {
+   "key": "card_CJ",
+   "name": "J of Clubs",
+   "suit": "Clubs",
+   "rank": "J",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_CQ": {
+   "key": "card_CQ",
+   "name": "Q of Clubs",
+   "suit": "Clubs",
+   "rank": "Q",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_CK": {
+   "key": "card_CK",
+   "name": "K of Clubs",
+   "suit": "Clubs",
+   "rank": "K",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_CA": {
+   "key": "card_CA",
+   "name": "A of Clubs",
+   "suit": "Clubs",
+   "rank": "A",
+   "rankclass": [
+    "odd",
+    "fib",
+    "ace"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D2": {
+   "key": "card_D2",
+   "name": "2 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "2",
+   "rankclass": [
+    "even",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D3": {
+   "key": "card_D3",
+   "name": "3 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "3",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D4": {
+   "key": "card_D4",
+   "name": "4 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "4",
+   "rankclass": [
+    "even",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D5": {
+   "key": "card_D5",
+   "name": "5 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "5",
+   "rankclass": [
+    "odd",
+    "fib",
+    "hack",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D6": {
+   "key": "card_D6",
+   "name": "6 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "6",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D7": {
+   "key": "card_D7",
+   "name": "7 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "7",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D8": {
+   "key": "card_D8",
+   "name": "8 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "8",
+   "rankclass": [
+    "even",
+    "fib",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_D9": {
+   "key": "card_D9",
+   "name": "9 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "9",
+   "rankclass": [
+    "odd",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_DT": {
+   "key": "card_DT",
+   "name": "10 of Diamonds",
+   "suit": "Diamonds",
+   "rank": "10",
+   "rankclass": [
+    "even",
+    "numbered"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_DJ": {
+   "key": "card_DJ",
+   "name": "J of Diamonds",
+   "suit": "Diamonds",
+   "rank": "J",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_DQ": {
+   "key": "card_DQ",
+   "name": "Q of Diamonds",
+   "suit": "Diamonds",
+   "rank": "Q",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_DK": {
+   "key": "card_DK",
+   "name": "K of Diamonds",
+   "suit": "Diamonds",
+   "rank": "K",
+   "rankclass": [
+    "face"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "card_DA": {
+   "key": "card_DA",
+   "name": "A of Diamonds",
+   "suit": "Diamonds",
+   "rank": "A",
+   "rankclass": [
+    "odd",
+    "fib",
+    "ace"
+   ],
+   "clauses": [],
+   "notes": "",
+   "source": {
+    "suit": "auto:rule",
+    "rank": "auto:rule",
+    "rankclass": "auto:rule"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  }
+ }
+}
