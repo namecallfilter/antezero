@@ -253,6 +253,12 @@ class Config:
     optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
     muon_wd: float = 0.05             # Muon weight decay
     embed_adam: bool = True           # embedding tables in Adam, not Muon
+    emb_fix: bool = False             # every nn.Embedding table (text init included) rescaled to std emb_std at
+                                      # build, and all of them in their own Adam group (eps emb_eps, lr x
+                                      # emb_lr_mult). Off: the old tables (std ~1) and groups, bit for bit
+    emb_std: float = 0.02             # emb_fix: the tables' std (the trunk's weights are ~0.03 RMS)
+    emb_eps: float = 1e-8             # emb_fix: Adam eps of the embedding group (the rest keep 1e-5)
+    emb_lr_mult: float = 1.0          # emb_fix: the embedding group's lr = lr x this
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
