@@ -348,4 +348,7 @@ def build(cfg, groups, dev):
     if getattr(cfg, "emb_fix", False):
         print(f"emb_fix: {rescale_embeddings(model, cfg.emb_std)} embedding tables scaled to std {cfg.emb_std}",
               flush=True)
+    if getattr(cfg, "ent_enc", "none") != "none":
+        from .entity_rl import attach
+        attach(model, cfg)
     return Net(model, pick_roll, pick_train, emb)
