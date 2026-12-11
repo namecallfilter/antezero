@@ -99,3 +99,43 @@ def test_none_is_unchanged():
     b = models.build(parse(SMALL + ["ent_enc=none"]), GROUPS, CPU).model
     assert list(a.state_dict()) == list(b.state_dict())
     assert not hasattr(b, "entity_encoder")
+    assert "ent_enc" not in models.model_config(parse(SMALL))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_checkpoint_roundtrip_and_single_state_dict(kind):
+    cfg = parse(SMALL + [f"ent_enc={kind}", "len_buckets=2"])
+    torch.manual_seed(0)
+    m = models.build(cfg, GROUPS, CPU).model
+    m.len_buckets = 2
+    mc = models.model_config(cfg)
+    assert mc["ent_enc"] == kind
+    assert not any(k.startswith("center.encoder.") for k in m.state_dict())
+    x = states()
+    m.eval()
+    with torch.no_grad():
+        out1 = m(x)
+    m2 = models._make(mc, GROUPS)
+    m2.load_state_dict(m.state_dict())
+    m2.len_buckets = 2
+    m2.eval()
+    with torch.no_grad():
+        out2 = m2(x)
+    assert torch.allclose(out1[0], out2[0], atol=1e-5)
+    assert torch.allclose(out1[1], out2[1], atol=1e-5)
+
+
+def test_eval_cache_and_drift_stats():
+    m = net("sum")
+    enc = m.entity_encoder
+    m.eval()
+    with torch.no_grad():
+        t1 = enc.table()
+        t2 = enc.table()
+    assert t1 is t2
+    m.train()
+    assert enc._cache is None
+    s = enc.stats()
+    assert {"ent_delta_ratio", "ent_enc_rms", "ent_delta_rms", "ent_own_drift", "ent_own_cos",
+            "ent_role_drift", "ent_role_cos"} <= set(s)
+    assert s["ent_own_drift"] < 1e-6 and s["ent_own_cos"] > 0.9999

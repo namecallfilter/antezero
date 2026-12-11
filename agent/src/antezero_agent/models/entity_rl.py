@@ -325,7 +325,7 @@ ENCODERS = {"sum": SumEncoder, "rolemat": RoleMatEncoder, "deepsets": DeepSetsEn
 
 class EntityRL(nn.Module):
     def __init__(self, trunk, base, kind, out_std, id_dropout=0.1, delta_wd=0.1, shrink_max=20.0, rank=16,
-                 layers=1, heads=4, seed=0):
+                 layers=1, heads=4, seed=0, skip_text_init=False):
         super().__init__()
         assert kind in KINDS, kind
         g = torch.Generator().manual_seed(seed)
@@ -376,16 +376,34 @@ class EntityRL(nn.Module):
         self.register_buffer("usage", torch.ones(len(keys)))       # EMA: share of steps the row got a gradient
         self._trunk = [trunk]                                      # (lists: not submodules)
         self._base = [base]
+        self._cache = None
+        self.out_std = float(out_std)
+        self._seed = int(seed)
 
         # tables (named *emb*: Adam's embedding group, never Muon)
-        vec, rsign, rtext = self._text_init(d, g)
         self.concept_emb = nn.Embedding(max(1, len(own)), d)
         self.role_emb = nn.Embedding(len(roles), d)
-        with torch.no_grad():
-            self.concept_emb.weight.copy_(vec * math.sqrt(d) * out_std)
-            self.role_emb.weight.copy_(rtext * math.sqrt(d) * out_std if kind == "deepsets" else rsign)
+        self.register_buffer("concept_init", torch.zeros_like(self.concept_emb.weight), persistent=False)
+        self.register_buffer("role_init", torch.zeros_like(self.role_emb.weight), persistent=False)
+        if not skip_text_init:
+            self.init_from_text(out_std=out_std, seed=seed)
         self.register_buffer("t_clause", L(_clause_ids(self.roles, [t[1] for t in toks])), persistent=False)
         self.encoder = ENCODERS[kind](self, d, out_std, rank=rank, layers=layers, heads=heads, generator=g)
+
+    def init_from_text(self, out_std=None, seed=None):
+        """Initialise concept_emb (text_reg) and role_emb (+-1 text sign, or text for deepsets) at out_std."""
+        out_std = self.out_std if out_std is None else float(out_std)
+        seed = self._seed if seed is None else int(seed)
+        g = torch.Generator().manual_seed(seed)
+        vec, rsign, rtext = self._text_init(self.d, g)
+        dev, dt = self.concept_emb.weight.device, self.concept_emb.weight.dtype
+        with torch.no_grad():
+            self.concept_emb.weight.copy_((vec * math.sqrt(self.d) * out_std).to(device=dev, dtype=dt))
+            r_w = rtext * math.sqrt(self.d) * out_std if self.kind == "deepsets" else rsign
+            self.role_emb.weight.copy_(r_w.to(device=dev, dtype=dt))
+            self.concept_init.copy_(self.concept_emb.weight)
+            self.role_init.copy_(self.role_emb.weight)
+        self._cache = None
 
     def _text_init(self, d, g):
         tv, rv = text_vectors(self.own_concepts)
@@ -409,15 +427,25 @@ class EntityRL(nn.Module):
         return self.encoder(self, self.concept_table(), self.role_emb.weight)
 
     def table(self):
+        if not self.training and self._cache is not None:
+            return self._cache
         base = self._base[0].weight
         delta = base[self.rows]
         if self.training and self.id_dropout > 0 and torch.is_grad_enabled():
             delta = delta * (torch.rand(len(self.rows), 1, device=base.device) >= self.id_dropout).to(base.dtype)
-        return base.index_copy(0, self.rows, (self.encode().to(base.dtype) + delta))
+        out = base.index_copy(0, self.rows, (self.encode().to(base.dtype) + delta))
+        if not self.training:
+            self._cache = out = out.detach()
+        return out
+
+    def train(self, mode=True):
+        self._cache = None
+        return super().train(mode)
 
     @torch.no_grad()
     def post_step(self, lr):
         """After the optimizer step: usage EMA from this step's gradient rows; frequency-scaled delta shrinkage."""
+        self._cache = None
         base = self._base[0].weight
         if base.grad is not None:
             used = (base.grad[self.rows] != 0).any(1).float()
@@ -429,24 +457,38 @@ class EntityRL(nn.Module):
 
     @torch.no_grad()
     def stats(self):
-        """Per-update scalars: delta / spec norm ratio (mean over entities), concept-table drift from init."""
+        """Per-update scalars: delta / spec norm ratio (mean/max), RMS, concept & role drift from init."""
         base = self._base[0].weight
         e = self.encode().float()
         dl = base[self.rows].float()
         r = (dl.norm(dim=1) / e.norm(dim=1).clamp_min(1e-9))
-        return {"ent_delta_ratio": float(r.mean()), "ent_delta_ratio_max": float(r.max()),
-                "ent_usage_min": float(self.usage.min())}
+        out = {"ent_delta_ratio": float(r.mean()), "ent_delta_ratio_max": float(r.max()),
+               "ent_usage_min": float(self.usage.min()),
+               "ent_enc_rms": float(e.pow(2).mean().sqrt()), "ent_delta_rms": float(dl.pow(2).mean().sqrt())}
+        cw, c0 = self.concept_emb.weight.detach().float(), self.concept_init.float()
+        if c0.abs().sum() > 0:
+            out["ent_own_drift"] = float(((cw - c0).norm(dim=1) / c0.norm(dim=1).clamp_min(1e-9)).median())
+            out["ent_own_cos"] = float(F.cosine_similarity(cw, c0, dim=1).mean())
+        rw, r0 = self.role_emb.weight.detach().float(), self.role_init.float()
+        if r0.abs().sum() > 0:
+            out["ent_role_drift"] = float(((rw - r0).norm(dim=1) / r0.norm(dim=1).clamp_min(1e-9)).median())
+            out["ent_role_cos"] = float(F.cosine_similarity(rw, r0, dim=1).mean())
+        return out
 
 
 class EncodedCenter(nn.Module):
-    """Drop-in for the trunk's center nn.Embedding: rows from the entity encoder, recomputed on every call (inside
-    the compiled forward). `base` holds the per-id rows (delta for encoded entities)."""
+    """Drop-in for the trunk's center nn.Embedding: rows from the entity encoder (cached in eval mode, computed once
+    per Policy.forward and passed into _rows). `base` holds the per-id rows (delta for encoded entities)."""
 
     def __init__(self, base, encoder):
         super().__init__()
         self.base = base
-        self.encoder = encoder
+        self._encoder = [encoder]   # (a list: not registered twice in state_dict; authoritative module is trunk.entity_encoder)
         self.num_embeddings, self.embedding_dim = base.num_embeddings, base.embedding_dim
+
+    @property
+    def encoder(self):
+        return self._encoder[0]
 
     @property
     def weight(self):
@@ -456,18 +498,40 @@ class EncodedCenter(nn.Module):
         return F.embedding(ids, self.encoder.table())
 
 
-def attach(model, cfg):
-    """Replace model.center by an EncodedCenter (cfg.ent_enc != 'none'). Call after the text embeddings are copied
-    and emb_fix's rescale. Returns the encoder."""
+def attach_from_mc(model, mc, skip_text_init=True):
+    """Attach EntityRL from a saved model_config `mc` (used by models._make for checkpoint loading)."""
     base = model.center
-    out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
-    enc = EntityRL(model, base, cfg.ent_enc, out_std, id_dropout=cfg.ent_id_dropout, delta_wd=cfg.ent_delta_wd,
-                   shrink_max=cfg.ent_shrink_max, rank=cfg.ent_rank, layers=cfg.ent_layers, heads=cfg.ent_heads,
-                   seed=cfg.seed).to(base.weight.device)
-    with torch.no_grad():
-        base.weight[enc.rows] = 0                       # delta starts at 0: rows start from the spec
+    out_std = float(mc.get("ent_out_std", 0.02))
+    enc = EntityRL(
+        model, base, mc["ent_enc"], out_std, id_dropout=mc.get("ent_id_dropout", 0.1),
+        delta_wd=mc.get("ent_delta_wd", 0.1), shrink_max=mc.get("ent_shrink_max", 20.0),
+        rank=mc.get("ent_rank", 16), layers=mc.get("ent_layers", 1), heads=mc.get("ent_heads", 4),
+        seed=mc.get("ent_seed", 0), skip_text_init=skip_text_init,
+    ).to(base.weight.device)
     model.center = EncodedCenter(base, enc)
     model.entity_encoder = enc
+    return enc
+
+
+def attach(model, cfg):
+    """Replace model.center by an EncodedCenter (cfg.ent_enc != 'none') or finalise one attached by _make.
+    Call after the text embeddings are copied and emb_fix's rescale. Returns the encoder."""
+    enc = getattr(model, "entity_encoder", None)
+    if enc is None:
+        base = model.center
+        out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
+        enc = EntityRL(model, base, cfg.ent_enc, out_std, id_dropout=cfg.ent_id_dropout, delta_wd=cfg.ent_delta_wd,
+                       shrink_max=cfg.ent_shrink_max, rank=cfg.ent_rank, layers=cfg.ent_layers, heads=cfg.ent_heads,
+                       seed=cfg.seed).to(base.weight.device)
+        model.center = EncodedCenter(base, enc)
+        model.entity_encoder = enc
+    else:
+        base = model.center.base
+        out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
+        enc.out_std = out_std
+        enc.init_from_text(out_std=out_std, seed=cfg.seed)
+    with torch.no_grad():
+        base.weight[enc.rows] = 0                       # delta starts at 0: rows start from the spec
     n = sum(p.numel() for p in enc.parameters())
     print(f"entity encoder {cfg.ent_enc}: {len(enc.keys)} entities, {enc.n_tok} tokens, {len(enc.roles)} roles, "
           f"{len(enc.own_concepts)} own concepts, {n / 1e3:.0f}k params, out std {out_std:.3g}", flush=True)
