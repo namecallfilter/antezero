@@ -1,0 +1,2260 @@
+{
+ "_doc": "Tags (TAG_DEFS order).",
+ "entries": {
+  "tag_uncommon": {
+   "key": "tag_uncommon",
+   "name": "Uncommon Tag",
+   "text": "Shop has a free Uncommon Joker",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "free_shop_item",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "uncommon"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Uncommon Tag',     set = 'Tag', discovered = false, min_ante = nil, order = 1, config = {type = 'store_joker_create'}, pos = {x = 0,y = 0}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "j_stencil",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_four_fingers",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_mime",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ceremonial",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_marble",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_loyalty_card",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_dusk",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_fibonacci",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_steel_joker",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hack",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_pareidolia",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_space",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_burglar",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_blackboard",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_sixth_sense",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_constellation",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hiker",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_card_sharp",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_madness",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_seance",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_vampire",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_shortcut",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hologram",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_cloud_9",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_rocket",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_midas_mask",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_luchador",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_gift",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_turtle_bean",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_erosion",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_to_the_moon",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_stone",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_lucky_cat",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_bull",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_diet_cola",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_trading",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_flash",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_trousers",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ramen",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_selzer",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_castle",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_mr_bones",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_acrobat",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_sock_and_buskin",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_troubadour",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_certificate",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_smeared",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_throwback",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_rough_gem",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_bloodstone",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_arrowhead",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_onyx_agate",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_glass",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ring_master",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_flower_pot",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_merry_andy",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_oops",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_idol",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_seeing_double",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_matador",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_satellite",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_cartomancer",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_astronomer",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_bootstraps",
+     "weight": 0.015625,
+     "role": "creates",
+     "rule": "uniform over 64 uncommon jokers",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_rare": {
+   "key": "tag_rare",
+   "name": "Rare Tag",
+   "text": "Shop has a free Rare Joker",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "free_shop_item",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "rare"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Rare Tag',         set = 'Tag', discovered = false, min_ante = nil, order = 2, config = {type = 'store_joker_create', odds = 3}, requires = 'j_blueprint', pos = {x = 1,y = 0}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "j_dna",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_vagabond",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_baron",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_obelisk",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_baseball",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ancient",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_campfire",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_blueprint",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_wee",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hit_the_road",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_duo",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_trio",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_family",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_order",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_tribe",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_stuntman",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_invisible",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_brainstorm",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_drivers_license",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_burnt",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_negative": {
+   "key": "tag_negative",
+   "name": "Negative Tag",
+   "text": "Next base edition shop Joker is free and becomes Negative",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "negative"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "next base-edition shop joker",
+   "min_ante": 2,
+   "game_config": "name = 'Negative Tag',     set = 'Tag', discovered = false, min_ante = 2,   order = 3, config = {type = 'store_joker_modify', edition = 'negative', odds = 5}, requires = 'e_negative', pos = {x = 2, y ",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_negative",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_foil": {
+   "key": "tag_foil",
+   "name": "Foil Tag",
+   "text": "Next base edition shop Joker is free and becomes Foil",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "foil"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Foil Tag',         set = 'Tag', discovered = false, min_ante = nil, order = 4, config = {type = 'store_joker_modify', edition = 'foil', odds = 2}, requires = 'e_foil', pos = {x = 3,y = 0}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_foil",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_holo": {
+   "key": "tag_holo",
+   "name": "Holographic Tag",
+   "text": "Next base edition shop Joker is free and becomes Holographic",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "holo"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Holographic Tag',  set = 'Tag', discovered = false, min_ante = nil, order = 5, config = {type = 'store_joker_modify', edition = 'holo', odds = 3}, requires = 'e_holo', pos = {x = 0,y = 1}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_holo",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_polychrome": {
+   "key": "tag_polychrome",
+   "name": "Polychrome Tag",
+   "text": "Next base edition shop Joker is free and becomes Polychrome",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "polychrome"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Polychrome Tag',   set = 'Tag', discovered = false, min_ante = nil, order = 6, config = {type = 'store_joker_modify', edition = 'polychrome', odds = 4}, requires = 'e_polychrome', pos = {x = 1",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_polychrome",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_investment": {
+   "key": "tag_investment",
+   "name": "Investment Tag",
+   "text": "After defeating the Boss Blind, gain $#1#",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "money",
+     "magnitude": 25,
+     "cond_kind": "boss_defeated",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Investment Tag',   set = 'Tag', discovered = false, min_ante = nil, order = 7, config = {type = 'eval', dollars = 25}, pos = {x = 2,y = 1}},",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_voucher": {
+   "key": "tag_voucher",
+   "name": "Voucher Tag",
+   "text": "Adds one Voucher to the next shop",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_voucher",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Voucher Tag',      set = 'Tag', discovered = false, min_ante = nil, order = 8, config = {type = 'voucher_add'}, pos = {x = 3,y = 1}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "v_overstock_norm",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_clearance_sale",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_hone",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_reroll_surplus",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_crystal_ball",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_telescope",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_grabber",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_wasteful",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_tarot_merchant",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_planet_merchant",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_seed_money",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_blank",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_magic_trick",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_hieroglyph",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_directors_cut",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "v_paint_brush",
+     "weight": 0.0625,
+     "role": "creates",
+     "rule": "uniform over 16 tier-1 vouchers (approx.: next voucher in the pool)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_boss": {
+   "key": "tag_boss",
+   "name": "Boss Tag",
+   "text": "Rerolls the Boss Blind",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "reroll_boss",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Boss Tag',         set = 'Tag', discovered = false, min_ante = nil, order = 9, config = {type = 'new_blind_choice', }, pos = {x = 0,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:boss_blind",
+     "weight": 1.0,
+     "role": "rerolls",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_standard": {
+   "key": "tag_standard",
+   "name": "Standard Tag",
+   "text": "Gives a free Mega Standard Pack",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_pack",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Standard Tag',     set = 'Tag', discovered = false, min_ante = 2,   order = 10, config = {type = 'new_blind_choice', }, pos = {x = 1,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "p_standard_mega_1",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_charm": {
+   "key": "tag_charm",
+   "name": "Charm Tag",
+   "text": "Gives a free Mega Arcana Pack",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_pack",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Charm Tag',        set = 'Tag', discovered = false, min_ante = nil, order = 11, config = {type = 'new_blind_choice', }, pos = {x = 2,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "p_arcana_mega_1",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_meteor": {
+   "key": "tag_meteor",
+   "name": "Meteor Tag",
+   "text": "Gives a free Mega Celestial Pack",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_pack",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Meteor Tag',       set = 'Tag', discovered = false, min_ante = 2,   order = 12, config = {type = 'new_blind_choice', }, pos = {x = 3,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "p_celestial_mega_1",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_buffoon": {
+   "key": "tag_buffoon",
+   "name": "Buffoon Tag",
+   "text": "Gives a free Mega Buffoon Pack",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_pack",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Buffoon Tag',      set = 'Tag', discovered = false, min_ante = 2,   order = 13, config = {type = 'new_blind_choice', }, pos = {x = 4,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "p_buffoon_mega_1",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_handy": {
+   "key": "tag_handy",
+   "name": "Handy Tag",
+   "text": "Gives $#1# per played hand this run (Will give $#2#)",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "money",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "hand_played",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Handy Tag',        set = 'Tag', discovered = false, min_ante = 2,   order = 14, config = {type = 'immediate', dollars_per_hand = 1}, pos = {x = 1,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_garbage": {
+   "key": "tag_garbage",
+   "name": "Garbage Tag",
+   "text": "Gives $#1# per unused discard this run (Will give $#2#)",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "money",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "discard_unused",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Garbage Tag',      set = 'Tag', discovered = false, min_ante = 2,   order = 15, config = {type = 'immediate', dollars_per_discard = 1}, pos = {x = 2,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_ethereal": {
+   "key": "tag_ethereal",
+   "name": "Ethereal Tag",
+   "text": "Gives a free Spectral Pack",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_pack",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Ethereal Tag',     set = 'Tag', discovered = false, min_ante = 2,   order = 16, config = {type = 'new_blind_choice'}, pos = {x = 3,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "p_spectral_normal_1",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_coupon": {
+   "key": "tag_coupon",
+   "name": "Coupon Tag",
+   "text": "Initial cards and booster packs in next shop are free",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "shop_discount",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "initial shop cards and packs are free",
+   "min_ante": null,
+   "game_config": "name = 'Coupon Tag',       set = 'Tag', discovered = false, min_ante = nil, order = 17, config = {type = 'shop_final_pass', }, pos = {x = 4,y = 0}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_double": {
+   "key": "tag_double",
+   "name": "Double Tag",
+   "text": "Gives a copy of the next selected Tag Double Tag excluded",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_tag",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "copy of the next tag taken",
+   "min_ante": null,
+   "game_config": "name = 'Double Tag',       set = 'Tag', discovered = false, min_ante = nil, order = 18, config = {type = 'tag_add', }, pos = {x = 5,y = 0}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:next_tag",
+     "weight": 1.0,
+     "role": "copies",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "tag_juggle": {
+   "key": "tag_juggle",
+   "name": "Juggle Tag",
+   "text": "+#1# hand size next round",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "hand_size",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "next round only",
+   "min_ante": null,
+   "game_config": "name = 'Juggle Tag',       set = 'Tag', discovered = false, min_ante = nil, order = 19, config = {type = 'round_start_bonus', h_size = 3}, pos = {x = 5,y = 1}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_d_six": {
+   "key": "tag_d_six",
+   "name": "D6 Tag",
+   "text": "Rerolls in next shop start at $0",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "free_reroll",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "rerolls start at $0 in the next shop",
+   "min_ante": null,
+   "game_config": "name = 'D6 Tag',           set = 'Tag', discovered = false, min_ante = nil, order = 20, config = {type = 'shop_start', }, pos = {x = 5,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_top_up": {
+   "key": "tag_top_up",
+   "name": "Top-up Tag",
+   "text": "Create up to #1# Common Jokers (Must have room)",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "create_joker",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [
+      "common"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Top-up Tag',       set = 'Tag', discovered = false, min_ante = 2,   order = 21, config = {type = 'immediate', spawn_jokers = 2}, pos = {x = 4,y = 1}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "j_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_greedy_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_lusty_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_wrathful_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_gluttenous_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_jolly",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_zany",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_mad",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_crazy",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_droll",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_sly",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_wily",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_clever",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_devious",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_crafty",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_half",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_credit_card",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_banner",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_mystic_summit",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_8_ball",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_misprint",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_raised_fist",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_chaos",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_scary_face",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_abstract",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_delayed_grat",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_gros_michel",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_even_steven",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_odd_todd",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_scholar",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_business",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_supernova",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ride_the_bus",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_egg",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_runner",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ice_cream",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_splash",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_blue_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_faceless",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_green_joker",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_superposition",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_todo_list",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_cavendish",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_red_card",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_square",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_riff_raff",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_photograph",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_reserved_parking",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_mail",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hallucination",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_fortune_teller",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_juggler",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_drunkard",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_golden",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_popcorn",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_walkie_talkie",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_smiley",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ticket",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_swashbuckler",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hanging_chad",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_shoot_the_moon",
+     "weight": 0.016393,
+     "role": "creates",
+     "rule": "uniform over 61 common jokers",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_skip": {
+   "key": "tag_skip",
+   "name": "Skip Tag",
+   "text": "Gives $#1# per skipped Blind this run (Will give $#2#)",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "money",
+     "magnitude": 5,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "blind_skipped",
+      "zone": "run",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": null,
+   "game_config": "name = 'Skip Tag',         set = 'Tag', discovered = false, min_ante = nil, order = 22, config = {type = 'immediate', skip_bonus = 5}, pos = {x = 0,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "tag_orbital": {
+   "key": "tag_orbital",
+   "name": "Orbital Tag",
+   "text": "Upgrade #1# by #2# levels",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "level_hand",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [
+      "random"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "min_ante": 2,
+   "game_config": "name = 'Orbital Tag',      set = 'Tag', discovered = false, min_ante = 2,   order = 23, config = {type = 'immediate', levels = 3}, pos = {x = 5,y = 2}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "hand:High Card",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Pair",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Two Pair",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Three of a Kind",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Full House",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Four of a Kind",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight Flush",
+     "weight": 0.111111,
+     "role": "levels",
+     "rule": "uniform over 9 visible hand types",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "tag_economy": {
+   "key": "tag_economy",
+   "name": "Economy Tag",
+   "text": "Doubles your money (Max of $#1#)",
+   "clauses": [
+    {
+     "timing": "on_tag_trigger",
+     "effect": "money",
+     "magnitude": 40,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "money",
+      "zone": "wallet",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "doubles money, at most +$40",
+   "min_ante": null,
+   "game_config": "name = 'Economy Tag',      set = 'Tag', discovered = false, min_ante = nil, order = 24, config = {type = 'immediate', max = 40}, pos = {x = 4,y = 3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:TAG_DEFS",
+    "name": "auto:TAG_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  }
+ }
+}

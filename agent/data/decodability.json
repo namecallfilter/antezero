@@ -1,0 +1,965 @@
+{
+ "results": {
+  "plain|add|64": {
+   "mean": 0.7628,
+   "offdiag_cos": 0.0997,
+   "fields": {
+    "c0.timing": 0.898,
+    "c0.effect": 0.773,
+    "c0.cond_kind": 0.682,
+    "c0.cond_value": 0.521,
+    "c0.per_filter": 0.865,
+    "rarity": 0.985,
+    "scale.on": 0.514,
+    "c1.effect": 0.556
+   },
+   "n_fields": 40
+  },
+  "plain|prod|64": {
+   "mean": 0.821,
+   "offdiag_cos": 0.0997,
+   "fields": {
+    "c0.timing": 0.947,
+    "c0.effect": 0.843,
+    "c0.cond_kind": 0.738,
+    "c0.cond_value": 0.6,
+    "c0.per_filter": 0.881,
+    "rarity": 0.991,
+    "scale.on": 0.691,
+    "c1.effect": 0.733
+   },
+   "n_fields": 40
+  },
+  "frame|add|64": {
+   "mean": 0.7604,
+   "offdiag_cos": 0.0943,
+   "fields": {
+    "c0.timing": 0.889,
+    "c0.effect": 0.791,
+    "c0.cond_kind": 0.669,
+    "c0.cond_value": 0.505,
+    "c0.per_filter": 0.698,
+    "rarity": 0.98,
+    "scale.on": 0.425,
+    "c1.effect": 0.581
+   },
+   "n_fields": 40
+  },
+  "frame|prod|64": {
+   "mean": 0.8256,
+   "offdiag_cos": 0.0943,
+   "fields": {
+    "c0.timing": 0.944,
+    "c0.effect": 0.847,
+    "c0.cond_kind": 0.75,
+    "c0.cond_value": 0.612,
+    "c0.per_filter": 0.881,
+    "rarity": 0.994,
+    "scale.on": 0.81,
+    "c1.effect": 0.754
+   },
+   "n_fields": 40
+  },
+  "text|add|64": {
+   "mean": 0.683,
+   "offdiag_cos": 0.2904,
+   "fields": {
+    "c0.timing": 0.837,
+    "c0.effect": 0.774,
+    "c0.cond_kind": 0.555,
+    "c0.cond_value": 0.431,
+    "c0.per_filter": 0.722,
+    "rarity": 0.625,
+    "scale.on": 0.285,
+    "c1.effect": 0.556
+   },
+   "n_fields": 40
+  },
+  "text|prod|64": {
+   "mean": 0.7266,
+   "offdiag_cos": 0.2904,
+   "fields": {
+    "c0.timing": 0.886,
+    "c0.effect": 0.798,
+    "c0.cond_kind": 0.581,
+    "c0.cond_value": 0.489,
+    "c0.per_filter": 0.873,
+    "rarity": 0.683,
+    "scale.on": 0.341,
+    "c1.effect": 0.663
+   },
+   "n_fields": 40
+  },
+  "text_a.5|add|64": {
+   "mean": 0.7144,
+   "offdiag_cos": 0.1574,
+   "fields": {
+    "c0.timing": 0.868,
+    "c0.effect": 0.799,
+    "c0.cond_kind": 0.597,
+    "c0.cond_value": 0.486,
+    "c0.per_filter": 0.817,
+    "rarity": 0.662,
+    "scale.on": 0.371,
+    "c1.effect": 0.573
+   },
+   "n_fields": 40
+  },
+  "text_a.5|prod|64": {
+   "mean": 0.7593,
+   "offdiag_cos": 0.1574,
+   "fields": {
+    "c0.timing": 0.922,
+    "c0.effect": 0.824,
+    "c0.cond_kind": 0.634,
+    "c0.cond_value": 0.542,
+    "c0.per_filter": 0.881,
+    "rarity": 0.72,
+    "scale.on": 0.471,
+    "c1.effect": 0.694
+   },
+   "n_fields": 40
+  },
+  "text_a0|add|64": {
+   "mean": 0.7251,
+   "offdiag_cos": 0.0896,
+   "fields": {
+    "c0.timing": 0.877,
+    "c0.effect": 0.808,
+    "c0.cond_kind": 0.616,
+    "c0.cond_value": 0.497,
+    "c0.per_filter": 0.857,
+    "rarity": 0.681,
+    "scale.on": 0.425,
+    "c1.effect": 0.573
+   },
+   "n_fields": 40
+  },
+  "text_a0|prod|64": {
+   "mean": 0.776,
+   "offdiag_cos": 0.0896,
+   "fields": {
+    "c0.timing": 0.936,
+    "c0.effect": 0.836,
+    "c0.cond_kind": 0.663,
+    "c0.cond_value": 0.562,
+    "c0.per_filter": 0.881,
+    "rarity": 0.739,
+    "scale.on": 0.549,
+    "c1.effect": 0.733
+   },
+   "n_fields": 40
+  },
+  "text_reg|add|64": {
+   "mean": 0.7404,
+   "offdiag_cos": 0.0874,
+   "fields": {
+    "c0.timing": 0.876,
+    "c0.effect": 0.804,
+    "c0.cond_kind": 0.658,
+    "c0.cond_value": 0.496,
+    "c0.per_filter": 0.81,
+    "rarity": 0.827,
+    "scale.on": 0.46,
+    "c1.effect": 0.569
+   },
+   "n_fields": 40
+  },
+  "text_reg|prod|64": {
+   "mean": 0.7906,
+   "offdiag_cos": 0.0874,
+   "fields": {
+    "c0.timing": 0.938,
+    "c0.effect": 0.837,
+    "c0.cond_kind": 0.691,
+    "c0.cond_value": 0.594,
+    "c0.per_filter": 0.881,
+    "rarity": 0.838,
+    "scale.on": 0.594,
+    "c1.effect": 0.729
+   },
+   "n_fields": 40
+  },
+  "distmult|add|64": {
+   "mean": 0.7457,
+   "offdiag_cos": 0.1391,
+   "fields": {
+    "c0.timing": 0.901,
+    "c0.effect": 0.79,
+    "c0.cond_kind": 0.676,
+    "c0.cond_value": 0.484,
+    "c0.per_filter": 0.762,
+    "rarity": 0.977,
+    "scale.on": 0.43,
+    "c1.effect": 0.583
+   },
+   "n_fields": 40
+  },
+  "distmult|prod|64": {
+   "mean": 0.7606,
+   "offdiag_cos": 0.1391,
+   "fields": {
+    "c0.timing": 0.892,
+    "c0.effect": 0.763,
+    "c0.cond_kind": 0.655,
+    "c0.cond_value": 0.53,
+    "c0.per_filter": 0.802,
+    "rarity": 0.987,
+    "scale.on": 0.516,
+    "c1.effect": 0.602
+   },
+   "n_fields": 40
+  },
+  "compgcn|add|64": {
+   "mean": 0.7425,
+   "offdiag_cos": 0.1416,
+   "fields": {
+    "c0.timing": 0.885,
+    "c0.effect": 0.792,
+    "c0.cond_kind": 0.697,
+    "c0.cond_value": 0.415,
+    "c0.per_filter": 0.786,
+    "rarity": 0.971,
+    "scale.on": 0.546,
+    "c1.effect": 0.534
+   },
+   "n_fields": 40
+  },
+  "compgcn|prod|64": {
+   "mean": 0.7594,
+   "offdiag_cos": 0.1416,
+   "fields": {
+    "c0.timing": 0.91,
+    "c0.effect": 0.767,
+    "c0.cond_kind": 0.665,
+    "c0.cond_value": 0.424,
+    "c0.per_filter": 0.833,
+    "rarity": 0.993,
+    "scale.on": 0.603,
+    "c1.effect": 0.655
+   },
+   "n_fields": 40
+  },
+  "rotate|add|64": {
+   "mean": 0.4273,
+   "offdiag_cos": 0.3255,
+   "fields": {
+    "c0.timing": 0.538,
+    "c0.effect": 0.356,
+    "c0.cond_kind": 0.472,
+    "c0.cond_value": 0.299,
+    "c0.per_filter": 0.484,
+    "rarity": 0.416,
+    "scale.on": 0.147,
+    "c1.effect": 0.515
+   },
+   "n_fields": 40
+  },
+  "rotate|prod|64": {
+   "mean": 0.4341,
+   "offdiag_cos": 0.3255,
+   "fields": {
+    "c0.timing": 0.494,
+    "c0.effect": 0.327,
+    "c0.cond_kind": 0.506,
+    "c0.cond_value": 0.337,
+    "c0.per_filter": 0.405,
+    "rarity": 0.411,
+    "scale.on": 0.171,
+    "c1.effect": 0.489
+   },
+   "n_fields": 40
+  },
+  "plain|add|128": {
+   "mean": 0.8568,
+   "offdiag_cos": 0.0707,
+   "fields": {
+    "c0.timing": 0.944,
+    "c0.effect": 0.937,
+    "c0.cond_kind": 0.906,
+    "c0.cond_value": 0.683,
+    "c0.per_filter": 0.881,
+    "rarity": 0.995,
+    "scale.on": 0.924,
+    "c1.effect": 0.774
+   },
+   "n_fields": 40
+  },
+  "plain|prod|128": {
+   "mean": 0.8895,
+   "offdiag_cos": 0.0707,
+   "fields": {
+    "c0.timing": 0.994,
+    "c0.effect": 0.966,
+    "c0.cond_kind": 0.952,
+    "c0.cond_value": 0.77,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 0.978,
+    "c1.effect": 0.916
+   },
+   "n_fields": 40
+  },
+  "frame|add|128": {
+   "mean": 0.8564,
+   "offdiag_cos": 0.062,
+   "fields": {
+    "c0.timing": 0.942,
+    "c0.effect": 0.941,
+    "c0.cond_kind": 0.912,
+    "c0.cond_value": 0.668,
+    "c0.per_filter": 0.881,
+    "rarity": 0.995,
+    "scale.on": 0.948,
+    "c1.effect": 0.749
+   },
+   "n_fields": 40
+  },
+  "frame|prod|128": {
+   "mean": 0.8906,
+   "offdiag_cos": 0.062,
+   "fields": {
+    "c0.timing": 0.99,
+    "c0.effect": 0.97,
+    "c0.cond_kind": 0.951,
+    "c0.cond_value": 0.774,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 0.987,
+    "c1.effect": 0.934
+   },
+   "n_fields": 40
+  },
+  "text|add|128": {
+   "mean": 0.8085,
+   "offdiag_cos": 0.2674,
+   "fields": {
+    "c0.timing": 0.927,
+    "c0.effect": 0.899,
+    "c0.cond_kind": 0.785,
+    "c0.cond_value": 0.611,
+    "c0.per_filter": 0.881,
+    "rarity": 0.925,
+    "scale.on": 0.648,
+    "c1.effect": 0.676
+   },
+   "n_fields": 40
+  },
+  "text|prod|128": {
+   "mean": 0.8497,
+   "offdiag_cos": 0.2674,
+   "fields": {
+    "c0.timing": 0.98,
+    "c0.effect": 0.944,
+    "c0.cond_kind": 0.805,
+    "c0.cond_value": 0.689,
+    "c0.per_filter": 0.881,
+    "rarity": 0.937,
+    "scale.on": 0.795,
+    "c1.effect": 0.869
+   },
+   "n_fields": 40
+  },
+  "text_a.5|add|128": {
+   "mean": 0.8307,
+   "offdiag_cos": 0.1278,
+   "fields": {
+    "c0.timing": 0.929,
+    "c0.effect": 0.912,
+    "c0.cond_kind": 0.858,
+    "c0.cond_value": 0.631,
+    "c0.per_filter": 0.881,
+    "rarity": 0.963,
+    "scale.on": 0.816,
+    "c1.effect": 0.708
+   },
+   "n_fields": 40
+  },
+  "text_a.5|prod|128": {
+   "mean": 0.866,
+   "offdiag_cos": 0.1278,
+   "fields": {
+    "c0.timing": 0.984,
+    "c0.effect": 0.953,
+    "c0.cond_kind": 0.87,
+    "c0.cond_value": 0.718,
+    "c0.per_filter": 0.881,
+    "rarity": 0.966,
+    "scale.on": 0.883,
+    "c1.effect": 0.871
+   },
+   "n_fields": 40
+  },
+  "text_a0|add|128": {
+   "mean": 0.8378,
+   "offdiag_cos": 0.0593,
+   "fields": {
+    "c0.timing": 0.931,
+    "c0.effect": 0.919,
+    "c0.cond_kind": 0.879,
+    "c0.cond_value": 0.634,
+    "c0.per_filter": 0.881,
+    "rarity": 0.972,
+    "scale.on": 0.847,
+    "c1.effect": 0.719
+   },
+   "n_fields": 40
+  },
+  "text_a0|prod|128": {
+   "mean": 0.8728,
+   "offdiag_cos": 0.0593,
+   "fields": {
+    "c0.timing": 0.984,
+    "c0.effect": 0.958,
+    "c0.cond_kind": 0.9,
+    "c0.cond_value": 0.729,
+    "c0.per_filter": 0.881,
+    "rarity": 0.968,
+    "scale.on": 0.898,
+    "c1.effect": 0.885
+   },
+   "n_fields": 40
+  },
+  "text_reg|add|128": {
+   "mean": 0.8478,
+   "offdiag_cos": 0.0573,
+   "fields": {
+    "c0.timing": 0.929,
+    "c0.effect": 0.925,
+    "c0.cond_kind": 0.913,
+    "c0.cond_value": 0.647,
+    "c0.per_filter": 0.881,
+    "rarity": 0.995,
+    "scale.on": 0.942,
+    "c1.effect": 0.756
+   },
+   "n_fields": 40
+  },
+  "text_reg|prod|128": {
+   "mean": 0.8806,
+   "offdiag_cos": 0.0573,
+   "fields": {
+    "c0.timing": 0.985,
+    "c0.effect": 0.961,
+    "c0.cond_kind": 0.934,
+    "c0.cond_value": 0.741,
+    "c0.per_filter": 0.881,
+    "rarity": 0.998,
+    "scale.on": 0.961,
+    "c1.effect": 0.899
+   },
+   "n_fields": 40
+  },
+  "distmult|add|128": {
+   "mean": 0.8515,
+   "offdiag_cos": 0.1218,
+   "fields": {
+    "c0.timing": 0.947,
+    "c0.effect": 0.937,
+    "c0.cond_kind": 0.921,
+    "c0.cond_value": 0.66,
+    "c0.per_filter": 0.873,
+    "rarity": 0.994,
+    "scale.on": 0.959,
+    "c1.effect": 0.768
+   },
+   "n_fields": 40
+  },
+  "distmult|prod|128": {
+   "mean": 0.8627,
+   "offdiag_cos": 0.1218,
+   "fields": {
+    "c0.timing": 0.976,
+    "c0.effect": 0.943,
+    "c0.cond_kind": 0.884,
+    "c0.cond_value": 0.699,
+    "c0.per_filter": 0.873,
+    "rarity": 1.0,
+    "scale.on": 0.896,
+    "c1.effect": 0.862
+   },
+   "n_fields": 40
+  },
+  "compgcn|add|128": {
+   "mean": 0.8454,
+   "offdiag_cos": 0.1435,
+   "fields": {
+    "c0.timing": 0.938,
+    "c0.effect": 0.927,
+    "c0.cond_kind": 0.912,
+    "c0.cond_value": 0.638,
+    "c0.per_filter": 0.881,
+    "rarity": 0.991,
+    "scale.on": 0.903,
+    "c1.effect": 0.758
+   },
+   "n_fields": 40
+  },
+  "compgcn|prod|128": {
+   "mean": 0.8544,
+   "offdiag_cos": 0.1435,
+   "fields": {
+    "c0.timing": 0.98,
+    "c0.effect": 0.922,
+    "c0.cond_kind": 0.859,
+    "c0.cond_value": 0.622,
+    "c0.per_filter": 0.873,
+    "rarity": 0.999,
+    "scale.on": 0.84,
+    "c1.effect": 0.84
+   },
+   "n_fields": 40
+  },
+  "rotate|add|128": {
+   "mean": 0.5231,
+   "offdiag_cos": 0.3198,
+   "fields": {
+    "c0.timing": 0.624,
+    "c0.effect": 0.548,
+    "c0.cond_kind": 0.654,
+    "c0.cond_value": 0.486,
+    "c0.per_filter": 0.825,
+    "rarity": 0.439,
+    "scale.on": 0.367,
+    "c1.effect": 0.637
+   },
+   "n_fields": 40
+  },
+  "rotate|prod|128": {
+   "mean": 0.5284,
+   "offdiag_cos": 0.3198,
+   "fields": {
+    "c0.timing": 0.596,
+    "c0.effect": 0.538,
+    "c0.cond_kind": 0.667,
+    "c0.cond_value": 0.464,
+    "c0.per_filter": 0.865,
+    "rarity": 0.442,
+    "scale.on": 0.413,
+    "c1.effect": 0.641
+   },
+   "n_fields": 40
+  },
+  "plain|add|192": {
+   "mean": 0.875,
+   "offdiag_cos": 0.0576,
+   "fields": {
+    "c0.timing": 0.947,
+    "c0.effect": 0.975,
+    "c0.cond_kind": 0.981,
+    "c0.cond_value": 0.711,
+    "c0.per_filter": 0.881,
+    "rarity": 0.995,
+    "scale.on": 1.0,
+    "c1.effect": 0.807
+   },
+   "n_fields": 40
+  },
+  "plain|prod|192": {
+   "mean": 0.9022,
+   "offdiag_cos": 0.0576,
+   "fields": {
+    "c0.timing": 1.0,
+    "c0.effect": 0.999,
+    "c0.cond_kind": 0.997,
+    "c0.cond_value": 0.792,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 0.996,
+    "c1.effect": 0.994
+   },
+   "n_fields": 40
+  },
+  "frame|add|192": {
+   "mean": 0.8755,
+   "offdiag_cos": 0.0465,
+   "fields": {
+    "c0.timing": 0.948,
+    "c0.effect": 0.973,
+    "c0.cond_kind": 0.981,
+    "c0.cond_value": 0.715,
+    "c0.per_filter": 0.881,
+    "rarity": 0.994,
+    "scale.on": 1.0,
+    "c1.effect": 0.823
+   },
+   "n_fields": 40
+  },
+  "frame|prod|192": {
+   "mean": 0.9023,
+   "offdiag_cos": 0.0465,
+   "fields": {
+    "c0.timing": 1.0,
+    "c0.effect": 0.999,
+    "c0.cond_kind": 0.998,
+    "c0.cond_value": 0.793,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 0.996,
+    "c1.effect": 0.998
+   },
+   "n_fields": 40
+  },
+  "text|add|192": {
+   "mean": 0.8616,
+   "offdiag_cos": 0.255,
+   "fields": {
+    "c0.timing": 0.94,
+    "c0.effect": 0.953,
+    "c0.cond_kind": 0.945,
+    "c0.cond_value": 0.68,
+    "c0.per_filter": 0.881,
+    "rarity": 0.987,
+    "scale.on": 0.944,
+    "c1.effect": 0.803
+   },
+   "n_fields": 40
+  },
+  "text|prod|192": {
+   "mean": 0.8884,
+   "offdiag_cos": 0.255,
+   "fields": {
+    "c0.timing": 0.991,
+    "c0.effect": 0.985,
+    "c0.cond_kind": 0.952,
+    "c0.cond_value": 0.743,
+    "c0.per_filter": 0.881,
+    "rarity": 0.989,
+    "scale.on": 0.95,
+    "c1.effect": 0.934
+   },
+   "n_fields": 40
+  },
+  "text_a.5|add|192": {
+   "mean": 0.8683,
+   "offdiag_cos": 0.114,
+   "fields": {
+    "c0.timing": 0.944,
+    "c0.effect": 0.962,
+    "c0.cond_kind": 0.968,
+    "c0.cond_value": 0.689,
+    "c0.per_filter": 0.881,
+    "rarity": 0.991,
+    "scale.on": 0.991,
+    "c1.effect": 0.793
+   },
+   "n_fields": 40
+  },
+  "text_a.5|prod|192": {
+   "mean": 0.8946,
+   "offdiag_cos": 0.114,
+   "fields": {
+    "c0.timing": 0.995,
+    "c0.effect": 0.994,
+    "c0.cond_kind": 0.982,
+    "c0.cond_value": 0.753,
+    "c0.per_filter": 0.881,
+    "rarity": 0.996,
+    "scale.on": 0.983,
+    "c1.effect": 0.943
+   },
+   "n_fields": 40
+  },
+  "text_a0|add|192": {
+   "mean": 0.87,
+   "offdiag_cos": 0.0447,
+   "fields": {
+    "c0.timing": 0.945,
+    "c0.effect": 0.967,
+    "c0.cond_kind": 0.969,
+    "c0.cond_value": 0.693,
+    "c0.per_filter": 0.881,
+    "rarity": 0.992,
+    "scale.on": 0.996,
+    "c1.effect": 0.803
+   },
+   "n_fields": 40
+  },
+  "text_a0|prod|192": {
+   "mean": 0.8961,
+   "offdiag_cos": 0.0447,
+   "fields": {
+    "c0.timing": 0.997,
+    "c0.effect": 0.997,
+    "c0.cond_kind": 0.986,
+    "c0.cond_value": 0.755,
+    "c0.per_filter": 0.881,
+    "rarity": 0.997,
+    "scale.on": 0.994,
+    "c1.effect": 0.959
+   },
+   "n_fields": 40
+  },
+  "text_reg|add|192": {
+   "mean": 0.8738,
+   "offdiag_cos": 0.0433,
+   "fields": {
+    "c0.timing": 0.951,
+    "c0.effect": 0.972,
+    "c0.cond_kind": 0.978,
+    "c0.cond_value": 0.703,
+    "c0.per_filter": 0.881,
+    "rarity": 0.995,
+    "scale.on": 1.0,
+    "c1.effect": 0.815
+   },
+   "n_fields": 40
+  },
+  "text_reg|prod|192": {
+   "mean": 0.9008,
+   "offdiag_cos": 0.0433,
+   "fields": {
+    "c0.timing": 0.999,
+    "c0.effect": 0.999,
+    "c0.cond_kind": 0.998,
+    "c0.cond_value": 0.786,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 1.0,
+    "c1.effect": 0.977
+   },
+   "n_fields": 40
+  },
+  "distmult|add|192": {
+   "mean": 0.874,
+   "offdiag_cos": 0.1146,
+   "fields": {
+    "c0.timing": 0.947,
+    "c0.effect": 0.973,
+    "c0.cond_kind": 0.977,
+    "c0.cond_value": 0.708,
+    "c0.per_filter": 0.881,
+    "rarity": 0.994,
+    "scale.on": 1.0,
+    "c1.effect": 0.823
+   },
+   "n_fields": 40
+  },
+  "distmult|prod|192": {
+   "mean": 0.8978,
+   "offdiag_cos": 0.1146,
+   "fields": {
+    "c0.timing": 0.997,
+    "c0.effect": 0.994,
+    "c0.cond_kind": 0.993,
+    "c0.cond_value": 0.759,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 1.0,
+    "c1.effect": 0.99
+   },
+   "n_fields": 40
+  },
+  "compgcn|add|192": {
+   "mean": 0.8692,
+   "offdiag_cos": 0.2154,
+   "fields": {
+    "c0.timing": 0.945,
+    "c0.effect": 0.97,
+    "c0.cond_kind": 0.981,
+    "c0.cond_value": 0.691,
+    "c0.per_filter": 0.881,
+    "rarity": 0.994,
+    "scale.on": 0.998,
+    "c1.effect": 0.805
+   },
+   "n_fields": 40
+  },
+  "compgcn|prod|192": {
+   "mean": 0.8896,
+   "offdiag_cos": 0.2154,
+   "fields": {
+    "c0.timing": 1.0,
+    "c0.effect": 0.979,
+    "c0.cond_kind": 0.978,
+    "c0.cond_value": 0.702,
+    "c0.per_filter": 0.881,
+    "rarity": 1.0,
+    "scale.on": 0.998,
+    "c1.effect": 0.969
+   },
+   "n_fields": 40
+  },
+  "rotate|add|192": {
+   "mean": 0.6069,
+   "offdiag_cos": 0.3174,
+   "fields": {
+    "c0.timing": 0.716,
+    "c0.effect": 0.699,
+    "c0.cond_kind": 0.747,
+    "c0.cond_value": 0.621,
+    "c0.per_filter": 0.857,
+    "rarity": 0.461,
+    "scale.on": 0.829,
+    "c1.effect": 0.698
+   },
+   "n_fields": 40
+  },
+  "rotate|prod|192": {
+   "mean": 0.599,
+   "offdiag_cos": 0.3174,
+   "fields": {
+    "c0.timing": 0.701,
+    "c0.effect": 0.685,
+    "c0.cond_kind": 0.746,
+    "c0.cond_value": 0.612,
+    "c0.per_filter": 0.881,
+    "rarity": 0.447,
+    "scale.on": 0.81,
+    "c1.effect": 0.715
+   },
+   "n_fields": 40
+  }
+ },
+ "hearts_neighbours": {
+  "text|64": [
+   "suit:Spades",
+   "suit:Diamonds",
+   "suit:Clubs",
+   "cond_token:any_suit",
+   "cond_kind:card_suit"
+  ],
+  "text_a.5|64": [
+   "suit:Spades",
+   "cond_token:any_suit",
+   "suit:Clubs",
+   "suit:Diamonds",
+   "cond_kind:card_suit"
+  ],
+  "text_a0|64": [
+   "suit:Spades",
+   "j_bloodstone",
+   "cond_token:any_suit",
+   "j_arrowhead",
+   "j_smeared"
+  ],
+  "text_reg|64": [
+   "suit:Spades",
+   "j_bloodstone",
+   "cond_token:any_suit",
+   "j_smeared",
+   "j_arrowhead"
+  ],
+  "distmult|64": [
+   "suit:Diamonds",
+   "suit:Spades",
+   "suit:Clubs",
+   "rank:10",
+   "rank:J"
+  ],
+  "compgcn|64": [
+   "suit:Diamonds",
+   "suit:Spades",
+   "suit:Clubs",
+   "rank:7",
+   "rank:10"
+  ],
+  "rotate|64": [
+   "suit:Diamonds",
+   "rank:A",
+   "suit:Spades",
+   "rank:8",
+   "rank:2"
+  ],
+  "text|128": [
+   "suit:Spades",
+   "cond_token:any_suit",
+   "suit:Diamonds",
+   "cond_kind:card_suit",
+   "suit:Clubs"
+  ],
+  "text_a.5|128": [
+   "suit:Spades",
+   "cond_token:any_suit",
+   "suit:Diamonds",
+   "cond_token:no_rank_suit",
+   "cond_kind:held_all_suits"
+  ],
+  "text_a0|128": [
+   "j_bloodstone",
+   "cond_token:any_suit",
+   "j_smeared",
+   "suit:Spades",
+   "j_smiley"
+  ],
+  "text_reg|128": [
+   "j_bloodstone",
+   "suit:Spades",
+   "j_smeared",
+   "j_smiley",
+   "cond_kind:hand_has_all_suits"
+  ],
+  "distmult|128": [
+   "suit:Diamonds",
+   "suit:Spades",
+   "suit:Clubs",
+   "rank:2",
+   "rank:J"
+  ],
+  "compgcn|128": [
+   "suit:Diamonds",
+   "suit:Clubs",
+   "suit:Spades",
+   "rank:5",
+   "rank:3"
+  ],
+  "rotate|128": [
+   "suit:Diamonds",
+   "rank:A",
+   "rank:8",
+   "rank:2",
+   "rank:K"
+  ],
+  "text|192": [
+   "suit:Spades",
+   "suit:Diamonds",
+   "cond_token:any_suit",
+   "cond_kind:card_suit",
+   "suit:Clubs"
+  ],
+  "text_a.5|192": [
+   "suit:Spades",
+   "suit:Diamonds",
+   "cond_kind:held_all_suits",
+   "scale_on:card_discarded_with_suit",
+   "cond_token:any_suit"
+  ],
+  "text_a0|192": [
+   "j_bloodstone",
+   "j_smiley",
+   "suit:Diamonds",
+   "j_smeared",
+   "cond_kind:held_all_suits"
+  ],
+  "text_reg|192": [
+   "j_bloodstone",
+   "j_smiley",
+   "j_smeared",
+   "suit:Spades",
+   "suit:Diamonds"
+  ],
+  "distmult|192": [
+   "suit:Diamonds",
+   "suit:Spades",
+   "suit:Clubs",
+   "rank:8",
+   "rank:A"
+  ],
+  "compgcn|192": [
+   "suit:Diamonds",
+   "suit:Spades",
+   "suit:Clubs",
+   "rank:7",
+   "rank:6"
+  ],
+  "rotate|192": [
+   "suit:Diamonds",
+   "rank:A",
+   "suit:Spades",
+   "rank:K",
+   "rank:2"
+  ]
+ },
+ "n_concepts": 550,
+ "n_roles": 51
+}

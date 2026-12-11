@@ -1,0 +1,373 @@
+{
+ "held_out": [
+  "j_acrobat",
+  "j_astronomer",
+  "j_bloodstone",
+  "j_ceremonial",
+  "j_diet_cola",
+  "j_dusk",
+  "j_invisible",
+  "j_loyalty_card",
+  "j_mr_bones",
+  "j_odd_todd",
+  "j_pareidolia",
+  "j_shortcut",
+  "j_sly",
+  "j_todo_list",
+  "j_wee"
+ ],
+ "n_nodes": 585,
+ "n_roles": 51,
+ "n_triples": 1919,
+ "text_ridge|64": {
+  "held_acc": 0.4065
+ },
+ "distmult|64": {
+  "held_acc": 0.2439,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.2495,
+  "neighbours": {
+   "j_bloodstone": [
+    "Arrowhead",
+    "Ancient Joker",
+    "The Idol",
+    "Dusk"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Wrathful Joker",
+    "Gluttonous Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "Blueprint",
+    "Photograph",
+    "Mime"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Seltzer",
+    "Sock and Buskin",
+    "Hiker"
+   ],
+   "j_cloud_9": [
+    "Rocket",
+    "Stone Joker",
+    "Matador",
+    "Gift Card"
+   ]
+  },
+  "loss": 2.5906
+ },
+ "compgcn|64": {
+  "held_acc": 0.2846,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.4422,
+  "neighbours": {
+   "j_bloodstone": [
+    "Ancient Joker",
+    "Onyx Agate",
+    "The Idol",
+    "Rough Gem"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Wrathful Joker",
+    "Gluttonous Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "Shoot the Moon",
+    "Photograph",
+    "Ancient Joker"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Hiker",
+    "Seltzer",
+    "Sock and Buskin"
+   ],
+   "j_cloud_9": [
+    "Stone Joker",
+    "Rocket",
+    "Satellite",
+    "Steel Joker"
+   ]
+  },
+  "loss": 2.4872
+ },
+ "rotate|64": {
+  "held_acc": 0.2276,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.4405,
+  "neighbours": {
+   "j_bloodstone": [
+    "Lusty Joker",
+    "Rough Gem",
+    "Greedy Joker",
+    "Arrowhead"
+   ],
+   "j_lusty_joker": [
+    "Bloodstone",
+    "Greedy Joker",
+    "Rough Gem",
+    "Wrathful Joker"
+   ],
+   "j_baron": [
+    "Baron",
+    "Onyx Agate",
+    "Gluttonous Joker",
+    "Crazy Joker"
+   ],
+   "j_mime": [
+    "Golden Joker",
+    "Joker",
+    "Onyx Agate",
+    "Gluttonous Joker"
+   ],
+   "j_cloud_9": [
+    "Supernova",
+    "Banner",
+    "Erosion",
+    "Bootstraps"
+   ]
+  },
+  "loss": 10.283
+ },
+ "text_ridge|128": {
+  "held_acc": 0.3902
+ },
+ "distmult|128": {
+  "held_acc": 0.3008,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.2154,
+  "neighbours": {
+   "j_bloodstone": [
+    "Onyx Agate",
+    "Rough Gem",
+    "Arrowhead",
+    "The Idol"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Wrathful Joker",
+    "Gluttonous Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "Shoot the Moon",
+    "Photograph",
+    "The Order"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Seltzer",
+    "Hiker",
+    "Sock and Buskin"
+   ],
+   "j_cloud_9": [
+    "Rocket",
+    "Golden Joker",
+    "Stone Joker",
+    "Gift Card"
+   ]
+  },
+  "loss": 2.5144
+ },
+ "compgcn|128": {
+  "held_acc": 0.3415,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.3668,
+  "neighbours": {
+   "j_bloodstone": [
+    "The Idol",
+    "Arrowhead",
+    "Rough Gem",
+    "Ancient Joker"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Gluttonous Joker",
+    "Wrathful Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "Ancient Joker",
+    "Driver's License",
+    "Baseball Card"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Hiker",
+    "Seltzer",
+    "Sock and Buskin"
+   ],
+   "j_cloud_9": [
+    "Satellite",
+    "Gift Card",
+    "Rocket",
+    "Stone Joker"
+   ]
+  },
+  "loss": 2.468
+ },
+ "rotate|128": {
+  "held_acc": 0.3496,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.3822,
+  "neighbours": {
+   "j_bloodstone": [
+    "Lusty Joker",
+    "Greedy Joker",
+    "Rough Gem",
+    "Arrowhead"
+   ],
+   "j_lusty_joker": [
+    "Bloodstone",
+    "Greedy Joker",
+    "Rough Gem",
+    "Smiley Face"
+   ],
+   "j_baron": [
+    "Shoot the Moon",
+    "Blackboard",
+    "Mime",
+    "Wrathful Joker"
+   ],
+   "j_mime": [
+    "Joker",
+    "Golden Joker",
+    "Gluttonous Joker",
+    "Onyx Agate"
+   ],
+   "j_cloud_9": [
+    "Banner",
+    "Supernova",
+    "Bootstraps",
+    "Erosion"
+   ]
+  },
+  "loss": 10.2906
+ },
+ "text_ridge|192": {
+  "held_acc": 0.3902
+ },
+ "distmult|192": {
+  "held_acc": 0.2276,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.1708,
+  "neighbours": {
+   "j_bloodstone": [
+    "Ancient Joker",
+    "The Idol",
+    "Rough Gem",
+    "Arrowhead"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Wrathful Joker",
+    "Gluttonous Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "Photograph",
+    "Shoot the Moon",
+    "Ancient Joker"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Seltzer",
+    "Hiker",
+    "Sock and Buskin"
+   ],
+   "j_cloud_9": [
+    "Gift Card",
+    "Stone Joker",
+    "Golden Joker",
+    "Rocket"
+   ]
+  },
+  "loss": 2.4959
+ },
+ "compgcn|192": {
+  "held_acc": 0.3333,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.3443,
+  "neighbours": {
+   "j_bloodstone": [
+    "The Idol",
+    "Rough Gem",
+    "Onyx Agate",
+    "Ancient Joker"
+   ],
+   "j_lusty_joker": [
+    "Wrathful Joker",
+    "Gluttonous Joker",
+    "Greedy Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Triboulet",
+    "The Family",
+    "Driver's License",
+    "The Order"
+   ],
+   "j_mime": [
+    "Dusk",
+    "Hiker",
+    "Sock and Buskin",
+    "Seltzer"
+   ],
+   "j_cloud_9": [
+    "Stone Joker",
+    "Steel Joker",
+    "Gift Card",
+    "Rocket"
+   ]
+  },
+  "loss": 2.475
+ },
+ "rotate|192": {
+  "held_acc": 0.3171,
+  "held_n": 123,
+  "role_sep_abs_cos": 0.2964,
+  "neighbours": {
+   "j_bloodstone": [
+    "Lusty Joker",
+    "Greedy Joker",
+    "Wrathful Joker",
+    "Rough Gem"
+   ],
+   "j_lusty_joker": [
+    "Greedy Joker",
+    "Bloodstone",
+    "Wrathful Joker",
+    "Onyx Agate"
+   ],
+   "j_baron": [
+    "Shoot the Moon",
+    "Smiley Face",
+    "Greedy Joker",
+    "Wrathful Joker"
+   ],
+   "j_mime": [
+    "Joker",
+    "Onyx Agate",
+    "Gluttonous Joker",
+    "Golden Joker"
+   ],
+   "j_cloud_9": [
+    "Banner",
+    "Supernova",
+    "Bull",
+    "Golden Joker"
+   ]
+  },
+  "loss": 10.3148
+ }
+}

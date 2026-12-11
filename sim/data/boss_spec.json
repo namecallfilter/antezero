@@ -1,0 +1,1528 @@
+{
+ "_doc": "Blinds (BLIND_DEFS order).",
+ "entries": {
+  "bl_arm": {
+   "key": "bl_arm",
+   "name": "The Arm",
+   "text": "Decrease level of played poker hand",
+   "clauses": [
+    {
+     "timing": "on_hand_played",
+     "effect": "level_down",
+     "magnitude": 1,
+     "cond_kind": "hand_is",
+     "cond_value": [
+      "live:played_hand"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Arm',      defeated = false, order = 8, dollars = 5, mult = 2,  vars = {}, debuff = {}, pos = {x=0, y=11}, boss = {min = 2, max = 10}, boss_colour = HEX('6865f3')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:played_hand",
+     "weight": 1.0,
+     "role": "levels_down",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "hand:High Card",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Two Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Three of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Full House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Four of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Five of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush Five",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "bl_big": {
+   "key": "bl_big",
+   "name": "Big Blind",
+   "text": "",
+   "clauses": [],
+   "notes": "no effect",
+   "dollars": 4,
+   "mult": 1.5,
+   "boss": null,
+   "min_ante": null,
+   "game_config": "name = 'Big Blind',    defeated = false, order = 2, dollars = 4, mult = 1.5,vars = {}, debuff_text = '', debuff = {}, pos = {x=0, y=1}},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_club": {
+   "key": "bl_club",
+   "name": "The Club",
+   "text": "All Club cards are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_suit",
+     "cond_value": [
+      "Clubs"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Club',     defeated = false, order = 9, dollars = 5, mult = 2,  vars = {}, debuff = {suit = 'Clubs'}, pos = {x=0, y=4}, boss = {min = 1, max = 10}, boss_colour = HEX('b9cb92')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_eye": {
+   "key": "bl_eye",
+   "name": "The Eye",
+   "text": "No repeat hand types this round",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "restrict_hands",
+     "magnitude": null,
+     "cond_kind": "hand_type_repeat",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "no repeat hand types this round",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 3,
+   "game_config": "name = 'The Eye',      defeated = false, order = 16, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=17}, boss = {min = 3, max = 10}, boss_colour = HEX('4b71e4')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_final_acorn": {
+   "key": "bl_final_acorn",
+   "name": "Amber Acorn",
+   "text": "Flips and shuffles all Joker cards",
+   "clauses": [
+    {
+     "timing": "on_blind_select",
+     "effect": "shuffle_jokers",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "flips and shuffles all jokers",
+   "dollars": 8,
+   "mult": 2.0,
+   "boss": "showdown",
+   "min_ante": null,
+   "game_config": "name = 'Amber Acorn',  defeated = false, order = 26, dollars = 8, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=27}, boss = {showdown = true, min = 10, max = 10}, boss_colour = HEX('fda200')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_final_bell": {
+   "key": "bl_final_bell",
+   "name": "Cerulean Bell",
+   "text": "Forces 1 card to always be selected",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "force_select",
+     "magnitude": 1,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "one card is always selected",
+   "dollars": 8,
+   "mult": 2.0,
+   "boss": "showdown",
+   "min_ante": null,
+   "game_config": "name = 'Cerulean Bell',defeated = false, order = 30, dollars = 8, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=26}, boss = {showdown = true, min = 10, max = 10}, boss_colour = HEX('009cfd')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_final_heart": {
+   "key": "bl_final_heart",
+   "name": "Crimson Heart",
+   "text": "One random Joker disabled every hand",
+   "clauses": [
+    {
+     "timing": "on_hand_played",
+     "effect": "debuff_joker",
+     "magnitude": 1,
+     "cond_kind": "random_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 8,
+   "mult": 2.0,
+   "boss": "showdown",
+   "min_ante": null,
+   "game_config": "name = 'Crimson Heart',defeated = false, order = 29, dollars = 8, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=25}, boss = {showdown = true, min = 10, max = 10}, boss_colour = HEX('ac3232')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_final_leaf": {
+   "key": "bl_final_leaf",
+   "name": "Verdant Leaf",
+   "text": "All cards debuffed until 1 Joker sold",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "all_cards",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "until a joker is sold",
+   "dollars": 8,
+   "mult": 2.0,
+   "boss": "showdown",
+   "min_ante": null,
+   "game_config": "name = 'Verdant Leaf', defeated = false, order = 27, dollars = 8, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=28}, boss = {showdown = true, min = 10, max = 10}, boss_colour = HEX('56a786')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_final_vessel": {
+   "key": "bl_final_vessel",
+   "name": "Violet Vessel",
+   "text": "Very large blind",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "blind_size",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "very large blind (6x base)",
+   "dollars": 8,
+   "mult": 6.0,
+   "boss": "showdown",
+   "min_ante": null,
+   "game_config": "name = 'Violet Vessel',defeated = false, order = 28, dollars = 8, mult = 6, vars = {}, debuff = {}, pos = {x=0, y=29}, boss = {showdown = true, min = 10, max = 10}, boss_colour = HEX('8a71e1')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_fish": {
+   "key": "bl_fish",
+   "name": "The Fish",
+   "text": "Cards drawn face down after each hand played",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "face_down",
+     "magnitude": null,
+     "cond_kind": "card_drawn_after_play",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Fish',     defeated = false, order = 10, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=5}, boss = {min = 2, max = 10}, boss_colour = HEX('3e85bd')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_flint": {
+   "key": "bl_flint",
+   "name": "The Flint",
+   "text": "Base Chips and Mult are halved",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "halve_base",
+     "magnitude": 0.5,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "base chips and mult are halved",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Flint',    defeated = false, order = 24, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=24}, boss = {min = 2, max = 10}, boss_colour = HEX('e56a2f')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_goad": {
+   "key": "bl_goad",
+   "name": "The Goad",
+   "text": "All Spade cards are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_suit",
+     "cond_value": [
+      "Spades"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Goad',     defeated = false, order = 12, dollars = 5, mult = 2, vars = {}, debuff = {suit = 'Spades'}, pos = {x=0, y=13}, boss = {min = 1, max = 10}, boss_colour = HEX('b95c96')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_head": {
+   "key": "bl_head",
+   "name": "The Head",
+   "text": "All Heart cards are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_suit",
+     "cond_value": [
+      "Hearts"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Head',     defeated = false, order = 22, dollars = 5, mult = 2, vars = {}, debuff = {suit = 'Hearts'}, pos = {x=0, y=21}, boss = {min = 1, max = 10}, boss_colour = HEX('ac9db4')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_hook": {
+   "key": "bl_hook",
+   "name": "The Hook",
+   "text": "Discards 2 random cards per hand played",
+   "clauses": [
+    {
+     "timing": "on_hand_played",
+     "effect": "destroy_card",
+     "magnitude": 2,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "discards 2 random held cards per hand played",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Hook',     defeated = false, order = 3, dollars = 5, mult = 2,  vars = {}, debuff = {}, pos = {x=0, y=7}, boss = {min = 1, max = 10}, boss_colour = HEX('a84024')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_card",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "random cards in hand",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "bl_house": {
+   "key": "bl_house",
+   "name": "The House",
+   "text": "First hand is drawn face down",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "face_down",
+     "magnitude": null,
+     "cond_kind": "first_hand_drawn",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The House',    defeated = false, order = 5, dollars = 5, mult = 2,  vars = {}, debuff = {}, pos = {x=0, y=3}, boss ={min = 2, max = 10}, boss_colour = HEX('5186a8')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_manacle": {
+   "key": "bl_manacle",
+   "name": "The Manacle",
+   "text": "-1 Hand Size",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "hand_size",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Manacle',  defeated = false, order = 15, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=8}, boss = {min = 1, max = 10}, boss_colour = HEX('575757')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_mark": {
+   "key": "bl_mark",
+   "name": "The Mark",
+   "text": "All face cards are drawn face down",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "face_down",
+     "magnitude": null,
+     "cond_kind": "card_rankclass",
+     "cond_value": [
+      "face"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Mark',     defeated = false, order = 25, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=23}, boss = {min = 2, max = 10}, boss_colour = HEX('6a3847')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_mouth": {
+   "key": "bl_mouth",
+   "name": "The Mouth",
+   "text": "Play only 1 hand type this round",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "restrict_hands",
+     "magnitude": null,
+     "cond_kind": "hand_not_first_type",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "only one hand type this round",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Mouth',    defeated = false, order = 17, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=18}, boss = {min = 2, max = 10}, boss_colour = HEX('ae718e')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_needle": {
+   "key": "bl_needle",
+   "name": "The Needle",
+   "text": "Play only 1 hand",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "set_hands",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 1.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Needle',   defeated = false, order = 21, dollars = 5, mult = 1, vars = {}, debuff = {}, pos = {x=0, y=20}, boss = {min = 2, max = 10}, boss_colour = HEX('5c6e31')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_ox": {
+   "key": "bl_ox",
+   "name": "The Ox",
+   "text": "Playing a #1# sets money to $0",
+   "clauses": [
+    {
+     "timing": "on_hand_played",
+     "effect": "set_money_zero",
+     "magnitude": null,
+     "cond_kind": "hand_is",
+     "cond_value": [
+      "live:most_played"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "playing the most played hand sets money to $0",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 6,
+   "game_config": "name = 'The Ox',       defeated = false, order = 4, dollars = 5, mult = 2,  vars = {localize('ph_most_played')}, debuff = {}, pos = {x=0, y=2}, boss = {min = 6, max = 10}, boss_colour = HEX('b95b08')}",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:most_played_hand",
+     "weight": 1.0,
+     "role": "condition",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "hand:High Card",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Two Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Three of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Full House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Four of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Five of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush Five",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "bl_pillar": {
+   "key": "bl_pillar",
+   "name": "The Pillar",
+   "text": "Cards played previously this Ante are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_played_this_ante",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Pillar',   defeated = false, order = 20, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=16}, boss = {min = 1, max = 10}, boss_colour = HEX('7e6752')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_plant": {
+   "key": "bl_plant",
+   "name": "The Plant",
+   "text": "All face cards are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_rankclass",
+     "cond_value": [
+      "face"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 4,
+   "game_config": "name = 'The Plant',    defeated = false, order = 18, dollars = 5, mult = 2, vars = {}, debuff = {is_face = 'face'}, pos = {x=0, y=19}, boss = {min = 4, max = 10}, boss_colour = HEX('709284')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_psychic": {
+   "key": "bl_psychic",
+   "name": "The Psychic",
+   "text": "Must play 5 cards",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "restrict_hands",
+     "magnitude": null,
+     "cond_kind": "hand_size_ge",
+     "cond_value": [
+      5
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "must play 5 cards",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Psychic',  defeated = false, order = 11, dollars = 5, mult = 2, vars = {}, debuff = {h_size_ge = 5}, pos = {x=0, y=12}, boss = {min = 1, max = 10}, boss_colour = HEX('efc03c')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_serpent": {
+   "key": "bl_serpent",
+   "name": "The Serpent",
+   "text": "After Play or Discard, always draw 3 cards",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "draw_limit",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "always draws 3 cards after play or discard",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 5,
+   "game_config": "name = 'The Serpent',  defeated = false, order = 19, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=15}, boss = {min = 5, max = 10}, boss_colour = HEX('439a4f')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_small": {
+   "key": "bl_small",
+   "name": "Small Blind",
+   "text": "",
+   "clauses": [],
+   "notes": "no effect",
+   "dollars": 3,
+   "mult": 1.0,
+   "boss": null,
+   "min_ante": null,
+   "game_config": "name = 'Small Blind',  defeated = false, order = 1, dollars = 3, mult = 1,  vars = {}, debuff_text = '', debuff = {}, pos = {x=0, y=0}},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_tooth": {
+   "key": "bl_tooth",
+   "name": "The Tooth",
+   "text": "Lose $1 per card played",
+   "clauses": [
+    {
+     "timing": "on_hand_played",
+     "effect": "money",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "card",
+      "zone": "played",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 3,
+   "game_config": "name = 'The Tooth',    defeated = false, order = 23, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=22}, boss = {min = 3, max = 10}, boss_colour = HEX('b52d2d')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_wall": {
+   "key": "bl_wall",
+   "name": "The Wall",
+   "text": "Extra large blind",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "blind_size",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "extra large blind (4x base)",
+   "dollars": 5,
+   "mult": 4.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Wall',     defeated = false, order = 6, dollars = 5, mult = 4,  vars = {}, debuff = {}, pos = {x=0, y=9}, boss = {min = 2, max = 10}, boss_colour = HEX('8a59a5')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_water": {
+   "key": "bl_water",
+   "name": "The Water",
+   "text": "Start with 0 discards",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "set_discards",
+     "magnitude": 0,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Water',    defeated = false, order = 13, dollars = 5, mult = 2, vars = {}, debuff = {}, pos = {x=0, y=14}, boss = {min = 2, max = 10}, boss_colour = HEX('c6e0eb')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_wheel": {
+   "key": "bl_wheel",
+   "name": "The Wheel",
+   "text": " in 7 cards get drawn face down",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "face_down",
+     "magnitude": null,
+     "cond_kind": "card_drawn",
+     "cond_value": [],
+     "probability": 0.14285714285714285,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": true
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 2,
+   "game_config": "name = 'The Wheel',    defeated = false, order = 7, dollars = 5, mult = 2,  vars = {}, debuff = {}, pos = {x=0, y=10}, boss = {min = 2, max = 10}, boss_colour = HEX('50bf7c')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "auto:game_lua",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "bl_window": {
+   "key": "bl_window",
+   "name": "The Window",
+   "text": "All Diamond cards are debuffed",
+   "clauses": [
+    {
+     "timing": "blind_active",
+     "effect": "debuff_cards",
+     "magnitude": null,
+     "cond_kind": "card_suit",
+     "cond_value": [
+      "Diamonds"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "dollars": 5,
+   "mult": 2.0,
+   "boss": "regular",
+   "min_ante": 1,
+   "game_config": "name = 'The Window',   defeated = false, order = 14, dollars = 5, mult = 2, vars = {}, debuff = {suit = 'Diamonds'}, pos = {x=0, y=6}, boss = {min = 1, max = 10}, boss_colour = HEX('a9a295')},",
+   "source": {
+    "boss": "auto:BLIND_DEFS",
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "dollars": "auto:BLIND_DEFS",
+    "game_config": "auto:game_lua",
+    "min_ante": "auto:BLIND_DEFS",
+    "mult": "auto:BLIND_DEFS",
+    "name": "auto:BLIND_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  }
+ }
+}
