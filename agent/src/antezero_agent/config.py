@@ -270,6 +270,19 @@ class Config:
     ent_heads: int = 4                # ent_enc=xfmr: heads
     ent_role_fix: bool = False        # ent_enc: store multiplicative role_emb at +-out_std (0.02) and rescale by 1/out_std in forward so Adam moves it at the same relative rate as concept_emb
     num_enc: str = "linear"           # numeric feature encoder: linear (default, bit-identical) | periodic (125b) | periodic_clean (no symlog on already-logged round_ctx)
+    # Relational attention bias (models/rel_bias.py; off by default: bit-identical).
+    pair_bias: bool = False           # PairwiseBias from 125b (same_rank, same_suit, rank_diff_1/2, both_sel, joker_left/adj, group pairs)
+    rel_attr_bias: bool = False       # unified attr<->attr spec bias across joker/tarot/planet/spectral/card/boss/voucher/booster/tag (+ To-Do List hand + live card flags)
+    # Card-pick loop extensions (models/pick_loop.py; off by default: bit-identical).
+    pick_pair_rank: int = 0           # low-rank pairwise card compatibility matrix rank (0: off)
+    pick_pair_exact: bool = False     # exact pair features (same rank/suit, straight diffs) weighted by q0
+    pick_chosen_emb: bool = False     # query-to-cards attention with chosen/not-chosen embeddings
+    pick_set_attn: bool = False       # candidate-to-chosen order-aware attention + q_step
+    pick_gru: bool = False            # GRU over chosen cards in pick order
+    pick_lookahead: bool = False      # 1-card poker-hand lookahead
+    pick_step_key: bool = False       # zero-init per-step low-rank candidate key offset (active at k=0 too for Chad/Photograph)
+    pick_init_fix: bool = False       # scale pick_loop embeddings (ae, s_step, s_pos) to 0.02 instead of 0.5
+    pick_attn_dim: int = 32           # hidden width of pick_chosen_emb / pick_set_attn / pick_gru / pick_step_key
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -468,6 +481,8 @@ class Config:
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.num_enc not in ("linear", "periodic", "periodic_clean"):
             bad("num_enc: one of linear, periodic, periodic_clean")
+        if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
+            bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):

@@ -175,7 +175,9 @@ class Policy(nn.Module):
                  critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
                  critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
                  critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False,
-                 num_enc="linear"):
+                 num_enc="linear", pair_bias=False, rel_attr_bias=False,
+                 pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
+                 pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -446,6 +448,15 @@ class Policy(nn.Module):
         self.sep, self.critic_separate = None, bool(critic_separate)
         if critic_separate and (self.cstream is not None or not value_bins or value_feats or critic_expert):
             raise ValueError("critic_separate: value_bins, and not with critic_stream / critic_expert / value_feats")
+        self.pair_bias_mod = None
+        if pair_bias or rel_attr_bias:
+            from .rel_bias import PairwiseBias
+            self.pair_bias_mod = PairwiseBias(heads, pair_bias=pair_bias, rel_attr_bias=rel_attr_bias)
+        self.pick_loop = None
+        if pick_pair_rank or pick_pair_exact or pick_chosen_emb or pick_lookahead or pick_set_attn or pick_gru or pick_step_key:
+            from .pick_loop import PickLoop
+            self.pick_loop = PickLoop(d, pick_pair_rank, pick_pair_exact, pick_chosen_emb, pick_lookahead,
+                                      pick_attn_dim, pick_set_attn, pick_gru, pick_step_key, pick_init_fix)
 
     @property
     def moe(self):
@@ -649,6 +660,31 @@ class Policy(nn.Module):
         elif self.value_token:   # (the value token's key only for its own query)
             isv = self.vt_slot_mask[order]
             am = (keep[:, None, :] & (isv[:, :, None] | ~isv[:, None, :]))[:, None]
+        if self.pair_bias_mod is not None:
+            from .rel_bias import F_SELECTED
+            is_card = sub < self.card_rows
+            c_gi = torch.where(is_tag, len(CARD_GROUPS) + 1, gi)
+            pre_gi = torch.tensor([11, 12, 13, 14], dtype=torch.long, device=x.device).expand(Bn, 4)
+            t_gi = torch.cat([pre_gi, c_gi], 1)
+            z4 = torch.zeros(Bn, 4, dtype=torch.long, device=x.device)
+            c_rank = torch.where(is_card, ids[..., 2].clamp(0, 15), 0)
+            c_suit = torch.where(is_card, torch.where(cid == HAND_CENTERS["m_wild"], 5, ids[..., 3].clamp(0, 5)), 0)
+            t_rank = torch.cat([z4, c_rank], 1)
+            t_suit = torch.cat([z4, c_suit], 1)
+            c_sel = is_card & (gi == 0) & (fc[..., F_SELECTED] > 0.5)
+            t_sel = torch.cat([torch.zeros(Bn, 4, dtype=torch.bool, device=x.device), c_sel], 1)
+            c_si = self.card_si[c_idx.clamp(max=self.card_rows - 1)]
+            c_jslot = torch.where(is_card & (gi == 1), c_si, -1)
+            t_jslot = torch.cat([torch.full((Bn, 4), -1, dtype=torch.long, device=x.device), c_jslot], 1)
+            attr_in = None
+            if self.pair_bias_mod.use_attr:
+                tag_id = tg.gather(1, t_idx).clamp(0, N_TAG)
+                attr_in = (cid, ids[..., 2].clamp(0, 15), ids[..., 3].clamp(0, 5), ids[..., 4].clamp(0, 5),
+                           ids[..., 5].clamp(0, 5), h_id, fc, is_card, is_tag, tag_id,
+                           sc[:, 27].long().clamp(0, N_BLIND), bt[:, 2].clamp(0, N_BLIND))
+            pb = self.pair_bias_mod(t_gi, t_rank, t_suit, t_sel, t_jslot, attr_in).to(seq.dtype)
+            valid = keep[:, None, None, :] if am is None else am
+            am = pb.masked_fill(~valid, float("-inf"))
         vrows = None
         if self.cstream is not None:
             vrows = inv[:, self.ro_v_slots] if self.n_xro else None
@@ -964,6 +1000,10 @@ class Policy(nn.Module):
         straight = straight_lut[ff_sc, rmask]
         return hand_lut[chosen.any(1).long(), m[:, 0], m[:, 1], straight, flush.long()]
 
+    def _pick_bias(self, lg, pl, pctx, chosen, q, pos, step):
+        b = pl.card_bias(pctx, chosen, self._eval_hand, q, pos, step)
+        return lg if b is None else torch.cat([lg[..., :MAX_HAND] + b, lg[..., MAX_HAND:]], -1)
+
     def pick_cards(self, hand_h, ro, verb, lo, hi, elig, picks=None, hand_info=None, masker=None, pmask=None,
                    record=False, joker_h=None, greedy=False, fmask=None):
         """Card picks for the selection actions: a pointer head over the hand cards (joker slots for REORDER_JOKERS);
@@ -981,6 +1021,10 @@ class Policy(nn.Module):
         ok = ((elig[:, None] >> torch.arange(MAX_HAND, device=dev)) & 1).bool()
         use_he = (verb >= 0) & self.sel_he[verb.clamp(min=0)]
         scale = self.d ** -0.5
+        pl = self.pick_loop
+        if pl is not None:
+            pctx = pl.setup(items_h, q0, ok, ~is_joker[:, 0, 0],
+                            self._prep_hand_info(hand_info) if hand_info is not None else None)
         if picks is not None:
             is_card = active[:, None] & (picks >= 0)
             live = torch.zeros(Bn, 5, dtype=torch.bool, device=dev)
@@ -1006,8 +1050,22 @@ class Policy(nn.Module):
                 ht = torch.full((Bn, 5), 12, dtype=torch.long, device=dev)
                 ht[:, 1:] = self._eval_hand(chosen[:, 1:].reshape(Bn * 4, MAX_HAND), prep4).reshape(Bn, 4)
                 q = q + self.hand_emb(ht) * use_he[:, None, None]
+            if pl is not None:
+                pos = (oh.long() * torch.arange(5, device=dev)[None, :, None]).sum(1)[:, None, :].expand(-1, 5, -1)
+                step = torch.arange(5, device=dev)[None].expand(Bn, -1)
+                gs = None
+                if pl.gru:
+                    g = pl.gru_init(Bn, dev)
+                    gs = [g]
+                    for k in range(4):
+                        g = pl.gru_step(g, picked_h[:, k], is_card[:, k])
+                        gs.append(g)
+                    gs = torch.stack(gs, 1)
+                q = pl.query(pctx, q, chosen, step, gs)
             lg = torch.cat([(keys[:, None, :, :] * q[:, :, None, :]).sum(-1),
                             (q * self.sel_stop).sum(-1, keepdim=True)], -1).float() * scale
+            if pl is not None:
+                lg = self._pick_bias(lg, pl, pctx, chosen, q, pos, step)
             if pmask is not None:
                 al = HS.unpack_allow(pmask)
                 allow_cards = al[..., :MAX_HAND]
@@ -1033,6 +1091,8 @@ class Policy(nn.Module):
         chosen = torch.zeros(Bn, MAX_HAND, dtype=torch.bool, device=dev)
         count = torch.zeros(Bn, dtype=torch.long, device=dev)
         cond = torch.zeros_like(q0)
+        pos = torch.zeros(Bn, MAX_HAND, dtype=torch.long, device=dev)
+        g_state = pl.gru_init(Bn, dev) if pl is not None and pl.gru else None
         done = ~active
         outs = []
         lp_sum = torch.zeros(Bn, device=dev)
@@ -1044,7 +1104,12 @@ class Policy(nn.Module):
             if prep is not None:
                 he = self.hand_emb.weight[12] if k == 0 else self.hand_emb(self._eval_hand(chosen, prep))
                 q = q + he * use_he[:, None]
+            if pl is not None:
+                step = torch.full((Bn,), k, dtype=torch.long, device=dev)
+                q = pl.query(pctx, q, chosen, step, g_state)
             lg = torch.cat([(keys * q[:, None, :]).sum(-1), (q * self.sel_stop).sum(-1, keepdim=True)], 1).float() * scale
+            if pl is not None:
+                lg = self._pick_bias(lg, pl, pctx, chosen, q, pos, step)
             allow = torch.cat([ok & ~chosen & (count < hi)[:, None], (count >= lo)[:, None]], 1)
             if masker is not None:
                 card_ok, stop_ok = masker.card_stop(chosen)
@@ -1066,9 +1131,14 @@ class Policy(nn.Module):
             outs.append(torch.where(card, c, -1))
             if k < 4:
                 cc = c.clamp(max=MAX_HAND - 1)
-                chosen = chosen | (F.one_hot(cc, MAX_HAND).bool() & card[:, None])
+                new = F.one_hot(cc, MAX_HAND).bool() & card[:, None]
+                chosen = chosen | new
+                pos = torch.where(new, k, pos)
                 count = count + card.long()
-                cond = cond + items_h.gather(1, cc[:, None, None].expand(-1, 1, items_h.shape[2])).squeeze(1) * card[:, None]
+                h_pick = items_h.gather(1, cc[:, None, None].expand(-1, 1, items_h.shape[2])).squeeze(1)
+                cond = cond + h_pick * card[:, None]
+                if g_state is not None:
+                    g_state = pl.gru_step(g_state, h_pick * card[:, None], card)
                 done = done | (c == MAX_HAND)
         if record:
             return torch.stack(outs, 1), lp_sum, ent_sum / n_live.clamp(min=1), torch.stack(rec, 1)
