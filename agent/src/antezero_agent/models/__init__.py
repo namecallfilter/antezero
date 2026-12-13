@@ -56,6 +56,8 @@ def model_config(cfg):
         mc["pair_bias"] = True
     if getattr(cfg, "rel_attr_bias", False):
         mc["rel_attr_bias"] = True
+    if getattr(cfg, "val_res", False):
+        mc["val_res"] = True
     if any(getattr(cfg, k, False) for k in PICK_KEYS if k not in ("pick_attn_dim", "pick_init_fix")):
         mc.update({k: getattr(cfg, k) for k in PICK_KEYS})
     if getattr(cfg, "ent_enc", "none") != "none":
@@ -82,7 +84,7 @@ ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "
 PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_lookahead", "pick_attn_dim",
              "pick_set_attn", "pick_gru", "pick_step_key", "pick_init_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
-              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias")
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias", "val_res")
               + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path

@@ -177,7 +177,7 @@ class Policy(nn.Module):
                  critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
                  critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
                  critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False,
-                 num_enc="linear", pair_bias=False, rel_attr_bias=False,
+                 num_enc="linear", pair_bias=False, rel_attr_bias=False, val_res=False,
                  pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
                  pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False):
         super().__init__()
@@ -242,7 +242,7 @@ class Policy(nn.Module):
         n_hist = 16 * 6 + N_CENTER + 1 + 6 + 6 + 2
         self.deck = nn.Sequential(nn.Linear(n_hist, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
         self.readout = nn.Parameter(torch.zeros(d))
-        self.enc = FastEncoder(FastEncoderLayer(d, heads), layers)
+        self.enc = FastEncoder(FastEncoderLayer(d, heads), layers, val_res=val_res)
         self.norm = nn.LayerNorm(d)
         verb, slot, glob = action_table(self.actions)
         self.register_buffer("verb", torch.tensor(verb), persistent=False)
