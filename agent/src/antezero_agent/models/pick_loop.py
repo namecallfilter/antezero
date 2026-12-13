@@ -110,12 +110,12 @@ class PickLoop(nn.Module):
                 qs, ks = self.sq(hf), self.sk(hf)
                 pk, pv = self.s_pos[:, :ds], self.s_pos[:, ds:]
                 r = 1.0 / math.sqrt(ds)
-                ctx["sS"] = torch.einsum("bie,bje->bij", qs, ks) * r          # (B, 24 cand, 24 chosen)
-                ctx["sA"] = torch.einsum("bie,je->bij", qs, pk) * r           # (B, 24 cand, 5 pick index)
-                ctx["sB"] = torch.einsum("ke,bje->bkj", self.s_step, ks) * r  # (B, 5 step, 24 chosen)
-                ctx["sT"] = (self.s_step @ pk.t()) * r                        # (5 step, 5 pick index)
-                ctx["sV"] = self.sv(hf)                                        # (B, 24, ds)
-                ctx["sPV"] = pv                                                # (5, ds)
+                ctx["sQ"] = qs * r                                     # (B, 24, ds)
+                ctx["sK"] = ks                                         # (B, 24, ds)
+                ctx["sA"] = torch.einsum("bie,je->bij", qs, pk) * r    # (B, 24 cand, 5 pick index)
+                ctx["sT"] = (self.s_step @ pk.t()) * r                 # (5 step, 5 pick index)
+                ctx["sV"] = self.sv(hf)                                # (B, 24, ds)
+                ctx["sPV"] = pv                                        # (5, ds)
         if self.lookahead and prep is not None:
             ctx["lw"] = self.lw(q0).float() * hand_ok[:, None]
             ctx["prep"] = prep
@@ -136,11 +136,16 @@ class PickLoop(nn.Module):
         g2 = (1 - z) * torch.tanh(in_ + r * hn) + z * g
         return torch.where(card[:, None], g2, g)
 
-    def query(self, ctx, q, chosen, step, g=None):
+    def query(self, ctx, q, chosen, step=None, g=None):
         if self.gru:
             q = q + self.g_out(g).to(q.dtype)
         if self.set_attn:
-            q = q + self.q_step(step).to(q.dtype)
+            if step is None:
+                q = q + self.q_step.weight[None].to(q.dtype)
+            elif isinstance(step, int):
+                q = q + self.q_step.weight[step].to(q.dtype)
+            else:
+                q = q + self.q_step(step).to(q.dtype)
         if not self.attn:
             return q
         n = chosen.dim() - 2
@@ -155,52 +160,87 @@ class PickLoop(nn.Module):
         out = (a[..., None].to(v.dtype) * v).sum(-2)
         return q + self.ao(out).to(q.dtype)
 
-    def card_bias(self, ctx, chosen, eval_hand, q, pos, step):
-        n = chosen.dim() - 2
+    def card_bias_learn(self, ctx, chosen, cc4, ic4, q, lookahead_fn, prep4, hand_state):
+        """Exact vectorized card_bias for the 5-step teacher-forced learn path: q (B, 5, d), cc4/ic4 (B, 4)."""
+        B, _, M = chosen.shape
+        dev = chosen.device
         out = None
+        if ctx["P"] is not None or self.set_attn:
+            causal = torch.tril(torch.ones(4, 4, dtype=torch.bool, device=dev))
+            vmask = ic4[:, None, :] & causal[None, :, :]                      # (B, 4 steps, 4 picked)
         if ctx["P"] is not None:
-            out = (chosen.float()[..., None, :] * self._lead(ctx["P"], n)).sum(-1)
+            P_p = ctx["P"].gather(2, cc4[:, None, :].expand(-1, M, -1))       # (B, M, 4)
+            p14 = (P_p[:, None, :, :] * vmask[:, :, None, :].float()).sum(-1) # (B, 4, M)
+            out = torch.cat([torch.zeros_like(p14[:, :1]), p14], 1)
         if self.step_key:
-            # Active at every step including k=0 (chosen empty): <W_step[k] (sk_v(h_c)), q_k> / sqrt(d)
-            with torch.autocast(q.device.type, enabled=False):
-                qf = q.float()
-                wk = self.sk_w[step.clamp(0, 4)]                              # (B, *, d, ds)
-                qw = torch.einsum("...d,...dr->...r", qf, wk)                 # (B, *, ds)
-                sk = (self._lead(ctx["sk_v"], n) * qw[..., None, :]).sum(-1) * (self.d ** -0.5)
+            with torch.autocast(dev.type, enabled=False):
+                qw = torch.einsum("bkd,kdr->bkr", q.float(), self.sk_w)       # (B, 5, ds)
+                sk = (ctx["sk_v"][:, None, :, :] * qw[:, :, None, :]).sum(-1) * (self.d ** -0.5)
             out = sk if out is None else out + sk
         if self.set_attn:
-            M = chosen.shape[-1]
-            pos = pos.clamp(0, 4)
-            any_ch = chosen.any(-1, keepdim=True)
-            sA = self._lead(ctx["sA"], n).expand(*chosen.shape, 5)
-            S = (self._lead(ctx["sS"], n)
-                 + sA.gather(-1, pos[..., None, :].expand(*chosen.shape, M))
-                 + ctx["sB"].gather(1, step.reshape(step.shape[0], -1, 1).expand(-1, -1, M))
-                 .view(*chosen.shape)[..., None, :]
-                 + ctx["sT"][step[..., None], pos][..., None, :])
-            a = F.softmax(S.masked_fill(~chosen[..., None, :], -1e9), -1) * any_ch[..., None]
-            with torch.autocast(q.device.type, enabled=False):
-                qf = q.float()
-                qo = qf @ self.so.weight
-                vq = (self._lead(ctx["sV"], n) * qo[..., None, :]).sum(-1) + (qo @ ctx["sPV"].t()).gather(-1, pos)
-                sa = ((a * vq[..., None, :]).sum(-1) + (qf * self.so.bias).sum(-1, keepdim=True) * any_ch) \
-                    * self.d ** -0.5
+            ds = self.ds_set
+            r = 1.0 / math.sqrt(ds)
+            idx4 = cc4[..., None].expand(-1, -1, ds)
+            ks_p = ctx["sK"].gather(1, idx4)                                  # (B, 4, ds)
+            sV_p = ctx["sV"].gather(1, idx4)                                  # (B, 4, ds)
+            sS_p = torch.einsum("bie,bje->bij", ctx["sQ"], ks_p)              # (B, M, 4)
+            sB_p = torch.einsum("ke,bje->bkj", self.s_step[1:5], ks_p) * r    # (B, 4, 4)
+            S = (sS_p + ctx["sA"][:, :, :4])[:, None, :, :] + (sB_p + ctx["sT"][1:5, :4][None])[:, :, None, :]
+            any_ch = vmask.any(-1, keepdim=True)                              # (B, 4, 1)
+            a = F.softmax(S.masked_fill(~vmask[:, :, None, :], -1e9), -1) * any_ch[:, :, None, :]
+            with torch.autocast(dev.type, enabled=False):
+                qf = q[:, 1:5].float()
+                qo = qf @ self.so.weight                                      # (B, 4, ds)
+                vq = (sV_p[:, None, :, :] * qo[:, :, None, :]).sum(-1) + torch.einsum("bke,je->bkj", qo, ctx["sPV"][:4])
+                sa14 = ((a * vq[:, :, None, :]).sum(-1) + (qf * self.so.bias).sum(-1, keepdim=True) * any_ch) \
+                    * (self.d ** -0.5)
+            sa = torch.cat([torch.zeros_like(sa14[:, :1]), sa14], 1)
             out = sa if out is None else out + sa
         if "lw" in ctx:
-            lead = chosen.shape[:-1]
-            M = chosen.shape[-1]
-            m = math.prod(lead[1:])
-            flat = chosen.reshape(-1, M)
-            cand = flat[:, None, :] | torch.eye(M, dtype=torch.bool, device=chosen.device)
-            r_idx, s_idx, wild, need, ff_sc = ctx["prep"]
-            reps = m * (M + 1)
+            lw = ctx["lw"]                                                    # (B, 13)
+            la0 = (lw[:, 11] - lw[:, 12])[:, None, None].expand(B, 1, M)
+            ht_c, ht_b = lookahead_fn(chosen[:, 1:].reshape(B * 4, M), prep4, hand_state)
+            lw4 = lw[:, None].expand(-1, 4, -1).reshape(B * 4, N_HANDS)
+            la14 = (lw4.gather(1, ht_c) - lw4.gather(1, ht_b[:, None])).view(B, 4, M)
+            la = torch.cat([la0, la14], 1)
+            out = la if out is None else out + la
+        return out
 
-            def rep(t):
-                return t[:, None].expand(-1, reps, *t.shape[1:]).reshape(-1, *t.shape[1:])
-            rows = torch.cat([cand, flat[:, None, :]], 1).reshape(-1, M)
-            ht = eval_hand(rows, (rep(r_idx), rep(s_idx), rep(wild), rep(need), rep(ff_sc))).view(-1, M + 1)
-            lw = ctx["lw"][:, None].expand(-1, m, -1).reshape(-1, N_HANDS)
-            val = lw.gather(1, ht)
-            la = (val[:, :M] - val[:, M:]).view(*lead, M)
+    def card_bias_step(self, ctx, chosen, k, q, p_acc, picked_ks, picked_sv, picked_ok, lookahead_fn, prep, hand_state):
+        """Exact card_bias for a single rollout step k in 0..4: q (B, d)."""
+        B, M = chosen.shape
+        dev = chosen.device
+        out = None
+        if ctx["P"] is not None and k > 0:
+            out = p_acc
+        if self.step_key:
+            with torch.autocast(dev.type, enabled=False):
+                qw = q.float() @ self.sk_w[k]                                 # (B, ds)
+                sk = (ctx["sk_v"] * qw[:, None, :]).sum(-1) * (self.d ** -0.5)
+            out = sk if out is None else out + sk
+        if self.set_attn and k > 0:
+            r = 1.0 / math.sqrt(self.ds_set)
+            ks_p = torch.stack(picked_ks, 1)                                  # (B, k, ds)
+            sV_p = torch.stack(picked_sv, 1)                                  # (B, k, ds)
+            vmask = torch.stack(picked_ok, 1)                                 # (B, k)
+            any_ch = vmask.any(-1, keepdim=True)                              # (B, 1)
+            sS_p = torch.einsum("bie,bje->bij", ctx["sQ"], ks_p)              # (B, M, k)
+            sB_p = torch.einsum("e,bje->bj", self.s_step[k], ks_p) * r        # (B, k)
+            S = sS_p + ctx["sA"][:, :, :k] + (sB_p + ctx["sT"][k, :k][None])[:, None, :]
+            a = F.softmax(S.masked_fill(~vmask[:, None, :], -1e9), -1) * any_ch[:, :, None]
+            with torch.autocast(dev.type, enabled=False):
+                qf = q.float()
+                qo = qf @ self.so.weight                                      # (B, ds)
+                vq = (sV_p * qo[:, None, :]).sum(-1) + (qo @ ctx["sPV"][:k].t())
+                sa = ((a * vq[:, None, :]).sum(-1) + (qf * self.so.bias).sum(-1, keepdim=True) * any_ch) \
+                    * (self.d ** -0.5)
+            out = sa if out is None else out + sa
+        if "lw" in ctx:
+            lw = ctx["lw"]
+            if k == 0:
+                la = (lw[:, 11] - lw[:, 12])[:, None].expand(B, M)
+            else:
+                ht_c, ht_b = lookahead_fn(chosen, prep, hand_state)
+                la = lw.gather(1, ht_c) - lw.gather(1, ht_b[:, None])
             out = la if out is None else out + la
         return out

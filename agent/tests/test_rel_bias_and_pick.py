@@ -109,3 +109,38 @@ def test_pick_loop_init_fix_step_key_and_parity(bf16):
     m2 = models._make(mc, GROUPS)
     m2.load_state_dict(m.state_dict())
     assert m2.pick_loop.step_key is True
+
+
+def test_lookahead_from_state_matches_bruteforce():
+    from antezero_agent.models.policy import HAND_CENTERS, Policy
+    torch.manual_seed(7)
+    N, M = 128, 24
+    hf = torch.zeros(N, M, 3, dtype=torch.long)
+    # Mix of regular cards, wilds, stones, and empty slots
+    n_cards = torch.randint(4, 14, (N,))
+    for i in range(N):
+        k = int(n_cards[i])
+        hf[i, :k, 1] = torch.randint(2, 15, (k,))
+        hf[i, :k, 2] = torch.randint(1, 5, (k,))
+        if k >= 2:
+            if i % 3 == 0:
+                hf[i, 0, 0] = HAND_CENTERS["m_wild"]
+            if i % 4 == 0:
+                hf[i, 1, 0] = HAND_CENTERS["m_stone"]
+    mods = torch.randint(0, 2, (N, 3), dtype=torch.bool)
+    prep = Policy._prep_hand_info((hf, mods))
+    # Random chosen masks with 0..4 cards
+    chosen = torch.zeros(N, M, dtype=torch.bool)
+    for i in range(N):
+        c_cnt = i % 5
+        if c_cnt > 0:
+            idx = torch.randperm(int(n_cards[i]))[:c_cnt]
+            chosen[i, idx] = True
+    ht_base, state = Policy._eval_hand_state(chosen, prep)
+    ht_fast, ht_b_fast = Policy._lookahead_from_state(chosen, prep, state)
+    assert torch.equal(ht_base, ht_b_fast)
+    # Brute-force reference: evaluate chosen | eye(M) for all M candidates
+    cand = chosen[:, None, :] | torch.eye(M, dtype=torch.bool)
+    prep_rep = tuple(t[:, None].expand(-1, M, *t.shape[1:]).reshape(N * M, *t.shape[1:]) for t in prep)
+    ht_ref = Policy._eval_hand(cand.reshape(N * M, M), prep_rep).view(N, M)
+    assert torch.equal(ht_fast, ht_ref)
