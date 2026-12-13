@@ -259,7 +259,7 @@ class Config:
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
     lr: float = 6e-4                  # peak learning rate
-    lr_schedule: str = "exp"          # exp: decays toward lr_floor over ~lr_decay_updates | linear: to 0 over the budget
+    lr_schedule: str = "exp"          # exp | log_rational (smooth log-space rational to lr_floor at budget, half-drop at lr_decay_updates) | const | linear
     lr_floor: float = 5e-5            # exp: the floor
     lr_decay_updates: int = 800       # exp: within lr_floor of the floor after this many updates
     optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
