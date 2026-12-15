@@ -320,6 +320,7 @@ class StartStates:
         if not self.on:
             return
         self.pool, self.points = None, []
+        self.tgt_pool, self.tgt_points = None, []
         if tgt_on:
             self.tgt_pool, self.tgt_points = load_pool(cfg.tgt_start_pool, cfg.start_filter if cfg.tgt_start_filter == "inherit"
                                                          else cfg.tgt_start_filter, cfg.start_ante_min,
