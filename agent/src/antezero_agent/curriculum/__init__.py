@@ -6,6 +6,7 @@ import numpy as np
 
 from ..config import combo_weight_table
 from ..env import DECKS
+from .loss_replay import LossReplayQueue
 from .start_points import load_pool
 
 
@@ -21,6 +22,8 @@ class Curriculum:
             self.combos.load(saved["combos"])
         pool = cfg.start_pool if max(cfg.start_frac, cfg.start_frac_end) > 0 else None
         self.starts = StartStates(cfg, env, pool, cfg.seed, update, self.anneal)
+        self.loss_replay = (LossReplayQueue(cfg, env, update, saved)
+                            if getattr(cfg, "loss_replay_frac", 0.0) > 0 else None)
 
     def start(self):
         """Pick every env's first game (before the envs' first reset)."""
@@ -28,6 +31,8 @@ class Curriculum:
             self.anneal.start()
         self.starts.start()
         self.combos.start()
+        if self.loss_replay:
+            self.loss_replay.start()
 
     def after_reset(self):
         if self.anneal:
@@ -35,11 +40,21 @@ class Curriculum:
         self.starts.after_reset()
         if self.anneal:   # (each env's second game follows its own draw too)
             self.combos.after_reset()
+        if self.loss_replay:
+            self.loss_replay.after_reset(self.combos, self.starts, self.anneal)
 
     def set_update(self, update):
         self.starts.set_update(update)
         if self.anneal:
             self.anneal.set_update(update)
+        if self.loss_replay:
+            self.loss_replay.set_update(update)
+
+    def init_seeds(self):
+        return self.loss_replay.cur_seeds if self.loss_replay else None
+
+    def next_reset_seeds(self, sl=slice(None)):
+        return self.loss_replay.nxt_seeds[sl].copy() if self.loss_replay else None
 
     def eval_combos(self):
         """The combos the greedy evaluation plays: the target's with anneal, else the played ones."""
@@ -52,10 +67,14 @@ class Curriculum:
     def game_over(self, i, won, ante):
         """Env i's game ended: pick its next one. Returns the ante its game started at from the pool (None: a new
         run)."""
+        combo = self.combos.cur[i]
         if self.anneal:
-            self.anneal.game_over(i, self.combos.cur[i], self.starts.cur[i] < 0, won, ante)
+            self.anneal.game_over(i, combo, self.starts.cur[i] < 0, won, ante)
         start_ante = self.starts.game_over(i)
         self.combos.game_over(i, won, ante, start_ante is None)
+        if self.loss_replay:
+            self.loss_replay.game_over(i, combo, start_ante is None, won, ante,
+                                       self.combos, self.starts, self.anneal)
         return start_ante
 
 

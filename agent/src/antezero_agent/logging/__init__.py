@@ -86,6 +86,8 @@ class Logger:
         """meta: what W&B keeps with the config besides it (code version, parameter count, device)."""
         self.cfg, self.tr, self.combos, self.starts = cfg, tally, plan.combos, plan.starts
         self.anneal = getattr(plan, "anneal", None)
+        self.loss_replay = getattr(plan, "loss_replay", None)
+        self.run_dir = run_dir
         self.out = RunLogger(run_dir, {**as_dict(cfg), **meta}, opt, cfg.resume, state.update)
         self.last_time, self.last_steps = time.time(), state.steps
         c, combos = cfg, plan.combos
@@ -128,6 +130,8 @@ class Logger:
         if self.anneal is not None:
             ann_row, ann_wb = self.anneal.flush()
             row.update(ann_row)
+        if self.loss_replay is not None:
+            row.update(self.loss_replay.flush())
         self.out.write(
             row,
             {**tr.plays.wandb(), **tr.acts.wandb(), **tr.games.target_wandb(), **ann_wb} if self.out.wb else None,
@@ -165,6 +169,8 @@ class Logger:
             tr.jok.add_activation(tr.env.take_joker_activation())
         self.out.interval_tables(state.update, state.steps, state.games, tr.fresh_games,
                                  tr.completion, tr.cons, tr.jok, tr.hands, self.combos, tr.best.best)
+        if self.loss_replay is not None:
+            self.loss_replay.write_tables(self.run_dir)
         tr.fresh_games = 0
 
     def finish(self, stopped):

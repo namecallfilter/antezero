@@ -88,8 +88,9 @@ class Collector:
 
     def reset(self, state):
         """Start every env's first game; returns the first policy inputs."""
+        init_seeds = self.plan.init_seeds()
         if self._split:
-            res = self.env.reset_halves()
+            res = self.env.reset_halves(init_seeds)
             self.plan.after_reset()
             self.records = GameRecords(self.env, self.cfg.max_steps)
             self._o_h = [res[0][0], res[1][0]]
@@ -104,7 +105,7 @@ class Collector:
             i0, i1 = self._inputs_h
             return (self._x_gpu, torch.cat([i0[1], i1[1]], 0), torch.cat([i0[2], i1[2]], 0),
                     torch.cat([i0[3], i1[3]], 0), np.concatenate([i0[4], i1[4]], 0))
-        self.o, self.info = self.env.reset()
+        self.o, self.info = self.env.reset(init_seeds)
         self.plan.after_reset()
         self.records = GameRecords(self.env, self.cfg.max_steps)
         self.inputs, _ = self._inputs_from(self.env, self._pins, self._x_gpu, self.o, self.info, state, sync_check=True)
@@ -244,7 +245,7 @@ class Collector:
                     fresh = plan.fresh()[sl]
                     tr.before_step(self._o_h[h], a_np, fresh, sl=sl, slot=h)
                     rc = self.reorder_cost.pre(self._o_h[h], a_np)
-                    seeds = env.alloc_seeds(h)
+                    seeds = plan.next_reset_seeds(sl) if plan.loss_replay else env.alloc_seeds(h)
                     fut = self._pool.submit(env.halves[h].step, a_np, pk_np, seeds)
                     pending = (t, h, fut, fresh, step_now, rc)
             if pending is not None:
@@ -290,7 +291,8 @@ class Collector:
             fresh = plan.fresh()
             tr.before_step(o, a_np, fresh)
             rc = self.reorder_cost.pre(o, a_np)   # (before the step overwrites o's arrays)
-            o, r, term, trunc, info = env.step(a_np, pk_np)
+            seeds = plan.next_reset_seeds() if plan.loss_replay else None
+            o, r, term, trunc, info = env.step(a_np, pk_np, reset_seeds=seeds)
             self.reorder_cost.charge(rc, r, info, roll)   # (the source reward: trackers and buffer see it)
             if self.anneal is not None:   # (games the trainer stops end here, as won)
                 term = self.anneal.after_step(t, buffer, o, term, trunc, info)
