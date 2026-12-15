@@ -71,7 +71,8 @@ class Curriculum:
         if self.anneal:
             self.anneal.game_over(i, combo, self.starts.cur[i] < 0, won, ante)
         start_ante = self.starts.game_over(i)
-        self.combos.game_over(i, won, ante, start_ante is None)
+        was_replay = self.loss_replay is not None and bool(self.loss_replay.cur_replay[i])
+        self.combos.game_over(i, won, ante, start_ante is None and not was_replay)
         if self.loss_replay:
             self.loss_replay.game_over(i, combo, start_ante is None, won, ante,
                                        self.combos, self.starts, self.anneal)

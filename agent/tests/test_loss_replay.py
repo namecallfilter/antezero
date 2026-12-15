@@ -87,8 +87,10 @@ def test_requeue_solve_and_hardest(tmp_path):
     # Advance one game so s0 is cur again, then WIN s0 at update 30 -> solved in 3 attempts!
     plan.game_over(0, won=True, ante=9)
     assert int(lrq.cur_seeds[0]) == s0
+    n_before = plan.combos.games.get(c0, 0)
     plan.set_update(30)
     plan.game_over(0, won=True, ante=9)
+    assert plan.combos.games.get(c0, 0) == n_before   # replayed seeds excluded from combos/win_unweighted
     assert (s0, c0[0], c0[1]) not in lrq.hardest
 
     row = lrq.flush()
