@@ -119,3 +119,40 @@ def test_checkpoint_roundtrip():
     assert list(plan2.loss_replay.queue) == [(999, "b_blue", 8, 2, 1, 4)]
     assert plan2.loss_replay.hardest == {(999, "b_blue", 8): [2, 1, 5, 4]}
     assert plan2.loss_replay.next_seed == lrq.next_seed
+
+
+def test_target_qlen_converges_to_flow_balance_and_respects_floor():
+    # w_new=0.50, w_rep=0.30 -> f* = 0.50 / (0.50 + 0.30) = 0.625 (< 0.80 cap)
+    env = _FakeEnv(8)
+    cfg = _make_cfg(loss_replay_frac=0.80, loss_replay_start=0, loss_replay_anneal=0, loss_replay_target_qlen=100)
+    plan = Curriculum(cfg, env, 0, None)
+    plan.start()
+    plan.after_reset()
+    lrq = plan.loss_replay
+    rng = np.random.default_rng(123)
+    for step in range(4000):
+        i = step % 8
+        won = bool(rng.random() < (0.30 if lrq.cur_replay[i] else 0.50))
+        plan.game_over(i, won=won, ante=9 if won else 4)
+        if step == 1000:
+            lrq.flush()   # reset counts after warmup
+    row = lrq.flush()
+    assert 95 <= row["lrq_qlen"] <= 105
+    assert abs(row["lrq_share"] - 0.625) < 0.04
+
+    # When f* > cap (w_new=0.10, w_rep=0.10 -> f*=0.90 > 0.80), original games stay >= 20%!
+    env2 = _FakeEnv(8)
+    cfg2 = _make_cfg(loss_replay_frac=0.80, loss_replay_start=0, loss_replay_anneal=0, loss_replay_target_qlen=50)
+    plan2 = Curriculum(cfg2, env2, 0, None)
+    plan2.start()
+    plan2.after_reset()
+    lrq2 = plan2.loss_replay
+    for step in range(3000):
+        i = step % 8
+        won = bool(rng.random() < 0.10)
+        plan2.game_over(i, won=won, ante=9 if won else 3)
+        if step == 500:
+            lrq2.flush()
+    row2 = lrq2.flush()
+    assert row2["lrq_share"] <= 0.83   # >= ~17-20% original unseen games preserved
+

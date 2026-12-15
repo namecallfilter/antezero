@@ -115,9 +115,10 @@ class Config:
     start_frac_end: float = -1.0      # >= 0: anneal the share linearly from start_frac to this (-1: no anneal)
     start_frac_anneal_updates: int = 0  # over this many updates (from update 0), then hold start_frac_end
     # ---- loss-replay seed queue (curriculum/loss_replay.py; loss_replay_frac=0: off, bit-identical) ----
-    loss_replay_frac: float = 0.0     # target share of fresh games replayed from previously lost seeds
+    loss_replay_frac: float = 0.0     # target (or max, with target_qlen>0) share of fresh games replayed from lost seeds
     loss_replay_start: int = 2000     # update when losses begin enqueuing and replay share starts ramping
     loss_replay_anneal: int = 2000    # updates to ramp linearly from 0 to loss_replay_frac (0: step at start)
+    loss_replay_target_qlen: int = 0  # >0: dynamically pop only when len(queue)>=target_qlen (capped by loss_replay_frac)
     loss_replay_cap: int = 200000     # max FIFO queue capacity
     loss_replay_max_attempts: int = 0 # 0: unlimited requeues; >0: stop requeuing after N failed attempts
     loss_replay_stake: int = 8        # stake to enqueue/replay (default 8 = Gold)
@@ -635,8 +636,8 @@ class Config:
             bad("start_frac_end needs start_frac_anneal_updates > 0")
         if not (0 <= self.loss_replay_frac <= 1):
             bad("loss_replay_frac: a share in [0, 1]")
-        if self.loss_replay_start < 0 or self.loss_replay_anneal < 0 or self.loss_replay_cap <= 0:
-            bad("loss_replay_start/anneal must be >= 0 and loss_replay_cap > 0")
+        if self.loss_replay_start < 0 or self.loss_replay_anneal < 0 or self.loss_replay_cap <= 0 or self.loss_replay_target_qlen < 0:
+            bad("loss_replay_start/anneal/target_qlen must be >= 0 and loss_replay_cap > 0")
         if not (0 <= self.target_frac <= 1):
             bad("target_frac: a share in [0, 1]")
         if not (0 <= self.target_sold_penalty < float("inf")):

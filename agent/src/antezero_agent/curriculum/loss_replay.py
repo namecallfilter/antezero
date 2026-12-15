@@ -14,6 +14,7 @@ class LossReplayQueue:
         self.cfg, self.env = cfg, env
         self.stake = int(cfg.loss_replay_stake)
         self.cap = max(1, int(cfg.loss_replay_cap))
+        self.target_qlen = max(0, int(cfg.loss_replay_target_qlen))
         self.max_attempts = int(cfg.loss_replay_max_attempts)
         self.rng = np.random.default_rng([cfg.seed, update, 37])
         self.update = int(update)
@@ -79,7 +80,8 @@ class LossReplayQueue:
         """Stage env i's next seed (and override combo/deck when replaying a lost seed)."""
         fresh_nxt = starts.nxt[i] < 0
         tgt_nxt = anneal is None or bool(anneal.tgt_nxt[i])
-        if fresh_nxt and tgt_nxt and self.queue and self.frac > 0.0 and self.rng.random() < self.frac:
+        q_ready = len(self.queue) >= self.target_qlen if self.target_qlen > 0 else bool(self.queue)
+        if fresh_nxt and tgt_nxt and q_ready and self.frac > 0.0 and self.rng.random() < self.frac:
             seed, deck, stake, att, first_u, best_a = self.queue.popleft()
             combos.nxt[i] = (deck, stake)
             self.env.set_deck(i, deck, stake)
