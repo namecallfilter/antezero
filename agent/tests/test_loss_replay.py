@@ -158,3 +158,34 @@ def test_target_qlen_converges_to_flow_balance_and_respects_floor():
     row2 = lrq2.flush()
     assert row2["lrq_share"] <= 0.83   # >= ~17-20% original unseen games preserved
 
+
+def test_retired_seeds_csv(tmp_path):
+    env = _FakeEnv(1)
+    cfg = _make_cfg(loss_replay_frac=1.0, loss_replay_start=0, loss_replay_anneal=0, loss_replay_max_attempts=2)
+    plan = Curriculum(cfg, env, 0, None)
+    plan.start()
+    plan.after_reset()
+    lrq = plan.loss_replay
+    s0 = int(lrq.cur_seeds[0])
+
+    # Attempt 1 loss -> enqueued; next game (fresh) finishes -> staged s0 becomes cur
+    plan.set_update(10)
+    plan.game_over(0, won=False, ante=3)
+    plan.set_update(20)
+    plan.game_over(0, won=True, ante=9)
+    assert int(lrq.cur_seeds[0]) == s0 and bool(lrq.cur_replay[0])
+
+    # Attempt 2 loss -> hits max_attempts=2 -> retired (not re-enqueued, logged to retired CSV)
+    plan.set_update(30)
+    plan.game_over(0, won=False, ante=5)
+    assert len(lrq.queue) == 0
+
+    lrq.write_tables(tmp_path)
+    with open(tmp_path / "loss_replay_retired.csv") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 1
+    assert int(rows[0]["seed"]) == s0 and int(rows[0]["attempts"]) == 2
+    assert int(rows[0]["first_lost_update"]) == 10 and int(rows[0]["retired_update"]) == 30
+    assert int(rows[0]["best_ante"]) == 5
+
+

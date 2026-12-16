@@ -22,6 +22,7 @@ class LossReplayQueue:
         self.queue = deque()   # (seed_u64, deck_str, stake_int, attempts_int, first_lost_u, best_ante)
         self.hardest = {}      # (seed_u64, deck_str, stake_int) -> [attempts, first_lost_u, last_u, best_ante]
         self.solved_buf = []   # (seed_u64, deck_str, stake_int, attempts_total, first_lost_u, solved_u)
+        self.retired_buf = []  # (seed_u64, deck_str, stake_int, attempts_total, first_lost_u, retired_u, best_ante)
         self.next_seed = int(env.next_seed)
 
         E = env.n
@@ -142,6 +143,8 @@ class LossReplayQueue:
                     if len(self.queue) >= self.cap:
                         self.queue.popleft()
                     self.queue.append((seed, deck, stake, att, first_u, best_a))
+                else:
+                    self.retired_buf.append((seed, deck, stake, att, first_u, self.update, best_a))
 
         self.cur_seeds[i] = self.nxt_seeds[i]
         self.cur_replay[i] = self.nxt_replay[i]
@@ -181,6 +184,16 @@ class LossReplayQueue:
                     w.writerow(["seed", "deck", "stake", "attempts", "first_lost_update", "solved_update"])
                 w.writerows(self.solved_buf)
             self.solved_buf.clear()
+
+        if self.retired_buf:
+            p = run_dir / "loss_replay_retired.csv"
+            new = not p.exists() or p.stat().st_size == 0
+            with open(p, "a", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["seed", "deck", "stake", "attempts", "first_lost_update", "retired_update", "best_ante"])
+                w.writerows(self.retired_buf)
+            self.retired_buf.clear()
 
         if self.hardest:
             top = sorted(self.hardest.items(), key=lambda kv: (-kv[1][0], kv[1][3], kv[1][1]))[:200]
