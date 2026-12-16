@@ -23,8 +23,10 @@ fn imported_games_are_the_game() {
 				seed: &seed,
 				back: num::pick_of(&backs, id * 2),
 				stake: num::pick_of(&Stake::ALL, id),
+				challenge: None,
 			},
 			max_steps: 5000, // games end before it
+			top_up: None,
 			policy_seed: id.wrapping_mul(CLI_SEED_MIX),
 			inject_rate: 0.1,
 		};

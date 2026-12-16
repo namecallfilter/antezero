@@ -57,7 +57,8 @@ fn shop_populate(g: &mut Game, shop_exists: bool) {
 		for i in 0..BOOSTER_SLOTS {
 			let b = match g.shop.booster_slots[i] {
 				PackSlot::Unrolled => {
-					let b = pools::roll_pack(&g.run, &mut g.shop, &mut g.rng);
+					let b =
+						pools::roll_pack(&g.run, &g.history.bans.cards, &mut g.shop, &mut g.rng);
 					g.shop.booster_slots[i] = PackSlot::Offered(b);
 					b
 				}

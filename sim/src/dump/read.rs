@@ -22,7 +22,7 @@ use crate::game::{
 };
 use crate::joker::Watch;
 use crate::rng::PseudoRandom;
-use crate::run::{History, Run};
+use crate::run::{Bans, Challenge, History, Run};
 use crate::shop::BOOSTER_SLOTS;
 use crate::{MAX_SEED_LEN, canon, num};
 
@@ -31,8 +31,9 @@ use crate::{MAX_SEED_LEN, canon, num};
 /// # Errors
 ///
 /// Returns the first field the simulator cannot take: a missing or
-/// malformed value, an unknown key or name, a deck that needs challenge
-/// rules, or a state that is not a decision point.
+/// malformed value, an unknown key or name, a challenge the simulator does
+/// not play or a deck that needs one, or a state that is not a decision
+/// point.
 pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 	let state = named(j, "state", state_of_name)?;
 	let phase = state
@@ -48,14 +49,18 @@ pub(crate) fn read(j: &Value) -> Result<Game, DumpError> {
 	let blind_select = read_blind_select(j)?;
 	let mut shop = read_shop(j)?;
 	shop.voucher_seen = voucher_seen(state, run.round, blind_select.states[BlindSlot::Boss]);
+	let setup = read_setup(j)?;
 	let mut g = Game {
 		rng: read_rng(at(j, "rng")?)?,
 		events: EventQueue::new(),
-		setup: read_setup(j)?,
+		setup,
 		flow,
 		areas: read_areas(j)?,
 		run,
-		history: read_history(j)?,
+		history: History {
+			bans: setup.challenge.map(Challenge::bans).unwrap_or_default(),
+			..read_history(j)?
+		},
 		round: read_round(j)?,
 		blind_select,
 		blind: read_blind(object(j, "blind")?)?,
@@ -86,14 +91,24 @@ fn voucher_seen(state: State, round: i32, boss: BlindStatus) -> bool {
 fn read_setup(j: &Value) -> Result<Setup, DumpError> {
 	use crate::json::ValueExt;
 
-	let back = named(j, "back", |k| {
-		Back::from_key(k).filter(|b| b.is_simulated())
-	})?;
 	let stake = Stake::try_from(int::<u8>(j, "stake")?).map_err(|e| DumpError(e.to_string()))?;
-	let setup = Setup::new(back, stake);
-	if let Some(c) = opt_text(j, "challenge")? {
-		return Err(DumpError(format!("a challenge run ({c})")));
-	}
+	let setup = match opt_text(j, "challenge")? {
+		Some(c) => {
+			let challenge = Challenge::from_key(c).ok_or_else(|| {
+				DumpError(format!("a challenge run the simulator does not play ({c})"))
+			})?;
+			named(j, "back", |k| {
+				Back::from_key(k).filter(|&b| b == challenge.back())
+			})?;
+			Setup::challenge(challenge, stake)
+		}
+		None => Setup::new(
+			named(j, "back", |k| {
+				Back::from_key(k).filter(|b| b.is_simulated())
+			})?,
+			stake,
+		),
+	};
 	// Steamodded's shop sizes (vanilla has neither).
 	for (key, vanilla) in [("vouchers_in_shop", 1.0), ("boosters_in_shop", 2.0)] {
 		if opt_number(j, key)?.is_some_and(|n| n != vanilla) {
@@ -254,6 +269,7 @@ fn read_history(j: &Value) -> Result<History, DumpError> {
 		}
 	}
 	Ok(History {
+		bans: Bans::default(),
 		locked,
 		locked_tags,
 		used_jokers,

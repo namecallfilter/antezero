@@ -4,7 +4,7 @@
 use std::ops::{Index, IndexMut};
 use std::slice;
 
-use crate::data::{ALL_BLINDS, BlindKind, TagKind};
+use crate::data::{ALL_BLINDS, BlindKind, BlindSet, TagKind};
 use crate::pools;
 use crate::rng::PseudoRandom;
 
@@ -238,12 +238,14 @@ impl BlindSelect {
 	}
 
 	/// `reset_blinds()`: once the boss is defeated, the next ante's blinds
-	/// and a new boss.
-	pub(crate) fn reset(&mut self, win_ante: i32, ante: i32, rng: &mut PseudoRandom) {
+	/// and a new boss (not one of the `banned` ones).
+	pub(crate) fn reset(
+		&mut self, win_ante: i32, ante: i32, banned: BlindSet, rng: &mut PseudoRandom,
+	) {
 		if self.states[BlindSlot::Boss] == BlindStatus::Defeated {
 			self.states = PerBlind::all(BlindStatus::Upcoming);
 			self.on_deck = Some(BlindSlot::Small);
-			self.boss = pools::roll_boss(win_ante, ante, self, rng);
+			self.boss = pools::roll_boss(win_ante, ante, banned, self, rng);
 			self.boss_rerolled = false;
 		}
 	}

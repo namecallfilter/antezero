@@ -14,9 +14,11 @@
 //! counter) exactly as the simulator does, so this oracle cannot check that
 //! tie-break on its own.
 //!
-//! Windows-only (the DLL is a Windows binary). Locations can be overridden
-//! with `BALATRO_LUA51` (path to `lua51.dll`) and `BALATRO_SRC` (directory
-//! with the extracted game scripts).
+//! On Windows it loads the game's own `lua51.dll`. On Linux it loads a
+//! `LuaJIT` 2.x `libluajit-5.1.so` instead (not the game's build; set
+//! `BALATRO_LUA51`). Locations can be overridden with `BALATRO_LUA51` (path
+//! to the library) and `BALATRO_SRC` (directory with the extracted game
+//! scripts).
 
 pub mod bell;
 pub mod canon;

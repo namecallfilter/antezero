@@ -37,4 +37,4 @@ pub use actions::{Action, ActionError, ParseError};
 pub use card::{AnyCard, Card, CardLike, CardMask, Forced, Kind, PlayingCard};
 pub use data::*;
 pub use game::{Game, Phase, State};
-pub use run::{InvalidStake, MAX_SEED_LEN, SEED_CHARS, STAKES, Stake};
+pub use run::{Challenge, InvalidStake, MAX_SEED_LEN, SEED_CHARS, STAKES, Stake, UnknownChallenge};

@@ -6,7 +6,7 @@ import numpy as np
 
 from .. import speed as SP
 from ..config import as_dict
-from ..env import JOKER_KEYS
+from ..env import JOKER_KEYS, is_challenge
 from .games import BestGames, GameRecords, GameStats, TargetReplays
 from .run_logger import RunLogger
 from .trackers import ActionShares, CompletionTracker, ConsTracker, HandTracker, JokerTracker, PlayStats
@@ -24,7 +24,8 @@ class Trackers:
         if saved:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
-        self.plays, self.games, self.acts = PlayStats(), GameStats(E, gold=cfg.anneal), ActionShares(env.actions)
+        self.plays, self.games, self.acts = (PlayStats(), GameStats(E, gold=cfg.anneal, challenge=cfg.challenge != "none"),
+                                             ActionShares(env.actions))
         cfgd = as_dict(cfg)
         self.best = BestGames(run_dir, cfgd, cfg.resume)
         self.target_replays = TargetReplays(run_dir, cfgd, cfg.resume)
@@ -48,7 +49,10 @@ class Trackers:
     def game_over(self, i, won, info, combo, start_ante, records, update, steps=0, info_i=None):
         """Env i's game of `combo` ended (start_ante: the ante it started at from the pool; None: a new run)."""
         j = i if info_i is None else info_i
-        if start_ante is None:
+        if start_ante is None and is_challenge(info, j):
+            # A challenge run (on the challenge's deck, not its combo's): no joker or best-game tables.
+            self.jok.forget(i)
+        elif start_ante is None:
             self.fresh_games += 1
             t_idx = int(info["target"][j]) if "target" in info else -1
             if won:

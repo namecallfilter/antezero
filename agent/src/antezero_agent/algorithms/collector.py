@@ -6,7 +6,7 @@ import json
 import numpy as np
 import torch
 
-from ..env import SEL_FEATURES, SplitBalatroVecEnv
+from ..env import SEL_FEATURES, SplitBalatroVecEnv, is_challenge
 from ..logging.games import GameRecords
 from .reorder_cost import ReorderCost
 
@@ -192,7 +192,7 @@ class Collector:
         for li in np.flatnonzero(done):
             gi = off + int(li)
             won, combo = bool(info["won"][li]), plan.combos.cur[gi]
-            start_ante = plan.game_over(gi, won, info["ante"][li])
+            start_ante = plan.game_over(gi, won, info["ante"][li], challenge=is_challenge(info, li))
             tr.game_over(gi, won, info, combo, start_ante, records, state.update, steps=step_now, info_i=int(li))
             records.game_over(gi, env.reset_seeds[gi])
         roll["games"] += int(done.sum())
@@ -310,7 +310,7 @@ class Collector:
             step_now = state.steps + (t + 1) * env.n
             for i in np.flatnonzero(done):
                 won, combo = bool(info["won"][i]), plan.combos.cur[i]
-                start_ante = plan.game_over(i, won, info["ante"][i])
+                start_ante = plan.game_over(i, won, info["ante"][i], challenge=is_challenge(info, i))
                 tr.game_over(i, won, info, combo, start_ante, records, state.update, steps=step_now)
                 records.game_over(i, env.reset_seeds[i])
             roll["games"] += int(done.sum())

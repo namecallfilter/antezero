@@ -31,10 +31,14 @@ class GameStats:
     pays for them), and the deck's rank / suit / card ("idol") entropy, unreachable cards and size (deck_cards) at
     the game's last round start (NaN for a game that reached none)."""
 
-    def __init__(self, E, gold=False):
+    def __init__(self, E, gold=False, challenge=False):
         """gold (anneal): also the last 2000 new runs at Gold stake (gold_win, gold_ante with the ante capped at 9,
-        the ante-8 win, so Endless games compare with games that end at the win)."""
+        the ante-8 win, so Endless games compare with games that end at the win). challenge (config challenge): the
+        challenge runs are kept apart, in their own last 2000 (challenge_win, challenge_ante, and challenge_share,
+        their share of the last 2000 new runs); the other columns count the normal games only."""
         self.gold = deque(maxlen=2000) if gold else None
+        self.challenge = deque(maxlen=2000) if challenge else None
+        self.fresh_kind = deque(maxlen=2000)   # (challenge) each new run: a challenge run or not
         self.ret, self.blinds, self.money, self.best, self.deck_bits = (np.zeros(E) for _ in range(5))
         self.deck = np.full((E, len(DECK_METRICS)), np.nan)
         self.recent, self.last = deque(maxlen=2000), deque(maxlen=2000)
@@ -55,6 +59,14 @@ class GameStats:
     def game_over(self, i, info, start_ante, endless_ante, info_i=None, stake=None):
         j = i if info_i is None else info_i
         won, ante, score = bool(info["won"][j]), int(info["ante"][j]), float(info["score"][j])
+        if self.challenge is not None and start_ante is None:
+            ch = "challenge" in info and bool(info["challenge"][j])
+            self.fresh_kind.append(ch)
+            if ch:
+                self.challenge.append({"win": won, "ante": ante, "return": self.ret[i]})
+                self.ret[i] = self.blinds[i] = self.money[i] = self.best[i] = self.deck_bits[i] = 0
+                self.deck[i] = np.nan
+                return
         if self.gold is not None and start_ante is None and stake == 8:
             self.gold.append({"win": won, "ante": min(ante, 9)})
         if start_ante is not None:
@@ -130,6 +142,11 @@ class GameStats:
         starts = [g for g in self.last if g is not None]
         out["start_share"] = len(starts) / len(self.last) if self.last else float("nan")
         out.update({"start_" + k: _mean([g[k] for g in starts]) for k in START_KEYS})
+        if self.challenge is not None:
+            out["challenge_win"] = _mean([g["win"] for g in self.challenge])
+            out["challenge_ante"] = _mean([g["ante"] for g in self.challenge])
+            out["challenge_return"] = _mean([g["return"] for g in self.challenge])
+            out["challenge_share"] = _mean(self.fresh_kind)
         if self.gold is not None:
             out["gold_win"] = _mean([g["win"] for g in self.gold])
             out["gold_ante"] = _mean([g["ante"] for g in self.gold])

@@ -13,7 +13,7 @@ use crate::actions::{self, Action, ActionError};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
 use crate::data::{Back, Joker};
 use crate::game::{Areas, Game, State};
-use crate::{MAX_SEED_LEN, Stake, consumables};
+use crate::{Challenge, MAX_SEED_LEN, Stake, consumables};
 
 /// A mid-run state that episodes can start from, see [`load_starts`].
 #[derive(Clone, Debug)]
@@ -32,11 +32,14 @@ pub struct StartPoint {
 pub enum ScriptError {
 	/// The script has no line.
 	Empty,
-	/// The first line is not `seed S deck D stake N`.
+	/// The first line is not `seed S deck D stake N [challenge C]`.
 	Header(String),
+	/// The header's challenge is not one the simulator plays.
+	Challenge(String),
 	/// The header's seed is longer than [`MAX_SEED_LEN`] bytes.
 	Seed(String),
-	/// The header's deck is unknown or needs rules that are not simulated.
+	/// The header's deck is unknown, needs rules that are not simulated, or
+	/// is not the header's challenge's deck.
 	Deck(String),
 	/// The header's stake is not the number of a stake.
 	Stake(String),
@@ -63,8 +66,12 @@ impl fmt::Display for ScriptError {
 		match self {
 			ScriptError::Empty => f.write_str("empty script"),
 			ScriptError::Header(line) => {
-				write!(f, "header '{line}' is not 'seed S deck D stake N'")
+				write!(
+					f,
+					"header '{line}' is not 'seed S deck D stake N [challenge C]'"
+				)
 			}
+			ScriptError::Challenge(c) => write!(f, "unsupported challenge {c}"),
 			ScriptError::Seed(seed) => {
 				write!(f, "seed {seed} is longer than {MAX_SEED_LEN} bytes")
 			}
@@ -126,11 +133,14 @@ pub fn is_script_seed(seed: &str) -> bool {
 		&& !seed.contains(|c: char| c.is_whitespace() || c == '#')
 }
 
-/// The first line of a script: the run its action lines play.
+/// The first line of a script: the run its action lines play,
+/// `seed S deck D stake N`, followed by `challenge C` for a challenge run
+/// (whose deck is the challenge's).
 pub(super) struct Header<'a> {
 	pub(super) seed: &'a str,
 	pub(super) back: Back,
 	pub(super) stake: Stake,
+	pub(super) challenge: Option<Challenge>,
 }
 
 impl fmt::Display for Header<'_> {
@@ -141,28 +151,54 @@ impl fmt::Display for Header<'_> {
 			self.seed,
 			self.back.key(),
 			u8::from(self.stake)
-		)
+		)?;
+		if let Some(c) = self.challenge {
+			write!(f, " challenge {}", c.key())?;
+		}
+		Ok(())
 	}
 }
 
 impl<'a> Header<'a> {
 	fn parse(line: &'a str) -> Result<Header<'a>, ScriptError> {
 		let words: Vec<&str> = line.split_whitespace().collect();
-		let &["seed", seed, "deck", deck, "stake", stake] = words.as_slice() else {
-			return Err(ScriptError::Header(line.to_string()));
+		let (seed, deck, stake, challenge) = match *words.as_slice() {
+			["seed", seed, "deck", deck, "stake", stake] => (seed, deck, stake, None),
+			["seed", seed, "deck", deck, "stake", stake, "challenge", c] => {
+				let c =
+					Challenge::from_key(c).ok_or_else(|| ScriptError::Challenge(c.to_string()))?;
+				(seed, deck, stake, Some(c))
+			}
+			_ => return Err(ScriptError::Header(line.to_string())),
 		};
 		if seed.len() > MAX_SEED_LEN {
 			return Err(ScriptError::Seed(seed.to_string()));
 		}
 		let back = Back::from_key(deck)
-			.filter(|back| back.is_simulated())
+			.filter(|&back| match challenge {
+				Some(c) => back == c.back(),
+				None => back.is_simulated(),
+			})
 			.ok_or_else(|| ScriptError::Deck(deck.to_string()))?;
 		let stake = stake
 			.parse::<u8>()
 			.ok()
 			.and_then(|number| Stake::try_from(number).ok())
 			.ok_or_else(|| ScriptError::Stake(stake.to_string()))?;
-		Ok(Header { seed, back, stake })
+		Ok(Header {
+			seed,
+			back,
+			stake,
+			challenge,
+		})
+	}
+
+	/// The run the header starts.
+	pub(super) fn new_game(&self) -> Game {
+		match self.challenge {
+			Some(c) => Game::new_challenge_run(self.seed, c, self.stake),
+			None => Game::new_run(self.seed, self.back, self.stake),
+		}
 	}
 }
 
@@ -526,7 +562,7 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 		.filter(|line| !line.is_empty());
 	let header_line = lines.next().ok_or(ScriptError::Empty)?;
 	let header = Header::parse(header_line)?;
-	let mut game = Game::new_run(header.seed, header.back, header.stake);
+	let mut game = header.new_game();
 	game.set_tracing(false);
 	let mut text = format!("{header_line}\n");
 

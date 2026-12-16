@@ -14,7 +14,7 @@ pub use primitives::{
 	Edition, Enhancement, HandBase, HandType, P_CARDS_SORTED, PackKind, Rank, Seal, Suit,
 };
 pub(crate) use sets::SuitSet;
-pub use sets::{CenterSet, HandSet, PlanetSet, TagSet, VoucherSet};
+pub use sets::{BlindSet, CenterSet, HandSet, PlanetSet, TagSet, VoucherSet};
 
 pub use crate::data_gen::{
 	ALL_BACKS, ALL_BLINDS, ALL_BOOSTERS, ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAGS,

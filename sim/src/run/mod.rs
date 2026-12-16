@@ -1,9 +1,11 @@
 //! Run setup/initialization, skip tags, and hidden-state determinization.
 
+mod challenge;
 mod hidden;
 mod setup;
 mod tags;
 
+pub use challenge::{Bans, Challenge, UnknownChallenge};
 pub(crate) use hidden::resample;
 pub use setup::{
 	History, InvalidStake, MAX_SEED_LEN, Modifiers, Run, SEED_CHARS, STAKES, Setup, Stake,

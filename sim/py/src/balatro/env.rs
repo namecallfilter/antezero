@@ -18,7 +18,7 @@ use sim::balatro::{
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
 use super::step_info::step_info_to_dict;
-use crate::args::{parse_back, parse_deck, parse_stake};
+use crate::args::{parse_back, parse_challenge, parse_deck, parse_stake};
 
 /// The options of a `BalatroCoreEnv` given as the keyword arguments
 /// `options`, [`BalConfig::default`]'s for the others.
@@ -39,6 +39,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 		match &*key {
 			"deck" => c.back = parse_back(&option::<PyBackedStr>(&key, v)?)?,
 			"stake" => c.stake = parse_stake(option(&key, v)?)?,
+			"challenge" => c.challenge = parse_challenge(&option::<PyBackedStr>(&key, v)?)?,
+			"challenge_frac" => c.challenge_frac = option(&key, v)?,
 			"max_steps" => c.max_steps = option(&key, v)?,
 			"reward_blind" => c.reward_blind = option(&key, v)?,
 			"reward_win" => c.reward_win = option(&key, v)?,
@@ -176,7 +178,11 @@ enum Seed<'a> {
 ///   declared hands from.
 ///
 /// Options, all keywords: `deck` (a deck key such as `"b_red"`) and `stake`
-/// (1 to 8) of new runs; `max_steps`, the steps after which an episode is
+/// (1 to 8) of new runs; `challenge` (`"none"`, or `"jokerless"`: the
+/// game's Jokerless challenge on the Challenge Deck, at the run's stake)
+/// for a share `challenge_frac` (default 1) of the new runs, drawn from
+/// their seeds (such a run gets no target joker; the step info's
+/// `challenge` flags it); `max_steps`, the steps after which an episode is
 /// truncated; `reward_blind` for each blind beaten; `reward_win` for a won
 /// run, or with `reward_win_log` the log10 of the chips of its last round;
 /// `endless_ante` above 8 to play on after the win until that ante's boss is
@@ -217,7 +223,8 @@ enum Seed<'a> {
 /// target's trigger rule, metric only; see `take_joker_activation`).
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
-/// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
+/// `ValueError` for an unknown deck, stake or challenge, a
+/// `challenge_frac` outside `[0, 1]`, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
 /// or with `reward_best_score`, a `reward_deckfix` that is negative or not
 /// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key or

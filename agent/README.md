@@ -68,6 +68,31 @@ changes (bit-identical). See config.py's anneal block and algorithms/anneal.py f
 Example arm: `scripts/anneal_arm_example.sh` (best_score White / Red / Green for 1k updates, then to Gold / all
 decks / 0/1 over `ANNEAL_N` updates).
 
+### Jokerless challenge curriculum (challenge=jokerless)
+
+`challenge=jokerless` makes a share `challenge_frac` (default 1) of the training games the game's **Jokerless**
+challenge (`c_jokerless_1`, `challenges.lua` 691-737), as the simulator ports it (`sim/src/run/challenge.rs`,
+checked against the real game's code by the oracle): the **Challenge Deck** (no deck bonus) in place of the game's
+drawn deck, at its drawn stake (the game itself starts challenges at White; any stake works here); **0 joker slots**;
+**no jokers in the shop** (`joker_rate = 0`); never Judgement, Wraith, The Soul (so no Black Hole either), Antimatter
+or a Buffoon pack; never the Rare, Uncommon, Holographic, Polychrome, Negative, Foil, Buffoon or Top-up tag; never
+Amber Acorn, Crimson Heart or Verdant Leaf as the showdown boss. The agent can't lean on jokers and has to fix its
+deck with tarots, spectrals, planets, vouchers and card upgrades.
+
+- Each fresh run draws from its seed whether it is a challenge run (so a replayed seed is the same kind of game);
+  start-pool games, the greedy evaluation (`eval/greedy_*`), sample replays and other tools play normal games.
+- The observation needs no new input: the deck feature (`scalars[38]`) is the Challenge Deck's, the joker-slot
+  feature (`scalars[21]`) 0, and the joker group stays empty; checkpoints load unchanged.
+- A challenge run gets no target joker (`target_frac`), and its combo does not count it (curriculum unlocks,
+  `combo/*`, `best/`). Logs: `challenge_win`, `challenge_ante`, `challenge_return` (its last 2000 games) and
+  `challenge_share` (of the last 2000 fresh runs); `win`, `ante` and the other game columns count the normal games.
+- `challenge=none` (default): the envs get no challenge option and the games are bitwise the ones before
+  (`sim/tests/challenge.rs`).
+
+```
+uv run az-train --preset run95 name=<number> challenge=jokerless challenge_frac=0.25
+```
+
 ### Training on Vast.ai
 
 Linux torch needs a host driver with CUDA >= 13.0. Rent with the image

@@ -26,6 +26,8 @@ pub struct BalStepInfo {
 	/// The action or its cards were not allowed, and the game did not
 	/// change.
 	pub illegal: bool,
+	/// The game is a challenge run.
+	pub challenge: bool,
 	/// The ante after the step.
 	pub ante: i32,
 	/// The round after the step.

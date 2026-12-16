@@ -162,7 +162,8 @@ impl BalEnv {
 	}
 
 	/// Starts an episode: a new run of the configured deck and stake with
-	/// the seed `seed`, or a copy of the start point's game (see
+	/// the seed `seed` (a run of [`BalConfig::challenge`] on its deck for a
+	/// share [`BalConfig::challenge_frac`] of the seeds), or a copy of the start point's game (see
 	/// [`set_start`](Self::set_start)). The environment then takes the steps
 	/// that need no decision.
 	///
@@ -178,19 +179,20 @@ impl BalEnv {
 			}
 			self.episode_start = start.point.id;
 		} else {
-			self.g = Game::new_run(seed, self.cfg.back, self.cfg.stake);
+			self.g = match self.cfg.challenge_for(seed) {
+				Some(c) => Game::new_challenge_run(seed, c, self.cfg.stake),
+				None => Game::new_run(seed, self.cfg.back, self.cfg.stake),
+			};
 			self.episode_start = None;
 		}
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
+		// A challenge run has no target: it may have no joker slots.
+		let fresh = self.start.is_none() && self.g.setup.challenge.is_none();
 		self.target = Target::new(
-			if self.start.is_none() {
-				draw(seed, &self.cfg)
-			} else {
-				None
-			},
+			if fresh { draw(seed, &self.cfg) } else { None },
 			self.g.run.ante,
-			self.start.is_none() && draw_eternal(seed, &self.cfg),
+			fresh && draw_eternal(seed, &self.cfg),
 		);
 		// A start point inside a pack keeps its forced Soul.
 		self.g.watch = Watch {
@@ -212,8 +214,9 @@ impl BalEnv {
 		} else {
 			self.recorder.start_run(&Header {
 				seed,
-				back: self.cfg.back,
+				back: self.g.setup.back,
 				stake: self.cfg.stake,
+				challenge: self.g.setup.challenge,
 			});
 			if let Some(j) = self.target.joker {
 				self.recorder.note_target(j);
@@ -1044,6 +1047,7 @@ impl BalEnv {
 		}
 		info.ante = self.g.run.ante;
 		info.round = self.g.run.round;
+		info.challenge = self.g.setup.challenge.is_some();
 		#[expect(
 			clippy::cast_possible_truncation,
 			reason = "the game's money is a whole number of dollars; a balance beyond an i32 saturates"

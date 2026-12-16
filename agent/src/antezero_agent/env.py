@@ -206,7 +206,7 @@ class BalatroEnv(gym.Env if gym else object):
         picks = [int(c) for c in cards if int(c) >= 0]
         info = dict(self._core.step_into(int(a), picks, self._buf, self._selbuf, self._mask, self._specs, self._hctx))
         info["action_mask"] = self.action_masks()
-        for k in ("illegal", "won", "dead_end"):
+        for k in ("illegal", "won", "dead_end", "challenge"):
             info[k] = bool(info[k])
         t = int(info["target"])
         info["targeted"] = t >= 0
@@ -486,10 +486,25 @@ def target_kwargs(cfg):
     )
 
 
+def is_challenge(info, i):
+    """Whether env i's game in a step's `info` is a challenge run (an env without the step info's flag plays none)."""
+    return "challenge" in info and bool(info["challenge"][i])
+
+
+def challenge_kwargs(cfg):
+    """The challenge settings of a run's training games (a config dict): the challenge for a share challenge_frac
+    of the fresh runs (none: the options are left out, the env is the one without). Kept separate from `env_kwargs`
+    like `target_kwargs`, so the greedy evaluation, replays and other tools play normal games."""
+    ch = cfg.get("challenge", "none")
+    if ch == "none":
+        return {}
+    return dict(challenge=ch, challenge_frac=float(cfg.get("challenge_frac", 1.0)))
+
+
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
     cfgd = dataclasses.asdict(cfg)
     cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
     return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
                seed_start=cfg.seed * 1_000_000_000, joker_activation_stats=cfgd.get("joker_activation_stats", False),
-               **env_kwargs(cfgd), **target_kwargs(cfgd))
+               **env_kwargs(cfgd), **target_kwargs(cfgd), **challenge_kwargs(cfgd))

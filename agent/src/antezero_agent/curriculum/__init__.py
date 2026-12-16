@@ -64,15 +64,16 @@ class Curriculum:
         """Which envs play a new run (not a start-pool game)."""
         return self.starts.cur < 0
 
-    def game_over(self, i, won, ante):
+    def game_over(self, i, won, ante, challenge=False):
         """Env i's game ended: pick its next one. Returns the ante its game started at from the pool (None: a new
-        run)."""
+        run). challenge: the game was a challenge run (config challenge), on the challenge's deck in place of its
+        combo's, so its combo does not count it."""
         combo = self.combos.cur[i]
         if self.anneal:
             self.anneal.game_over(i, combo, self.starts.cur[i] < 0, won, ante)
         start_ante = self.starts.game_over(i)
         was_replay = self.loss_replay is not None and bool(self.loss_replay.cur_replay[i])
-        self.combos.game_over(i, won, ante, start_ante is None and not was_replay)
+        self.combos.game_over(i, won, ante, start_ante is None and not was_replay and not challenge)
         if self.loss_replay:
             self.loss_replay.game_over(i, combo, start_ante is None, won, ante,
                                        self.combos, self.starts, self.anneal)

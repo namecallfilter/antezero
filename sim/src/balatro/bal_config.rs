@@ -3,8 +3,8 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::Stake;
 use crate::data::{Back, Joker};
+use crate::{Challenge, Stake};
 
 /// The options of a [`BalEnv`](super::BalEnv).
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +13,15 @@ pub struct BalConfig {
 	pub back: Back,
 	/// The stake of a new run.
 	pub stake: Stake,
+	/// The challenge of a new run, for a share
+	/// [`challenge_frac`](Self::challenge_frac) of them: its deck replaces
+	/// [`back`](Self::back), the stake stays. Such a run gets no target
+	/// joker.
+	pub challenge: Option<Challenge>,
+	/// The share of new runs that are [`challenge`](Self::challenge) runs,
+	/// in `[0, 1]`, drawn from each run's seed (independently of the target
+	/// draw).
+	pub challenge_frac: f32,
 	/// The number of steps after which an episode is truncated, at least 1.
 	pub max_steps: i32,
 	/// The reward for a blind beaten. Not paid with `reward_money`.
@@ -240,6 +249,8 @@ impl Default for BalConfig {
 			disable_softlocks: false,
 			hide_face_down: false,
 			record: false,
+			challenge: None,
+			challenge_frac: 1.0,
 			target_frac: 0.0,
 			target_jokers: super::default_target_jokers(),
 			target_legendary: false,
@@ -266,6 +277,17 @@ impl BalConfig {
 	/// [`endless_ante`]: Self::endless_ante
 	pub(super) fn endless(&self) -> bool {
 		self.endless_ante > 8
+	}
+
+	/// The challenge of the new run with seed `seed`:
+	/// [`challenge`](Self::challenge) for a share
+	/// [`challenge_frac`](Self::challenge_frac) of the seeds.
+	pub(super) fn challenge_for(&self, seed: &str) -> Option<Challenge> {
+		// "challnge" salt
+		self.challenge.filter(|_| {
+			super::target::unit(super::target::seed_hash(seed, 0x6368_616c_6c6e_6765))
+				< f64::from(self.challenge_frac)
+		})
 	}
 
 	/// The length of the hand context: [`HS_CTX`](super::HS_CTX), and with
@@ -303,6 +325,9 @@ impl BalConfig {
 		}
 		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
 			return Err(ConfigError::TargetFrac(self.target_frac));
+		}
+		if !(self.challenge_frac.is_finite() && (0.0..=1.0).contains(&self.challenge_frac)) {
+			return Err(ConfigError::ChallengeFrac(self.challenge_frac));
 		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
@@ -359,6 +384,8 @@ pub enum ConfigError {
 	Deckfix(f32),
 	/// [`BalConfig::target_frac`] is outside `[0, 1]` or not finite.
 	TargetFrac(f32),
+	/// [`BalConfig::challenge_frac`] is outside `[0, 1]` or not finite.
+	ChallengeFrac(f32),
 	/// [`BalConfig::target_sold_penalty`] is negative or not finite.
 	TargetSoldPenalty(f32),
 	/// [`BalConfig::target_weights`] is not empty and not one finite,
@@ -389,6 +416,9 @@ impl fmt::Display for ConfigError {
 				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
 			}
 			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
+			ConfigError::ChallengeFrac(x) => {
+				write!(f, "challenge_frac must be in [0, 1], got {x}")
+			}
 			ConfigError::TargetSoldPenalty(x) => {
 				write!(f, "target_sold_penalty must be finite and >= 0, got {x}")
 			}

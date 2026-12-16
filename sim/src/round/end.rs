@@ -278,7 +278,11 @@ pub(crate) fn do_cash_out(g: &mut Game) {
 		g.blind_select.skip_tags.small = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 		g.blind_select.skip_tags.big = Some(pools::roll_tag(&g.run, &g.history, &mut g.rng));
 	}
-	g.blind_select
-		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
+	g.blind_select.reset(
+		g.setup.win_ante,
+		g.run.ante,
+		g.history.bans.bosses,
+		&mut g.rng,
+	);
 	g.events.delay(0.6);
 }

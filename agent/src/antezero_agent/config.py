@@ -91,7 +91,12 @@ class Config:
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
     stake: int = 1                    # the stake (1 White .. 8 Gold) of every game (same)
-    challenge: str = "none"           # none only: this sim plays no challenge runs (RLBalatro's jokerless is gone)
+    challenge: str = "none"           # none, or jokerless: the game's Jokerless challenge (c_jokerless_1: no joker
+                                      # slots or shop jokers, banned cards / tags / showdown bosses) on the
+                                      # Challenge Deck, at the game's drawn stake (the drawn deck is replaced)
+    challenge_frac: float = 1.0       # with a challenge: the share of training games (fresh runs, drawn per game from
+                                      # its seed) that are challenge runs; the rest are normal. Start-pool games
+                                      # and the greedy evaluation stay normal games
     all_stakes: bool = True           # every game on a random (deck, stake) of the 15 decks x 8 stakes
     stake_only: int = 8               # with all_stakes: only this stake (15 decks); 0: all stakes
     stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck);
@@ -540,8 +545,10 @@ class Config:
             bad("stakes: a comma list of 1..8")
         if self.stake_only and not self.all_stakes:
             bad("stake_only needs all_stakes=1")
-        if self.challenge != "none":
-            bad("challenge: only none (this sim plays no challenge runs)")
+        if self.challenge not in ("none", "jokerless"):
+            bad("challenge: none or jokerless")
+        if not (0 <= self.challenge_frac <= 1):
+            bad("challenge_frac: a share in [0, 1]")
         if self.joker_experts not in ("none", "lora", "mlp", "moe", "held"):
             bad("joker_experts: none, lora, mlp, moe, or held")
         if self.held_gate not in ("softmax", "sum", "mean") or self.held_d_ff < 1 or self.held_max < 0 \

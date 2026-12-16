@@ -22,7 +22,8 @@ pub use crate::round::{
 	PerBlind, Round, SkipTags,
 };
 pub use crate::run::{
-	History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag, Tags,
+	Bans, Challenge, History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag,
+	Tags,
 };
 pub use crate::shop::{BOOSTER_SLOTS, OpenPack, PackSlot, PackState, Shop};
 use crate::{joker, run};
@@ -170,7 +171,21 @@ impl Game {
 	/// Panics if `seed` is longer than that.
 	#[must_use]
 	pub fn new_run(seed: &str, back: Back, stake: Stake) -> Game {
-		run::new_run(seed, back, stake)
+		run::new_run(seed, Setup::new(back, stake))
+	}
+
+	/// Starts a new seeded run of the challenge `challenge` at `stake`, as
+	/// `G.FUNCS.start_challenge_run` does (the challenge's deck, rules and
+	/// restrictions; the game itself starts challenges at White Stake), with
+	/// a `seed` as in [`new_run`](Self::new_run).
+	///
+	/// # Panics
+	///
+	/// Panics if `seed` is longer than [`MAX_SEED_LEN`](crate::MAX_SEED_LEN)
+	/// bytes.
+	#[must_use]
+	pub fn new_challenge_run(seed: &str, challenge: Challenge, stake: Stake) -> Game {
+		run::new_run(seed, Setup::challenge(challenge, stake))
 	}
 
 	/// The game in a state dump of the real game or the oracle (see

@@ -31,7 +31,7 @@ import torch
 
 from .. import speed as SP
 from ..config import parse_antes
-from ..env import BalatroVecEnv, StartPool, env_kwargs, target_kwargs
+from ..env import BalatroVecEnv, StartPool, challenge_kwargs, env_kwargs, is_challenge, target_kwargs
 from ..models.value_feats import SC_ANTE
 from .ppo import PPO
 from .rollout import Batch
@@ -275,7 +275,7 @@ class Lane:
         self.prev_round, self.prev_ante = np.where(done, 0, info["round"]), np.where(done, 0, info["ante"])
         for i in np.flatnonzero(done):
             won, combo = bool(info["won"][i]), plan.combos.cur[i]
-            start_ante = plan.game_over(i, won, info["ante"][i])
+            start_ante = plan.game_over(i, won, info["ante"][i], challenge=is_challenge(info, i))
             tr.game_over(i, won, info, combo, start_ante, records, state.update, steps=step_now)
             records.game_over(i, env.reset_seeds[i])
         roll["games"] += int(done.sum())
@@ -293,7 +293,8 @@ class GroupedCollector:
         self.env = BalatroVecEnv(cfg.num_envs, threads=cfg.env_threads, deck=cfg.deck, stake=cfg.stake,
                                  seed_start=cfg.seed * 1_000_000_000 + GROUP_SEED0 // 2,
                                  joker_activation_stats=False, **env_kwargs(dataclasses.asdict(cfg)),
-                                 **target_kwargs({**dataclasses.asdict(cfg), "target_frac": 0.0}))
+                                 **target_kwargs({**dataclasses.asdict(cfg), "target_frac": 0.0}),
+                                 **challenge_kwargs(dataclasses.asdict(cfg)))
         E = self.env.n
         self.rng = np.random.default_rng([cfg.seed, 7])
         self.starts = StartSampler(cfg, self.rng, lane.plan.combos)

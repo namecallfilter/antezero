@@ -394,6 +394,7 @@ fn reroll_boss_run(g: &mut Game) {
 	g.blind_select.boss = pools::roll_boss(
 		g.setup.win_ante,
 		g.run.ante,
+		g.history.bans.bosses,
 		&mut g.blind_select,
 		&mut g.rng,
 	);

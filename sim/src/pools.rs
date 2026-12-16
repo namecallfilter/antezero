@@ -3,9 +3,9 @@
 use crate::card::{Card, Kind, PlayingCard};
 use crate::data::{
 	ALL_BLINDS, ALL_BOOSTERS, ALL_JOKERS, ALL_PLANETS, ALL_SPECTRALS, ALL_TAGS, ALL_TAROTS,
-	ALL_VOUCHERS, BlindKind, Booster, Boss, Center, CenterSet, Edition, Enhancement, Joker,
-	P_CARDS_SORTED, Planet, PoolFlag, RARITY_POOL_1, RARITY_POOL_2, RARITY_POOL_3, RARITY_POOL_4,
-	Rank, Rarity, Spectral, Suit, TagKind, Tarot, Voucher,
+	ALL_VOUCHERS, BlindKind, BlindSet, Booster, Boss, Center, CenterSet, Edition, Enhancement,
+	Joker, P_CARDS_SORTED, Planet, PoolFlag, RARITY_POOL_1, RARITY_POOL_2, RARITY_POOL_3,
+	RARITY_POOL_4, Rank, Rarity, Spectral, Suit, TagKind, Tarot, Voucher,
 };
 use crate::event::EditionTiming;
 use crate::flow;
@@ -49,12 +49,14 @@ pub(crate) fn poll_guaranteed_edition(rng: &mut PseudoRandom, key: &Key) -> Opti
 
 /// What keeps a card out of the pools: having been used
 /// (`G.GAME.used_jokers`) unless Showman is owned, being locked on the
-/// player's profile, and, for the jokers whose pool flag names it, whether
-/// Gros Michel is extinct.
+/// player's profile, being banned by the run's challenge
+/// (`G.GAME.banned_keys`), and, for the jokers whose pool flag names it,
+/// whether Gros Michel is extinct.
 #[derive(Clone, Copy, Debug)]
 struct PoolFilter {
 	used_jokers: CenterSet,
 	locked: CenterSet,
+	banned: CenterSet,
 	showman: bool,
 	gros_michel_extinct: bool,
 }
@@ -64,6 +66,7 @@ impl PoolFilter {
 		PoolFilter {
 			used_jokers: history.used_jokers,
 			locked: history.locked,
+			banned: history.bans.cards,
 			showman: areas.has_joker(Joker::RingMaster),
 			gros_michel_extinct: history.gros_michel_extinct,
 		}
@@ -104,6 +107,16 @@ impl Pool {
 			self.entries[self.len] = Some(kind);
 		}
 		self.len += 1;
+	}
+
+	/// Marks the entries in `banned` unavailable: `get_current_pool` adds a
+	/// card only `if add and not G.GAME.banned_keys[v.key]`.
+	fn ban(&mut self, banned: &CenterSet) {
+		for entry in &mut self.entries[..self.len] {
+			if entry.is_some_and(|k| banned.contains(k.center())) {
+				*entry = None;
+			}
+		}
 	}
 }
 
@@ -257,6 +270,9 @@ fn sample_pool(
 			}
 		}
 	}
+	if !filter.banned.is_empty() {
+		pool.ban(&filter.banned);
+	}
 	if !matches!(set, PoolSet::Joker(RarityRoll::Legendary { .. })) {
 		key.push_int(i64::from(ante));
 	}
@@ -378,8 +394,11 @@ pub(crate) enum RarityRoll {
 }
 
 /// The Soul or Black Hole taking the place of a card of `set`: a 0.3% roll
-/// each, Black Hole's last.
+/// each, Black Hole's last. A run that bans The Soul makes neither roll.
 fn roll_soul(filter: PoolFilter, run: &Run, rng: &mut PseudoRandom, set: CardSet) -> Option<Kind> {
+	if filter.banned.contains(Center::Spectral(Spectral::Soul)) {
+		return None;
+	}
 	let key = run.key_append_ante("soul_", set.name());
 	let mut forced = None;
 	if matches!(set, CardSet::Tarot | CardSet::Spectral)
@@ -429,7 +448,16 @@ pub(crate) fn create_card(g: &mut Game, spec: NewCard) -> Card {
 		append,
 	} = spec;
 	let kind = match source {
-		CardSource::Forced(kind) => kind,
+		// The game samples the pool of the card's set instead of a banned
+		// forced card; no forced card (a deck's, The Fool's last card, a
+		// Blue Seal's or Telescope's planet) is a challenge's ban.
+		CardSource::Forced(kind) => {
+			debug_assert!(
+				!g.history.bans.cards.contains(kind.center()),
+				"{kind:?} is forced but banned"
+			);
+			kind
+		}
 		CardSource::Pool { set, soulable } => {
 			let filter = PoolFilter::new(&g.areas, &g.history);
 			let soul = if soulable {
@@ -530,17 +558,21 @@ pub(crate) fn create_owned(g: &mut Game, spec: NewCard<OwnedArea>) {
 	}
 }
 
-/// `get_new_boss()`.
+/// `get_new_boss()`, without the bosses in `banned`.
 pub(crate) fn roll_boss(
-	win_ante: i32, ante: i32, blind_select: &mut BlindSelect, rng: &mut PseudoRandom,
+	win_ante: i32, ante: i32, banned: BlindSet, blind_select: &mut BlindSelect,
+	rng: &mut PseudoRandom,
 ) -> BlindKind {
 	let clamped_ante = ante.max(1);
-	let eligible = |b: BlindKind| match b.boss() {
-		None => false,
-		Some(Boss::Regular { min_ante }) => {
-			min_ante <= clamped_ante && (clamped_ante % win_ante != 0 || ante < 2)
-		}
-		Some(Boss::Showdown) => ante % win_ante == 0 && ante >= 2,
+	let eligible = |b: BlindKind| {
+		!banned.contains(b)
+			&& match b.boss() {
+				None => false,
+				Some(Boss::Regular { min_ante }) => {
+					min_ante <= clamped_ante && (clamped_ante % win_ante != 0 || ante < 2)
+				}
+				Some(Boss::Showdown) => ante % win_ante == 0 && ante >= 2,
+			}
 	};
 	let used = &mut blind_select.bosses_used;
 	let mut min_use = 100;
@@ -577,6 +609,7 @@ pub(crate) fn roll_voucher(
 	let filter = PoolFilter::new(areas, history);
 	let pool = ALL_VOUCHERS.map(|v| {
 		let add = !filter.excludes(Center::Voucher(v))
+			&& !filter.banned.contains(Center::Voucher(v))
 			&& !history.used_vouchers.contains(v)
 			&& v.def()
 				.requires
@@ -597,42 +630,47 @@ pub(crate) fn roll_voucher(
 /// `get_next_tag_key()`.
 pub(crate) fn roll_tag(run: &Run, history: &History, rng: &mut PseudoRandom) -> TagKind {
 	let pool = ALL_TAGS.map(|t| {
-		(t.min_ante().is_none_or(|m| m <= run.ante) && !history.locked_tags.contains(t))
-			.then_some(t)
+		(t.min_ante().is_none_or(|m| m <= run.ante)
+			&& !history.locked_tags.contains(t)
+			&& !history.bans.tags.contains(t))
+		.then_some(t)
 	});
 	sample_or(rng, run.key_ante("Tag"), &pool, TagKind::Handy)
 }
 
-/// `get_pack('shop_pack')`.
+/// `get_pack('shop_pack')`, without the boosters in `banned`.
 ///
 /// # Panics
 ///
-/// Never with the generated weights: each booster's range starts exactly
-/// where the one before it ends, and the last ends at the total weight,
-/// which is at least the poll (where none matches, the game's `get_pack`
-/// returns `nil`).
-pub(crate) fn roll_pack(run: &Run, shop: &mut Shop, rng: &mut PseudoRandom) -> Booster {
-	if !shop.first_buffoon {
+/// Never with the generated weights: each allowed booster's range starts
+/// exactly where the one before it ends, and the last ends at the total
+/// weight, which is at least the poll (where none matches, the game's
+/// `get_pack` returns `nil`).
+pub(crate) fn roll_pack(
+	run: &Run, banned: &CenterSet, shop: &mut Shop, rng: &mut PseudoRandom,
+) -> Booster {
+	let allowed = |b: Booster| !banned.contains(Center::Booster(b));
+	if !shop.first_buffoon && allowed(Booster::BuffoonNormal1) {
 		shop.first_buffoon = true;
 		// `math.random(1, 2)` on the unseeded global generator; both
 		// variants are identical apart from art.
 		return Booster::BuffoonNormal1;
 	}
 	let mut cume = 0.0;
-	for &b in &ALL_BOOSTERS {
+	for &b in ALL_BOOSTERS.iter().filter(|&&b| allowed(b)) {
 		cume += b.def().weight;
 	}
 	let k = run.key_ante("shop_pack");
 	let poll = rng.random(&k) * cume;
 	let mut it = 0.0;
-	for &b in &ALL_BOOSTERS {
+	for &b in ALL_BOOSTERS.iter().filter(|&&b| allowed(b)) {
 		it += b.def().weight;
 		if it >= poll && it - b.def().weight <= poll {
 			return b;
 		}
 	}
 	unreachable!(
-		"the boosters' ranges cover 0 to the total weight without gaps, and the poll lies in it"
+		"the allowed boosters' ranges cover 0 to their total weight without gaps, and the poll lies in it"
 	)
 }
 

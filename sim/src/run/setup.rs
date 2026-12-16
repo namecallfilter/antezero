@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::ops::RangeInclusive;
 
+use super::challenge::{Bans, Challenge};
 use crate::card::Kind;
 use crate::data::{
 	Back, CenterSet, Enhancement, HandType, P_CARDS_SORTED, PlanetSet, Rank, Spectral, Suit,
@@ -95,14 +96,14 @@ impl fmt::Display for InvalidStake {
 
 impl Error for InvalidStake {}
 
-/// See [`Game::new_run`].
-pub(crate) fn new_run(seed: &str, back: Back, stake: Stake) -> Game {
+/// See [`Game::new_run`] and [`Game::new_challenge_run`].
+pub(crate) fn new_run(seed: &str, setup: Setup) -> Game {
 	assert!(
 		seed.len() <= MAX_SEED_LEN,
 		"seed is {} bytes, longer than {MAX_SEED_LEN}",
 		seed.len()
 	);
-	let mut g = blank(seed, back, stake);
+	let mut g = blank(seed, setup);
 	event::begin_action(&mut g.rng, &mut g.events);
 	start_run(&mut g);
 	event::run_queue(&mut g);
@@ -169,12 +170,14 @@ impl Default for StartingParams {
 	}
 }
 
-/// What the run was started with (deck, stake and the stake's modifiers)
-/// and the switches the caller sets.
+/// What the run was started with (deck, stake, challenge and their
+/// modifiers) and the switches the caller sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setup {
 	pub back: Back,
 	pub stake: Stake,
+	/// The challenge the run is (`G.GAME.challenge`), if any.
+	pub challenge: Option<Challenge>,
 	pub modifiers: Modifiers,
 	pub starting_params: StartingParams,
 	pub win_ante: i32,
@@ -244,12 +247,24 @@ impl Setup {
 		Setup {
 			back,
 			stake,
+			challenge: None,
 			modifiers,
 			starting_params: params,
 			win_ante: 8,
 			endless: false,
 			steamodded: false,
 		}
+	}
+
+	/// The rules of the challenge run `challenge` at `stake`: the stake's,
+	/// the challenge deck's, then the challenge's `rules.modifiers`
+	/// (`Game:start_run`; a challenge's `rules.custom` changes the shop, see
+	/// [`Challenge::no_shop_jokers`]).
+	pub(crate) fn challenge(challenge: Challenge, stake: Stake) -> Setup {
+		let mut setup = Setup::new(challenge.back(), stake);
+		setup.challenge = Some(challenge);
+		setup.starting_params.joker_slots = challenge.joker_slots();
+		setup
 	}
 }
 
@@ -355,21 +370,31 @@ pub struct History {
 	pub consumable_usage_spectral: f64,
 	pub last_tarot_planet: Option<Kind>,
 	pub last_hand_played: Option<HandType>,
+	/// What the run's challenge keeps out (`G.GAME.banned_keys`); empty
+	/// outside a challenge.
+	pub bans: Bans,
 }
 
-fn blank(seed: &str, back: Back, stake: Stake) -> Game {
+fn blank(seed: &str, setup: Setup) -> Game {
+	let mut shop = Shop::default();
+	if setup.challenge.is_some_and(Challenge::no_shop_jokers) {
+		shop.joker_rate = 0.0;
+	}
 	Game {
 		rng: PseudoRandom::new(seed),
 		events: EventQueue::new(),
-		setup: Setup::new(back, stake),
+		setup,
 		flow: Flow::default(),
 		areas: Areas::default(),
 		run: Run::default(),
-		history: History::default(),
+		history: History {
+			bans: setup.challenge.map(Challenge::bans).unwrap_or_default(),
+			..History::default()
+		},
 		round: Round::default(),
 		blind_select: BlindSelect::default(),
 		blind: Blind::default(),
-		shop: Shop::default(),
+		shop,
 		pack: PackState::default(),
 		hands: starting_hands(),
 		tags: Tags::default(),
@@ -396,6 +421,7 @@ fn start_run(g: &mut Game) {
 	g.blind_select.boss = pools::roll_boss(
 		g.setup.win_ante,
 		g.run.ante,
+		g.history.bans.bosses,
 		&mut g.blind_select,
 		&mut g.rng,
 	);
@@ -449,8 +475,12 @@ fn start_run(g: &mut Game) {
 	g.round
 		.reset_joker_targets(&g.areas, &g.run, &mut g.rng, JokerTargets::RunStart);
 	round::set_blind(g, None);
-	g.blind_select
-		.reset(g.setup.win_ante, g.run.ante, &mut g.rng);
+	g.blind_select.reset(
+		g.setup.win_ante,
+		g.run.ante,
+		g.history.bans.bosses,
+		&mut g.rng,
+	);
 	// unlock_notify
 	g.events.push(Event::Wait);
 
