@@ -25,7 +25,7 @@ from .algorithms.dominance import DomBuilder, ProbeEnv
 from .algorithms.grouped import GroupedCollector, Lane
 from .algorithms.imitation import HumanBC
 from .env import SEL_FEATURES, make_vec_env
-from .evaluation import GreedyEval
+from .evaluation import ExtraEvals, GreedyEval
 from .logging import Logger, Trackers
 
 
@@ -81,6 +81,7 @@ def main(argv=None):
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
     evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
+    extra_evals = ExtraEvals(cfg, dev, evaluator) if evaluator else None
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     at_stop = 0 < cfg.stop_update <= state.update   # (stop_update: a planned end, as a finish)
@@ -102,6 +103,8 @@ def main(argv=None):
             log.tables(state)
         if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
             log.eval(state, evaluator.run(net, plan.eval_combos(), collector.amp))
+            for name, res in extra_evals.run(net, collector.amp):
+                log.eval(state, res, name)
         if at_stop and not run.stopped:
             print(f"stop_update {cfg.stop_update}: stopping after update {state.update}", flush=True)
     log.finish(stopped=run.stopped)

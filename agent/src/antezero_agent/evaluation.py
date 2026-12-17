@@ -3,7 +3,10 @@ moves only with the policy (while the trained combos stay the same: a curriculum
 
 Game k plays the k-th of the combos the run trains on (cycling over Combos.played) from seed 900,000,000 + k, to the
 ante-8 win (final ante 9) or the loss. With the 15 decks at Gold stake and 8,010 games, these are the games of
-TODO.md's greedy numbers."""
+TODO.md's greedy numbers.
+
+eval_extra (config) adds more evaluations of the same games (seeds) on other combos, each logged apart: s<k>, the 15
+decks at stake k; jokerless_s<k>, the Jokerless challenge (its Challenge Deck) at stake k."""
 import time
 
 import numpy as np
@@ -11,18 +14,23 @@ import torch
 
 from .algorithms.collector import obs_tensor, policy_inputs
 from .config import as_dict
-from .env import BalatroVecEnv, env_kwargs
+from .env import DECKS, BalatroVecEnv, env_kwargs
 
 SEED0 = 900_000_000
 
 
-class GreedyEval:
-    """eval_games games on envs of their own (as many as the run's, at most one per game)."""
+JOKERLESS_DECK = "c_jokerless_1"   # (the deck column of a Jokerless evaluation's rows: the challenge's own deck)
 
-    def __init__(self, cfg, dev):
+
+class GreedyEval:
+    """eval_games games on envs of their own (as many as the run's, at most one per game). challenge: every game is
+    a run of that challenge (on its deck, at the combo's stake)."""
+
+    def __init__(self, cfg, dev, challenge=None):
         self.games, self.dev = cfg.eval_games, dev
+        ch = dict(challenge=challenge, challenge_frac=1.0) if challenge else {}
         self.env = BalatroVecEnv(min(cfg.num_envs, cfg.eval_games), threads=cfg.env_threads,
-                                 **env_kwargs({**as_dict(cfg), "endless_ante": 8}))
+                                 **env_kwargs({**as_dict(cfg), "endless_ante": 8}), **ch)
         self.obs = obs_tensor(self.env, dev)
 
     def run(self, net, combos, amp):
@@ -67,3 +75,26 @@ class GreedyEval:
         return {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
                 "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
                 "seconds": time.time() - t0}
+
+
+class ExtraEvals:
+    """The extra greedy evaluations of eval_extra (config), beside the main one (`main`, a GreedyEval whose envs the
+    normal ones share). `run` plays them all; yields (name, results) as GreedyEval.run."""
+
+    def __init__(self, cfg, dev, main):
+        self.evals = []
+        jokerless = None
+        for name in cfg.eval_extra_names():
+            stake = int(name[-1])
+            if name.startswith("jokerless_"):
+                jokerless = jokerless or GreedyEval(cfg, dev, "jokerless")
+                self.evals.append((name, jokerless, [("b_red", stake)]))
+            else:
+                self.evals.append((name, main, [(d, stake) for d in DECKS]))
+
+    def run(self, net, amp):
+        for name, ev, combos in self.evals:
+            res = ev.run(net, combos, amp)
+            if name.startswith("jokerless_"):   # (the challenge replaces the combo's deck)
+                res["combos"] = {(JOKERLESS_DECK, s): v for (_, s), v in res["combos"].items()}
+            yield name, res

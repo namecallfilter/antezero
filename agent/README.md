@@ -40,7 +40,10 @@ the interval tables and `eval.csv`: every `eval_every` updates (1000) the
 policy plays `eval_games` fixed games (8,010, cycling over the trained deck /
 stake combos: each deck 534 times at Gold) taking its most likely action and
 card picks, to the ante-8 win or the loss (W&B `eval/greedy_win`,
-`eval_combo/*`; a curriculum's unlocks change the set). Running the same command again resumes from
+`eval_combo/*`; a curriculum's unlocks change the set). `eval_extra` adds evaluations of the same games, each
+logged apart (`eval_<name>.csv`, W&B `eval_<name>/*`): `s<k>` plays the 15 decks at stake k (e.g. `eval_extra=s1,s8`
+for White and Gold beside a run's own combos), `jokerless_s<k>` the Jokerless challenge at stake k. Running the same
+command again resumes from
 `ckpt.pt` (`resume=0` starts over in the same directory). A `STOP` file in
 the run directory, or SIGTERM, ends the run after the current update with a
 checkpoint. Config errors (an unknown key, a wrong type, a path that does
@@ -80,7 +83,8 @@ Amber Acorn, Crimson Heart or Verdant Leaf as the showdown boss. The agent can't
 deck with tarots, spectrals, planets, vouchers and card upgrades.
 
 - Each fresh run draws from its seed whether it is a challenge run (so a replayed seed is the same kind of game);
-  start-pool games, the greedy evaluation (`eval/greedy_*`), sample replays and other tools play normal games.
+  start-pool games, the greedy evaluation (`eval/greedy_*`), sample replays and other tools play normal games
+  (`eval_extra=jokerless_s1` adds a greedy evaluation on the challenge, `eval_jokerless_s1/*`).
 - The observation needs no new input: the deck feature (`scalars[38]`) is the Challenge Deck's, the joker-slot
   feature (`scalars[21]`) 0, and the joker group stays empty; checkpoints load unchanged.
 - A challenge run gets no target joker (`target_frac`), and its combo does not count it (curriculum unlocks,
