@@ -56,6 +56,20 @@ pub struct BalConfig {
 	/// episode's own start. Replaces the blind, win, loss partial credit and
 	/// money rewards. Exclusive with `reward_money`.
 	pub reward_best_score: bool,
+	/// Multiplies each `reward_best_score` payment, so that the episode's
+	/// return is this times `log10` of its best hand score (0.1: 1 per
+	/// factor `1e10`). Positive and finite.
+	pub reward_best_score_scale: f32,
+	/// Paid once, on top of the other rewards in every mode, at the step that
+	/// wins the run (beats the ante-8 boss), whether the episode then ends or
+	/// goes on in Endless Mode. An episode from a start point past the win
+	/// does not get it. Finite and never negative.
+	pub reward_win_bonus: f32,
+	/// Paid once, on top of the other rewards in every mode, at the step that
+	/// ends an Endless Mode episode by beating the boss of
+	/// [`endless_ante`](Self::endless_ante) (the second win); not when it
+	/// loses. Finite and never negative.
+	pub reward_endless_bonus: f32,
 	/// The deck-fixing reward per bit, on top of the other rewards: at each
 	/// round start (the first hand drawn), the fall of the deck's card
 	/// entropy ([`DeckMetrics::idol_entropy`](super::DeckMetrics::idol_entropy)) below its lowest this episode
@@ -238,6 +252,9 @@ impl Default for BalConfig {
 			money_per_reward: 15.0,
 			money_per_ante: false,
 			reward_best_score: false,
+			reward_best_score_scale: 1.0,
+			reward_win_bonus: 0.0,
+			reward_endless_bonus: 0.0,
 			reward_deckfix: 0.0,
 			reward_chips: 0.0,
 			reward_blue_seal: 0.0,
@@ -323,6 +340,15 @@ impl BalConfig {
 		if !(self.reward_deckfix.is_finite() && self.reward_deckfix >= 0.0) {
 			return Err(ConfigError::Deckfix(self.reward_deckfix));
 		}
+		if !(self.reward_best_score_scale.is_finite() && self.reward_best_score_scale > 0.0) {
+			return Err(ConfigError::BestScoreScale(self.reward_best_score_scale));
+		}
+		if !(self.reward_win_bonus.is_finite() && self.reward_win_bonus >= 0.0) {
+			return Err(ConfigError::WinBonus(self.reward_win_bonus));
+		}
+		if !(self.reward_endless_bonus.is_finite() && self.reward_endless_bonus >= 0.0) {
+			return Err(ConfigError::EndlessBonus(self.reward_endless_bonus));
+		}
 		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
 			return Err(ConfigError::TargetFrac(self.target_frac));
 		}
@@ -382,6 +408,12 @@ pub enum ConfigError {
 	BestScoreWithMoney,
 	/// [`BalConfig::reward_deckfix`] is negative or not finite.
 	Deckfix(f32),
+	/// [`BalConfig::reward_best_score_scale`] is not positive and finite.
+	BestScoreScale(f32),
+	/// [`BalConfig::reward_win_bonus`] is negative or not finite.
+	WinBonus(f32),
+	/// [`BalConfig::reward_endless_bonus`] is negative or not finite.
+	EndlessBonus(f32),
 	/// [`BalConfig::target_frac`] is outside `[0, 1]` or not finite.
 	TargetFrac(f32),
 	/// [`BalConfig::challenge_frac`] is outside `[0, 1]` or not finite.
@@ -414,6 +446,15 @@ impl fmt::Display for ConfigError {
 			}
 			ConfigError::Deckfix(x) => {
 				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
+			}
+			ConfigError::BestScoreScale(x) => {
+				write!(f, "reward_best_score_scale must be finite and > 0, got {x}")
+			}
+			ConfigError::WinBonus(x) => {
+				write!(f, "reward_win_bonus must be finite and >= 0, got {x}")
+			}
+			ConfigError::EndlessBonus(x) => {
+				write!(f, "reward_endless_bonus must be finite and >= 0, got {x}")
 			}
 			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
 			ConfigError::ChallengeFrac(x) => {

@@ -8,10 +8,12 @@
 	reason = "both sides are the same f32 sum or quotient"
 )]
 
-use sim::balatro::{
-	ACT_END_SHOP, ACT_PLAY, ACT_SELECT_BLIND, ACT_SKIP_PACK, BalConfig, BalEnv, BalStepInfo,
-};
+use sim::balatro::{ACT_END_SHOP, ACT_SELECT_BLIND, ACT_SKIP_PACK, BalConfig, BalEnv, BalStepInfo};
 use sim::game::State;
+
+mod common;
+
+use common::{play_one_card, step};
 
 const PER_REWARD: f32 = 4.0;
 
@@ -58,29 +60,6 @@ fn play(cfg: BalConfig, seed: u64, stop: impl Fn(&BalStepInfo) -> bool) -> Vec<B
 		}
 	}
 	panic!("the episode did not end in 2000 steps");
-}
-
-fn step(env: &mut BalEnv, a: usize, cards: &[i32]) -> BalStepInfo {
-	let info = env.step_select(i32::try_from(a).expect("an action id fits i32"), cards);
-	assert!(!info.illegal, "action {a} {cards:?} is legal");
-	info
-}
-
-/// Plays a hand the game allows: one card if it can, otherwise the first
-/// five or four cards.
-fn play_one_card(env: &mut BalEnv) -> BalStepInfo {
-	let play = i32::try_from(ACT_PLAY).expect("an action id fits i32");
-	let n = i32::try_from(env.game().areas.hand.cards.len()).expect("a hand fits i32");
-	for cards in (0..n)
-		.map(|i| vec![i])
-		.chain([vec![0, 1, 2, 3, 4], vec![0, 1, 2, 3]])
-	{
-		let info = env.step_select(play, &cards);
-		if !info.illegal {
-			return info;
-		}
-	}
-	panic!("no hand can be played");
 }
 
 fn ante_f32(ante: i32) -> f32 {

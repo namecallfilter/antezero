@@ -52,6 +52,9 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"money_per_reward" => c.money_per_reward = option(&key, v)?,
 			"money_per_ante" => c.money_per_ante = option(&key, v)?,
 			"reward_best_score" => c.reward_best_score = option(&key, v)?,
+			"reward_best_score_scale" => c.reward_best_score_scale = option(&key, v)?,
+			"reward_win_bonus" => c.reward_win_bonus = option(&key, v)?,
+			"reward_endless_bonus" => c.reward_endless_bonus = option(&key, v)?,
 			"reward_deckfix" => c.reward_deckfix = option(&key, v)?,
 			"reward_chips" => c.reward_chips = option(&key, v)?,
 			"reward_blue_seal" => c.reward_blue_seal = option(&key, v)?,
@@ -192,9 +195,14 @@ enum Seed<'a> {
 /// (`money_per_ante` also divides it by the ante, at least 1);
 /// `reward_best_score` to pay the episode's return as `log10` of its best
 /// hand score (`floor(chips x mult)`) as it improves, in place of the blind,
-/// win, loss partial credit and money rewards; `reward_deckfix` per bit the
-/// deck's card entropy falls below its lowest this episode at a round start,
-/// on top of the other rewards; `reward_chips` times the share of the
+/// win, loss partial credit and money rewards, times
+/// `reward_best_score_scale` (default 1); `reward_win_bonus`, paid once at
+/// the step that wins the run (in every mode, Endless Mode or not; not in an
+/// episode that starts past the win), and `reward_endless_bonus`, paid when
+/// an Endless Mode episode beats the boss of `endless_ante`, both on top of
+/// the other rewards; `reward_deckfix` per bit the deck's card entropy falls
+/// below its lowest this episode at a round start, on top of the other
+/// rewards; `reward_chips` times the share of the
 /// blind's chips a played hand scores; `reward_blue_seal` for each Blue Seal
 /// the deck gains; `reward_skip_deferred` to pay a skipped blind when the
 /// next one is beaten; `reward_final_blind` to pay `reward_blind` for the
@@ -226,9 +234,11 @@ enum Seed<'a> {
 /// `ValueError` for an unknown deck, stake or challenge, a
 /// `challenge_frac` outside `[0, 1]`, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
-/// or with `reward_best_score`, a `reward_deckfix` that is negative or not
-/// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key or
-/// a legendary one without `target_legendary`, or
+/// or with `reward_best_score`, a `reward_best_score_scale` that is not
+/// positive and finite, a `reward_win_bonus`, `reward_endless_bonus` or
+/// `reward_deckfix` that is negative or not finite, a `target_frac` outside
+/// `[0, 1]`, an unknown target joker key or a legendary one without
+/// `target_legendary`, or
 /// a `target_sold_penalty` that is negative or not finite, an unknown
 /// `target_sell_reward_mode`, a bad target weight, or a target reward that
 /// is not finite, or a negative `target_reset_penalty`.

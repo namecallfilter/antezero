@@ -23,7 +23,7 @@ use super::obs::{
 };
 use super::order_mask::order_may_matter;
 use super::privileged::write_privileged;
-use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
+use super::rewards::{Rewards, Tally, lose_partial, pay_chips};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
 use super::target::{
 	Target, draw, draw_eternal, is_legendary, put_pack_joker, put_pack_soul, target_feature,
@@ -205,7 +205,7 @@ impl BalEnv {
 		self.steps = 0;
 		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
 		self.jokers_reordered = false;
-		self.rewards.start(&self.g.areas);
+		self.rewards.start(&self.g);
 		if let Some(start) = &self.start {
 			self.recorder.start_from(&start.point.script);
 			if start.reseed {
@@ -1005,7 +1005,7 @@ impl BalEnv {
 			info.won_now = won;
 			info.score = self.g.round.chips;
 			if won {
-				info.reward += win_reward(&self.cfg, self.g.round.chips);
+				self.rewards.won(&self.cfg, self.g.round.chips, info);
 			} else {
 				info.reward += self.cfg.reward_lose;
 				if self.cfg.reward_lose_partial && self.g.blind.chips > 0.0 {
