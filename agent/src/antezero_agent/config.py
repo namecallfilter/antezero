@@ -37,6 +37,11 @@ class Config:
                                       # eval_<name>/*): a comma list of s<k> (the 15 decks at stake k, normal games)
                                       # and jokerless_s<k> (the Jokerless challenge at stake k); eval_games games each,
                                       # the same seeds as the main one ("": none)
+    eval_boss: bool = False           # final-boss eval in the main greedy evaluation (evaluation.BossForks): each game
+                                      # that reaches the ante-8 boss blind select is also played from there against
+                                      # every showdown boss and the combo boss (eval_boss.csv, W&B eval_boss/*)
+    eval_boss_each: float = 0.2       # build score: weight of each showdown boss beaten (1/5: their mean)
+    eval_boss_combo: float = 0.5      # build score: weight of the combo boss beaten
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     stop_update: int = 0              # end the run after this update (0: off), with its checkpoint and its eval, as a
                                       # finish; schedule-neutral (the lr / entropy / anneal schedules still read
@@ -55,6 +60,8 @@ class Config:
     endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
+    hide_final_boss: bool = False     # the ante-8 boss shows as an unknown showdown boss (REROLL_BOSS masked) until its
+                                      # blind select (the env's hide_final_boss; training and evaluation)
     reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
     joker_filters: bool = False       # joker-trigger filters: TRIGGER_JOKER_i adds joker i to a filter the next action
     #                                   must trigger all of (sim/src/balatro/joker_filter); joker rows get
@@ -645,6 +652,8 @@ class Config:
             bad("eval_extra: a comma list of s<k> / jokerless_s<k>, k a stake 1-8")
         if len(set(self.eval_extra_names())) < len(self.eval_extra_names()):
             bad("eval_extra: each evaluation once")
+        if not (self.eval_boss_each >= 0 and self.eval_boss_combo >= 0):
+            bad("eval_boss_each / eval_boss_combo: >= 0")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:

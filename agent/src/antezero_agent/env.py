@@ -62,6 +62,10 @@ SEL_FEATURES = (
     + [f"scoring_{i}" for i in range(N_HAND)]
 )
 PLAY_HAND_ACTIONS = ["PLAY_" + h.upper().replace(" ", "_") for h in HANDS if h != "High Card"]
+# The winning ante's bosses (step info `final_boss` indexes them): the five showdown bosses, then "combo" (Violet
+# Vessel with Cerulean Bell, Crimson Heart and Verdant Leaf stacked on it; see BalatroVecEnv.fork_boss).
+FINAL_BOSSES = list(antezero_sim.balatro_final_bosses())
+SHOWDOWN_BOSSES = FINAL_BOSSES[:-1]
 
 
 def _action_names():
@@ -326,6 +330,31 @@ class BalatroVecEnv:
         of new runs since the last call (option joker_activation_stats; all 0 without it)."""
         return self._core.take_joker_activation()
 
+    def step_some(self, ids, actions, cards):
+        """One step in the envs `ids` only (no new game when one ends), writing their rows of the arrays; returns
+        the step info with a row per listed env, in the order of `ids`."""
+        return dict(self._core.step_some(np.ascontiguousarray(ids, dtype=np.int64),
+                                         np.ascontiguousarray(actions, dtype=np.int32),
+                                         np.ascontiguousarray(cards, dtype=np.int32),
+                                         self._obs, self._sel, self._masks, self._specs, self._hctx))
+
+    def boss_forks(self):
+        """[(env, boss key)] of the envs holding a boss fork (option boss_forks: their game as it first reached the
+        winning ante's boss blind select, and the boss it had there)."""
+        return list(self._core.boss_forks())
+
+    def drop_boss_forks(self, ids):
+        self._core.drop_boss_forks([int(i) for i in ids])
+
+    def fork_boss(self, ids, src, src_ids, bosses):
+        """Start in each env of `ids` an episode on a copy of the boss fork of env src_ids[j] of `src` (another
+        BalatroVecEnv) with the boss bosses[j] (a FINAL_BOSSES key), boss rerolls masked; it ends with that blind
+        (won if beaten). Step such envs with step_some."""
+        if src is self:
+            raise ValueError("fork_boss: the forks come from another BalatroVecEnv")
+        self._core.fork_boss([int(i) for i in ids], src._core, [int(i) for i in src_ids], list(bosses),
+                             self._obs, self._sel, self._masks, self._specs, self._hctx)
+
     def close(self):
         self._core = None
 
@@ -439,6 +468,8 @@ def env_kwargs(cfg):
     if cfg["reward_mode"] == "money_ante":   # the money earned over the ante, and nothing else
         options.update(reward_money=True, money_per_ante=True, reward_win=0.0, reward_win_log=False,
                        reward_lose_partial=False)
+    if cfg.get("hide_final_boss"):   # (off: left out, the env is the one without)
+        options.update(hide_final_boss=True)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options

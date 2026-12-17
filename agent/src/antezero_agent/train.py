@@ -80,7 +80,7 @@ def main(argv=None):
         algo.setup(first[0].shape[1], env.n_actions, collector.amp)
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
-    evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
+    evaluator = GreedyEval(cfg, dev, boss=cfg.eval_boss) if cfg.eval_every else None
     extra_evals = ExtraEvals(cfg, dev, evaluator) if evaluator else None
 
     # ---- updates ----------------------------------------------------------------------------------------------------

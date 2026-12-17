@@ -42,7 +42,15 @@ stake combos: each deck 534 times at Gold) taking its most likely action and
 card picks, to the ante-8 win or the loss (W&B `eval/greedy_win`,
 `eval_combo/*`; a curriculum's unlocks change the set). `eval_extra` adds evaluations of the same games, each
 logged apart (`eval_<name>.csv`, W&B `eval_<name>/*`): `s<k>` plays the 15 decks at stake k (e.g. `eval_extra=s1,s8`
-for White and Gold beside a run's own combos), `jokerless_s<k>` the Jokerless challenge at stake k. Running the same
+for White and Gold beside a run's own combos), `jokerless_s<k>` the Jokerless challenge at stake k. `eval_boss=1`
+adds the final-boss eval to the main one: each game that reaches the ante-8 boss blind select is also copied there
+and played to the end of that blind against each of the 5 showdown bosses and a combo boss (Violet Vessel with
+Cerulean Bell, Crimson Heart and Verdant Leaf stacked), by the same greedy policy; `eval_boss.csv` and W&B
+`eval_boss/*` get the reach rate, the game's own win rate given it reached the boss (also split by the boss it
+played), each boss's and the combo's, their mean, and a build score per game (`eval_boss_each` per showdown boss
+beaten + `eval_boss_combo` for the combo). The same as a script: `python -m antezero_agent.eval_boss RUN_DIR
+--games N --out DIR` (per-game CSV and a JSON summary). `hide_final_boss=1` hides the winning ante's showdown boss
+until its blind select (boss id "unknown", its reroll masked). Running the same
 command again resumes from
 `ckpt.pt` (`resume=0` starts over in the same directory). A `STOP` file in
 the run directory, or SIGTERM, ends the run after the current update with a

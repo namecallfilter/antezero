@@ -248,7 +248,7 @@ class RunLogger:
     def eval_table(self, update, steps, res, name=""):
         """A greedy evaluation (evaluation.GreedyEval.run): eval.csv rows per combo, W&B eval/* and
         eval_combo/<deck>_<stake> (its win rate); an eval_extra one named `name`: eval_<name>.csv, eval_<name>/* and
-        eval_<name>_combo/*."""
+        eval_<name>_combo/*. With the final-boss eval: eval_boss.csv (a row per evaluation) and W&B eval_boss/*."""
         e = f"eval_{name}" if name else "eval"
         self._append(f"{e}.csv", ["update", "steps", "deck", "stake", "games", "wins", "ante"],
                      [[update, steps, d, s, n, w, f"{a:.3f}"] for (d, s), (n, w, a) in res["combos"].items()])
@@ -258,6 +258,11 @@ class RunLogger:
                          f"{e}/illegal": res["illegal"], f"{e}/seconds": res["seconds"],
                          **{f"{e}_combo/{_deck(d)}_{s}": w / n for (d, s), (n, w, _) in res["combos"].items()}},
                         step=update)
+        if "boss" in res:   # the final-boss eval (evaluation.boss_summary): eval_boss.csv, W&B eval_boss/*
+            b = res["boss"]
+            self._append(f"{e}_boss.csv", ["update", "steps", *b], [[update, steps, *map(_fmt, b.values())]])
+            if self.wb:
+                self.wb.log({f"{e}_boss/{k}": v for k, v in b.items()}, step=update)
 
     def finish(self, stopped=False):
         if self.wb:
