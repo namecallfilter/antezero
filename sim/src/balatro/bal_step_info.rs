@@ -4,7 +4,7 @@ use super::deck_metrics::DeckMetrics;
 use super::hand_eval::{sel_ctx, sel_eval};
 use crate::card::CardMask;
 use crate::data::{HandType, Seal};
-use crate::game::Areas;
+use crate::game::{Areas, FinalBoss};
 use crate::num;
 
 /// What a step did, see [`BalEnv::step_select`](super::BalEnv::step_select).
@@ -107,6 +107,10 @@ pub struct BalStepInfo {
 	/// the jokers after some step of the ante) or triggered, closed as for
 	/// [`target_trigger_antes`](Self::target_trigger_antes).
 	pub target_held_antes: i32,
+	/// With [`BalConfig::boss_forks`](super::BalConfig::boss_forks), on a
+	/// terminal or truncated step: the winning ante's boss the episode played
+	/// (after any reroll), as its blind was set; `None` if it never set it.
+	pub final_boss: Option<FinalBoss>,
 }
 
 impl BalStepInfo {

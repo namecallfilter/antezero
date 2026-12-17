@@ -136,6 +136,22 @@ pub struct BalConfig {
 	/// A face-down hand card still sorts into the hand by its rank or suit,
 	/// as in the game.
 	pub hide_face_down: bool,
+	/// Hide the winning ante's boss until its blind select: from the roll
+	/// that picks it (as the ante before is beaten) until the player reaches
+	/// its blind select (after the last shop, or by skipping the big blind),
+	/// the observation shows an unknown showdown boss in its place (boss id
+	/// columns 31, its chips in the round context 0) and `REROLL_BOSS` is
+	/// masked. From the blind select on, it shows and can be rerolled as
+	/// without the option. Only the policy's observation hides it: the
+	/// critic's privileged features still show the next ante's boss.
+	pub hide_final_boss: bool,
+	/// Keep a copy of the game each time an episode first reaches the
+	/// winning ante's boss blind select (before the blind is selected), for
+	/// [`BalEnv::start_boss_fork`](super::BalEnv::start_boss_fork) to play
+	/// against other bosses; see [`BalEnv::boss_fork`](super::BalEnv::boss_fork).
+	/// A fork episode's script cannot replay its game (the boss it plays is
+	/// set, not dealt), and a dump of a combo game loses the stacked bosses.
+	pub boss_forks: bool,
 	/// Keep the script of the episode, see [`BalEnv::script`](super::BalEnv::script).
 	pub record: bool,
 	/// The share of new-run episodes that get a target joker (the
@@ -265,6 +281,8 @@ impl Default for BalConfig {
 			reorder_mask: false,
 			disable_softlocks: false,
 			hide_face_down: false,
+			hide_final_boss: false,
+			boss_forks: false,
 			record: false,
 			challenge: None,
 			challenge_frac: 1.0,

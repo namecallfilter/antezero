@@ -65,6 +65,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reorder_mask" => c.reorder_mask = option(&key, v)?,
 			"disable_softlocks" => c.disable_softlocks = option(&key, v)?,
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
+			"hide_final_boss" => c.hide_final_boss = option(&key, v)?,
+			"boss_forks" => c.boss_forks = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
 			"target_frac" => c.target_frac = option(&key, v)?,
 			"target_jokers" => jokers = option(&key, v)?,
@@ -210,7 +212,11 @@ enum Seed<'a> {
 /// from a joker reorder; `reorder_mask` to mask joker reorders where the
 /// order cannot change what the next action does; `disable_softlocks` to
 /// allow skipping a pack the game would be stuck in; `obs_hide_face_down`
-/// to show nothing of face-down cards; `record` to keep the game's script;
+/// to show nothing of face-down cards; `hide_final_boss` to hide the
+/// winning ante's boss (an unknown showdown boss, `REROLL_BOSS` masked) until
+/// its blind select; `boss_forks` to keep a copy of the game at the winning
+/// ante's boss blind select for `BalatroCoreVecEnv.fork_boss`; `record` to
+/// keep the game's script;
 /// `target_frac`, the share of new runs that get a target joker (the
 /// target-joker curriculum), drawn from `target_jokers` (comma-separated
 /// joker keys, or `None` or `""` for every non-legendary joker, and the five

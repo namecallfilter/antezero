@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
 use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS, PRIV_SIZE};
+use sim::game::FinalBoss;
 
 use super::env::{activation_array, add_activation, config, config_error};
 use super::outputs::Outputs;
@@ -37,6 +38,26 @@ fn input<'a, T: Element, D: Dimension>(
 		return Err(PyValueError::new_err(format!("{name} is not C-contiguous")));
 	}
 	Ok(a.as_slice().expect("a C-contiguous array is one slice"))
+}
+
+/// For each of `n` envs, its position in `ids` (`None` if not listed).
+///
+/// # Errors
+///
+/// Returns a `ValueError` for an index that is not an env or is listed
+/// twice.
+fn plan_of(ids: &[i64], n: usize) -> PyResult<Vec<Option<usize>>> {
+	let mut plan: Vec<Option<usize>> = vec![None; n];
+	for (j, &i) in ids.iter().enumerate() {
+		let slot = usize::try_from(i)
+			.ok()
+			.and_then(|i| plan.get_mut(i))
+			.ok_or_else(|| PyValueError::new_err(format!("env {i} is not an env of {n}")))?;
+		if slot.replace(j).is_some() {
+			return Err(PyValueError::new_err(format!("env {i} is listed twice")));
+		}
+	}
+	Ok(plan)
 }
 
 /// `num_envs` games stepped together on `threads` threads, each as a
@@ -232,6 +253,167 @@ impl PyBalatroVecEnv {
 					.for_each(|((env, seed), row)| {
 						if let Some(seed) = *seed {
 							env.reset_index(seed);
+							row.write(env);
+						}
+					});
+			});
+		});
+		Ok(())
+	}
+
+	/// Takes one step in the envs `ids` only and writes their rows of the
+	/// five arrays (the other rows are left as they are). Unlike `step_all`,
+	/// an env whose game ends does not start another: its rows show the end.
+	///
+	/// `ids` is an int64 array `(k,)` of distinct env indices, `actions` an
+	/// int32 array `(k,)` and `picks` an int32 array `(k, 5)`, as for
+	/// `step_all`. Returns the dict of `step_all` with a row per listed env,
+	/// in the order of `ids`.
+	///
+	/// Raises `ValueError`, and steps no env, for an index that is not an
+	/// env or is listed twice, for arrays of other lengths, or for an array
+	/// of the wrong shape or not C-contiguous.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes the envs, their actions and picks and the five output arrays, and pyo3 extracts the three inputs as owned read guards"
+	)]
+	fn step_some<'py>(
+		&mut self, py: Python<'py>, ids: PyReadonlyArray1<'py, i64>,
+		actions: PyReadonlyArray1<'py, i32>, picks: PyReadonlyArray2<'py, i32>,
+		obs: &Bound<'py, PyArrayDyn<f32>>, sel: &Bound<'py, PyArrayDyn<f32>>,
+		masks: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
+		hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<Bound<'py, PyDict>> {
+		let n = self.envs.len();
+		let k = ids.len();
+		let listed = input(&ids, "ids", &[k])?;
+		let actions = input(&actions, "actions", &[k])?;
+		let picks = input(&picks, "picks", &[k, MAX_PICKS])?;
+		let positions = plan_of(listed, n)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		let stepped: Vec<Option<BalStepInfo>> = py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(&positions)
+					.zip(rows)
+					.map(|((env, at), row)| {
+						let j = (*at)?;
+						let mine = &picks[j * MAX_PICKS..(j + 1) * MAX_PICKS];
+						let n_picks = mine.iter().take_while(|&&c| c >= 0).count();
+						let info = env.step_select(actions[j], &mine[..n_picks]);
+						row.write(env);
+						Some(info)
+					})
+					.collect()
+			})
+		});
+		let infos: Vec<BalStepInfo> = listed
+			.iter()
+			.map(|&i| {
+				let i = usize::try_from(i).expect("plan_of checked every index");
+				stepped[i].expect("every listed env was stepped")
+			})
+			.collect();
+		infos_vec_to_dict(py, &infos)
+	}
+
+	/// The envs that hold a boss fork (option `boss_forks`: a copy of the
+	/// game as its episode first reached the winning ante's boss blind
+	/// select), each as `(env, boss)`: `boss` the key of the boss it had
+	/// there (`balatro_final_bosses()`). A fork stays across the env's
+	/// resets until `drop_boss_forks`, or until a later episode reaches that
+	/// select and replaces it. Raises `ValueError` for a fork whose boss is
+	/// not a showdown boss (a game edited so).
+	fn boss_forks(&self) -> PyResult<Vec<(usize, &'static str)>> {
+		let mut out = Vec::new();
+		for (i, env) in self.envs.iter().enumerate() {
+			let Some(game) = env.boss_fork() else {
+				continue;
+			};
+			let boss = FinalBoss::of(game.blind_select.boss).ok_or_else(|| {
+				PyValueError::new_err(format!(
+					"env {i}: the winning ante's boss is not a showdown boss"
+				))
+			})?;
+			out.push((i, boss.key()));
+		}
+		Ok(out)
+	}
+
+	/// Drops the boss forks of the envs `ids` (a list of env indices).
+	/// Raises `ValueError`, and drops none, for an index that is not an env.
+	fn drop_boss_forks(&mut self, ids: Vec<usize>) -> PyResult<()> {
+		for &i in &ids {
+			at(&self.envs, i)?;
+		}
+		for i in ids {
+			self.envs[i].drop_boss_fork();
+		}
+		Ok(())
+	}
+
+	/// Starts in each env of `ids` an episode on a copy of the boss fork of
+	/// env `src_ids[j]` of `src` (another `BalatroCoreVecEnv`, see
+	/// `boss_forks`) with the boss `bosses[j]` (a key of
+	/// `balatro_final_bosses()`), and writes their rows of the five arrays.
+	/// The boss cannot be rerolled, and the episode ends with its blind: won
+	/// if it is beaten (with `endless_ante` at most 8), lost otherwise. Step
+	/// such envs with `step_some`: `step_all` would start new runs in them
+	/// as their episodes end. The forks stay in `src`.
+	///
+	/// `ids` and `src_ids` are lists of the same length; `ids` holds
+	/// distinct env indices; `src` is another vec env (pyo3 cannot borrow
+	/// one twice). Raises `ValueError`, and starts nothing, for an
+	/// index that is not an env or is listed twice, lists of other lengths,
+	/// an unknown boss, a source env without a boss fork, or an output array
+	/// of the wrong shape or not C-contiguous.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes the envs, the source envs and bosses and the five output arrays, and pyo3 extracts the three lists as owned vectors"
+	)]
+	fn fork_boss<'py>(
+		&mut self, py: Python<'py>, ids: Vec<i64>, src: PyRef<'_, PyBalatroVecEnv>,
+		src_ids: Vec<usize>, bosses: Vec<String>, obs: &Bound<'py, PyArrayDyn<f32>>,
+		sel: &Bound<'py, PyArrayDyn<f32>>, masks: &Bound<'py, PyArrayDyn<u8>>,
+		specs: &Bound<'py, PyArrayDyn<i32>>, hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		if src_ids.len() != ids.len() || bosses.len() != ids.len() {
+			return Err(PyValueError::new_err(format!(
+				"ids, src_ids and bosses must have one length, got {}, {} and {}",
+				ids.len(),
+				src_ids.len(),
+				bosses.len()
+			)));
+		}
+		let positions = plan_of(&ids, n)?;
+		let mut forks = Vec::with_capacity(ids.len());
+		for (&i, name) in src_ids.iter().zip(&bosses) {
+			let game = at(&src.envs, i)?
+				.boss_fork()
+				.ok_or_else(|| PyValueError::new_err(format!("source env {i} has no boss fork")))?;
+			let boss = FinalBoss::from_key(name)
+				.ok_or_else(|| PyValueError::new_err(format!("unknown final boss {name:?}")))?;
+			forks.push((game, boss));
+		}
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(&positions)
+					.zip(rows)
+					.for_each(|((env, at), row)| {
+						if let Some(j) = *at {
+							let (game, boss) = forks[j];
+							env.start_boss_fork(game, boss).expect(
+								"a boss fork waits at the winning ante's boss blind select",
+							);
 							row.write(env);
 						}
 					});

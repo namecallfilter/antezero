@@ -18,7 +18,7 @@ use super::joker_filter::PickSet;
 use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
 use super::obs::{
-	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset,
+	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, Hidden, MAX_JOKERS, OBS_SIZE, joker_row_offset,
 	write_hand_ctx, write_obs, write_obs_selection,
 };
 use super::order_mask::order_may_matter;
@@ -31,9 +31,18 @@ use super::target::{
 use crate::actions::Action;
 use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
 use crate::data::{Back, Joker, Tarot};
-use crate::game::{Game, Phase, State, Watch};
+use crate::game::{
+	FinalBoss, Game, NotAtFinalBossSelect, Phase, State, Watch, at_final_boss_select,
+	final_boss_ahead, set_final_boss,
+};
 use crate::rng::PseudoRandom;
 use crate::{SEED_CHARS, Stake, num};
+
+/// Whether `REROLL_BOSS` is masked whatever the game allows: the boss is
+/// hidden ([`BalConfig::hide_final_boss`]) or `boss_locked` (a set boss).
+fn boss_reroll_blocked(cfg: &BalConfig, g: &Game, boss_locked: bool) -> bool {
+	boss_locked || (cfg.hide_final_boss && final_boss_ahead(g))
+}
 
 fn seed_from_index(i: u64) -> String {
 	let mut x = i
@@ -81,6 +90,32 @@ pub struct BalEnv {
 	filter: u32,
 	/// What the filter search found for the decision.
 	jf: FilterEval,
+	/// The episode has reached the winning ante's boss blind select (with
+	/// [`BalConfig::boss_forks`]), or plays a set boss.
+	final_boss_reached: bool,
+	/// The game as the episode first reached the winning ante's boss blind
+	/// select (with [`BalConfig::boss_forks`]), until
+	/// [`drop_boss_fork`](BalEnv::drop_boss_fork).
+	boss_fork: Option<Box<Game>>,
+	/// The episode plays a set boss
+	/// ([`start_boss_fork`](BalEnv::start_boss_fork)): `REROLL_BOSS` is
+	/// masked.
+	boss_locked: bool,
+	/// The winning ante's boss the episode played, as its blind was set
+	/// (with [`BalConfig::boss_forks`]).
+	final_boss_faced: Option<FinalBoss>,
+}
+
+/// How an episode starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+	/// A new run.
+	NewRun,
+	/// A copy of the start point's game (see [`BalEnv::set_start`]).
+	StartPoint,
+	/// A copy of a game at the winning ante's boss blind select with its
+	/// boss set (see [`BalEnv::start_boss_fork`]).
+	BossFork,
 }
 
 /// Where resets start, see [`BalEnv::set_start`].
@@ -148,6 +183,10 @@ impl BalEnv {
 			activation: Activation::default(),
 			filter: 0,
 			jf: FilterEval::default(),
+			final_boss_reached: false,
+			boss_fork: None,
+			boss_locked: false,
+			final_boss_faced: None,
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
@@ -172,23 +211,89 @@ impl BalEnv {
 	/// Panics if the game takes `seed` and it is longer than
 	/// [`MAX_SEED_LEN`](crate::MAX_SEED_LEN) bytes.
 	pub fn reset(&mut self, seed: &str) {
-		if let Some(start) = &self.start {
+		let origin = if let Some(start) = &self.start {
 			self.g.clone_from(&start.point.game);
 			if start.reseed {
 				self.g.rng.reseed(seed);
 			}
 			self.episode_start = start.point.id;
+			Origin::StartPoint
 		} else {
 			self.g = match self.cfg.challenge_for(seed) {
 				Some(c) => Game::new_challenge_run(seed, c, self.cfg.stake),
 				None => Game::new_run(seed, self.cfg.back, self.cfg.stake),
 			};
 			self.episode_start = None;
+			Origin::NewRun
+		};
+		self.begin_episode(seed, origin);
+	}
+
+	/// Starts an episode on a copy of `game`, which waits at the winning
+	/// ante's boss blind select (a [`boss_fork`](Self::boss_fork)), with
+	/// `boss` as its boss. The boss cannot be rerolled (`REROLL_BOSS` stays
+	/// masked), and the episode ends when the boss's blind does: beaten, it
+	/// wins the run (with [`BalConfig::endless_ante`] at most 8), lost, it
+	/// loses it. The episode starts as from a start point that is not
+	/// reseeded (no target joker, no activation counts, an empty script),
+	/// and keeps no boss fork of its own.
+	///
+	/// # Errors
+	///
+	/// Returns [`NotAtFinalBossSelect`], and changes nothing, if `game` does
+	/// not wait at the winning ante's boss blind select.
+	pub fn start_boss_fork(
+		&mut self, game: &Game, boss: FinalBoss,
+	) -> Result<(), NotAtFinalBossSelect> {
+		if !at_final_boss_select(game) {
+			return Err(NotAtFinalBossSelect);
 		}
+		self.g.clone_from(game);
+		set_final_boss(&mut self.g, boss)?;
+		self.episode_start = None;
+		self.begin_episode("", Origin::BossFork);
+		// (Not left to the first step: it may lift a stacked Leaf or end the
+		// round.)
+		self.final_boss_faced = Some(boss);
+		Ok(())
+	}
+
+	/// The game as the episode first reached the winning ante's boss blind
+	/// select, before any action there (with [`BalConfig::boss_forks`]; it
+	/// is kept across resets until [`drop_boss_fork`](Self::drop_boss_fork),
+	/// or until a later episode reaches that select and replaces it).
+	#[must_use]
+	pub fn boss_fork(&self) -> Option<&Game> {
+		self.boss_fork.as_deref()
+	}
+
+	/// Drops the [`boss_fork`](Self::boss_fork).
+	pub fn drop_boss_fork(&mut self) {
+		self.boss_fork = None;
+	}
+
+	/// Keeps a [`boss_fork`](Self::boss_fork) the first time the episode is
+	/// at the winning ante's boss blind select (with
+	/// [`BalConfig::boss_forks`]).
+	fn note_final_boss_select(&mut self) {
+		if self.cfg.boss_forks && !self.final_boss_reached && at_final_boss_select(&self.g) {
+			self.final_boss_reached = true;
+			match &mut self.boss_fork {
+				Some(fork) => fork.as_mut().clone_from(&self.g),
+				None => self.boss_fork = Some(Box::new(self.g.clone())),
+			}
+		}
+	}
+
+	/// The rest of a reset once the game is in place.
+	fn begin_episode(&mut self, seed: &str, origin: Origin) {
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
+		self.boss_locked = origin == Origin::BossFork;
+		self.final_boss_reached = origin == Origin::BossFork;
+		self.final_boss_faced = None;
 		// A challenge run has no target: it may have no joker slots.
-		let fresh = self.start.is_none() && self.g.setup.challenge.is_none();
+		let fresh = origin == Origin::NewRun && self.g.setup.challenge.is_none();
 		self.target = Target::new(
 			if fresh { draw(seed, &self.cfg) } else { None },
 			self.g.run.ante,
@@ -199,28 +304,32 @@ impl BalEnv {
 			soul: self.g.watch.soul,
 			..Watch::new(self.target.joker)
 		};
-		let counted = self.cfg.joker_activation_stats && self.start.is_none();
+		let counted = self.cfg.joker_activation_stats && origin == Origin::NewRun;
 		self.activation.start(&mut self.g, counted);
 		self.target_reward = 0.0;
 		self.steps = 0;
-		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
+		self.endless = origin != Origin::NewRun && self.g.run_won() && self.cfg.endless();
 		self.jokers_reordered = false;
 		self.rewards.start(&self.g);
-		if let Some(start) = &self.start {
-			self.recorder.start_from(&start.point.script);
-			if start.reseed {
-				self.recorder.push(Step::Reseed(seed));
+		match (origin, &self.start) {
+			(Origin::StartPoint, Some(start)) => {
+				self.recorder.start_from(&start.point.script);
+				if start.reseed {
+					self.recorder.push(Step::Reseed(seed));
+				}
 			}
-		} else {
-			self.recorder.start_run(&Header {
-				seed,
-				back: self.g.setup.back,
-				stake: self.cfg.stake,
-				challenge: self.g.setup.challenge,
-			});
-			if let Some(j) = self.target.joker {
-				self.recorder.note_target(j);
+			(Origin::NewRun, _) => {
+				self.recorder.start_run(&Header {
+					seed,
+					back: self.g.setup.back,
+					stake: self.cfg.stake,
+					challenge: self.g.setup.challenge,
+				});
+				if let Some(j) = self.target.joker {
+					self.recorder.note_target(j);
+				}
 			}
+			(Origin::BossFork | Origin::StartPoint, _) => self.recorder.start_from(""),
 		}
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
@@ -243,6 +352,7 @@ impl BalEnv {
 			cfg: &self.cfg,
 			jokers_reordered: self.jokers_reordered,
 			target: &self.target,
+			boss_reroll_blocked: boss_reroll_blocked(&self.cfg, &self.g, self.boss_locked),
 		}
 	}
 
@@ -395,6 +505,7 @@ impl BalEnv {
 				legal,
 				jf,
 				filter,
+				boss_locked,
 				..
 			} = self;
 			let rules = Legal {
@@ -403,6 +514,7 @@ impl BalEnv {
 				cfg,
 				jokers_reordered: *jokers_reordered,
 				target,
+				boss_reroll_blocked: boss_reroll_blocked(cfg, g, *boss_locked),
 			};
 			joker_filter::evaluate(
 				&Ctx::new(g, cfg.hide_face_down),
@@ -497,9 +609,13 @@ impl BalEnv {
 		&mut self, obs_out: &mut [f32], sel_out: &mut [f32], mask_out: &mut [u8],
 		specs_out: &mut [i32], hctx_out: &mut [i32],
 	) {
+		let hidden = Hidden {
+			face_down: self.cfg.hide_face_down,
+			boss: self.cfg.hide_final_boss && final_boss_ahead(&self.g),
+		};
 		write_obs(
 			&mut self.g,
-			self.cfg.hide_face_down,
+			hidden,
 			self.rewards.best_score(&self.cfg),
 			&mut self.deck_rows,
 			obs_out,
@@ -662,6 +778,7 @@ impl BalEnv {
 			if self.legality().is_env_terminal() {
 				return;
 			}
+			self.note_final_boss_select();
 			if self.g.run_won() && self.g.flow.state == State::RoundEval && !self.endless {
 				return;
 			}
@@ -982,6 +1099,13 @@ impl BalEnv {
 			self.auto_advance(info);
 		}
 
+		if self.cfg.boss_forks
+			&& self.final_boss_faced.is_none()
+			&& self.g.run.ante == self.g.setup.win_ante
+			&& self.g.blind.is_boss()
+		{
+			self.final_boss_faced = FinalBoss::of_blind(&self.g.blind);
+		}
 		let terminal = self.legality().is_env_terminal();
 		self.legal = if terminal {
 			[0; N_ACTIONS]
@@ -1023,6 +1147,9 @@ impl BalEnv {
 
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
 		let over = info.terminated || info.truncated;
+		if over {
+			info.final_boss = self.final_boss_faced;
+		}
 		self.activation.after_step(&mut self.g, over);
 		if self.target.joker.is_some() {
 			let closed = self.target.after_step(&mut self.g, over);

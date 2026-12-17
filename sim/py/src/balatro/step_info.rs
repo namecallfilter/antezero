@@ -5,6 +5,7 @@ use numpy::{PyArray1, PyArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sim::balatro::BalStepInfo;
+use sim::game::FinalBoss;
 use sim::num;
 
 /// The width of a `deck_metrics` row.
@@ -23,6 +24,19 @@ fn hs_declared_id(s: &BalStepInfo) -> i32 {
 /// The episode's target joker's position in `balatro_joker_keys()`, or -1.
 fn target_id(s: &BalStepInfo) -> i32 {
 	s.target.map_or(-1, num::id)
+}
+
+/// The final boss the episode played, its position in
+/// `balatro_final_bosses()`, or -1.
+fn final_boss_id(s: &BalStepInfo) -> i32 {
+	s.final_boss.map_or(-1, |b| {
+		num::id(
+			FinalBoss::ALL
+				.iter()
+				.position(|&x| x == b)
+				.expect("every final boss is in FinalBoss::ALL"),
+		)
+	})
 }
 
 /// The deck's rank, suit and card entropy, its unreachable cards and its
@@ -49,7 +63,7 @@ enum Field {
 }
 
 /// Every key but `deck_metrics`, in the order the dicts hold them.
-const FIELDS: [(&str, Field); 36] = [
+const FIELDS: [(&str, Field); 37] = [
 	("reward", Field::F32(|s| s.reward)),
 	("terminated", Field::Bool(|s| s.terminated)),
 	("truncated", Field::Bool(|s| s.truncated)),
@@ -89,6 +103,7 @@ const FIELDS: [(&str, Field); 36] = [
 	),
 	("target_reset_antes", Field::I32(|s| s.target_reset_antes)),
 	("target_held_antes", Field::I32(|s| s.target_held_antes)),
+	("final_boss", Field::I32(final_boss_id)),
 ];
 
 pub(super) fn step_info_to_dict<'py>(
