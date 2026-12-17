@@ -18,8 +18,9 @@ use crate::inject::{self, Inject};
 pub use crate::joker::Watch;
 use crate::rng::PseudoRandom;
 pub use crate::round::{
-	Blind, BlindScaling, BlindSelect, BlindSlot, BlindStatus, BossesUsed, IdolCard, MailRank,
-	PerBlind, Round, SkipTags,
+	Blind, BlindScaling, BlindSelect, BlindSlot, BlindStatus, BossesUsed, FinalBoss, IdolCard,
+	MailRank, NotAtFinalBossSelect, PerBlind, Round, STACKABLE, SkipTags, at_final_boss_select,
+	final_boss_ahead, set_final_boss,
 };
 pub use crate::run::{
 	Bans, Challenge, History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag,

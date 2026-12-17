@@ -11,8 +11,8 @@ use super::read_cards::{any_cards, cards, playing_cards};
 use crate::areas::{Hand, Limit, Limits};
 use crate::card::{HandSort, Kind};
 use crate::data::{
-	Back, BlindKind, CenterSet, Enhancement, HandSet, HandType, Planet, PlanetSet, Rank, Suit,
-	TagKind, TagSet, Voucher, VoucherSet,
+	Back, BlindKind, BlindSet, CenterSet, Enhancement, HandSet, HandType, Planet, PlanetSet, Rank,
+	Suit, TagKind, TagSet, Voucher, VoucherSet,
 };
 use crate::event::EventQueue;
 use crate::game::{
@@ -344,6 +344,7 @@ fn read_blind_select(j: &Value) -> Result<BlindSelect, DumpError> {
 		})?,
 		states: PerBlind::all(BlindStatus::Upcoming),
 		bosses_used: BossesUsed::default(),
+		stacked: BlindSet::default(),
 	};
 	for slot in BlindSlot::ALL {
 		out.states[slot] = named(states, slot.name(), |s| {
@@ -397,6 +398,7 @@ fn read_blind(j: &Value) -> Result<Blind, DumpError> {
 		prepped: flag(j, "prepped")?,
 		eye_hands,
 		only_hand,
+		stacked: BlindSet::default(),
 		discards_sub,
 		hands_sub,
 	})

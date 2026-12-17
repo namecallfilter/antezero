@@ -472,6 +472,7 @@ pub(crate) fn run_event(g: &mut Game, e: ShopEvent) {
 		E::BuyRun { card, use_on } => buy_run(g, card, use_on),
 		E::SellRun { card, area } => sell_run(&g.areas, &g.blind, &mut g.events, card, area),
 		E::VerdantDisable => round::disable_blind(g),
+		E::StackedLeafLift => round::lift_stacked_leaf(g),
 		E::ToggleShopRun => close_shop(&mut g.flow, &mut g.areas, &mut g.history, &mut g.shop),
 		E::UseFinishOuter {
 			prev,
@@ -558,5 +559,7 @@ fn sell_run(areas: &Areas, blind: &Blind, events: &mut EventQueue, card: u32, ar
 		.is_some_and(|c| matches!(c.kind, Kind::Joker(_)));
 	if is_joker && blind.kind == Some(BlindKind::FinalLeaf) {
 		events.push(Event::Shop(ShopEvent::VerdantDisable));
+	} else if is_joker && blind.has(BlindKind::FinalLeaf) {
+		events.push(Event::Shop(ShopEvent::StackedLeafLift));
 	}
 }

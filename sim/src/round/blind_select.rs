@@ -190,6 +190,11 @@ pub struct BlindSelect {
 	/// The blind the select screen offers (`G.GAME.blind_on_deck`).
 	pub on_deck: Option<BlindSlot>,
 	pub bosses_used: BossesUsed,
+	/// Showdown bosses (of [`STACKABLE`](super::STACKABLE)) whose effects the
+	/// boss brings on top of its own when it is set (see
+	/// [`Blind::stacked`](super::Blind::stacked)): empty in the game, which
+	/// has one boss at a time. The next boss roll clears it.
+	pub stacked: BlindSet,
 }
 
 impl Default for BlindSelect {
@@ -206,6 +211,7 @@ impl Default for BlindSelect {
 			selected: None,
 			on_deck: None,
 			bosses_used: BossesUsed::default(),
+			stacked: BlindSet::default(),
 		}
 	}
 }
@@ -247,6 +253,7 @@ impl BlindSelect {
 			self.on_deck = Some(BlindSlot::Small);
 			self.boss = pools::roll_boss(win_ante, ante, banned, self, rng);
 			self.boss_rerolled = false;
+			self.stacked = BlindSet::default();
 		}
 	}
 }
