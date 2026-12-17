@@ -34,6 +34,9 @@ class Config:
     eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
     eval_games: int = 8010            # games per greedy evaluation
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
+    stop_update: int = 0              # end the run after this update (0: off), with its checkpoint and its eval, as a
+                                      # finish; schedule-neutral (the lr / entropy / anneal schedules still read
+                                      # total_steps), so a run can stop early and later resume on the same schedules
     wandb: str = ""                   # Weights & Biases project ("" = off)
     wandb_entity: str = ""            # W&B entity ("" = your default)
     wandb_id: str = ""                # W&B run id ("" = balatro-<name>); set it to reuse a name whose run was deleted
@@ -517,6 +520,8 @@ class Config:
             bad("num_enc: one of linear, periodic, periodic_clean")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
+        if self.stop_update < 0:
+            bad("stop_update >= 0")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):
