@@ -432,6 +432,8 @@ def env_kwargs(cfg):
                    reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
                    money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
     options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
+    options.update({k: cfg[k] for k in ("reward_best_score_scale", "reward_win_bonus", "reward_endless_bonus")
+                    if k in cfg})
     if cfg["reward_mode"] == "clears":   # (other modes leave both options at the env's defaults)
         options.update(reward_final_blind=True, reward_lose_partial=False)
     if cfg["reward_mode"] == "money_ante":   # the money earned over the ante, and nothing else

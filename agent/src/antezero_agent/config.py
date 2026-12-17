@@ -33,6 +33,10 @@ class Config:
     keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
     eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
     eval_games: int = 8010            # games per greedy evaluation
+    eval_extra: str = ""              # more greedy evaluations at each eval, each logged apart (eval_<name>.csv, W&B
+                                      # eval_<name>/*): a comma list of s<k> (the 15 decks at stake k, normal games)
+                                      # and jokerless_s<k> (the Jokerless challenge at stake k); eval_games games each,
+                                      # the same seeds as the main one ("": none)
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     stop_update: int = 0              # end the run after this update (0: off), with its checkpoint and its eval, as a
                                       # finish; schedule-neutral (the lr / entropy / anneal schedules still read
@@ -79,6 +83,15 @@ class Config:
     # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
     # but pays nothing until the deck is fixed further. Logged as deck_bits (bits fixed per game). 0 = off.
     reward_deckfix: float = 0.0
+    # Scale and bonuses, on top of any reward_mode (sim BalConfig; the defaults leave every reward bit for bit as
+    # without them). reward_best_score_scale multiplies every best_score payment (a game's best_score return = the
+    # scale x log10 of its best hand; 0.1: +1 per factor 1e10). reward_win_bonus is paid once, at the step that wins
+    # the run (beats the ante-8 boss), Endless Mode or not (a start-pool game that starts past the win does not get
+    # it). reward_endless_bonus is paid once, at the step that beats the boss of endless_ante (the second win), never
+    # on an Endless loss. Both go to the source part of the reward (the src head with anneal_src_split=deckfix).
+    reward_best_score_scale: float = 1.0  # > 0 and finite
+    reward_win_bonus: float = 0.0         # >= 0 and finite
+    reward_endless_bonus: float = 0.0     # >= 0 and finite; paid only with endless_ante > 8
     # Reorder cost (the trainer's, algorithms/reorder_cost.py; ppo / anneal only): reorder_cost is subtracted from the
     # reward of every REORDER_JOKERS step, reorder_cost_unneeded more from one the sim reports as reorder_unneeded
     # (its order cannot matter: none with reorder_mask). With reorder_cost_exempt, a reorder whose order can matter
@@ -99,7 +112,8 @@ class Config:
                                       # Challenge Deck, at the game's drawn stake (the drawn deck is replaced)
     challenge_frac: float = 1.0       # with a challenge: the share of training games (fresh runs, drawn per game from
                                       # its seed) that are challenge runs; the rest are normal. Start-pool games
-                                      # and the greedy evaluation stay normal games
+                                      # and the main greedy evaluation stay normal games (eval_extra jokerless_s<k>:
+                                      # an evaluation on the challenge)
     all_stakes: bool = True           # every game on a random (deck, stake) of the 15 decks x 8 stakes
     stake_only: int = 8               # with all_stakes: only this stake (15 decks); 0: all stakes
     stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck);
@@ -511,6 +525,10 @@ class Config:
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
     double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
 
+    def eval_extra_names(self):
+        """The names of the extra greedy evaluations (eval_extra)."""
+        return [n.strip() for n in self.eval_extra.split(",") if n.strip()]
+
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
@@ -530,6 +548,10 @@ class Config:
             bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
+        if not (0 < self.reward_best_score_scale < float("inf")):
+            bad("reward_best_score_scale: > 0 and finite")
+        if not (0 <= self.reward_win_bonus < float("inf") and 0 <= self.reward_endless_bonus < float("inf")):
+            bad("reward_win_bonus / reward_endless_bonus: >= 0 and finite")
         if not (0 <= self.reorder_cost < float("inf") and 0 <= self.reorder_cost_unneeded < float("inf")):
             bad("reorder_cost / reorder_cost_unneeded: finite and >= 0")
         if (self.reorder_cost or self.reorder_cost_unneeded) and (self.grouped or self.algo != "ppo"):
@@ -619,6 +641,10 @@ class Config:
                 bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
         if self.eval_every < 0 or self.eval_games < 1:
             bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
+        if not all(re.fullmatch(r"(jokerless_)?s[1-8]", n) for n in self.eval_extra_names()):
+            bad("eval_extra: a comma list of s<k> / jokerless_s<k>, k a stake 1-8")
+        if len(set(self.eval_extra_names())) < len(self.eval_extra_names()):
+            bad("eval_extra: each evaluation once")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:

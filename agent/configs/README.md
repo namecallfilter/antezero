@@ -52,6 +52,8 @@ Both are in `config.py` and on in the baseline YAML:
    - blind reward 0.5, to move toward win/loss without going pure 0/1, which gives too weak a signal early. Alone it read +0.8 greedy (borderline) and it has never been combined.
    - the deck-fixing reward, `reward_deckfix: 1.0`: at each round start, 1.0 per bit the deck's card entropy (rank + suit; a standard deck is 5.70 bits) falls below its lowest this game. Adding cards back costs nothing, but pays nothing again until the deck is fixed further. az_0101 runs it at 1.0 on top of `reward_mode: best_score`. The baseline keeps it at 0.
 
+   - the reward scale and win bonuses, on top of any `reward_mode`: `reward_best_score_scale` multiplies every `best_score` payment (0.1: a game's best-score return is 0.1 x log10 of its best hand, +1 per factor 1e10); `reward_win_bonus` is paid once at the step that wins the run (the ante-8 boss), with Endless Mode or without (not by a start-pool game that starts past the win); `reward_endless_bonus` is paid once at the step that beats the boss of `endless_ante` (the second win), never on an Endless loss. Both bonuses are part of the source reward (the `src` head with `anneal_src_split=deckfix`). Defaults 1 / 0 / 0 leave every reward bit for bit as before.
+
    Every run logs the deck-fixing metrics whatever the reward: `deck_bits` (bits fixed per game), and the rank / suit / card entropy and unreachable cards at the game's last round start (`deck_rank_ent`, `deck_suit_ent`, `deck_idol_ent`, `deck_unreachable`, and `start_deck_*` for pool starts).
 
    Also for later (not in the baseline):
