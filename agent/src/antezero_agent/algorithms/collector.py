@@ -14,14 +14,17 @@ from .reorder_cost import ReorderCost
 def _make_pins(vec_env):
     """Bind a BalatroVecEnv's output arrays directly to C-contiguous pinned host tensors for async H2D."""
     obs_pin = torch.zeros(vec_env._obs.shape, dtype=torch.float32, pin_memory=True)
-    sel_pin = torch.zeros(vec_env._sel.shape, dtype=torch.float32, pin_memory=True)
+    sel_pin = torch.zeros(vec_env.sel_buffer.shape, dtype=torch.float32, pin_memory=True)
     mask_pin = torch.zeros(vec_env._masks.shape, dtype=torch.uint8, pin_memory=True)
     spec_pin = torch.zeros(vec_env._specs.shape, dtype=torch.int32, pin_memory=True)
     hctx_pin = torch.zeros(vec_env._hctx.shape, dtype=torch.int32, pin_memory=True)
     obs_np, sel_np = obs_pin.numpy(), sel_pin.numpy()
     mask_np, spec_np, hctx_np = mask_pin.numpy(), spec_pin.numpy(), hctx_pin.numpy()
     vec_env._obs = obs_np
-    vec_env._sel = sel_np
+    if vec_env.fight_obs:
+        vec_env._selx = sel_np
+    else:
+        vec_env._sel = sel_np
     vec_env._masks = mask_np
     vec_env._specs = spec_np
     vec_env._hctx = hctx_np

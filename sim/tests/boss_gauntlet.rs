@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use sim::balatro::{
-	ACT_END_SHOP, ACT_SELECT_BLIND, ACT_SKIP_PACK, BalConfig, BalEnv, BalStepInfo, ConfigError,
-	FIGHT_F, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH, StartPoint,
+	ACT_END_SHOP, ACT_REROLL_BOSS, ACT_SELECT_BLIND, ACT_SKIP_PACK, BalConfig, BalEnv, BalStepInfo,
+	ConfigError, FIGHT_F, N_ACTIONS, N_SEL_VERBS, OBS_SIZE, SEL_F, SPEC_WIDTH, StartPoint,
 };
+use sim::data::Voucher;
 use sim::game::{FinalBoss, Game, State, at_final_boss_select};
 use sim::{Challenge, Stake};
 
@@ -552,4 +553,85 @@ fn a_start_at_the_boss_select_pays_deckfix_from_its_own_deck() {
 		assert!((drops(&with) - drops(&without)).abs() < 1e-4, "seed {seed}");
 		assert!((sum(&with) - sum(&without)).abs() < 1e-3, "seed {seed}");
 	}
+}
+
+#[test]
+fn reroll_is_allowed_at_the_boss_select_and_sets_the_natural_boss() {
+	// With Director's Cut and money, REROLL_BOSS is blocked before the ante-8
+	// boss select (hide_final_boss), legal at the select, and the post-reroll
+	// boss becomes the gauntlet's last (natural) fight while trial fights stay
+	// locked.
+	let cfg = BalConfig {
+		hide_final_boss: true,
+		..gauntlet(blinds(0))
+	};
+	let mut env = new_env(cfg, 4);
+	// Give Director's Cut and plenty of dollars before reaching ante 8.
+	env.game_mut()
+		.history
+		.used_vouchers
+		.insert(Voucher::DirectorsCut);
+	env.game_mut().run.dollars = 50.0;
+	env.refresh();
+
+	// Play up to ante-8 boss blind select; REROLL_BOSS stays masked before it.
+	for _ in 0..4000 {
+		if at_final_boss_select(env.game()) {
+			break;
+		}
+		if env.game().run.ante == 8 {
+			assert_eq!(env.action_mask()[ACT_REROLL_BOSS], 0);
+		}
+		let info = one_step(&mut env, |_| false).info;
+		assert!(!info.terminated && !info.truncated);
+	}
+	assert!(at_final_boss_select(env.game()));
+	assert_eq!(env.action_mask()[ACT_REROLL_BOSS], 1);
+	let before_boss = FinalBoss::of(env.game().blind_select.boss).expect("showdown boss");
+
+	// Reroll once (Director's Cut allows one reroll per ante, so auto_advance
+	// then selects the blind and enters fight 0).
+	let reroll = step(&mut env, ACT_REROLL_BOSS, &[]);
+	assert!(!reroll.illegal);
+	assert_eq!(env.game().flow.state, State::SelectingHand);
+	assert_eq!(env.action_mask()[ACT_REROLL_BOSS], 0);
+
+	// Finish all 6 fights; the last fight's boss must be the post-reroll boss
+	// (different from before_boss) and all 6 bosses must appear once.
+	let steps = play(&mut env, |_| false, |_| false);
+	let played = fights(&steps);
+	assert_eq!(played.len(), 6);
+	let natural = played.last().expect("six fights").0;
+	assert_ne!(natural, before_boss);
+	let mut seen: Vec<_> = played.iter().map(|&(b, _)| b).collect();
+	seen.sort_by_key(|b| FinalBoss::ALL.iter().position(|x| x == b));
+	assert_eq!(seen, FinalBoss::ALL.to_vec());
+}
+
+#[test]
+fn immediate_loss_on_select_blind_still_finishes_the_gauntlet() {
+	// An empty deck loses immediately on SelectBlind; the gauntlet must advance
+	// through all trial fights and finish cleanly at the last fight.
+	let at = base_point(2);
+	let mut env = BalEnv::try_new(gauntlet(blinds(0))).expect("a valid config");
+	env.set_start(Some(Arc::clone(&at)), false);
+	env.reset_index(2);
+	// Reset to the base point with Retcon so the env stops at the boss select,
+	// empty the deck, then select the blind.
+	let mut game = at.game.clone();
+	game.history.used_vouchers.insert(Voucher::Retcon);
+	game.run.dollars = 50.0;
+	game.areas.deck.clear();
+	let empty = Arc::new(StartPoint {
+		game,
+		id: None,
+		script: String::new(),
+	});
+	env.set_start(Some(empty), false);
+	env.reset_index(2);
+	assert!(at_final_boss_select(env.game()));
+	let info = step(&mut env, ACT_SELECT_BLIND, &[]);
+	assert!(info.terminated);
+	assert!(!info.won);
+	assert!(info.fight_boss.is_some());
 }

@@ -33,7 +33,8 @@ def main(argv=None):
     ap.add_argument("--amp", action="store_true", help="bf16 autocast (CUDA / ROCm)")
     ap.add_argument("--each", type=float, default=0.2, help="build score weight of each showdown boss")
     ap.add_argument("--combo", type=float, default=0.5, help="build score weight of the combo boss")
-    ap.add_argument("--hide-final-boss", action="store_true", help="play the games with hide_final_boss")
+    ap.add_argument("--hide-final-boss", action=argparse.BooleanOptionalAction, default=None,
+                    help="override hide_final_boss (default: inherit from the checkpoint's config)")
     ap.add_argument("--plain", action="store_true", help="also time the same games without the copies")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -44,7 +45,9 @@ def main(argv=None):
     model, cfg = load_policy(a.checkpoint, groups, dev)
     net = Net(model, model.pick_cards, model.pick_cards)
     cfg.eval_games, cfg.num_envs, cfg.env_threads = a.games, a.envs, a.threads
-    cfg.eval_boss_each, cfg.eval_boss_combo, cfg.hide_final_boss = a.each, a.combo, a.hide_final_boss
+    cfg.eval_boss_each, cfg.eval_boss_combo = a.each, a.combo
+    if a.hide_final_boss is not None:
+        cfg.hide_final_boss = a.hide_final_boss
     combos = [(d, a.stake) for d in DECKS]
     timing = {}
     if a.plain:
@@ -57,7 +60,8 @@ def main(argv=None):
     timing["boss_seconds"] = time.time() - t0
     b, g = res["boss"], res["boss_games"]
     summary = {"checkpoint": str(a.checkpoint), "games": a.games, "stake": a.stake, "envs": a.envs,
-               "device": a.device, "amp": a.amp, "hide_final_boss": a.hide_final_boss, "weights": [a.each, a.combo],
+               "device": a.device, "amp": a.amp, "hide_final_boss": bool(cfg.hide_final_boss),
+               "weights": [a.each, a.combo],
                "wins": res["wins"], "ante": res["ante"], "steps_per_game": res["steps_per_game"],
                "timeouts": res["timeouts"], "illegal": res["illegal"], **timing, "boss": b}
     (out / "boss_summary.json").write_text(json.dumps(summary, indent=1))

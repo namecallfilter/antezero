@@ -119,6 +119,13 @@ class BossForks:
                 self.active[j] = (g, b)
         if ids:
             self.env.fork_boss(ids, src, srcs, bosses)
+            # A copy whose SelectBlind immediately ends the round (e.g. empty deck / 0 hand size) has no legal action;
+            # record it as a loss now so step() never sees a dead env.
+            for j in ids:
+                if not self.env._masks[j].any():
+                    g, b = self.active.pop(j)
+                    self.clone_won[g, b] = 0.0
+                    self.free.append(j)
         src.drop_boss_forks([i for i, _ in forks])
         self.seconds += time.time() - t0
 

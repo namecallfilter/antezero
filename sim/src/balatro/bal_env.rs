@@ -282,30 +282,21 @@ impl BalEnv {
 
 	/// The first time the episode is at the winning ante's boss blind
 	/// select: keeps a [`boss_fork`](Self::boss_fork) (with
-	/// [`BalConfig::boss_forks`]) and starts the gauntlet (with
-	/// [`BalConfig::boss_gauntlet`], not in a challenge run).
+	/// [`BalConfig::boss_forks`]).
 	fn note_final_boss_select(&mut self) {
-		if self.final_boss_reached
-			|| !(self.cfg.boss_forks || self.cfg.boss_gauntlet)
-			|| !at_final_boss_select(&self.g)
-		{
+		if self.final_boss_reached || !self.cfg.boss_forks || !at_final_boss_select(&self.g) {
 			return;
 		}
 		self.final_boss_reached = true;
-		if self.cfg.boss_forks {
-			match &mut self.boss_fork {
-				Some(fork) => fork.as_mut().clone_from(&self.g),
-				None => self.boss_fork = Some(Box::new(self.g.clone())),
-			}
-		}
-		if self.cfg.boss_gauntlet && self.g.setup.challenge.is_none() {
-			self.start_gauntlet();
+		match &mut self.boss_fork {
+			Some(fork) => fork.as_mut().clone_from(&self.g),
+			None => self.boss_fork = Some(Box::new(self.g.clone())),
 		}
 	}
 
-	/// Starts the gauntlet at the winning ante's boss blind select: keeps
-	/// the base and sets the first fight's boss. A game whose boss there is
-	/// not a showdown boss (an edited one) plays none.
+	/// Starts the gauntlet when the winning ante's boss blind is selected:
+	/// keeps the base (after any rerolls) and sets the first fight's boss. A
+	/// game whose boss there is not a showdown boss (an edited one) plays none.
 	fn start_gauntlet(&mut self) {
 		let Some(natural) = FinalBoss::of(self.g.blind_select.boss) else {
 			return;
@@ -342,10 +333,34 @@ impl BalEnv {
 		Some(gauntlet::weight(&self.cfg, boss) / gauntlet::total_weight(&self.cfg))
 	}
 
+	/// Advances the gauntlet to the next fight from its base and enters it.
+	fn enter_next_fight(&mut self, info: &mut BalStepInfo) {
+		let (next, natural_next) = {
+			let gt = self.gauntlet.as_deref_mut().expect("a gauntlet in play");
+			gt.fight += 1;
+			let next = gt.boss().expect("a trial fight is followed by another");
+			self.g.clone_from(&gt.base);
+			self.rewards.restore(&gt.rewards);
+			self.target = gt.target;
+			(next, gt.in_last())
+		};
+		self.target_reward = 0.0;
+		self.jokers_reordered = false;
+		self.filter = 0;
+		if natural_next {
+			// (The episode's own boss: what it played is recorded from here.)
+			self.final_boss_faced = None;
+		}
+		self.set_fight_boss(next);
+		self.auto_advance(info);
+		self.show_forced_cards();
+	}
+
 	/// Ends the gauntlet's trial fight in play if its blind is over (won, or
 	/// lost: the game over or stuck), paying its share of the win if won
 	/// (into the gauntlet's `trial_pay` and `info.win01`), and starts the
-	/// next fight from the base.
+	/// next fight from the base. If entering a subsequent trial fight loses
+	/// immediately (e.g. an empty deck), advances past it to the next fight.
 	fn end_trial_fight(&mut self, info: &mut BalStepInfo) {
 		if !self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
 			return;
@@ -371,22 +386,14 @@ impl BalEnv {
 			info.win01 = w / total;
 			gt.trial_pay = w / total * full_pay;
 		}
-		gt.fight += 1;
-		let next = gt.boss().expect("a trial fight is followed by another");
-		let natural_next = gt.in_last();
-		self.g.clone_from(&gt.base);
-		self.rewards.restore(&gt.rewards);
-		self.target = gt.target;
-		self.target_reward = 0.0;
-		self.jokers_reordered = false;
-		self.filter = 0;
-		if natural_next {
-			// (The episode's own boss: what it played is recorded from here.)
-			self.final_boss_faced = None;
+		self.enter_next_fight(info);
+		while self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
+			let rules = self.legality();
+			if !(rules.is_env_terminal() || rules.dead_end(&rules.live_mask())) {
+				break;
+			}
+			self.enter_next_fight(info);
 		}
-		self.set_fight_boss(next);
-		self.auto_advance(info);
-		self.show_forced_cards();
 	}
 
 	/// Writes the gauntlet's end to the step that ends its last fight (won:
@@ -864,6 +871,14 @@ impl BalEnv {
 			Step::Act(act)
 		};
 		self.g.watch.sell_fired = false;
+		if act == Action::SelectBlind
+			&& self.cfg.boss_gauntlet
+			&& self.gauntlet.is_none()
+			&& self.g.setup.challenge.is_none()
+			&& at_final_boss_select(&self.g)
+		{
+			self.start_gauntlet();
+		}
 		let ok = self.rewards.apply(&mut self.g, act, step);
 		if ok {
 			self.recorder.push(step);
