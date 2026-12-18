@@ -35,8 +35,9 @@ ALL_DECKS = [
     "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic",
 ]
 
-# Surgical 15-joker soft-ban pool: permanent generic Pair/High-Card carries from
-# 129c @ u20000 that let an agent ignore its specialist build through Ante 8.
+# Surgical 16-joker soft-ban pool: permanent generic Pair/High-Card/Hologram carries
+# from 129c @ u20000 that let an agent ignore its specialist build through Ante 8.
+# (j_hologram is automatically exempted in deck_growth where it belongs.)
 DEFAULT_SHORTCUT_BANS = [
     "j_supernova",
     "j_green_joker",
@@ -53,6 +54,7 @@ DEFAULT_SHORTCUT_BANS = [
     "j_swashbuckler",
     "j_raised_fist",
     "j_blue_joker",
+    "j_hologram",
 ]
 
 # Universal glue, deck-fixers, boss safety, econ, and self-expiring early-tempo

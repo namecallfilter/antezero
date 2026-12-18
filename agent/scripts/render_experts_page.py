@@ -26,6 +26,7 @@ WORKSPACE_ROOT = REPO_ROOT.parent
 GAME_DIR = WORKSPACE_ROOT / "RLBalatro" / "reference" / "game"
 JOKER_SPEC_PATH = REPO_ROOT / "sim" / "data" / "joker_spec.json"
 DECK_SPEC_PATH = REPO_ROOT / "sim" / "data" / "deck_spec.json"
+USAGE_PATH = REPO_ROOT / "agent" / "data" / "joker_usage_129c.json"
 
 UNIVERSAL_KEEP_GROUPS = [
     ("Retrigger & Synergy Glue", ["j_hanging_chad", "j_dusk", "j_selzer", "j_mime", "j_oops", "j_ring_master"]),
@@ -78,6 +79,7 @@ def joker_card_html(
     key: str,
     spec_entries: dict,
     j_pos: dict[str, tuple[int, int]],
+    usage_map: dict,
     badge: str = "",
     badge_cls: str = "",
     extra_tags: list[str] | None = None,
@@ -89,8 +91,16 @@ def joker_card_html(
     text = entry.get("text", "")
     x, y = j_pos.get(key, (0, 0))
     wee_cls = " wee" if key == "j_wee" else ""
-    tooltip = html.escape(f"{name} ({rarity.title()}, ${cost}) — {text}")
-    search_blob = html.escape(f"{key} {name} {rarity} {text}".lower())
+    u = usage_map.get(key)
+    rank_html = ""
+    usage_tip = ""
+    if u:
+        rk = u["rank"]
+        rk_cls = "rk-hi" if rk <= 30 else ("rk-lo" if rk >= 91 else "rk-mid")
+        rank_html = f'<span class="rank-pill {rk_cls}">#{rk}</span>'
+        usage_tip = f' | 129c: #{rk} ({u["pct"]:.1f}% pickup, {u["end_win"]:.0f}% end-win, {u["trig_rate"]:.0f}% trig)'
+    tooltip = html.escape(f"{name} ({rarity.title()}, ${cost}){usage_tip} — {text}")
+    search_blob = html.escape(f"{key} {name} {rarity} #{u['rank'] if u else ''} {text}".lower())
     badge_html = f'<span class="badge {badge_cls}">{html.escape(badge)}</span>' if badge else ""
     tags_html = ""
     if extra_tags:
@@ -100,7 +110,7 @@ def joker_card_html(
     return (
         f'<div class="jcard rarity-{rarity}" data-key="{html.escape(key)}" '
         f'data-search="{search_blob}" title="{tooltip}">'
-        f'{badge_html}'
+        f'{rank_html}{badge_html}'
         f'<div class="sprite-wrap">'
         f'<div class="jsprite{wee_cls}" style="background-position: -{x * 71}px -{y * 95}px;"></div>'
         f'</div>'
@@ -126,6 +136,8 @@ def deck_chip_html(key: str, mult: float, deck_entries: dict, b_pos: dict[str, t
 def build_html() -> str:
     spec_entries = json.loads(JOKER_SPEC_PATH.read_text())["entries"]
     deck_entries = json.loads(DECK_SPEC_PATH.read_text())["entries"]
+    usage_data = json.loads(USAGE_PATH.read_text()) if USAGE_PATH.exists() else {"jokers": {}}
+    usage_map = usage_data.get("jokers", {})
     rarities = {k: v["rarity"] for k, v in spec_entries.items()}
     j_pos, b_pos = parse_lua_positions(GAME_DIR / "game.lua")
 
@@ -146,20 +158,20 @@ def build_html() -> str:
             for dk, mult in sorted(spec.deck_boosts.items(), key=lambda kv: -kv[1])
         )
         target_cards = "".join(
-            joker_card_html(j, spec_entries, j_pos, badge="★ TGT", badge_cls="b-tgt")
+            joker_card_html(j, spec_entries, j_pos, usage_map, badge="★ TGT", badge_cls="b-tgt")
             for j in spec.target_jokers
         )
         extra_boost = [j for j in boost if j not in tgt_set]
         extra_cards = "".join(
-            joker_card_html(j, spec_entries, j_pos, badge=f"+{spec.boost_jokers_mult:g}×", badge_cls="b-boost")
+            joker_card_html(j, spec_entries, j_pos, usage_map, badge=f"+{spec.boost_jokers_mult:g}×", badge_cls="b-boost")
             for j in extra_boost
         )
         extra_ban_html = ""
         if spec.extra_ban_jokers:
             eb_cards = "".join(
-                joker_card_html(j, spec_entries, j_pos, badge="0.2×", badge_cls="b-ban")
+                joker_card_html(j, spec_entries, j_pos, usage_map, badge="0.2×", badge_cls="b-ban")
                 for j in spec.extra_ban_jokers
-                if j in bans
+                if j in bans and j not in be.DEFAULT_SHORTCUT_BANS
             )
             extra_ban_html = f"""
           <div class="joker-block">
@@ -194,19 +206,24 @@ def build_html() -> str:
         </section>
         """)
 
-    # Soft-banned 15 Pair crutches
+    # Soft-banned Pair/Hologram crutches (sorted by 129c usage rank)
+    ban_sorted = sorted(be.DEFAULT_SHORTCUT_BANS, key=lambda j: usage_map.get(j, {}).get("rank", 999))
     ban_cards = "".join(
-        joker_card_html(j, spec_entries, j_pos, badge="0.2×", badge_cls="b-ban")
-        for j in be.DEFAULT_SHORTCUT_BANS
+        joker_card_html(j, spec_entries, j_pos, usage_map, badge="0.2×", badge_cls="b-ban")
+        for j in ban_sorted
     )
 
-    # All 20 Rares (0 banned)
-    all_rares = [k for k, v in spec_entries.items() if v["rarity"] == "rare"]
+    # All 20 Rares (0 banned, sorted by 129c usage rank)
+    all_rares = sorted(
+        [k for k, v in spec_entries.items() if v["rarity"] == "rare"],
+        key=lambda j: usage_map.get(j, {}).get("rank", 999),
+    )
     rare_cards = "".join(
         joker_card_html(
             j,
             spec_entries,
             j_pos,
+            usage_map,
             badge="BOOST" if j in joker_experts else "1×",
             badge_cls="b-tgt" if j in joker_experts else "b-neut",
             extra_tags=joker_experts.get(j, []),
@@ -214,12 +231,13 @@ def build_html() -> str:
         for j in all_rares
     )
 
-    # Universal keep groups
+    # Universal keep groups (sorted by 129c usage rank within each group)
     keep_sections = []
     for title, keys in UNIVERSAL_KEEP_GROUPS:
+        skeys = sorted(keys, key=lambda j: usage_map.get(j, {}).get("rank", 999))
         cards = "".join(
-            joker_card_html(j, spec_entries, j_pos, badge="KEEP", badge_cls="b-keep")
-            for j in keys
+            joker_card_html(j, spec_entries, j_pos, usage_map, badge="KEEP", badge_cls="b-keep")
+            for j in skeys
         )
         keep_sections.append(f"""
         <div class="keep-group">
@@ -375,6 +393,15 @@ def build_html() -> str:
     position: absolute; top: 4px; right: 4px; font-size: 9px; font-weight: 800;
     padding: 2px 5px; border-radius: 5px; letter-spacing: 0.03em; z-index: 2;
   }}
+  .rank-pill {{
+    position: absolute; top: 4px; left: 4px; font-size: 9px; font-weight: 800;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 2px 4px; border-radius: 5px; z-index: 2;
+    background: rgba(15,23,26,0.88); border: 1px solid rgba(255,255,255,0.14);
+  }}
+  .rk-hi {{ color: #fb923c; border-color: rgba(251,146,60,0.5); }}
+  .rk-mid {{ color: #cbd5e1; }}
+  .rk-lo {{ color: #38bdf8; border-color: rgba(56,189,248,0.5); }}
   .b-tgt {{ background: var(--gold); color: #1b1404; }}
   .b-boost {{ background: var(--teal); color: #042420; }}
   .b-ban {{ background: #dc2626; color: #fff; }}
@@ -403,7 +430,7 @@ def build_html() -> str:
   <header>
     <div>
       <h1>AnteZero Specialists v2 — Joker Rosters &amp; ShopTilt</h1>
-      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · 0 universal glue/econ/food banned · hover any card for rules, click to highlight across all lists</p>
+      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · top-left <strong>#rank</strong> = 129c @ u20k usage (<span style="color:#fb923c">#1–30 top</span> · <span style="color:#38bdf8">#91–150 underused</span>) · hover for stats, click to highlight</p>
     </div>
     <div class="controls">
       <input id="search" type="search" placeholder="Search joker (e.g. wee, baron, photo, rare)..." autocomplete="off">
@@ -418,9 +445,9 @@ def build_html() -> str:
       <div class="d">30% eternal, 55% clean (~2.1–2.6× more usable copies; ~3.1× vs neutral)</div>
     </div>
     <div class="stat-box">
-      <div class="k">15 Soft-Banned Pair Crutches</div>
+      <div class="k">{len(be.DEFAULT_SHORTCUT_BANS)} Soft-Banned Pair/Holo Crutches</div>
       <div class="v" style="color:var(--red)">0.2× pool weight · 85% perishable</div>
-      <div class="d">0% eternal, 15% clean (~95.5% fewer usable copies; bridges A1–3 only)</div>
+      <div class="d">0% eternal, 15% clean (~95.5% fewer usable copies; Hologram exempt in deck_growth)</div>
     </div>
     <div class="stat-box">
       <div class="k">Neutral &amp; Universal Keep</div>
@@ -439,8 +466,8 @@ def build_html() -> str:
   </div>
 
   <section class="panel" id="panel-bans">
-    <h2>Soft-Banned Pair / High-Card Crutches (15 Common/Uncommon · 0 Rares)</h2>
-    <p class="pdesc">0.2× within-rarity weight, 85% perishable, 0% eternal on tilted games (~95.5% fewer Ante-8-usable copies). Still appear occasionally as ~2-ante early bridges.</p>
+    <h2>Soft-Banned Pair / High-Card / Hologram Crutches ({len(be.DEFAULT_SHORTCUT_BANS)} Common/Uncommon · 0 Rares)</h2>
+    <p class="pdesc">0.2× within-rarity weight, 85% perishable, 0% eternal on tilted games (~95.5% fewer Ante-8-usable copies). Hologram is auto-exempted in <code>deck_growth</code>.</p>
     <div class="jgrid">{ban_cards}</div>
   </section>
 

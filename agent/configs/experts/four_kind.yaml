@@ -13,7 +13,7 @@ target_jokers: j_family,j_trio,j_idol,j_dna,j_sixth_sense,j_trading,j_vagabond,j
 target_trigger_reward: 0.25
 target_sold_penalty: 1.0
 
-ban_jokers: j_supernova,j_green_joker,j_ride_the_bus,j_square,j_half,j_jolly,j_sly,j_red_card,j_card_sharp,j_trousers,j_fortune_teller,j_abstract,j_swashbuckler,j_raised_fist,j_blue_joker
+ban_jokers: j_supernova,j_green_joker,j_ride_the_bus,j_square,j_half,j_jolly,j_sly,j_red_card,j_card_sharp,j_trousers,j_fortune_teller,j_abstract,j_swashbuckler,j_raised_fist,j_blue_joker,j_hologram
 ban_jokers_frac: 1.0
 ban_jokers_keep_prob: 0.2
 ban_jokers_perishable_prob: 0.85
