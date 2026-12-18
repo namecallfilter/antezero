@@ -240,19 +240,49 @@ pub struct BalConfig {
 	/// With `joker_filters`, the most pick sets the filter lists for the pick
 	/// masks (see the `joker_filter` module), at least 1.
 	pub joker_filter_sels: usize,
-	/// Jokers banned from the shop/pack pools in new-run episodes (for
-	/// specialist training), applied to a share [`ban_jokers_frac`](Self::ban_jokers_frac)
+	/// Jokers banned or soft-banned from the shop/pack pools in new-run episodes
+	/// (for specialist training), applied to a share [`ban_jokers_frac`](Self::ban_jokers_frac)
 	/// of seeds. Empty by default.
 	pub ban_jokers: Vec<Joker>,
-	/// Share of new-run episodes in which [`ban_jokers`](Self::ban_jokers) are
-	/// banned, in `[0, 1]`.
+	/// Share of new-run episodes in which shop tilt (`ban_jokers` / `boost_jokers` /
+	/// perishable tilt) is active, in `[0, 1]`.
 	pub ban_jokers_frac: f32,
+	/// Relative shop/pack pool weight of [`ban_jokers`](Self::ban_jokers): `0.0`
+	/// = hard ban (default), `(0, 1]` = soft-ban weight.
+	pub ban_jokers_keep_prob: f32,
+	/// Perishable probability for soft-banned jokers in shops/packs (`0.0..=1.0`,
+	/// default `0.30`). Suppresses Eternal on soft-banned jokers.
+	pub ban_jokers_perishable_prob: f32,
+	/// Favorite / synergy jokers to boost in shops/packs. Empty by default.
+	pub boost_jokers: Vec<Joker>,
+	/// Relative shop/pack pool weight of [`boost_jokers`](Self::boost_jokers)
+	/// (`>= 1.0`, default `1.0`).
+	pub boost_jokers_mult: f32,
+	/// Perishable probability for [`boost_jokers`](Self::boost_jokers) in
+	/// shops/packs (`0.0..=0.7`, default `0.30`; e.g. `0.15` = half).
+	pub boost_jokers_perishable_prob: f32,
+	/// Multiplier on vanilla perishable probability (`0.30`) for neutral jokers
+	/// (`>= 0.0`, default `1.0`; e.g. `1.5` -> `0.45`).
+	pub other_jokers_perishable_mult: f32,
 	/// Optional build-aligned deck-shaping target (see [`DeckTarget`]), paid on
 	/// new episode highs at round start times [`reward_deck_target`](Self::reward_deck_target).
 	pub deck_target: DeckTarget,
 	/// Reward multiplier for [`deck_target`](Self::deck_target) improvements
 	/// (finite, at least 0; 0 pays nothing).
 	pub reward_deck_target: f32,
+}
+
+/// Runtime-updatable specialist / expert schedule values (passed to
+/// [`BalEnv::set_expert_schedule`](super::BalEnv::set_expert_schedule)).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExpertSchedule {
+	pub ban_jokers_frac: f32,
+	pub target_frac: f32,
+	pub ban_keep_prob: f32,
+	pub ban_perishable_prob: f32,
+	pub boost_mult: f32,
+	pub boost_perishable_prob: f32,
+	pub other_perishable_mult: f32,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -338,6 +368,12 @@ impl Default for BalConfig {
 			joker_filter_sels: 512,
 			ban_jokers: Vec::new(),
 			ban_jokers_frac: 1.0,
+			ban_jokers_keep_prob: 0.0,
+			ban_jokers_perishable_prob: 0.3,
+			boost_jokers: Vec::new(),
+			boost_jokers_mult: 1.0,
+			boost_jokers_perishable_prob: 0.3,
+			other_jokers_perishable_mult: 1.0,
 			deck_target: DeckTarget::None,
 			reward_deck_target: 0.0,
 		}
@@ -364,11 +400,17 @@ impl BalConfig {
 		})
 	}
 
-	/// Whether [`ban_jokers`](Self::ban_jokers) applies to the new run with
-	/// seed `seed`.
-	pub(super) fn bans_active(&self, seed: &str) -> bool {
-		// "banjoker" salt
+	/// Whether any shop tilt (bans, boosts, or perishable odds) is configured.
+	pub(super) fn has_shop_tilt(&self) -> bool {
 		!self.ban_jokers.is_empty()
+			|| !self.boost_jokers.is_empty()
+			|| (self.other_jokers_perishable_mult - 1.0).abs() > f32::EPSILON
+	}
+
+	/// Whether shop tilt applies to the new run with seed `seed`.
+	pub(super) fn shop_tilt_active(&self, seed: &str) -> bool {
+		// "banjoker" salt
+		self.has_shop_tilt()
 			&& super::target::unit(super::target::seed_hash(seed, 0x6261_6e6a_6f6b_6572))
 				< f64::from(self.ban_jokers_frac)
 	}
@@ -433,9 +475,7 @@ impl BalConfig {
 		if !(self.challenge_frac.is_finite() && (0.0..=1.0).contains(&self.challenge_frac)) {
 			return Err(ConfigError::ChallengeFrac(self.challenge_frac));
 		}
-		if !(self.ban_jokers_frac.is_finite() && (0.0..=1.0).contains(&self.ban_jokers_frac)) {
-			return Err(ConfigError::BanJokersFrac(self.ban_jokers_frac));
-		}
+		self.check_shop_tilt()?;
 		if !(self.reward_deck_target.is_finite() && self.reward_deck_target >= 0.0) {
 			return Err(ConfigError::DeckTargetReward(self.reward_deck_target));
 		}
@@ -473,6 +513,39 @@ impl BalConfig {
 		] {
 			if !(x.is_finite() && (signed || x >= 0.0)) {
 				return Err(ConfigError::TargetReward(name, x));
+			}
+		}
+		Ok(())
+	}
+
+	fn check_shop_tilt(&self) -> Result<(), ConfigError> {
+		if !(self.ban_jokers_frac.is_finite() && (0.0..=1.0).contains(&self.ban_jokers_frac)) {
+			return Err(ConfigError::BanJokersFrac(self.ban_jokers_frac));
+		}
+		for (name, val, lo, hi) in [
+			("ban_jokers_keep_prob", self.ban_jokers_keep_prob, 0.0, 1.0),
+			(
+				"ban_jokers_perishable_prob",
+				self.ban_jokers_perishable_prob,
+				0.0,
+				1.0,
+			),
+			("boost_jokers_mult", self.boost_jokers_mult, 1.0, f32::MAX),
+			(
+				"boost_jokers_perishable_prob",
+				self.boost_jokers_perishable_prob,
+				0.0,
+				0.7,
+			),
+			(
+				"other_jokers_perishable_mult",
+				self.other_jokers_perishable_mult,
+				0.0,
+				f32::MAX,
+			),
+		] {
+			if !(val.is_finite() && (lo..=hi).contains(&val)) {
+				return Err(ConfigError::ShopTilt(name, val));
 			}
 		}
 		Ok(())
@@ -520,6 +593,8 @@ pub enum ConfigError {
 	GauntletWeights(f32, f32),
 	/// [`BalConfig::ban_jokers_frac`] is outside `[0, 1]` or not finite.
 	BanJokersFrac(f32),
+	/// A shop-tilt parameter is out of range or not finite.
+	ShopTilt(&'static str, f32),
 	/// [`BalConfig::reward_deck_target`] is negative or not finite.
 	DeckTargetReward(f32),
 }
@@ -574,6 +649,9 @@ impl fmt::Display for ConfigError {
 			),
 			ConfigError::BanJokersFrac(x) => {
 				write!(f, "ban_jokers_frac must be in [0, 1], got {x}")
+			}
+			ConfigError::ShopTilt(name, x) => {
+				write!(f, "{name} is out of range or not finite, got {x}")
 			}
 			ConfigError::DeckTargetReward(x) => {
 				write!(f, "reward_deck_target must be finite and >= 0, got {x}")

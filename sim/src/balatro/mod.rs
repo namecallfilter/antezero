@@ -25,7 +25,7 @@ mod target;
 
 pub use self::action_ids::*;
 pub use self::activation::{ActivationCounts, N_JOKERS};
-pub use self::bal_config::{BalConfig, ConfigError, TargetSellMode};
+pub use self::bal_config::{BalConfig, ConfigError, ExpertSchedule, TargetSellMode};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
 pub use self::deck_metrics::{DeckMetrics, DeckTarget, deck_metrics, deck_target_score};

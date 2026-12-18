@@ -9,22 +9,32 @@ from antezero_agent.env import BalatroEnv, env_kwargs, expert_kwargs
 
 def test_expert_kwargs_excluded_from_env_kwargs():
     cfg = Config(
-        ban_jokers="j_supernova,j_hanging_chad",
+        ban_jokers="j_supernova,j_green_joker",
         ban_jokers_frac=0.8,
+        ban_jokers_keep_prob=0.2,
+        ban_jokers_perishable_prob=0.85,
+        boost_jokers="j_baron,j_mime",
+        boost_jokers_mult=2.0,
+        boost_jokers_perishable_prob=0.15,
+        other_jokers_perishable_mult=1.5,
         deck_target="low_ranks",
         reward_deck_target=2.0,
     )
     cfgd = dataclasses.asdict(cfg)
     ek = env_kwargs(cfgd)
-    assert "ban_jokers" not in ek
-    assert "ban_jokers_frac" not in ek
-    assert "deck_target" not in ek
-    assert "reward_deck_target" not in ek
+    for k in ("ban_jokers", "ban_jokers_frac", "ban_jokers_keep_prob", "boost_jokers", "deck_target"):
+        assert k not in ek
 
     xk = expert_kwargs(cfgd)
     assert xk == {
-        "ban_jokers": "j_supernova,j_hanging_chad",
+        "ban_jokers": "j_supernova,j_green_joker",
         "ban_jokers_frac": 0.8,
+        "ban_jokers_keep_prob": 0.2,
+        "ban_jokers_perishable_prob": 0.85,
+        "boost_jokers": "j_baron,j_mime",
+        "boost_jokers_mult": 2.0,
+        "boost_jokers_perishable_prob": 0.15,
+        "other_jokers_perishable_mult": 1.5,
         "deck_target": "low_ranks",
         "reward_deck_target": 2.0,
     }
@@ -44,6 +54,53 @@ def test_config_validation_rejects_bad_expert_options():
         Config(deck_target="bogus", embed_from="", start_frac=0.0).check()
     with pytest.raises(SystemExit, match="reward_deck_target"):
         Config(reward_deck_target=-1.0, embed_from="", start_frac=0.0).check()
+
+
+def test_overlapping_anneal_and_expert_schedule():
+    cfg = Config(
+        anneal=True,
+        anneal_start=0,
+        anneal_end=4000,
+        target_frac=0.5,
+        ban_jokers="j_supernova",
+        ban_jokers_frac=1.0,
+        ban_jokers_keep_prob=0.2,
+        ban_jokers_perishable_prob=0.85,
+        boost_jokers="j_baron",
+        boost_jokers_mult=2.0,
+        boost_jokers_perishable_prob=0.15,
+        other_jokers_perishable_mult=1.5,
+        expert_anneal_start=2000,
+        expert_anneal_end=10000,
+        expert_anneal_floor=0.25,
+        expert_anneal_shape="linear",
+    )
+    # At u2000: stake anneal is halfway (0.5), expert tilt is still 100%.
+    assert cfg.alpha_at(2000) == pytest.approx(0.5)
+    assert cfg.expert_strength_at(2000) == pytest.approx(1.0)
+    # At u4000: stake anneal is done (1.0), expert tilt is still strong (0.8125).
+    assert cfg.alpha_at(4000) == pytest.approx(1.0)
+    assert cfg.expert_strength_at(4000) == pytest.approx(0.8125)
+    # At u20000: expert tilt holds its non-zero floor (0.25).
+    assert cfg.expert_strength_at(20000) == pytest.approx(0.25)
+    s = cfg.expert_schedule_at(20000)
+    assert s[0] == pytest.approx(0.25)   # ban_jokers_frac
+    assert s[1] == pytest.approx(0.125)  # target_frac
+    assert s[2] == pytest.approx(0.8)    # ban_keep_prob: 1 + 0.25*(0.2 - 1)
+    assert s[4] == pytest.approx(1.25)   # boost_mult: 1 + 0.25*(2.0 - 1)
+
+    # End-to-end setter on BalatroEnv.
+    env = BalatroEnv(
+        deck="b_red",
+        stake=8,
+        ban_jokers="j_supernova",
+        ban_jokers_keep_prob=0.2,
+        boost_jokers="j_baron",
+        boost_jokers_mult=2.0,
+    )
+    env.set_expert_schedule(s)
+    obs, _ = env.reset(seed=7)
+    assert "hand" in obs
 
 
 def test_generated_expert_yamls_pass_config_check():

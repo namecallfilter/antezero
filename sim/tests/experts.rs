@@ -2,7 +2,9 @@
 //! (`ban_jokers`, `ban_jokers_frac`) and build-aligned deck-fixing
 //! (`deck_target`, `reward_deck_target`).
 
-use sim::balatro::{ACT_SELECT_BLIND, BalConfig, BalEnv, DeckTarget, deck_target_score};
+use sim::balatro::{
+	ACT_SELECT_BLIND, BalConfig, BalEnv, DeckTarget, ExpertSchedule, deck_target_score,
+};
 use sim::data::{Back, Center, Enhancement, Joker, Rank};
 use sim::{Game, Stake};
 
@@ -183,4 +185,52 @@ fn deck_target_reward_is_potential_based_and_off_by_default() {
 		.is_err()
 	);
 	assert!(DeckTarget::parse("not_a_target").is_err());
+}
+
+#[test]
+fn shop_tilt_sets_softban_boost_and_updates_via_schedule() {
+	let cfg = BalConfig {
+		stake: Stake::Gold,
+		ban_jokers: vec![Joker::Supernova, Joker::GreenJoker],
+		ban_jokers_frac: 1.0,
+		ban_jokers_keep_prob: 0.2,
+		ban_jokers_perishable_prob: 0.85,
+		boost_jokers: vec![Joker::Baron, Joker::Mime],
+		boost_jokers_mult: 2.5,
+		boost_jokers_perishable_prob: 0.15,
+		other_jokers_perishable_mult: 1.5,
+		..BalConfig::default()
+	};
+	let mut env = BalEnv::try_new(cfg).expect("valid soft-ban config");
+	env.reset("TILT1");
+	let hist = &env.game().history;
+	// Soft-banned jokers are NOT hard-banned in history.bans.cards.
+	assert!(!hist.bans.cards.contains(Center::Joker(Joker::Supernova)));
+	assert!(
+		hist.shop_tilt
+			.soft_ban
+			.contains(Center::Joker(Joker::Supernova))
+	);
+	assert!(hist.shop_tilt.boost.contains(Center::Joker(Joker::Baron)));
+	assert!((hist.shop_tilt.ban_keep_prob - 0.2).abs() < 1e-6);
+	assert!((hist.shop_tilt.ban_perishable_prob - 0.85).abs() < 1e-6);
+	assert!((hist.shop_tilt.boost_mult - 2.5).abs() < 1e-6);
+	assert!((hist.shop_tilt.boost_perishable_prob - 0.15).abs() < 1e-6);
+	assert!((hist.shop_tilt.other_perishable_mult - 1.5).abs() < 1e-6);
+
+	// Updating via set_expert_schedule takes effect on the next reset.
+	env.set_expert_schedule(ExpertSchedule {
+		ban_jokers_frac: 1.0,
+		target_frac: 0.25,
+		ban_keep_prob: 0.7,
+		ban_perishable_prob: 0.45,
+		boost_mult: 1.4,
+		boost_perishable_prob: 0.25,
+		other_perishable_mult: 1.15,
+	});
+	env.reset("TILT2");
+	let tilt = &env.game().history.shop_tilt;
+	assert!((tilt.ban_keep_prob - 0.7).abs() < 1e-6);
+	assert!((tilt.boost_mult - 1.4).abs() < 1e-6);
+	assert!((tilt.other_perishable_mult - 1.15).abs() < 1e-6);
 }

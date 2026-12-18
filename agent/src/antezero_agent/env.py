@@ -177,6 +177,9 @@ class BalatroEnv(gym.Env if gym else object):
     def set_deck(self, deck, stake):
         self._core.set_deck(deck, int(stake))
 
+    def set_expert_schedule(self, schedule):
+        self._core.set_expert_schedule(tuple(float(x) for x in schedule))
+
     def set_start(self, pool=None, i=-1, reseed=True):
         self._pool = pool
         self._core.set_start(pool._p if pool is not None else None, int(i) if pool is not None else -1, bool(reseed))
@@ -294,6 +297,9 @@ class BalatroVecEnv:
 
     def set_deck(self, i, deck, stake):
         self._core.set_deck(int(i), deck, int(stake))
+
+    def set_expert_schedule(self, schedule):
+        self._core.set_expert_schedule(tuple(float(x) for x in schedule))
 
     def set_start(self, i, pool=None, k=-1, reseed=True):
         self._core.set_start(int(i), pool._p if pool is not None else None, int(k) if pool is not None else -1, bool(reseed))
@@ -426,6 +432,10 @@ class SplitBalatroVecEnv:
             self.halves[0].set_deck(i, deck, stake)
         else:
             self.halves[1].set_deck(i - h, deck, stake)
+
+    def set_expert_schedule(self, schedule):
+        for half in self.halves:
+            half.set_expert_schedule(schedule)
 
     def set_start(self, i, pool=None, k=-1, reseed=True):
         h = self.offsets[1]
@@ -587,14 +597,25 @@ def challenge_kwargs(cfg):
 
 
 def expert_kwargs(cfg):
-    """The specialist/expert training curriculum settings (joker bans and build-aligned deck-fixing reward). Kept
-    separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other tools play unbanned
-    natural games."""
+    """The specialist/expert training curriculum settings (joker soft-bans, boosts, perishable tilt, and build-aligned
+    deck-fixing reward). Kept separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other
+    tools play unbanned natural games."""
     out = {}
     ban = cfg.get("ban_jokers", "")
+    boost = cfg.get("boost_jokers", "")
+    other_pm = float(cfg.get("other_jokers_perishable_mult", 1.0))
+    if ban or boost or other_pm != 1.0:
+        out["ban_jokers_frac"] = float(cfg.get("ban_jokers_frac", 1.0))
     if ban:
         out["ban_jokers"] = str(ban)
-        out["ban_jokers_frac"] = float(cfg.get("ban_jokers_frac", 1.0))
+        out["ban_jokers_keep_prob"] = float(cfg.get("ban_jokers_keep_prob", 0.0))
+        out["ban_jokers_perishable_prob"] = float(cfg.get("ban_jokers_perishable_prob", 0.3))
+    if boost:
+        out["boost_jokers"] = str(boost)
+        out["boost_jokers_mult"] = float(cfg.get("boost_jokers_mult", 1.0))
+        out["boost_jokers_perishable_prob"] = float(cfg.get("boost_jokers_perishable_prob", 0.3))
+    if other_pm != 1.0:
+        out["other_jokers_perishable_mult"] = other_pm
     dt = cfg.get("deck_target", "none")
     rdt = float(cfg.get("reward_deck_target", 0.0))
     if dt != "none" and rdt > 0.0:

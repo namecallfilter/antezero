@@ -13,8 +13,9 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, FIGHT_F, N_JOKERS,
-	TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers, target_weights_for,
+	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule, FIGHT_F,
+	N_JOKERS, TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers,
+	target_weights_for,
 };
 use sim::data::Joker;
 
@@ -95,9 +96,20 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
 			"ban_jokers" => {
 				let raw: PyBackedStr = option(&key, v)?;
-				c.ban_jokers = parse_ban_jokers(&raw).map_err(PyValueError::new_err)?;
+				c.ban_jokers =
+					parse_joker_list("ban_jokers", &raw).map_err(PyValueError::new_err)?;
 			}
 			"ban_jokers_frac" => c.ban_jokers_frac = option(&key, v)?,
+			"ban_jokers_keep_prob" => c.ban_jokers_keep_prob = option(&key, v)?,
+			"ban_jokers_perishable_prob" => c.ban_jokers_perishable_prob = option(&key, v)?,
+			"boost_jokers" => {
+				let raw: PyBackedStr = option(&key, v)?;
+				c.boost_jokers =
+					parse_joker_list("boost_jokers", &raw).map_err(PyValueError::new_err)?;
+			}
+			"boost_jokers_mult" => c.boost_jokers_mult = option(&key, v)?,
+			"boost_jokers_perishable_prob" => c.boost_jokers_perishable_prob = option(&key, v)?,
+			"other_jokers_perishable_mult" => c.other_jokers_perishable_mult = option(&key, v)?,
 			"deck_target" => {
 				let mode: PyBackedStr = option(&key, v)?;
 				c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
@@ -123,8 +135,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 	Ok(c)
 }
 
-/// Parses a comma-separated list of joker keys to ban (empty string = none).
-fn parse_ban_jokers(raw: &str) -> Result<Vec<Joker>, String> {
+/// Parses a comma-separated list of joker keys (empty string = none).
+fn parse_joker_list(opt: &str, raw: &str) -> Result<Vec<Joker>, String> {
 	let trimmed = raw.trim();
 	if trimmed.is_empty() {
 		return Ok(Vec::new());
@@ -137,7 +149,7 @@ fn parse_ban_jokers(raw: &str) -> Result<Vec<Joker>, String> {
 			continue;
 		}
 		let Some(&j) = all.iter().find(|j| j.key() == key) else {
-			return Err(format!("ban_jokers: unknown joker key {key:?}"));
+			return Err(format!("{opt}: unknown joker key {key:?}"));
 		};
 		if !out.contains(&j) {
 			out.push(j);
@@ -449,6 +461,19 @@ impl PyBalatroEnv {
 		let (back, stake) = parse_deck(deck, stake)?;
 		self.env.set_deck(back, stake);
 		Ok(())
+	}
+
+	/// Updates the specialist / expert schedule values for subsequent fresh runs.
+	fn set_expert_schedule(&mut self, s: (f32, f32, f32, f32, f32, f32, f32)) {
+		self.env.set_expert_schedule(ExpertSchedule {
+			ban_jokers_frac: s.0,
+			target_frac: s.1,
+			ban_keep_prob: s.2,
+			ban_perishable_prob: s.3,
+			boost_mult: s.4,
+			boost_perishable_prob: s.5,
+			other_perishable_mult: s.6,
+		});
 	}
 
 	/// Makes later resets start from point `id` of `pool`, which keeps its

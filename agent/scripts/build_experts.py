@@ -5,9 +5,12 @@ metagraph, joker groups, and a baseline run's Common/Uncommon shortcut usage.
 Key invariants:
 - NEVER bans any Rare or Legendary joker (there are only 20 Rares; banning them
   drastically distorts Rare shop/pack RNG).
+- NEVER bans universal glue/enablers (Hanging Chad, Dusk, Mime, Oops, Trading
+  Card, Sixth Sense, hand-size/discard tech, econ, food/early-tempo bridges).
 - Never bans a joker in the specialist's own synergy net (anchor targets,
   associated joker_groups, or high-IDF semantic metagraph neighbors).
-- Emits YAML config overlays compatible with `az-train`.
+- Uses continuous ShopTilt (soft-bans + favorite boosts + perishable odds tilt)
+  with an independent slow anneal schedule that overlaps White->Gold annealing.
 
 Usage:
     python agent/scripts/build_experts.py --list
@@ -34,37 +37,43 @@ ALL_DECKS = [
     "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic",
 ]
 
-# Top Common/Uncommon scoring shortcuts from 129c @ u20000 (Gold stake).
-# Pure econ utilities (mail, golden, egg, business, riff_raff, chaos) are kept
-# unbanned by default so experts still learn healthy Gold-stake economy.
+# Surgical 15-joker soft-ban pool: permanent generic Pair/High-Card carries from
+# 129c @ u20000 that let an agent ignore its specialist build through Ante 8.
 DEFAULT_SHORTCUT_BANS = [
     "j_supernova",
-    "j_fortune_teller",
-    "j_ice_cream",
-    "j_hanging_chad",
-    "j_blue_joker",
-    "j_abstract",
     "j_green_joker",
-    "j_popcorn",
-    "j_raised_fist",
-    "j_gros_michel",
-    "j_hallucination",
-    "j_swashbuckler",
-    "j_sly",
-    "j_misprint",
+    "j_ride_the_bus",
+    "j_square",
     "j_half",
     "j_jolly",
-    "j_square",
-    "j_ride_the_bus",
+    "j_sly",
     "j_red_card",
     "j_card_sharp",
     "j_trousers",
+    "j_fortune_teller",
+    "j_abstract",
+    "j_swashbuckler",
+    "j_raised_fist",
+    "j_blue_joker",
 ]
 
-ECON_UTILITIES = {
-    "j_mail", "j_golden", "j_egg", "j_business", "j_riff_raff",
-    "j_chaos", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
-    "j_delayed_grat", "j_faceless", "j_reserved_parking", "j_ticket",
+# Universal glue, deck-fixers, boss safety, econ, and self-expiring early-tempo
+# bridges: explicitly NEVER banned in any specialist preset.
+UNIVERSAL_KEEP = {
+    # Universal retrigger / synergy glue
+    "j_hanging_chad", "j_dusk", "j_selzer", "j_mime", "j_oops", "j_ring_master",
+    # Deck-fixing & hand/discard tech
+    "j_trading", "j_sixth_sense", "j_juggler", "j_turtle_bean", "j_troubadour",
+    "j_drunkard", "j_merry_andy", "j_burglar",
+    # Boss / tag safety
+    "j_luchador", "j_mr_bones", "j_diet_cola",
+    # Economy & shop/consumable flow
+    "j_mail", "j_golden", "j_egg", "j_business", "j_reserved_parking",
+    "j_faceless", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
+    "j_delayed_grat", "j_ticket", "j_chaos", "j_credit_card", "j_riff_raff",
+    "j_cartomancer", "j_hallucination", "j_astronomer", "j_satellite", "j_space",
+    # Food / self-expiring early-ante tempo bridges
+    "j_ice_cream", "j_popcorn", "j_gros_michel", "j_ramen", "j_misprint",
 }
 
 GENERIC_CONCEPTS = {
@@ -83,8 +92,13 @@ class ExpertSpec:
     deck_target: str
     reward_deck_target: float
     deck_boosts: dict[str, float]  # relative weight at Gold stake (default deck = 1.0)
-    target_frac: float = 0.5
-    ban_jokers_frac: float = 0.85
+    target_frac: float = 0.45
+    ban_jokers_frac: float = 0.90
+    ban_jokers_keep_prob: float = 0.20
+    ban_jokers_perishable_prob: float = 0.85
+    boost_jokers_mult: float = 2.0
+    boost_jokers_perishable_prob: float = 0.15
+    other_jokers_perishable_mult: float = 1.5
 
 
 EXPERTS: tuple[ExpertSpec, ...] = (
@@ -199,9 +213,9 @@ def load_metagraph_neighbors(min_specific_weight: float = 5.5) -> dict[str, set[
     return nbrs
 
 
-def shortcut_pool_from_csv(path: Path, rarities: dict[str, str], top_k: int, ban_econ: bool) -> list[str]:
+def shortcut_pool_from_csv(path: Path, rarities: dict[str, str], top_k: int) -> list[str]:
     """Read the last update's per-joker usage from a run's `jokers.csv` and
-    return the top-K Common/Uncommon jokers."""
+    return the top-K Common/Uncommon jokers outside UNIVERSAL_KEEP."""
     rows_by_u: dict[int, list[tuple[str, float]]] = {}
     with path.open() as f:
         for row in csv.DictReader(f):
@@ -219,7 +233,7 @@ def shortcut_pool_from_csv(path: Path, rarities: dict[str, str], top_k: int, ban
     for k, _ in ranked:
         if rarities.get(k) not in ("common", "uncommon"):
             continue
-        if not ban_econ and k in ECON_UTILITIES:
+        if k in UNIVERSAL_KEEP:
             continue
         out.append(k)
         if len(out) >= top_k:
@@ -237,16 +251,24 @@ def build_combo_weights(deck_boosts: dict[str, float], stake: int = 8) -> dict[s
     return table
 
 
-def compute_ban_list(
+def compute_lists(
     spec: ExpertSpec,
     shortcut_pool: Iterable[str],
     rarities: dict[str, str],
     groups: dict[str, list[str]],
     mg_nbrs: dict[str, set[str]],
-) -> list[str]:
-    protected: set[str] = set(spec.target_jokers)
+) -> tuple[list[str], list[str]]:
+    """Return `(boost_jokers, ban_jokers)` for `spec`."""
+    boost: list[str] = []
+    for j in spec.target_jokers:
+        if j not in boost:
+            boost.append(j)
     for g in spec.groups:
-        protected.update(groups.get(g, ()))
+        for j in groups.get(g, ()):
+            if rarities.get(j) != "legendary" and j not in boost:
+                boost.append(j)
+
+    protected: set[str] = set(boost) | UNIVERSAL_KEEP
     for t in spec.target_jokers:
         protected.update(mg_nbrs.get(t, ()))
 
@@ -260,19 +282,21 @@ def compute_ban_list(
         if j not in bans:
             bans.append(j)
 
-    # Explicit assertion for safety.
     assert all(rarities.get(j) in ("common", "uncommon") for j in bans), (
         f"Rare/Legendary joker leaked into ban list for {spec.name}: {bans}"
     )
-    return bans
+    assert not (set(bans) & UNIVERSAL_KEEP), (
+        f"Universal keep joker leaked into ban list for {spec.name}: {set(bans) & UNIVERSAL_KEEP}"
+    )
+    return boost, bans
 
 
-def render_yaml(spec: ExpertSpec, bans: list[str], stake: int = 8) -> str:
+def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], stake: int = 8) -> str:
     cw = build_combo_weights(spec.deck_boosts, stake=stake)
     lines = [
         f"# Specialist expert preset: {spec.name}",
         f"# {spec.description}",
-        f"# Generated by agent/scripts/build_experts.py (0 Rare/Legendary jokers banned).",
+        "# Generated by agent/scripts/build_experts.py (0 Rare/Legendary or universal-glue jokers banned).",
         "",
         "all_stakes: true",
         f"stake_only: {stake}",
@@ -285,6 +309,19 @@ def render_yaml(spec: ExpertSpec, bans: list[str], stake: int = 8) -> str:
         "",
         f"ban_jokers: {','.join(bans)}",
         f"ban_jokers_frac: {spec.ban_jokers_frac}",
+        f"ban_jokers_keep_prob: {spec.ban_jokers_keep_prob}",
+        f"ban_jokers_perishable_prob: {spec.ban_jokers_perishable_prob}",
+        "",
+        f"boost_jokers: {','.join(boost)}",
+        f"boost_jokers_mult: {spec.boost_jokers_mult}",
+        f"boost_jokers_perishable_prob: {spec.boost_jokers_perishable_prob}",
+        f"other_jokers_perishable_mult: {spec.other_jokers_perishable_mult}",
+        "",
+        "# Independent slow anneal (overlaps White->Gold anneal; holds 25% tilt floor):",
+        "expert_anneal_start: 2000",
+        "expert_anneal_end: 15000",
+        "expert_anneal_floor: 0.25",
+        "expert_anneal_shape: cosine",
         "",
         f"deck_target: {spec.deck_target}",
         f"reward_deck_target: {spec.reward_deck_target}",
@@ -297,8 +334,7 @@ def main() -> None:
     ap.add_argument("--list", action="store_true", help="Print summary of all expert presets")
     ap.add_argument("--out-dir", type=Path, help="Write YAML preset overlays to this directory")
     ap.add_argument("--jokers-csv", type=Path, help="Derive shortcut ban pool from a run's jokers.csv")
-    ap.add_argument("--top-k", type=int, default=20, help="Top-K Common/Uncommon jokers from jokers.csv")
-    ap.add_argument("--ban-econ", action="store_true", help="Allow banning econ utility jokers")
+    ap.add_argument("--top-k", type=int, default=15, help="Top-K Common/Uncommon jokers from jokers.csv")
     ap.add_argument("--stake", type=int, default=8, help="Target stake (1..8, default 8 = Gold)")
     args = ap.parse_args()
 
@@ -307,7 +343,7 @@ def main() -> None:
     mg_nbrs = load_metagraph_neighbors()
 
     if args.jokers_csv:
-        shortcut_pool = shortcut_pool_from_csv(args.jokers_csv, rarities, args.top_k, args.ban_econ)
+        shortcut_pool = shortcut_pool_from_csv(args.jokers_csv, rarities, args.top_k)
     else:
         shortcut_pool = list(DEFAULT_SHORTCUT_BANS)
 
@@ -315,16 +351,17 @@ def main() -> None:
         args.out_dir.mkdir(parents=True, exist_ok=True)
 
     for spec in EXPERTS:
-        bans = compute_ban_list(spec, shortcut_pool, rarities, groups, mg_nbrs)
+        boost, bans = compute_lists(spec, shortcut_pool, rarities, groups, mg_nbrs)
         if args.list or not args.out_dir:
             boosts = ", ".join(f"{k}:{v:g}x" for k, v in spec.deck_boosts.items())
             print(f"[{spec.name}] {spec.description}")
             print(f"  targets ({len(spec.target_jokers)}): {', '.join(spec.target_jokers)}")
-            print(f"  bans    ({len(bans)}, 0 rare): {', '.join(bans)}")
+            print(f"  boost   ({len(boost)}, {spec.boost_jokers_mult:g}x, {int(spec.boost_jokers_perishable_prob*100)}% perish): {', '.join(boost[:8])}{'...' if len(boost) > 8 else ''}")
+            print(f"  softban ({len(bans)}, {spec.ban_jokers_keep_prob:g}x, {int(spec.ban_jokers_perishable_prob*100)}% perish, 0 rare): {', '.join(bans)}")
             print(f"  deck_target={spec.deck_target} (reward={spec.reward_deck_target}) | boosts: {boosts}")
         if args.out_dir:
             out_path = args.out_dir / f"{spec.name}.yaml"
-            out_path.write_text(render_yaml(spec, bans, stake=args.stake))
+            out_path.write_text(render_yaml(spec, boost, bans, stake=args.stake))
             print(f"wrote {out_path}")
 
 

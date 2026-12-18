@@ -191,8 +191,18 @@ class Config:
     target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
 
     # ---- specialist / expert curriculum (all off by default; training envs only, never eval) -------------------------
-    ban_jokers: str = ""              # comma list of joker keys banned from shop/pack pools in fresh runs ("": none)
-    ban_jokers_frac: float = 1.0      # share of fresh runs with ban_jokers active (seed-hashed; 1.0: all)
+    ban_jokers: str = ""              # comma list of joker keys banned/soft-banned from shop/pack pools ("": none)
+    ban_jokers_frac: float = 1.0      # share of fresh runs with shop tilt active (seed-hashed; 1.0: all)
+    ban_jokers_keep_prob: float = 0.0 # relative pool weight of ban_jokers: 0.0 = hard ban, (0, 1] = soft-ban weight
+    ban_jokers_perishable_prob: float = 0.3  # perishable prob on soft-banned jokers (0..1; suppresses eternal)
+    boost_jokers: str = ""            # comma list of favorite / synergy joker keys to boost in shop/packs ("": none)
+    boost_jokers_mult: float = 1.0    # relative pool weight of boost_jokers (>= 1.0; e.g. 2.0)
+    boost_jokers_perishable_prob: float = 0.3  # perishable prob on boost_jokers (0..0.7; e.g. 0.15 = half)
+    other_jokers_perishable_mult: float = 1.0  # multiplier on vanilla 0.30 perishable prob for neutral jokers (e.g. 1.5)
+    expert_anneal_start: int = 0      # independent slow anneal start update for expert shop tilt + target_frac
+    expert_anneal_end: int = 0        # <= expert_anneal_start: off (constant); > start: relax toward floor
+    expert_anneal_floor: float = 0.25 # remaining expert tilt strength at/after expert_anneal_end (in [0, 1])
+    expert_anneal_shape: str = "linear"  # linear | cosine
     deck_target: str = "none"         # build-aligned deck-fixing target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced
     reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
 
@@ -750,8 +760,30 @@ class Config:
                 k = p.strip()
                 if k and k not in JOKER_INDEX:
                     bad(f"ban_jokers: unknown joker key {k!r}")
+        if self.boost_jokers:
+            from .env import JOKER_INDEX
+            for p in self.boost_jokers.split(","):
+                k = p.strip()
+                if k and k not in JOKER_INDEX:
+                    bad(f"boost_jokers: unknown joker key {k!r}")
         if not (0 <= self.ban_jokers_frac <= 1):
             bad("ban_jokers_frac: a share in [0, 1]")
+        if not (0 <= self.ban_jokers_keep_prob <= 1):
+            bad("ban_jokers_keep_prob: in [0, 1]")
+        if not (0 <= self.ban_jokers_perishable_prob <= 1):
+            bad("ban_jokers_perishable_prob: in [0, 1]")
+        if not (1 <= self.boost_jokers_mult < float("inf")):
+            bad("boost_jokers_mult: finite and >= 1")
+        if not (0 <= self.boost_jokers_perishable_prob <= 0.7):
+            bad("boost_jokers_perishable_prob: in [0, 0.7]")
+        if not (0 <= self.other_jokers_perishable_mult < float("inf")):
+            bad("other_jokers_perishable_mult: finite and >= 0")
+        if self.expert_anneal_start < 0 or self.expert_anneal_end < 0:
+            bad("expert_anneal_start / expert_anneal_end: >= 0")
+        if not (0 <= self.expert_anneal_floor <= 1):
+            bad("expert_anneal_floor: in [0, 1]")
+        if self.expert_anneal_shape not in ("linear", "cosine"):
+            bad("expert_anneal_shape: linear or cosine")
         if self.deck_target not in ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced"):
             bad("deck_target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced")
         if not (0 <= self.reward_deck_target < float("inf")):
@@ -822,6 +854,31 @@ class Config:
             return 1.0
         t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
         return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+
+    def expert_strength_at(self, update):
+        """Remaining expert tilt strength in [expert_anneal_floor, 1.0] at `update`.
+        Independent of `alpha_at` so stake/win annealing and build-tilt annealing can overlap."""
+        if self.expert_anneal_end <= self.expert_anneal_start or update <= self.expert_anneal_start:
+            return 1.0
+        if update >= self.expert_anneal_end:
+            return float(self.expert_anneal_floor)
+        t = (update - self.expert_anneal_start) / (self.expert_anneal_end - self.expert_anneal_start)
+        p = t if self.expert_anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+        return float(1.0 - p * (1.0 - self.expert_anneal_floor))
+
+    def expert_schedule_at(self, update):
+        """The 7-tuple passed to `env.set_expert_schedule` at `update`."""
+        s = self.expert_strength_at(update)
+        ban_keep = 0.0 if self.ban_jokers_keep_prob == 0.0 else 1.0 + s * (self.ban_jokers_keep_prob - 1.0)
+        return (
+            float(s * self.ban_jokers_frac),
+            float(s * self.target_frac),
+            float(ban_keep),
+            float(0.3 + s * (self.ban_jokers_perishable_prob - 0.3)),
+            float(1.0 + s * (self.boost_jokers_mult - 1.0)),
+            float(0.3 + s * (self.boost_jokers_perishable_prob - 0.3)),
+            float(1.0 + s * (self.other_jokers_perishable_mult - 1.0)),
+        )
 
     def _check_grouped(self, bad):
         extras = {"mc_frac": self.mc_frac > 0, "dom_weight": self.dom_weight > 0, "bc_weight": self.bc_weight > 0}

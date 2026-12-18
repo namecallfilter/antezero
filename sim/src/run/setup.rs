@@ -352,6 +352,56 @@ impl Run {
 	}
 }
 
+/// Optional training-time shop distribution tilt (joker pool weights and
+/// perishable sticker probabilities). Default is inactive, leaving vanilla
+/// pool draws and stickers bit-identical.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShopTilt {
+	/// Soft-banned jokers (lower shop/pack weight, higher perishable odds).
+	pub soft_ban: CenterSet,
+	/// Boosted / favorite jokers (higher shop/pack weight, lower perishable odds).
+	pub boost: CenterSet,
+	/// Relative pool weight of soft-banned jokers (`0.0` = hard ban, `1.0` = neutral).
+	pub ban_keep_prob: f32,
+	/// Perishable probability for soft-banned jokers in shops/packs (`0.0..=1.0`).
+	pub ban_perishable_prob: f32,
+	/// Relative pool weight of boosted jokers (`>= 1.0`, `1.0` = neutral).
+	pub boost_mult: f32,
+	/// Perishable probability for boosted jokers in shops/packs (`0.0..=0.7`).
+	pub boost_perishable_prob: f32,
+	/// Multiplier on vanilla perishable probability (`0.30`) for neutral jokers.
+	pub other_perishable_mult: f32,
+}
+
+impl Default for ShopTilt {
+	fn default() -> Self {
+		ShopTilt {
+			soft_ban: CenterSet::default(),
+			boost: CenterSet::default(),
+			ban_keep_prob: 1.0,
+			ban_perishable_prob: 0.3,
+			boost_mult: 1.0,
+			boost_perishable_prob: 0.3,
+			other_perishable_mult: 1.0,
+		}
+	}
+}
+
+impl ShopTilt {
+	/// Whether any joker pool weight differs from `1.0`.
+	pub fn has_weight_tilt(&self) -> bool {
+		(!self.soft_ban.is_empty() && (self.ban_keep_prob - 1.0).abs() > f32::EPSILON)
+			|| (!self.boost.is_empty() && (self.boost_mult - 1.0).abs() > f32::EPSILON)
+	}
+
+	/// Whether any perishable sticker probability differs from vanilla.
+	pub fn has_sticker_tilt(&self) -> bool {
+		!self.soft_ban.is_empty()
+			|| !self.boost.is_empty()
+			|| (self.other_perishable_mult - 1.0).abs() > f32::EPSILON
+	}
+}
+
 /// What the run has used, for the pools and the jokers that count it, and
 /// what the player's profile keeps out of the pools.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -373,6 +423,8 @@ pub struct History {
 	/// What the run's challenge keeps out (`G.GAME.banned_keys`); empty
 	/// outside a challenge.
 	pub bans: Bans,
+	/// Optional training-time shop weight & perishable tilt (default: inactive).
+	pub shop_tilt: ShopTilt,
 }
 
 fn blank(seed: &str, setup: Setup) -> Game {

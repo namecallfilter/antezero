@@ -10,7 +10,7 @@ use super::action_ids::{
 	trigger_joker_slot, verb_card,
 };
 use super::activation::{Activation, ActivationCounts};
-use super::bal_config::{BalConfig, ConfigError};
+use super::bal_config::{BalConfig, ConfigError, ExpertSchedule};
 use super::bal_step_info::BalStepInfo;
 use super::gauntlet::{self, FIGHT_F, FIGHTS, Gauntlet};
 use super::hand_eval::{CoreCtx, HS_CTX, MAX_HAND, Picks, core_ctx};
@@ -456,14 +456,40 @@ impl BalEnv {
 		out[FIGHT_F - 1] = f32::from(left) / 5.0;
 	}
 
+	/// Updates the specialist / expert schedule parameters for subsequent
+	/// fresh episodes (takes effect on the next `reset`).
+	pub fn set_expert_schedule(&mut self, s: ExpertSchedule) {
+		self.cfg.ban_jokers_frac = s.ban_jokers_frac.clamp(0.0, 1.0);
+		self.cfg.target_frac = s.target_frac.clamp(0.0, 1.0);
+		self.cfg.ban_jokers_keep_prob = s.ban_keep_prob.clamp(0.0, 1.0);
+		self.cfg.ban_jokers_perishable_prob = s.ban_perishable_prob.clamp(0.0, 1.0);
+		self.cfg.boost_jokers_mult = s.boost_mult.max(1.0);
+		self.cfg.boost_jokers_perishable_prob = s.boost_perishable_prob.clamp(0.0, 0.7);
+		self.cfg.other_jokers_perishable_mult = s.other_perishable_mult.max(0.0);
+	}
+
 	/// The rest of a reset once the game is in place.
 	fn begin_episode(&mut self, seed: &str, origin: Origin) {
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
-		if origin == Origin::NewRun && self.cfg.bans_active(seed) {
-			for &j in &self.cfg.ban_jokers {
-				self.g.history.bans.cards.insert(Center::Joker(j));
+		if origin == Origin::NewRun && self.cfg.shop_tilt_active(seed) {
+			if self.cfg.ban_jokers_keep_prob == 0.0 {
+				for &j in &self.cfg.ban_jokers {
+					self.g.history.bans.cards.insert(Center::Joker(j));
+				}
+			} else {
+				for &j in &self.cfg.ban_jokers {
+					self.g.history.shop_tilt.soft_ban.insert(Center::Joker(j));
+				}
+				self.g.history.shop_tilt.ban_keep_prob = self.cfg.ban_jokers_keep_prob;
+				self.g.history.shop_tilt.ban_perishable_prob = self.cfg.ban_jokers_perishable_prob;
 			}
+			for &j in &self.cfg.boost_jokers {
+				self.g.history.shop_tilt.boost.insert(Center::Joker(j));
+			}
+			self.g.history.shop_tilt.boost_mult = self.cfg.boost_jokers_mult;
+			self.g.history.shop_tilt.boost_perishable_prob = self.cfg.boost_jokers_perishable_prob;
+			self.g.history.shop_tilt.other_perishable_mult = self.cfg.other_jokers_perishable_mult;
 		}
 		self.boss_locked = origin == Origin::BossFork;
 		self.final_boss_reached = origin == Origin::BossFork;

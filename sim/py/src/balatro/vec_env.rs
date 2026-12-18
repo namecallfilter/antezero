@@ -10,7 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, BalStepInfo, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE};
+use sim::balatro::{BalEnv, BalStepInfo, ExpertSchedule, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE};
 use sim::game::FinalBoss;
 
 use super::env::{activation_array, add_activation, config, config_error};
@@ -442,6 +442,23 @@ impl PyBalatroVecEnv {
 		let (back, stake) = parse_deck(deck, stake)?;
 		at_mut(&mut self.envs, i)?.set_deck(back, stake);
 		Ok(())
+	}
+
+	/// Updates the specialist / expert schedule values for all envs (takes effect
+	/// on subsequent fresh runs).
+	fn set_expert_schedule(&mut self, s: (f32, f32, f32, f32, f32, f32, f32)) {
+		let sched = ExpertSchedule {
+			ban_jokers_frac: s.0,
+			target_frac: s.1,
+			ban_keep_prob: s.2,
+			ban_perishable_prob: s.3,
+			boost_mult: s.4,
+			boost_perishable_prob: s.5,
+			other_perishable_mult: s.6,
+		};
+		for env in &mut self.envs {
+			env.set_expert_schedule(sched);
+		}
 	}
 
 	/// `BalatroCoreEnv.set_start` for env `i`. Raises `ValueError` for an

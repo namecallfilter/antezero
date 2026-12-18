@@ -22,7 +22,7 @@ use crate::game::{
 };
 use crate::joker::Watch;
 use crate::rng::PseudoRandom;
-use crate::run::{Bans, Challenge, History, Run};
+use crate::run::{Bans, Challenge, History, Run, ShopTilt};
 use crate::shop::BOOSTER_SLOTS;
 use crate::{MAX_SEED_LEN, canon, num};
 
@@ -270,6 +270,7 @@ fn read_history(j: &Value) -> Result<History, DumpError> {
 	}
 	Ok(History {
 		bans: Bans::default(),
+		shop_tilt: ShopTilt::default(),
 		locked,
 		locked_tags,
 		used_jokers,

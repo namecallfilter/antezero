@@ -12,7 +12,7 @@ use crate::flow;
 use crate::flow::Pricing;
 use crate::game::{Area, Areas, BlindSelect, CardSet, Game, HandLevels};
 use crate::rng::{Key, PseudoRandom};
-use crate::run::{History, Modifiers, Run};
+use crate::run::{History, Run, ShopTilt};
 use crate::shop::Shop;
 
 /// Which editions a poll can give (`poll_edition`'s `no_neg`).
@@ -57,6 +57,7 @@ struct PoolFilter {
 	used_jokers: CenterSet,
 	locked: CenterSet,
 	banned: CenterSet,
+	tilt: ShopTilt,
 	showman: bool,
 	gros_michel_extinct: bool,
 }
@@ -67,6 +68,7 @@ impl PoolFilter {
 			used_jokers: history.used_jokers,
 			locked: history.locked,
 			banned: history.bans.cards,
+			tilt: history.shop_tilt,
 			showman: areas.has_joker(Joker::RingMaster),
 			gros_michel_extinct: history.gros_michel_extinct,
 		}
@@ -282,7 +284,54 @@ fn sample_pool(
 		PoolSet::Planet => Kind::Planet(Planet::Pluto),
 		PoolSet::Spectral => Kind::Spectral(Spectral::Incantation),
 	};
-	sample_or(rng, key, &pool.entries[..pool.len], fallback)
+	if matches!(set, PoolSet::Joker(_)) && filter.tilt.has_weight_tilt() {
+		sample_weighted_joker(rng, key, &pool.entries[..pool.len], fallback, &filter.tilt)
+	} else {
+		sample_or(rng, key, &pool.entries[..pool.len], fallback)
+	}
+}
+
+/// Weighted draw from an active joker pool under [`ShopTilt`]: soft-banned
+/// jokers get weight `ban_keep_prob`, boosted jokers get `boost_mult`, and
+/// neutral jokers get `1.0`.
+fn sample_weighted_joker(
+	rng: &mut PseudoRandom, key: Key, pool: &[Option<Kind>], fallback: Kind, tilt: &ShopTilt,
+) -> Kind {
+	let weight = |k: Kind| -> f64 {
+		let c = k.center();
+		if tilt.soft_ban.contains(c) {
+			f64::from(tilt.ban_keep_prob)
+		} else if tilt.boost.contains(c) {
+			f64::from(tilt.boost_mult)
+		} else {
+			1.0
+		}
+	};
+	let mut total = 0.0_f64;
+	let mut last_pos = None;
+	for entry in pool.iter().flatten() {
+		let w = weight(*entry);
+		if w > 0.0 {
+			total += w;
+			last_pos = Some(*entry);
+		}
+	}
+	let Some(last) = last_pos else {
+		rng.element(&key, 1);
+		return fallback;
+	};
+	let mut target = rng.random(&key) * total;
+	for entry in pool.iter().flatten() {
+		let w = weight(*entry);
+		if w <= 0.0 {
+			continue;
+		}
+		if target < w {
+			return *entry;
+		}
+		target -= w;
+	}
+	last
 }
 
 /// The enhancement chosen by sampling the `Enhanced` pool, which is never
@@ -418,23 +467,43 @@ fn roll_soul(filter: PoolFilter, run: &Run, rng: &mut PseudoRandom, set: CardSet
 
 /// The stake's stickers for a joker created for the shop or a pack: eternal
 /// or perishable from one roll, rental from another.
-fn roll_stickers(
-	modifiers: Modifiers, jokers: &[Card], run: &Run, discount_percent: f64,
-	rng: &mut PseudoRandom, card: &mut Card, area: Area,
-) {
+fn roll_stickers(g: &mut Game, card: &mut Card, area: Area) {
+	let modifiers = g.setup.modifiers;
+	let run = &g.run;
+	let tilt = &g.history.shop_tilt;
 	let from_pack = area == Area::PackCards;
 	let k = run.key_ante(if from_pack { "packetper" } else { "etperpoll" });
-	let poll = rng.random(&k);
-	if modifiers.enable_eternals_in_shop && poll > 0.7 {
+	let poll = g.rng.random(&k);
+	if modifiers.enable_perishables_in_shop && tilt.has_sticker_tilt() {
+		let center = card.kind.center();
+		if tilt.soft_ban.contains(center) {
+			let p = f64::from(tilt.ban_perishable_prob).clamp(0.0, 1.0);
+			if poll > 1.0 - p {
+				card.make_perishable(run.perishable_rounds);
+			}
+		} else {
+			let p = if tilt.boost.contains(center) {
+				f64::from(tilt.boost_perishable_prob)
+			} else {
+				0.3 * f64::from(tilt.other_perishable_mult)
+			}
+			.clamp(0.0, 0.7);
+			if modifiers.enable_eternals_in_shop && poll > 0.7 {
+				card.make_eternal();
+			} else if poll > 0.7 - p && poll <= 0.7 {
+				card.make_perishable(run.perishable_rounds);
+			}
+		}
+	} else if modifiers.enable_eternals_in_shop && poll > 0.7 {
 		card.make_eternal();
 	} else if modifiers.enable_perishables_in_shop && poll > 0.4 && poll <= 0.7 {
 		card.make_perishable(run.perishable_rounds);
 	}
 	if modifiers.enable_rentals_in_shop {
 		let k = run.key_ante(if from_pack { "packssjr" } else { "ssjr" });
-		if rng.random(&k) > 0.7 {
+		if g.rng.random(&k) > 0.7 {
 			card.ability.rental = true;
-			Pricing::new(discount_percent, jokers).set_cost(card, None);
+			Pricing::new(g.shop.discount_percent, &g.areas.jokers).set_cost(card, None);
 		}
 	}
 }
@@ -480,15 +549,7 @@ pub(crate) fn create_card(g: &mut Game, spec: NewCard) -> Card {
 	// set of its kind (`_type = center.set`).
 	if let Kind::Joker(_) = card.kind {
 		if matches!(area, Area::ShopJokers | Area::PackCards) {
-			roll_stickers(
-				g.setup.modifiers,
-				&g.areas.jokers,
-				&g.run,
-				g.shop.discount_percent,
-				&mut g.rng,
-				&mut card,
-				area,
-			);
+			roll_stickers(g, &mut card, area);
 		}
 		let k = g.run.key_append_ante("edi", append);
 		let e = poll_edition(&mut g.rng, g.shop.edition_rate, &k, 1.0, EditionPool::Any);
