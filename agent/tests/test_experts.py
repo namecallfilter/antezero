@@ -61,9 +61,11 @@ def test_overlapping_anneal_and_expert_schedule():
         anneal=True,
         anneal_start=0,
         anneal_end=4000,
-        target_frac=0.5,
+        target_frac=0.60,
+        target_frac_end=0.15,
         ban_jokers="j_supernova",
         ban_jokers_frac=1.0,
+        ban_jokers_frac_end=0.80,
         ban_jokers_keep_prob=0.2,
         ban_jokers_perishable_prob=0.85,
         boost_jokers="j_baron",
@@ -72,22 +74,20 @@ def test_overlapping_anneal_and_expert_schedule():
         other_jokers_perishable_mult=1.5,
         expert_anneal_start=2000,
         expert_anneal_end=10000,
-        expert_anneal_floor=0.25,
         expert_anneal_shape="linear",
     )
-    # At u2000: stake anneal is halfway (0.5), expert tilt is still 100%.
+    # At u2000: stake anneal is halfway (0.5), expert shares are still at start.
     assert cfg.alpha_at(2000) == pytest.approx(0.5)
-    assert cfg.expert_strength_at(2000) == pytest.approx(1.0)
-    # At u4000: stake anneal is done (1.0), expert tilt is still strong (0.8125).
+    assert cfg.expert_schedule_at(2000)[:2] == pytest.approx((1.0, 0.60))
+    # At u4000: stake anneal is done (1.0), expert anneal is 25% along.
     assert cfg.alpha_at(4000) == pytest.approx(1.0)
-    assert cfg.expert_strength_at(4000) == pytest.approx(0.8125)
-    # At u20000: expert tilt holds its non-zero floor (0.25).
-    assert cfg.expert_strength_at(20000) == pytest.approx(0.25)
+    assert cfg.expert_schedule_at(4000)[:2] == pytest.approx((0.95, 0.4875))
+    # At u20000: holds >=80% tilted games (<=20% vanilla) and 15% pack gift, with sharp per-game tilt.
     s = cfg.expert_schedule_at(20000)
-    assert s[0] == pytest.approx(0.25)   # ban_jokers_frac
-    assert s[1] == pytest.approx(0.125)  # target_frac
-    assert s[2] == pytest.approx(0.8)    # ban_keep_prob: 1 + 0.25*(0.2 - 1)
-    assert s[4] == pytest.approx(1.25)   # boost_mult: 1 + 0.25*(2.0 - 1)
+    assert s[0] == pytest.approx(0.80)   # ban_jokers_frac
+    assert s[1] == pytest.approx(0.15)   # target_frac
+    assert s[2] == pytest.approx(0.20)   # ban_keep_prob unchanged (sharp)
+    assert s[4] == pytest.approx(2.00)   # boost_mult unchanged (sharp)
 
     # End-to-end setter on BalatroEnv.
     env = BalatroEnv(

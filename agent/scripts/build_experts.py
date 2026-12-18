@@ -92,8 +92,10 @@ class ExpertSpec:
     deck_target: str
     reward_deck_target: float
     deck_boosts: dict[str, float]  # relative weight at Gold stake (default deck = 1.0)
-    target_frac: float = 0.45
-    ban_jokers_frac: float = 0.90
+    target_frac: float = 0.60
+    target_frac_end: float = 0.15
+    ban_jokers_frac: float = 1.00
+    ban_jokers_frac_end: float = 0.80
     ban_jokers_keep_prob: float = 0.20
     ban_jokers_perishable_prob: float = 0.85
     boost_jokers_mult: float = 2.0
@@ -317,10 +319,11 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], stake: int 
         f"boost_jokers_perishable_prob: {spec.boost_jokers_perishable_prob}",
         f"other_jokers_perishable_mult: {spec.other_jokers_perishable_mult}",
         "",
-        "# Independent slow anneal (overlaps White->Gold anneal; holds 25% tilt floor):",
+        "# Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):",
         "expert_anneal_start: 2000",
         "expert_anneal_end: 15000",
-        "expert_anneal_floor: 0.25",
+        f"ban_jokers_frac_end: {spec.ban_jokers_frac_end}",
+        f"target_frac_end: {spec.target_frac_end}",
         "expert_anneal_shape: cosine",
         "",
         f"deck_target: {spec.deck_target}",

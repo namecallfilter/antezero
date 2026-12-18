@@ -6,13 +6,13 @@ all_stakes: true
 stake_only: 8
 combo_weights: {"b_red": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_blue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_yellow": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_green": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_black": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_magic": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.5], "b_nebula": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_ghost": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0], "b_abandoned": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_checkered": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_zodiac": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.5], "b_painted": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_anaglyph": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_plasma": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5], "b_erratic": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
 
-target_frac: 0.45
+target_frac: 0.6
 target_jokers: j_hologram,j_certificate,j_marble,j_stone,j_vampire,j_midas_mask,j_drivers_license,j_glass,j_lucky_cat,j_oops
 target_trigger_reward: 0.25
 target_sold_penalty: 1.0
 
 ban_jokers: j_supernova,j_green_joker,j_ride_the_bus,j_square,j_half,j_jolly,j_sly,j_red_card,j_card_sharp,j_trousers,j_fortune_teller,j_abstract,j_swashbuckler,j_raised_fist,j_blue_joker
-ban_jokers_frac: 0.9
+ban_jokers_frac: 1.0
 ban_jokers_keep_prob: 0.2
 ban_jokers_perishable_prob: 0.85
 
@@ -21,10 +21,11 @@ boost_jokers_mult: 2.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 
-# Independent slow anneal (overlaps White->Gold anneal; holds 25% tilt floor):
+# Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):
 expert_anneal_start: 2000
 expert_anneal_end: 15000
-expert_anneal_floor: 0.25
+ban_jokers_frac_end: 0.8
+target_frac_end: 0.15
 expert_anneal_shape: cosine
 
 deck_target: enhanced
