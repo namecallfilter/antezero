@@ -23,6 +23,25 @@ pub struct BalStepInfo {
 	/// Endless Mode (whose terminal step does not set it). At most one step
 	/// of an episode sets it.
 	pub won_now: bool,
+	/// What the step pays in the run's 0/1 win: 1 on the step that sets
+	/// [`won_now`](Self::won_now); with
+	/// [`BalConfig::boss_gauntlet`](super::BalConfig::boss_gauntlet), the
+	/// share (weight over the weights' total) of each gauntlet fight won,
+	/// on the step that wins it. 0 otherwise.
+	pub win01: f32,
+	/// The step ended one of the gauntlet's first five fights, and the next
+	/// fight starts from the base: nothing the step did reaches past it.
+	pub fight_end: bool,
+	/// On the step that ends a gauntlet fight (the last one too: the step
+	/// that wins the run or loses it there), its boss; `None` otherwise.
+	pub fight_boss: Option<FinalBoss>,
+	/// Whether the fight of [`fight_boss`](Self::fight_boss) was won.
+	pub fight_won: bool,
+	/// On the step that ends a gauntlet's last fight: the weights of the
+	/// fights it won (its build score); 0 otherwise.
+	pub gauntlet_score: f32,
+	/// On that step: the steps taken in the gauntlet's first five fights.
+	pub gauntlet_steps: i32,
 	/// The action or its cards were not allowed, and the game did not
 	/// change.
 	pub illegal: bool,

@@ -67,6 +67,9 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
 			"hide_final_boss" => c.hide_final_boss = option(&key, v)?,
 			"boss_forks" => c.boss_forks = option(&key, v)?,
+			"boss_gauntlet" => c.boss_gauntlet = option(&key, v)?,
+			"gauntlet_each" => c.gauntlet_each = option(&key, v)?,
+			"gauntlet_combo" => c.gauntlet_combo = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
 			"target_frac" => c.target_frac = option(&key, v)?,
 			"target_jokers" => jokers = option(&key, v)?,
@@ -215,7 +218,11 @@ enum Seed<'a> {
 /// to show nothing of face-down cards; `hide_final_boss` to hide the
 /// winning ante's boss (an unknown showdown boss, `REROLL_BOSS` masked) until
 /// its blind select; `boss_forks` to keep a copy of the game at the winning
-/// ante's boss blind select for `BalatroCoreVecEnv.fork_boss`; `record` to
+/// ante's boss blind select for `BalatroCoreVecEnv.fork_boss`;
+/// `boss_gauntlet` to play, from the winning ante's boss blind select, a
+/// fight against each other final boss and then the game's own (each won
+/// fight paying its weight, `gauntlet_each` or `gauntlet_combo`, over their
+/// total, of the run's win); `record` to
 /// keep the game's script;
 /// `target_frac`, the share of new runs that get a target joker (the
 /// target-joker curriculum), drawn from `target_jokers` (comma-separated

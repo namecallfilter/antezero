@@ -10,7 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS, PRIV_SIZE};
+use sim::balatro::{BalEnv, BalStepInfo, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE};
 use sim::game::FinalBoss;
 
 use super::env::{activation_array, add_activation, config, config_error};
@@ -492,6 +492,38 @@ impl PyBalatroVecEnv {
 			});
 		});
 		Ok(())
+	}
+
+	/// Writes every env's boss-fight features (`BalEnv::write_fight_obs`:
+	/// the winning ante's boss being fought, one-hot over
+	/// `balatro_final_bosses()`, and the boss gauntlet's fights left after it
+	/// over 5; all 0 outside that round) to `out`, a float32 array
+	/// `(num_envs, fight_len)`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of the wrong
+	/// shape or not C-contiguous.
+	fn fight_obs_all(&self, mut out: PyReadwriteArray2<'_, f32>) -> PyResult<()> {
+		let n = self.envs.len();
+		if out.shape() != [n, FIGHT_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected {:?}",
+				out.shape(),
+				[n, FIGHT_F]
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		for (env, row) in self.envs.iter().zip(out.chunks_mut(FIGHT_F)) {
+			env.write_fight_obs(row);
+		}
+		Ok(())
+	}
+
+	/// The width of `fight_obs_all`'s rows.
+	#[classattr]
+	fn fight_len() -> usize {
+		FIGHT_F
 	}
 
 	/// The length of each env's privileged observation (`privileged_all`).

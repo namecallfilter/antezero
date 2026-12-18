@@ -12,6 +12,7 @@ use super::action_ids::{
 use super::activation::{Activation, ActivationCounts};
 use super::bal_config::{BalConfig, ConfigError};
 use super::bal_step_info::BalStepInfo;
+use super::gauntlet::{self, FIGHT_F, FIGHTS, Gauntlet};
 use super::hand_eval::{CoreCtx, HS_CTX, MAX_HAND, Picks, core_ctx};
 #[cfg(test)]
 use super::joker_filter::PickSet;
@@ -104,6 +105,11 @@ pub struct BalEnv {
 	/// The winning ante's boss the episode played, as its blind was set
 	/// (with [`BalConfig::boss_forks`]).
 	final_boss_faced: Option<FinalBoss>,
+	/// The episode's boss gauntlet ([`BalConfig::boss_gauntlet`]), once it
+	/// reached the winning ante's boss blind select.
+	gauntlet: Option<Box<Gauntlet>>,
+	/// The hash of the episode's seed that orders its gauntlet's fights.
+	gauntlet_hash: u64,
 }
 
 /// How an episode starts.
@@ -187,6 +193,8 @@ impl BalEnv {
 			boss_fork: None,
 			boss_locked: false,
 			final_boss_faced: None,
+			gauntlet: None,
+			gauntlet_hash: 0,
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
@@ -272,17 +280,171 @@ impl BalEnv {
 		self.boss_fork = None;
 	}
 
-	/// Keeps a [`boss_fork`](Self::boss_fork) the first time the episode is
-	/// at the winning ante's boss blind select (with
-	/// [`BalConfig::boss_forks`]).
+	/// The first time the episode is at the winning ante's boss blind
+	/// select: keeps a [`boss_fork`](Self::boss_fork) (with
+	/// [`BalConfig::boss_forks`]) and starts the gauntlet (with
+	/// [`BalConfig::boss_gauntlet`], not in a challenge run).
 	fn note_final_boss_select(&mut self) {
-		if self.cfg.boss_forks && !self.final_boss_reached && at_final_boss_select(&self.g) {
-			self.final_boss_reached = true;
+		if self.final_boss_reached
+			|| !(self.cfg.boss_forks || self.cfg.boss_gauntlet)
+			|| !at_final_boss_select(&self.g)
+		{
+			return;
+		}
+		self.final_boss_reached = true;
+		if self.cfg.boss_forks {
 			match &mut self.boss_fork {
 				Some(fork) => fork.as_mut().clone_from(&self.g),
 				None => self.boss_fork = Some(Box::new(self.g.clone())),
 			}
 		}
+		if self.cfg.boss_gauntlet && self.g.setup.challenge.is_none() {
+			self.start_gauntlet();
+		}
+	}
+
+	/// Starts the gauntlet at the winning ante's boss blind select: keeps
+	/// the base and sets the first fight's boss. A game whose boss there is
+	/// not a showdown boss (an edited one) plays none.
+	fn start_gauntlet(&mut self) {
+		let Some(natural) = FinalBoss::of(self.g.blind_select.boss) else {
+			return;
+		};
+		let order = gauntlet::fight_order(natural, self.gauntlet_hash);
+		self.gauntlet = Some(Box::new(Gauntlet {
+			base: self.g.clone(),
+			rewards: self.rewards,
+			target: self.target,
+			order,
+			fight: 0,
+			score: 0.0,
+			trial_steps: 0,
+			trial_pay: 0.0,
+		}));
+		self.boss_locked = true;
+		self.set_fight_boss(order[0]);
+	}
+
+	/// Sets `boss` as the boss of the game, which waits at the winning ante's
+	/// boss blind select, and records it.
+	fn set_fight_boss(&mut self, boss: FinalBoss) {
+		set_final_boss(&mut self.g, boss)
+			.expect("a gauntlet fight starts at the boss blind select");
+		self.recorder.push(Step::Fight(boss));
+		self.refresh_core();
+	}
+
+	/// The share of the run's win that the step winning it pays: with a
+	/// gauntlet in its last fight, that fight's weight over the total.
+	fn win_share(&self) -> Option<f32> {
+		let gt = self.gauntlet.as_deref().filter(|gt| gt.in_last())?;
+		let boss = gt.boss().expect("the last fight is in play");
+		Some(gauntlet::weight(&self.cfg, boss) / gauntlet::total_weight(&self.cfg))
+	}
+
+	/// Ends the gauntlet's trial fight in play if its blind is over (won, or
+	/// lost: the game over or stuck), paying its share of the win if won
+	/// (into the gauntlet's `trial_pay` and `info.win01`), and starts the
+	/// next fight from the base.
+	fn end_trial_fight(&mut self, info: &mut BalStepInfo) {
+		if !self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
+			return;
+		}
+		let won = self.g.run_won() && self.g.flow.state == State::RoundEval;
+		let lost = !won && {
+			let rules = self.legality();
+			rules.is_env_terminal() || rules.dead_end(&rules.live_mask())
+		};
+		if !(won || lost) {
+			return;
+		}
+		let total = gauntlet::total_weight(&self.cfg);
+		let full_pay = self.rewards.win_payment(&self.cfg, self.g.round.chips);
+		let gt = self.gauntlet.as_deref_mut().expect("checked above");
+		let boss = gt.boss().expect("a trial fight is in play");
+		info.fight_end = true;
+		info.fight_boss = Some(boss);
+		info.fight_won = won;
+		if won {
+			let w = gauntlet::weight(&self.cfg, boss);
+			gt.score += w;
+			info.win01 = w / total;
+			gt.trial_pay = w / total * full_pay;
+		}
+		gt.fight += 1;
+		let next = gt.boss().expect("a trial fight is followed by another");
+		let natural_next = gt.in_last();
+		self.g.clone_from(&gt.base);
+		self.rewards.restore(&gt.rewards);
+		self.target = gt.target;
+		self.target_reward = 0.0;
+		self.jokers_reordered = false;
+		self.filter = 0;
+		if natural_next {
+			// (The episode's own boss: what it played is recorded from here.)
+			self.final_boss_faced = None;
+		}
+		self.set_fight_boss(next);
+		self.auto_advance(info);
+		self.show_forced_cards();
+	}
+
+	/// Writes the gauntlet's end to the step that ends its last fight (won:
+	/// the step that wins the run; lost: the terminal step).
+	fn end_last_fight(&mut self, info: &mut BalStepInfo) {
+		let Some(gt) = self.gauntlet.as_deref_mut().filter(|gt| gt.in_last()) else {
+			return;
+		};
+		if !(info.won_now || info.terminated) {
+			return;
+		}
+		let boss = gt.boss().expect("the last fight is in play");
+		if info.won_now {
+			gt.score += gauntlet::weight(&self.cfg, boss);
+		}
+		info.fight_boss = Some(boss);
+		info.fight_won = info.won_now;
+		info.gauntlet_score = gt.score;
+		info.gauntlet_steps = gt.trial_steps;
+		gt.fight = FIGHTS;
+	}
+
+	/// Writes the boss-fight features of the observation to `out`
+	/// ([`FIGHT_F`] columns): in a round against the winning ante's boss, that
+	/// boss one-hot over [`FinalBoss::ALL`] (a gauntlet's fight boss, a set
+	/// boss, or the blind's own) and the gauntlet's fights left after it over
+	/// 5; all 0 elsewhere.
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is not [`FIGHT_F`] long.
+	pub fn write_fight_obs(&self, out: &mut [f32]) {
+		assert_eq!(out.len(), FIGHT_F, "the fight features' width");
+		out.fill(0.0);
+		let g = &self.g;
+		if g.flow.state != State::SelectingHand
+			|| g.run.ante != g.setup.win_ante
+			|| !g.blind.is_boss()
+		{
+			return;
+		}
+		let (boss, left) = match self.gauntlet.as_deref() {
+			Some(gt) if gt.fight < FIGHTS => (gt.boss(), gt.left()),
+			_ => (
+				self.final_boss_faced
+					.or_else(|| FinalBoss::of_blind(&g.blind)),
+				0,
+			),
+		};
+		if let Some(b) = boss {
+			let k = FinalBoss::ALL
+				.iter()
+				.position(|&x| x == b)
+				.expect("every final boss is in ALL");
+			out[k] = 1.0;
+		}
+		let left = u8::try_from(left).expect("at most five fights left");
+		out[FIGHT_F - 1] = f32::from(left) / 5.0;
 	}
 
 	/// The rest of a reset once the game is in place.
@@ -292,6 +454,10 @@ impl BalEnv {
 		self.boss_locked = origin == Origin::BossFork;
 		self.final_boss_reached = origin == Origin::BossFork;
 		self.final_boss_faced = None;
+		self.gauntlet = None;
+		if self.cfg.boss_gauntlet {
+			self.gauntlet_hash = gauntlet::order_hash(seed);
+		}
 		// A challenge run has no target: it may have no joker slots.
 		let fresh = origin == Origin::NewRun && self.g.setup.challenge.is_none();
 		self.target = Target::new(
@@ -996,6 +1162,7 @@ impl BalEnv {
 	fn finish_step(&mut self, mv: Move<'_>) -> BalStepInfo {
 		let mut info = BalStepInfo::default();
 		let before = self.rewards.tally();
+		let trial = self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial);
 		self.steps += 1;
 		info.reward -= self.cfg.step_cost;
 		if !matches!(mv, Move::Illegal | Move::Filter(_)) {
@@ -1018,6 +1185,13 @@ impl BalEnv {
 		}
 		self.show_forced_cards();
 		self.finalize_step_info(before, &mut info);
+		if trial {
+			// A trial fight's step pays its fight's share of the win only.
+			let gt = self.gauntlet.as_deref_mut().expect("a gauntlet in play");
+			gt.trial_steps += 1;
+			info.reward = mem::take(&mut gt.trial_pay);
+			info.deck_drop = 0.0;
+		}
 		info
 	}
 
@@ -1086,6 +1260,7 @@ impl BalEnv {
 	}
 
 	fn finalize_step_info(&mut self, before: Tally, info: &mut BalStepInfo) {
+		self.end_trial_fight(info);
 		if self.cfg.endless()
 			&& !self.endless
 			&& self.g.run_won()
@@ -1093,8 +1268,10 @@ impl BalEnv {
 		{
 			self.endless = true;
 			info.won_now = true;
+			let share = self.win_share();
+			info.win01 = share.unwrap_or(1.0);
 			self.rewards
-				.endless_started(&self.cfg, self.g.round.chips, info);
+				.endless_started(&self.cfg, self.g.round.chips, share, info);
 			self.recorder.push(Step::Endless);
 			self.auto_advance(info);
 		}
@@ -1129,7 +1306,9 @@ impl BalEnv {
 			info.won_now = won;
 			info.score = self.g.round.chips;
 			if won {
-				self.rewards.won(&self.cfg, self.g.round.chips, info);
+				let share = self.win_share();
+				info.win01 = share.unwrap_or(1.0);
+				self.rewards.won(&self.cfg, self.g.round.chips, share, info);
 			} else {
 				info.reward += self.cfg.reward_lose;
 				if self.cfg.reward_lose_partial && self.g.blind.chips > 0.0 {
@@ -1145,6 +1324,7 @@ impl BalEnv {
 			info.truncated = true;
 		}
 
+		self.end_last_fight(info);
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
 		let over = info.terminated || info.truncated;
 		if over {

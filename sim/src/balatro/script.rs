@@ -12,7 +12,7 @@ use std::str::SplitWhitespace;
 use crate::actions::{self, Action, ActionError};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
 use crate::data::{Back, Joker};
-use crate::game::{Areas, Game, State};
+use crate::game::{Areas, FinalBoss, Game, State, at_final_boss_select, set_final_boss};
 use crate::{Challenge, MAX_SEED_LEN, Stake, consumables};
 
 /// A mid-run state that episodes can start from, see [`load_starts`].
@@ -105,6 +105,9 @@ pub enum Refusal {
 	NoPackSlot,
 	/// `dbg_pack_card` where no Arcana pack is open with a card in the slot.
 	NoArcanaSlot,
+	/// `dbg_fight` where the game does not wait at the winning ante's boss
+	/// blind select and no gauntlet base was kept earlier in the replay.
+	NoBossSelect,
 }
 
 impl fmt::Display for Refusal {
@@ -117,6 +120,9 @@ impl fmt::Display for Refusal {
 			Refusal::NoStuckPack => f.write_str("no open pack refuses its skip"),
 			Refusal::NoPackSlot => f.write_str("no open Buffoon pack has a card in that slot"),
 			Refusal::NoArcanaSlot => f.write_str("no open Arcana pack has a card in that slot"),
+			Refusal::NoBossSelect => {
+				f.write_str("not at the winning ante's boss blind select, and no gauntlet base")
+			}
 		}
 	}
 }
@@ -228,6 +234,11 @@ pub(super) enum Step<'a> {
 		slot: usize,
 		joker: Joker,
 	},
+	/// A boss gauntlet fight (see the `gauntlet` module) against `boss`,
+	/// written `dbg_fight KEY` (`bl_final_bell`, ..., `combo`): the game at
+	/// the winning ante's boss blind select (a replay goes back to it, see
+	/// [`load_starts`]) with `boss` set.
+	Fight(FinalBoss),
 }
 
 /// Hand positions as a script lists them: each one after a space.
@@ -253,6 +264,7 @@ impl fmt::Display for Step<'_> {
 			Step::PackSoul { slot, joker } => {
 				return write!(f, "dbg_pack_card {slot} c_soul {}", joker.key());
 			}
+			Step::Fight(boss) => return write!(f, "dbg_fight {}", boss.key()),
 		};
 		match act {
 			A::Play(cards) => write!(f, "play{}", Positions(cards)),
@@ -374,6 +386,10 @@ impl<'a> Step<'a> {
 			"endless" => return ops.end(Step::Endless),
 			"dbg_skip_pack" => return ops.end(Step::ForcedSkip),
 			"dbg_reseed" => return ops.seed().map(Step::Reseed),
+			"dbg_fight" => {
+				let boss = FinalBoss::from_key(ops.0.next()?)?;
+				return ops.end(Step::Fight(boss));
+			}
 			"dbg_pack_joker" => {
 				let slot = usize::from(ops.slot()?);
 				let joker = Joker::from_key(ops.0.next()?)?;
@@ -437,7 +453,32 @@ impl<'a> Step<'a> {
 					Err(Refusal::NoArcanaSlot)
 				}
 			}
+			Step::Fight(boss) => set_final_boss(g, boss).map_err(|_| Refusal::NoBossSelect),
 		}
+	}
+
+	/// Applies the line to `g` in a replay that keeps the gauntlet's `base`:
+	/// the first `dbg_fight` keeps the game it applies to (at the boss blind
+	/// select) as the base, and each later one starts from a copy of it.
+	///
+	/// # Errors
+	///
+	/// As [`apply`](Self::apply); `g` is unchanged then.
+	fn replay(self, g: &mut Game, base: &mut Option<Game>) -> Result<(), Refusal> {
+		let Step::Fight(boss) = self else {
+			return self.apply(g);
+		};
+		if let Some(b) = base {
+			let mut fight = b.clone();
+			set_final_boss(&mut fight, boss).map_err(|_| Refusal::NoBossSelect)?;
+			*g = fight;
+			return Ok(());
+		}
+		if !at_final_boss_select(g) {
+			return Err(Refusal::NoBossSelect);
+		}
+		*base = Some(g.clone());
+		self.apply(g)
 	}
 }
 
@@ -570,6 +611,7 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 	wanted.sort_unstable_by_key(|&i| steps[i]);
 	let mut wanted = wanted.into_iter().peekable();
 	let mut points: Vec<(usize, StartPoint)> = Vec::with_capacity(steps.len());
+	let mut fight_base: Option<Game> = None;
 	let mut line = 0;
 	loop {
 		while let Some(i) = wanted.next_if(|&i| steps[i] == line) {
@@ -592,7 +634,7 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 			line,
 			text: code.to_string(),
 		})?;
-		step.apply(&mut game)
+		step.replay(&mut game, &mut fight_base)
 			.map_err(|cause| ScriptError::Illegal {
 				line,
 				text: code.to_string(),
@@ -678,6 +720,87 @@ mod tests {
 		assert_eq!(Step::ForcedSkip.apply(&mut open), Err(Refusal::NoStuckPack));
 		assert_eq!(canon::from_sim(&open), before);
 		assert_eq!(Step::Act(Action::SkipPack).apply(&mut open), Ok(()));
+	}
+
+	#[test]
+	fn a_gauntlet_episode_replays_from_its_lines() {
+		use super::super::{ACT_PLAY, ACT_SELECT_BLIND, ACT_SKIP_BLIND, ACT_SKIP_PACK, N_ACTIONS};
+		use crate::data::BlindKind;
+
+		// The winning ante's small blind select, Crimson Heart ahead: the
+		// blinds are skipped to the boss, whose fights are all lost.
+		let mut start = Game::new_run("GAUNT1", Back::Red, Stake::White);
+		start.run.ante = start.setup.win_ante;
+		start.blind_select.boss = BlindKind::FinalHeart;
+		let mut env = BalEnv::try_new(BalConfig {
+			boss_gauntlet: true,
+			record: true,
+			..BalConfig::default()
+		})
+		.unwrap();
+		env.set_start(
+			Some(Arc::new(StartPoint {
+				game: start.clone(),
+				script: String::new(),
+				id: None,
+			})),
+			false,
+		);
+		env.reset("GAUNT1");
+		let mut games = vec![canon::from_sim(env.game())];
+		let mut cuts = 0;
+		for _ in 0..500 {
+			let mut mask = [0u8; N_ACTIONS];
+			let (mut obs, mut sel) = (vec![0.0; super::super::OBS_SIZE], vec![
+				0.0;
+				super::super::SEL_F
+			]);
+			let mut specs = vec![0; super::super::N_SEL_VERBS * super::super::SPEC_WIDTH];
+			let mut hctx = vec![0; env.hand_ctx_len()];
+			env.write_all_obs(&mut obs, &mut sel, &mut mask, &mut specs, &mut hctx);
+			let info = if mask[ACT_SKIP_PACK] != 0 {
+				env.step_select(num::id(ACT_SKIP_PACK), &[])
+			} else if mask[ACT_SKIP_BLIND] != 0 {
+				env.step_select(num::id(ACT_SKIP_BLIND), &[])
+			} else if mask[ACT_SELECT_BLIND] != 0 {
+				env.step_select(num::id(ACT_SELECT_BLIND), &[])
+			} else if mask[ACT_PLAY] != 0 {
+				let n = num::id(env.game().areas.hand.cards.len());
+				(0..n)
+					.map(|i| vec![i])
+					.chain([vec![0, 1, 2, 3, 4], vec![0, 1, 2, 3]])
+					.map(|cards| env.step_select(num::id(ACT_PLAY), &cards))
+					.find(|info| !info.illegal)
+					.expect("a hand can be played")
+			} else {
+				let first = mask.iter().position(|&m| m != 0).expect("a legal action");
+				env.step_select(num::id(first), &[])
+			};
+			assert!(!info.illegal);
+			cuts += usize::from(info.fight_end);
+			if info.terminated || info.truncated {
+				break;
+			}
+			games.push(canon::from_sim(env.game()));
+		}
+		assert_eq!(cuts, 5, "five trial fights were lost");
+		assert_eq!(env.script().matches("dbg_fight").count(), 6);
+
+		// Replayed line by line from the start, it passes every decision's
+		// game (a line the env took by itself has no decision after it).
+		let mut game = start;
+		let mut base = None;
+		let mut replayed = vec![canon::from_sim(&game)];
+		for line in env.script().lines() {
+			let step = Step::parse(line).expect("a line of the format");
+			step.replay(&mut game, &mut base).expect("the line replays");
+			replayed.push(canon::from_sim(&game));
+		}
+		let mut at = 0;
+		for (k, g) in games.iter().enumerate() {
+			let found = replayed[at..].iter().position(|r| r == g);
+			at += found.unwrap_or_else(|| panic!("decision {k} is replayed"));
+		}
 	}
 
 	#[test]

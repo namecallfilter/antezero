@@ -152,6 +152,24 @@ pub struct BalConfig {
 	/// A fork episode's script cannot replay its game (the boss it plays is
 	/// set, not dealt), and a dump of a combo game loses the stacked bosses.
 	pub boss_forks: bool,
+	/// The boss gauntlet (see the `gauntlet` module): an episode that
+	/// reaches the winning ante's boss blind select plays, from the game
+	/// there, a fight against each of the four other showdown bosses and the
+	/// combo (in an order drawn from a hash of its seed), then against its own
+	/// boss, each to the end of its blind, rerolls blocked. A won fight pays
+	/// its share of the run's win (its weight over the weights' total, see
+	/// [`gauntlet_each`](Self::gauntlet_each)), the last fight's on the step
+	/// that wins the run; the step that ends one of the first five fights pays
+	/// nothing else, and the next fight starts there. After the last fight
+	/// the episode goes on as without the gauntlet. Challenge runs and start
+	/// points past the boss blind select play none.
+	pub boss_gauntlet: bool,
+	/// The weight of each showdown boss beaten in the gauntlet (finite, at
+	/// least 0).
+	pub gauntlet_each: f32,
+	/// The weight of the combo beaten in the gauntlet (finite, at least 0;
+	/// the weights' total is positive).
+	pub gauntlet_combo: f32,
 	/// Keep the script of the episode, see [`BalEnv::script`](super::BalEnv::script).
 	pub record: bool,
 	/// The share of new-run episodes that get a target joker (the
@@ -283,6 +301,9 @@ impl Default for BalConfig {
 			hide_face_down: false,
 			hide_final_boss: false,
 			boss_forks: false,
+			boss_gauntlet: false,
+			gauntlet_each: 0.2,
+			gauntlet_combo: 0.5,
 			record: false,
 			challenge: None,
 			challenge_frac: 1.0,
@@ -367,6 +388,18 @@ impl BalConfig {
 		if !(self.reward_endless_bonus.is_finite() && self.reward_endless_bonus >= 0.0) {
 			return Err(ConfigError::EndlessBonus(self.reward_endless_bonus));
 		}
+		if self.boss_gauntlet
+			&& !(self.gauntlet_each.is_finite()
+				&& self.gauntlet_combo.is_finite()
+				&& self.gauntlet_each >= 0.0
+				&& self.gauntlet_combo >= 0.0
+				&& self.gauntlet_each + self.gauntlet_combo > 0.0)
+		{
+			return Err(ConfigError::GauntletWeights(
+				self.gauntlet_each,
+				self.gauntlet_combo,
+			));
+		}
 		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
 			return Err(ConfigError::TargetFrac(self.target_frac));
 		}
@@ -449,6 +482,9 @@ pub enum ConfigError {
 	TargetReward(&'static str, f32),
 	/// A `joker_filters` list size out of `1..=65536`.
 	JokerFilterSels(usize),
+	/// With [`BalConfig::boss_gauntlet`], its weights (each, combo) are not
+	/// finite and at least 0 with a positive total.
+	GauntletWeights(f32, f32),
 }
 
 impl fmt::Display for ConfigError {
@@ -495,6 +531,10 @@ impl fmt::Display for ConfigError {
 			ConfigError::JokerFilterSels(n) => {
 				write!(f, "joker_filter_sels must be in 1..=65536, got {n}")
 			}
+			ConfigError::GauntletWeights(each, combo) => write!(
+				f,
+				"gauntlet_each and gauntlet_combo must be finite and >= 0 with a positive total, got {each} and {combo}"
+			),
 		}
 	}
 }

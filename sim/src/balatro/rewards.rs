@@ -19,7 +19,7 @@ pub(super) struct Tally {
 }
 
 /// What the rewards of an episode count across its steps.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Rewards {
 	/// The chips of the round that won the run, once it goes on in Endless
 	/// Mode.
@@ -134,21 +134,48 @@ impl Rewards {
 		}
 	}
 
+	/// Puts back the counts of `base` (taken earlier in the episode); the
+	/// tally, which adds up across episodes, stays.
+	pub(super) fn restore(&mut self, base: &Rewards) {
+		let tally = self.tally;
+		*self = *base;
+		self.tally = tally;
+	}
+
 	/// Pays the win of a run that goes on in Endless Mode, which won with
-	/// `chips` in its last round.
-	pub(super) fn endless_started(&mut self, cfg: &BalConfig, chips: f64, info: &mut BalStepInfo) {
+	/// `chips` in its last round (see [`won`](Self::won)).
+	pub(super) fn endless_started(
+		&mut self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
+	) {
 		self.win_score = chips;
-		self.won(cfg, chips, info);
+		self.won(cfg, chips, share, info);
 	}
 
 	/// Pays the win of a run, with `chips` in its last round: [`win_reward`]
 	/// and, unless the episode started past the win,
-	/// [`BalConfig::reward_win_bonus`].
-	pub(super) fn won(&self, cfg: &BalConfig, chips: f64, info: &mut BalStepInfo) {
+	/// [`BalConfig::reward_win_bonus`]; with a `share`, that share of them.
+	pub(super) fn won(
+		&self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
+	) {
+		if let Some(share) = share {
+			info.reward += share * self.win_payment(cfg, chips);
+			return;
+		}
 		info.reward += win_reward(cfg, chips);
 		if !self.won_at_start {
 			pay_bonus(cfg.reward_win_bonus, info);
 		}
+	}
+
+	/// What [`won`](Self::won) pays in full for a win with `chips` in the
+	/// last round.
+	pub(super) fn win_payment(&self, cfg: &BalConfig, chips: f64) -> f32 {
+		let bonus = if self.won_at_start {
+			0.0
+		} else {
+			cfg.reward_win_bonus
+		};
+		win_reward(cfg, chips) + bonus
 	}
 
 	/// Scores the end of an Endless Mode episode whose last round is `round`
