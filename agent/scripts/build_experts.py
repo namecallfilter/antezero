@@ -35,26 +35,24 @@ ALL_DECKS = [
     "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic",
 ]
 
-# Surgical 16-joker soft-ban pool: permanent generic Pair/High-Card/Hologram carries
-# from 129c @ u20000 that let an agent ignore its specialist build through Ante 8.
-# (j_hologram is automatically exempted in deck_growth where it belongs.)
+# Surgical 13-joker soft-ban pool: empirical Ante-8 Pairslop / anti-discard /
+# anti-deckfix carries from 129c @ u20000 (constellation kept unbanned; early
+# flat-mult bridges & underused scalers kept unbanned). Each joker is
+# automatically exempted in any niche that boosts it.
 DEFAULT_SHORTCUT_BANS = [
     "j_supernova",
-    "j_green_joker",
-    "j_ride_the_bus",
-    "j_square",
-    "j_half",
-    "j_jolly",
-    "j_sly",
-    "j_red_card",
-    "j_card_sharp",
-    "j_trousers",
-    "j_fortune_teller",
-    "j_abstract",
-    "j_swashbuckler",
-    "j_raised_fist",
-    "j_blue_joker",
     "j_hologram",
+    "j_blackboard",
+    "j_green_joker",
+    "j_fortune_teller",
+    "j_card_sharp",
+    "j_vampire",
+    "j_ramen",
+    "j_flash",
+    "j_blue_joker",
+    "j_acrobat",
+    "j_trousers",
+    "j_half",
 ]
 
 # Universal glue, deck-fixers, boss safety, econ, and self-expiring early-tempo
@@ -72,8 +70,8 @@ UNIVERSAL_KEEP = {
     "j_faceless", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
     "j_delayed_grat", "j_ticket", "j_chaos", "j_credit_card", "j_riff_raff",
     "j_cartomancer", "j_hallucination", "j_astronomer", "j_satellite", "j_space",
-    # Food / self-expiring early-ante tempo bridges
-    "j_ice_cream", "j_popcorn", "j_gros_michel", "j_ramen", "j_misprint",
+    # Food / self-expiring early-ante tempo bridges (ramen excluded: anti-discard Pairslop carry)
+    "j_ice_cream", "j_popcorn", "j_gros_michel", "j_misprint",
 }
 
 

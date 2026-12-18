@@ -42,7 +42,7 @@ UNIVERSAL_KEEP_GROUPS = [
         "j_cartomancer", "j_hallucination", "j_astronomer", "j_satellite", "j_space",
     ]),
     ("Self-Expiring Food & Early Tempo", [
-        "j_ice_cream", "j_popcorn", "j_gros_michel", "j_ramen", "j_misprint",
+        "j_ice_cream", "j_popcorn", "j_gros_michel", "j_misprint",
     ]),
 ]
 
@@ -98,7 +98,10 @@ def joker_card_html(
         rk = u["rank"]
         rk_cls = "rk-hi" if rk <= 30 else ("rk-lo" if rk >= 91 else "rk-mid")
         rank_html = f'<span class="rank-pill {rk_cls}">#{rk}</span>'
-        usage_tip = f' | 129c: #{rk} ({u["pct"]:.1f}% pickup, {u["end_win"]:.0f}% end-win, {u["trig_rate"]:.0f}% trig)'
+        usage_tip = (
+            f' | 129c final-win #{rk} ({u["end_wins"]} A8 wins, {u["kept_win_pct"]:.0f}% kept-to-win, '
+            f'pickup #{u["pickup_rank"]} @ {u["pct"]:.1f}%)'
+        )
     tooltip = html.escape(f"{name} ({rarity.title()}, ${cost}){usage_tip} — {text}")
     search_blob = html.escape(f"{key} {name} {rarity} #{u['rank'] if u else ''} {text}".lower())
     badge_html = f'<span class="badge {badge_cls}">{html.escape(badge)}</span>' if badge else ""
@@ -430,7 +433,7 @@ def build_html() -> str:
   <header>
     <div>
       <h1>AnteZero Specialists v2 — Joker Rosters &amp; ShopTilt</h1>
-      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · top-left <strong>#rank</strong> = 129c @ u20k usage (<span style="color:#fb923c">#1–30 top</span> · <span style="color:#38bdf8">#91–150 underused</span>) · hover for stats, click to highlight</p>
+      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · top-left <strong>#rank</strong> = 129c @ u20k <strong>final Ante-8 winning lineup</strong> rank (<span style="color:#fb923c">#1–30 top carries</span> · <span style="color:#38bdf8">#91–150 underused</span>) · hover for stats</p>
     </div>
     <div class="controls">
       <input id="search" type="search" placeholder="Search joker (e.g. wee, baron, photo, rare)..." autocomplete="off">
@@ -445,9 +448,9 @@ def build_html() -> str:
       <div class="d">30% eternal, 55% clean (~2.1–2.6× more usable copies; ~3.1× vs neutral)</div>
     </div>
     <div class="stat-box">
-      <div class="k">{len(be.DEFAULT_SHORTCUT_BANS)} Soft-Banned Pair/Holo Crutches</div>
+      <div class="k">{len(be.DEFAULT_SHORTCUT_BANS)} Soft-Banned Pairslop Carries</div>
       <div class="v" style="color:var(--red)">0.2× pool weight · 85% perishable</div>
-      <div class="d">0% eternal, 15% clean (~95.5% fewer usable copies; Hologram exempt in deck_growth)</div>
+      <div class="d">0% eternal, 15% clean (~95.5% fewer usable copies; auto-exempt in own niche; Constellation kept)</div>
     </div>
     <div class="stat-box">
       <div class="k">Neutral &amp; Universal Keep</div>
@@ -466,8 +469,8 @@ def build_html() -> str:
   </div>
 
   <section class="panel" id="panel-bans">
-    <h2>Soft-Banned Pair / High-Card / Hologram Crutches ({len(be.DEFAULT_SHORTCUT_BANS)} Common/Uncommon · 0 Rares)</h2>
-    <p class="pdesc">0.2× within-rarity weight, 85% perishable, 0% eternal on tilted games (~95.5% fewer Ante-8-usable copies). Hologram is auto-exempted in <code>deck_growth</code>.</p>
+    <h2>Soft-Banned Pairslop / Anti-Discard / Fat-Deck Carries ({len(be.DEFAULT_SHORTCUT_BANS)} Common/Uncommon · 0 Rares)</h2>
+    <p class="pdesc">0.2× within-rarity weight, 85% perishable, 0% eternal on tilted games (~95.5% fewer Ante-8-usable copies). Auto-exempted in any niche that boosts them (Hologram/Vampire in <code>deck_growth</code>, Blackboard in <code>suit_flush</code>, Flash in <code>econ_scaling</code>). Constellation, early flat-mult bridges, and underused scalers stay unbanned.</p>
     <div class="jgrid">{ban_cards}</div>
   </section>
 
@@ -478,7 +481,7 @@ def build_html() -> str:
   </section>
 
   <section class="panel" id="panel-keep">
-    <h2>Universal Keep List (45 Common/Uncommon · Explicitly Never Banned)</h2>
+    <h2>Universal Keep List (44 Common/Uncommon · Explicitly Never Banned)</h2>
     <p class="pdesc">Retrigger glue, deck-fixing, hand-size/discard tech, boss counters, economy/consumables, and self-expiring early-ante food bridges remain available in every specialist.</p>
     {"".join(keep_sections)}
   </section>

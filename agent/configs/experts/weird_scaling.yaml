@@ -13,7 +13,7 @@ target_jokers: j_madness,j_ceremonial,j_stencil,j_obelisk,j_invisible,j_campfire
 target_trigger_reward: 0.25
 target_sold_penalty: 1.0
 
-ban_jokers: j_supernova,j_green_joker,j_ride_the_bus,j_square,j_half,j_jolly,j_sly,j_red_card,j_card_sharp,j_trousers,j_fortune_teller,j_abstract,j_swashbuckler,j_raised_fist,j_blue_joker,j_hologram,j_constellation,j_vampire,j_flash,j_bull,j_bootstraps,j_acrobat,j_blackboard,j_steel_joker,j_lucky_cat,j_cavendish
+ban_jokers: j_supernova,j_hologram,j_blackboard,j_green_joker,j_fortune_teller,j_card_sharp,j_vampire,j_ramen,j_flash,j_blue_joker,j_acrobat,j_trousers,j_half,j_constellation,j_bull,j_bootstraps,j_steel_joker,j_lucky_cat,j_cavendish
 ban_jokers_frac: 1.0
 ban_jokers_keep_prob: 0.2
 ban_jokers_perishable_prob: 0.85
