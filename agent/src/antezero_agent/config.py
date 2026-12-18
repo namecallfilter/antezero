@@ -540,6 +540,7 @@ class Config:
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
     double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
+    gpu_train_lock: str = ""          # optional lockfile path: flock around algo.update so two runs alternate train/rollout
 
     def eval_extra_names(self):
         """The names of the extra greedy evaluations (eval_extra)."""

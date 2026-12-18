@@ -11,6 +11,8 @@ Each update: every env plays num_steps steps with the current policy (algorithms
 trains on the rollout (algorithms/, config `algo`). The network is models/ (config `model`); which game an env plays
 next (deck, stake, start-pool state) is curriculum/'s.
 """
+from contextlib import contextmanager
+import fcntl
 import time
 
 import numpy as np
@@ -27,6 +29,22 @@ from .algorithms.imitation import HumanBC
 from .env import make_vec_env
 from .evaluation import ExtraEvals, GreedyEval
 from .logging import Logger, Trackers
+
+
+@contextmanager
+def _gpu_lock(path, dev):
+    """Cross-process exclusive lock around PPO's GPU update so two simultaneous runs anti-phase train vs rollout."""
+    if not path:
+        yield
+        return
+    with open(path, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def main(argv=None):
@@ -92,7 +110,8 @@ def main(argv=None):
         roll = collector.collect(algo.buffer, state)
         t1 = time.perf_counter()
         state.advance(roll.get("steps", cfg.num_steps * cfg.num_envs), roll)
-        metrics = algo.update(collector.last_x, state)
+        with _gpu_lock(cfg.gpu_train_lock, dev):
+            metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         at_stop = 0 < cfg.stop_update <= state.update
         last = run.should_stop() or state.steps >= cfg.total_steps or at_stop
