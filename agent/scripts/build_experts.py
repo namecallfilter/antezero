@@ -195,12 +195,11 @@ EXPERTS: tuple[ExpertSpec, ...] = (
     ),
     ExpertSpec(
         name="weird_scaling",
-        title="Weird / Hard-to-Use Scaling & Low-Slots",
-        description="Madness, Dagger, Stencil, Obelisk, Invisible, Campfire, Glass, Flower Pot, Loyalty, Throwback — extra 3x boost & competing scalers soft-banned",
+        title="Weird / Hard-to-Use Scaling",
+        description="Dagger, Obelisk, Invisible, Glass, Flower Pot, Seeing Double, Loyalty, Throwback — extra 3x boost & competing scalers soft-banned",
         target_jokers=(
-            "j_madness", "j_ceremonial", "j_stencil", "j_obelisk",
-            "j_invisible", "j_campfire", "j_glass", "j_flower_pot",
-            "j_seeing_double", "j_loyalty_card", "j_throwback",
+            "j_ceremonial", "j_obelisk", "j_invisible", "j_glass",
+            "j_flower_pot", "j_seeing_double", "j_loyalty_card", "j_throwback",
         ),
         extra_boost_jokers=("j_egg", "j_gift", "j_riff_raff"),
         extra_ban_jokers=(
@@ -222,7 +221,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_to_the_moon", "j_satellite", "j_ticket", "j_cloud_9",
             "j_astronomer", "j_cartomancer",
         ),
-        extra_boost_jokers=("j_campfire", "j_constellation", "j_gift", "j_chaos"),
+        extra_boost_jokers=("j_constellation", "j_gift", "j_chaos"),
         deck_target="none",
         reward_deck_target=0.0,
         deck_boosts={"b_yellow": 3.5, "b_zodiac": 2.5, "b_anaglyph": 2.5, "b_magic": 2.0},
