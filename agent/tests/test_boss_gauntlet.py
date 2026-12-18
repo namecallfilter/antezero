@@ -196,7 +196,10 @@ def test_a_gauntlet_game_replays_in_a_single_env(ante8):
     played = [_replay_pair(pool, p["sid"], k) for k, p in enumerate(pts[:8])]
     assert any(len(f) >= 2 for f, _ in played), "random play reaches the gauntlet in some game"
     for fights, script in played:
-        assert script.count("dbg_fight") == (len(fights) + 1 if 0 < len(fights) < 6 else len(fights))
+        # (A started gauntlet with fewer than 6 fights reported has one in play: the random play can stall in any
+        # fight, even the first, e.g. on Cerulean Bell's forced card.)
+        started = "dbg_fight" in script
+        assert script.count("dbg_fight") == (len(fights) + 1 if started and len(fights) < 6 else len(fights))
 
 
 # ---- the model -------------------------------------------------------------------------------------------------------
