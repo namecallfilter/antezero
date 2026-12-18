@@ -151,7 +151,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_family", "j_trio", "j_idol", "j_dna",
             "j_sixth_sense", "j_trading", "j_vagabond", "j_dusk",
         ),
-        extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion"),
+        extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion", "j_cartomancer"),
         deck_target="four_kind",
         reward_deck_target=2.5,
         deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
