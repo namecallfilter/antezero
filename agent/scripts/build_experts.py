@@ -188,7 +188,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_photograph", "j_sock_and_buskin", "j_scary_face", "j_smiley",
             "j_pareidolia", "j_hit_the_road", "j_midas_mask", "j_business", "j_faceless",
         ),
-        extra_boost_jokers=("j_dusk", "j_selzer", "j_reserved_parking"),
+        extra_boost_jokers=("j_dusk", "j_selzer", "j_reserved_parking", "j_ticket"),
         deck_target="enhanced",
         reward_deck_target=1.5,
         deck_boosts={"b_erratic": 3.0, "b_yellow": 2.0, "b_painted": 2.0, "b_plasma": 1.5},

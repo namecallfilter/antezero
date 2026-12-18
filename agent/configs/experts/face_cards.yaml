@@ -18,7 +18,7 @@ ban_jokers_frac: 1.0
 ban_jokers_keep_prob: 0.2
 ban_jokers_perishable_prob: 0.85
 
-boost_jokers: j_photograph,j_sock_and_buskin,j_scary_face,j_smiley,j_pareidolia,j_hit_the_road,j_midas_mask,j_business,j_faceless,j_dusk,j_selzer,j_reserved_parking
+boost_jokers: j_photograph,j_sock_and_buskin,j_scary_face,j_smiley,j_pareidolia,j_hit_the_road,j_midas_mask,j_business,j_faceless,j_dusk,j_selzer,j_reserved_parking,j_ticket
 boost_jokers_mult: 2.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
