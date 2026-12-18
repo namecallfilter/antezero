@@ -151,8 +151,24 @@ def build_html() -> str:
         )
         extra_boost = [j for j in boost if j not in tgt_set]
         extra_cards = "".join(
-            joker_card_html(j, spec_entries, j_pos, badge="+2×", badge_cls="b-boost")
+            joker_card_html(j, spec_entries, j_pos, badge=f"+{spec.boost_jokers_mult:g}×", badge_cls="b-boost")
             for j in extra_boost
+        )
+        extra_ban_html = ""
+        if spec.extra_ban_jokers:
+            eb_cards = "".join(
+                joker_card_html(j, spec_entries, j_pos, badge="0.2×", badge_cls="b-ban")
+                for j in spec.extra_ban_jokers
+                if j in bans
+            )
+            extra_ban_html = f"""
+          <div class="joker-block">
+            <div class="row-label">Extra Niche Soft-Bans (competing scaling +Mult / ×Mult · 0.2× shop, 85% perishable)</div>
+            <div class="jgrid compact">{eb_cards}</div>
+          </div>"""
+        dt_pill = (
+            f'deck_target: <strong>{html.escape(spec.deck_target)}</strong> (+{spec.reward_deck_target:g})'
+            if spec.deck_target != "none" else "deck_target: <strong>none</strong> (joker-focused)"
         )
         expert_cards_html.append(f"""
         <section class="expert-card" id="exp-{spec.name}">
@@ -163,8 +179,8 @@ def build_html() -> str:
               <p class="exp-desc">{html.escape(spec.description)}</p>
             </div>
             <div class="exp-pills">
-              <span class="pill pill-dt">deck_target: <strong>{html.escape(spec.deck_target)}</strong> (+{spec.reward_deck_target:g})</span>
-              <span class="pill pill-cnt">{len(spec.target_jokers)} anchors · {len(boost)} boosted · {len(bans)} soft-ban</span>
+              <span class="pill pill-dt">{dt_pill}</span>
+              <span class="pill pill-cnt">{len(spec.target_jokers)} anchors · {len(boost)} boosted ({spec.boost_jokers_mult:g}×) · {len(bans)} soft-ban</span>
             </div>
           </div>
           <div class="decks-row">
@@ -174,7 +190,7 @@ def build_html() -> str:
           <div class="joker-block">
             <div class="row-label">Anchor Targets (first-pack gift {int(spec.target_frac*100)}% → {int(spec.target_frac_end*100)}%) &amp; Boosted Synergies ({spec.boost_jokers_mult:g}× shop, {int(spec.boost_jokers_perishable_prob*100)}% perishable)</div>
             <div class="jgrid">{target_cards}{extra_cards}</div>
-          </div>
+          </div>{extra_ban_html}
         </section>
         """)
 
@@ -387,7 +403,7 @@ def build_html() -> str:
   <header>
     <div>
       <h1>AnteZero Specialists v2 — Joker Rosters &amp; ShopTilt</h1>
-      <p class="sub">6 audited Gold-stake niches · 0 Rares banned · 0 universal glue/econ/food banned · hover any card for rules, click to highlight across all lists</p>
+      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · 0 universal glue/econ/food banned · hover any card for rules, click to highlight across all lists</p>
     </div>
     <div class="controls">
       <input id="search" type="search" placeholder="Search joker (e.g. wee, baron, photo, rare)..." autocomplete="off">

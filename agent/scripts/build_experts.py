@@ -85,6 +85,7 @@ class ExpertSpec:
     deck_target: str
     reward_deck_target: float
     deck_boosts: dict[str, float]  # relative weight per deck (default deck = 1.0)
+    extra_ban_jokers: tuple[str, ...] = ()  # optional niche-specific extra soft-bans (Common/Uncommon only)
     target_frac: float = 0.60
     target_frac_end: float = 0.15
     ban_jokers_frac: float = 1.00
@@ -96,7 +97,7 @@ class ExpertSpec:
     other_jokers_perishable_mult: float = 1.5
 
 
-# v2 Specialist Roster: 6 clean, non-overlapping archetypes with audited boost lists.
+# v2 Specialist Roster: 8 clean, audited archetypes with zero cross-niche leakage.
 EXPERTS: tuple[ExpertSpec, ...] = (
     ExpertSpec(
         name="low_ranks",
@@ -143,12 +144,12 @@ EXPERTS: tuple[ExpertSpec, ...] = (
     ExpertSpec(
         name="four_kind",
         title="4 / 5-of-a-Kind & Deck Thinning",
-        description="Rank-agnostic 3/4/5oaK & heavy deck-fixing with nonspecific retriggers only",
+        description="Rank-agnostic 3/4/5oaK & heavy tarot/spectral deck-fixing (incl. Vagabond) with nonspecific retriggers only",
         target_jokers=(
             "j_family", "j_trio", "j_idol", "j_dna",
-            "j_sixth_sense", "j_trading", "j_dusk",
+            "j_sixth_sense", "j_trading", "j_vagabond", "j_dusk",
         ),
-        extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion"),
+        extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion", "j_credit_card"),
         deck_target="four_kind",
         reward_deck_target=2.5,
         deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
@@ -178,6 +179,39 @@ EXPERTS: tuple[ExpertSpec, ...] = (
         deck_target="enhanced",
         reward_deck_target=2.0,
         deck_boosts={"b_magic": 2.5, "b_zodiac": 2.5, "b_ghost": 2.0, "b_plasma": 1.5},
+    ),
+    ExpertSpec(
+        name="face_cards",
+        title="Played Face Cards & Jack Discard",
+        description="Played face-card retriggers & payoffs (Photograph, Sock, Scary, Smiley, Pareidolia, Hit the Road)",
+        target_jokers=(
+            "j_photograph", "j_sock_and_buskin", "j_scary_face", "j_smiley",
+            "j_pareidolia", "j_hit_the_road", "j_midas_mask", "j_business", "j_faceless",
+        ),
+        extra_boost_jokers=("j_dusk", "j_selzer", "j_reserved_parking"),
+        deck_target="enhanced",
+        reward_deck_target=1.5,
+        deck_boosts={"b_erratic": 3.0, "b_yellow": 2.0, "b_painted": 2.0, "b_plasma": 1.5},
+    ),
+    ExpertSpec(
+        name="weird_scaling",
+        title="Weird / Hard-to-Use Scaling & Low-Slots",
+        description="Madness, Dagger, Stencil, Obelisk, Invisible, Campfire, Flower Pot, Loyalty, Throwback — extra 3x boost & competing scalers soft-banned",
+        target_jokers=(
+            "j_madness", "j_ceremonial", "j_stencil", "j_obelisk",
+            "j_invisible", "j_campfire", "j_flower_pot", "j_seeing_double",
+            "j_loyalty_card", "j_throwback", "j_matador",
+        ),
+        extra_boost_jokers=("j_egg", "j_gift", "j_riff_raff"),
+        extra_ban_jokers=(
+            "j_constellation", "j_hologram", "j_vampire", "j_flash",
+            "j_bull", "j_bootstraps", "j_acrobat", "j_blackboard",
+            "j_steel_joker", "j_glass", "j_lucky_cat", "j_cavendish",
+        ),
+        deck_target="none",
+        reward_deck_target=0.0,
+        deck_boosts={"b_black": 3.0, "b_ghost": 2.5, "b_anaglyph": 2.5, "b_yellow": 2.0},
+        boost_jokers_mult=3.0,
     ),
 )
 
@@ -241,7 +275,7 @@ def compute_lists(
     protected: set[str] = set(boost) | UNIVERSAL_KEEP
 
     bans = []
-    for j in shortcut_pool:
+    for j in (*shortcut_pool, *spec.extra_ban_jokers):
         rarity = rarities.get(j)
         if rarity in ("rare", "legendary"):
             continue  # hard invariant: never ban Rares or Legendaries
