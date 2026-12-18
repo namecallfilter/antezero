@@ -24,7 +24,7 @@ from .curriculum import Curriculum
 from .algorithms.dominance import DomBuilder, ProbeEnv
 from .algorithms.grouped import GroupedCollector, Lane
 from .algorithms.imitation import HumanBC
-from .env import SEL_FEATURES, make_vec_env
+from .env import make_vec_env
 from .evaluation import ExtraEvals, GreedyEval
 from .logging import Logger, Trackers
 
@@ -63,7 +63,7 @@ def main(argv=None):
     tally = Trackers(lane.cfg if lane else cfg, env, run.dir, saved)
     if cfg.grouped:
         lane.attach(plan, tally)
-        algo.setup(env.obs_size + len(SEL_FEATURES), env.n_actions, dev.type == "cuda" and cfg.bf16)
+        algo.setup(env.obs_size + env.sel_size, env.n_actions, dev.type == "cuda" and cfg.bf16)
         collector = GroupedCollector(cfg, net, dev, lane, run.dir, algo.buffer)
         bc_on = cfg.bc_weight > 0 and not cfg.freeze_policy
         probe = ProbeEnv(cfg) if cfg.dom_weight > 0 or bc_on else None

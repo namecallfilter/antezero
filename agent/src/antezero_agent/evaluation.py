@@ -132,7 +132,7 @@ class BossForks:
         dead = ~e._masks[ids].any(1)
         if dead.any():
             raise RuntimeError(f"final-boss eval: copies {ids[dead][:8].tolist()} have no legal action")
-        x = torch.cat([self.obs[ids], torch.from_numpy(e._sel[ids])], 1).to(dev)
+        x = torch.cat([self.obs[ids], torch.from_numpy(e.sel_buffer[ids])], 1).to(dev)
         if not torch.isfinite(x).all():
             raise RuntimeError("non-finite observation features in the final-boss eval")
         hctx = e._hctx[ids]

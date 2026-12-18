@@ -407,6 +407,8 @@ impl BalEnv {
 		info.gauntlet_score = gt.score;
 		info.gauntlet_steps = gt.trial_steps;
 		gt.fight = FIGHTS;
+		// (Past the gauntlet, Endless Mode's bosses can be rerolled again.)
+		self.boss_locked = false;
 	}
 
 	/// Writes the boss-fight features of the observation to `out`
@@ -501,6 +503,11 @@ impl BalEnv {
 		self.auto_advance(&mut unused);
 		self.show_forced_cards();
 		self.rewards.start_deck(&self.g);
+		if let Some(gt) = self.gauntlet.as_deref_mut() {
+			// (A start point at the boss blind select starts the gauntlet in
+			// the advance above: its base takes this episode's deck counts.)
+			gt.rewards = self.rewards;
+		}
 		self.refresh_core();
 		self.filter = 0;
 		self.legal = self.legality().mask();
@@ -1191,6 +1198,8 @@ impl BalEnv {
 			gt.trial_steps += 1;
 			info.reward = mem::take(&mut gt.trial_pay);
 			info.deck_drop = 0.0;
+			// (A trial fight's blind is not one more blind of the run.)
+			info.blinds = 0;
 		}
 		info
 	}

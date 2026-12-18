@@ -62,6 +62,15 @@ class Config:
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
     hide_final_boss: bool = False     # the ante-8 boss shows as an unknown showdown boss (REROLL_BOSS masked) until its
                                       # blind select (the env's hide_final_boss; training and evaluation)
+    boss_gauntlet: bool = False       # training games that reach the ante-8 boss select play six fights from it
+    #                                   (the env's boss_gauntlet, sim/src/balatro/gauntlet.rs): the other four showdown
+    #                                   bosses and the combo in a seed-drawn order, then the game's own boss; each won
+    #                                   fight pays its weight / the weights' total of the run's win (the 0/1 win too),
+    #                                   and GAE's lambda trace is cut at each trial fight's end. The model reads the
+    #                                   fight's boss and the fights left (fight_in). Needs hide_final_boss. Evaluation
+    #                                   and challenge runs play the own boss only
+    gauntlet_each: float = 0.2        # boss_gauntlet: the weight of each showdown boss beaten
+    gauntlet_combo: float = 0.5       # boss_gauntlet: the weight of the combo beaten
     reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
     joker_filters: bool = False       # joker-trigger filters: TRIGGER_JOKER_i adds joker i to a filter the next action
     #                                   must trigger all of (sim/src/balatro/joker_filter); joker rows get
@@ -662,6 +671,15 @@ class Config:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
         if self.double_buffer and self.num_envs < 2:
             bad("double_buffer needs num_envs >= 2")
+        if self.boss_gauntlet:
+            if not self.hide_final_boss:
+                bad("boss_gauntlet needs hide_final_boss=1")
+            if self.grouped or self.double_buffer:
+                bad("boss_gauntlet: not with grouped=1 or double_buffer=1")
+            if not (self.gauntlet_each >= 0 and self.gauntlet_combo >= 0
+                    and 5 * self.gauntlet_each + self.gauntlet_combo > 0
+                    and math.isfinite(self.gauntlet_each) and math.isfinite(self.gauntlet_combo)):
+                bad("gauntlet_each / gauntlet_combo: finite, >= 0, with a positive total")
         if self.share_ctl:
             if (self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_ent_ema <= 1)
                     or not (0 <= self.share_vf_ema <= 1)

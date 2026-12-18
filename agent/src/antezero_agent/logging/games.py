@@ -6,7 +6,7 @@ from collections import deque
 
 import numpy as np
 
-from ..env import BalatroEnv, env_kwargs, target_kwargs
+from ..env import BalatroEnv, env_kwargs, gauntlet_kwargs, target_kwargs
 
 
 DECK_METRICS = ("deck_rank_ent", "deck_suit_ent", "deck_idol_ent", "deck_unreachable", "deck_cards")
@@ -206,7 +206,7 @@ class BestGames:
 
     def _save(self, i, c, score, rec, update):
         d, s = c
-        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd))
+        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd), **gauntlet_kwargs(self.cfgd))
         e.reset(seed=int(rec.seed[i]))
         for a_, pk in zip(rec.acts[i, :rec.len[i]], rec.picks[i, :rec.len[i]]):
             *_, inf = e.step((int(a_), [int(q) for q in pk if q >= 0]))
@@ -241,7 +241,8 @@ class TargetReplays:
             return False
         d, s = combo
         seed = int(records.seed[i])
-        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd), **target_kwargs(self.cfgd))
+        e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd), **target_kwargs(self.cfgd),
+                       **gauntlet_kwargs(self.cfgd))
         try:
             e.reset(seed=seed)
             for a_, pk in zip(records.acts[i, :records.len[i]], records.picks[i, :records.len[i]]):

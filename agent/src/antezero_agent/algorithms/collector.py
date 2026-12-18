@@ -6,7 +6,7 @@ import json
 import numpy as np
 import torch
 
-from ..env import SEL_FEATURES, SplitBalatroVecEnv, is_challenge
+from ..env import SplitBalatroVecEnv, is_challenge
 from ..logging.games import GameRecords
 from .reorder_cost import ReorderCost
 
@@ -52,7 +52,7 @@ class Collector:
         self.cfg, self.env, self.net, self.dev, self.plan, self.tr, self.run = cfg, env, net, dev, plan, tally, run_dir
         self.amp = dev.type == "cuda" and cfg.bf16
         self._split = isinstance(env, SplitBalatroVecEnv)
-        obs_dim = env.obs_size + len(SEL_FEATURES)
+        obs_dim = env.obs_size + env.sel_size
         self._x_gpu = torch.empty((env.n, obs_dim), dtype=torch.float32, device=dev)
         self.obs_pin = None
         if self._split:
@@ -315,6 +315,8 @@ class Collector:
                 records.game_over(i, env.reset_seeds[i])
             roll["games"] += int(done.sum())
             buffer.store_outcome(t, r, done)
+            if "fight_end" in info:
+                buffer.store_cut(t, info["fight_end"])
             x, mask, spec_t, hctx_t, hctx_np = self.inputs = self._inputs(o, info, state)
         self.o, self.info = o, info
         return roll

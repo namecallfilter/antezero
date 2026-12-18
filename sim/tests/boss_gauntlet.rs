@@ -523,3 +523,33 @@ fn best_score_and_deckfix_rewards_are_paid_once() {
 		}
 	}
 }
+
+#[test]
+fn a_start_at_the_boss_select_pays_deckfix_from_its_own_deck() {
+	// The previous episode's deck counts must not reach the gauntlet's base.
+	let cfg = BalConfig {
+		max_steps: 5000,
+		reward_best_score: true,
+		reward_deckfix: 2.0,
+		endless_ante: ENDLESS_ANTE,
+		..BalConfig::default()
+	};
+	for seed in [2, 6] {
+		let at = base_point(seed);
+		let run = |cfg: BalConfig| {
+			let mut env = BalEnv::try_new(cfg).expect("a valid config");
+			// (another game first, so the env holds other deck counts)
+			env.reset_index(seed + 100);
+			play(&mut env, |_| false, |g| g.run.ante == 3);
+			env.set_start(Some(Arc::clone(&at)), false);
+			env.reset_index(seed);
+			play(&mut env, |b| b == FinalBoss::Combo, |_| false)
+		};
+		let without = run(cfg.clone());
+		let with = run(gauntlet(cfg.clone()));
+		assert_eq!(fights(&with).len(), 6);
+		let drops = |s: &[Played]| -> f64 { s.iter().map(|p| f64::from(p.info.deck_drop)).sum() };
+		assert!((drops(&with) - drops(&without)).abs() < 1e-4, "seed {seed}");
+		assert!((sum(&with) - sum(&without)).abs() < 1e-3, "seed {seed}");
+	}
+}

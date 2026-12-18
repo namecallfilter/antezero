@@ -6,10 +6,11 @@ import numpy as np
 
 from .. import speed as SP
 from ..config import as_dict
-from ..env import JOKER_KEYS, is_challenge
+from ..env import FINAL_BOSSES, JOKER_KEYS, is_challenge
 from .games import BestGames, GameRecords, GameStats, TargetReplays
 from .run_logger import RunLogger
-from .trackers import ActionShares, CompletionTracker, ConsTracker, HandTracker, JokerTracker, PlayStats
+from .trackers import (ActionShares, CompletionTracker, ConsTracker, GauntletStats, HandTracker, JokerTracker,
+                       PlayStats)
 
 
 class Trackers:
@@ -32,6 +33,7 @@ class Trackers:
         self.endless_ante = cfg.endless_ante
         self.fresh_games = 0
         self.env = env
+        self.gauntlet = GauntletStats(FINAL_BOSSES) if getattr(cfg, "boss_gauntlet", False) else None
 
     def before_step(self, o, a_np, fresh, sl=slice(None), slot=0):
         """fresh: which envs play a new run (not a start-pool game)."""
@@ -45,6 +47,8 @@ class Trackers:
         self.cons.after(info["illegal"], slot=slot)
         self.games.step(r, info, sl=sl)
         self.jok.blinds_beaten(info["blinds"] * fresh, sl=sl)
+        if self.gauntlet is not None:
+            self.gauntlet.step(info)
 
     def game_over(self, i, won, info, combo, start_ante, records, update, steps=0, info_i=None):
         """Env i's game of `combo` ended (start_ante: the ante it started at from the pool; None: a new run)."""
@@ -130,6 +134,8 @@ class Logger:
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,
                "jokers_won1": comp.coverage(self.stake, 1), "jokers_won100": comp.coverage(self.stake, 100),
                **tr.plays.row(), "start_frac": self.starts.frac}
+        if tr.gauntlet is not None:
+            row.update(tr.gauntlet.row())
         ann_wb = {}
         if self.anneal is not None:
             ann_row, ann_wb = self.anneal.flush()

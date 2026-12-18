@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use numpy::{PyArray1, PyArray2, PyArrayDyn, PyArrayMethods};
+use numpy::{
+	PyArray1, PyArray2, PyArrayDyn, PyArrayMethods, PyReadwriteArray1, PyUntypedArrayMethods,
+};
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -11,8 +13,8 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	ActivationCounts, BalConfig, BalEnv, ConfigError, N_JOKERS, TargetSellMode, is_script_seed,
-	jokers_by_key, parse_target_jokers, target_weights_for,
+	ActivationCounts, BalConfig, BalEnv, ConfigError, FIGHT_F, N_JOKERS, TargetSellMode,
+	is_script_seed, jokers_by_key, parse_target_jokers, target_weights_for,
 };
 
 use super::outputs::Outputs;
@@ -386,6 +388,25 @@ impl PyBalatroEnv {
 	#[getter]
 	fn hand_ctx_len(&self) -> usize {
 		self.env.hand_ctx_len()
+	}
+
+	/// Writes the env's boss-fight features (`BalEnv::write_fight_obs`) to
+	/// `out`, a float32 array of `FIGHT_LEN`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of another shape
+	/// or not C-contiguous.
+	fn fight_obs_into(&self, mut out: PyReadwriteArray1<'_, f32>) -> PyResult<()> {
+		if out.shape() != [FIGHT_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected [{FIGHT_F}]",
+				out.shape()
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		self.env.write_fight_obs(out);
+		Ok(())
 	}
 
 	/// Sets the deck and the stake of the new runs that later resets start.

@@ -19,7 +19,7 @@ import torch
 
 from antezero_agent import models
 from antezero_agent.algorithms.collector import obs_tensor, policy_inputs
-from antezero_agent.env import DECKS, SEL_FEATURES, BalatroVecEnv, env_kwargs
+from antezero_agent.env import DECKS, BalatroVecEnv, env_kwargs
 
 VARIANTS = {
     "control": {},
@@ -154,7 +154,7 @@ def main():
     print(f"{steps} steps in {sec:.0f} s ({steps / sec:.0f} sps); {len(data['game'])} states; "
           f"win rate {per_game['won'].mean():.4f}", flush=True)
     np.savez(args.out, **data, **{f"g_{k}": v for k, v in per_game.items()},
-             g_deck=np.arange(args.games) % len(DECKS), x_dim=env.obs_size + len(SEL_FEATURES),
+             g_deck=np.arange(args.games) % len(DECKS), x_dim=env.obs_size + env.sel_size,
              p_dim=env._core.privileged_len,
              meta=json.dumps(dict(vars(args), steps=steps, seconds=sec, decks=DECKS)))
 

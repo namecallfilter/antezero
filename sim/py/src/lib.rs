@@ -20,6 +20,7 @@ mod slot;
 mod vecenv;
 
 use pyo3::prelude::*;
+use sim::balatro::FIGHT_F;
 use sim::obs::{self, OpKind, Zone};
 
 #[pymodule]
@@ -41,6 +42,7 @@ fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add_function(wrap_pyfunction!(balatro::balatro_hands, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_final_bosses, m)?)?;
 	m.add("MAX_TOKENS", obs::MAX_TOKENS)?;
+	m.add("FIGHT_LEN", FIGHT_F)?;
 	m.add("TOK_INT", obs::TOK_INT)?;
 	m.add("TOK_FLOAT", obs::TOK_FLOAT)?;
 	m.add("GLOB_INT", obs::GLOB_INT)?;
