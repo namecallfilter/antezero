@@ -206,6 +206,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_constellation", "j_hologram", "j_vampire", "j_flash",
             "j_bull", "j_bootstraps", "j_acrobat", "j_blackboard",
             "j_steel_joker", "j_lucky_cat", "j_cavendish",
+            "j_madness", "j_stencil",
         ),
         deck_target="none",
         reward_deck_target=0.0,
