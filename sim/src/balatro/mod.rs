@@ -28,7 +28,7 @@ pub use self::activation::{ActivationCounts, N_JOKERS};
 pub use self::bal_config::{BalConfig, ConfigError, TargetSellMode};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
-pub use self::deck_metrics::{DeckMetrics, deck_metrics};
+pub use self::deck_metrics::{DeckMetrics, DeckTarget, deck_metrics, deck_target_score};
 pub use self::gauntlet::FIGHT_F;
 pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};

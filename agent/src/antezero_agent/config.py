@@ -190,6 +190,12 @@ class Config:
     target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
     target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
 
+    # ---- specialist / expert curriculum (all off by default; training envs only, never eval) -------------------------
+    ban_jokers: str = ""              # comma list of joker keys banned from shop/pack pools in fresh runs ("": none)
+    ban_jokers_frac: float = 1.0      # share of fresh runs with ban_jokers active (seed-hashed; 1.0: all)
+    deck_target: str = "none"         # build-aligned deck-fixing target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced
+    reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
+
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
     d_model: int = 256                # token width
@@ -738,6 +744,18 @@ class Config:
                     bad(f"target_jokers: unknown joker key {k!r}")
                 if k in LEGENDARY_KEYS and not self.target_legendary:
                     bad(f"target_jokers: {k} is legendary: it needs target_legendary=1")
+        if self.ban_jokers:
+            from .env import JOKER_INDEX
+            for p in self.ban_jokers.split(","):
+                k = p.strip()
+                if k and k not in JOKER_INDEX:
+                    bad(f"ban_jokers: unknown joker key {k!r}")
+        if not (0 <= self.ban_jokers_frac <= 1):
+            bad("ban_jokers_frac: a share in [0, 1]")
+        if self.deck_target not in ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced"):
+            bad("deck_target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced")
+        if not (0 <= self.reward_deck_target < float("inf")):
+            bad("reward_deck_target: finite and >= 0")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))

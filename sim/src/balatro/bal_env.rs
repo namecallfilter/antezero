@@ -31,7 +31,7 @@ use super::target::{
 };
 use crate::actions::Action;
 use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
-use crate::data::{Back, Joker, Tarot};
+use crate::data::{Back, Center, Joker, Tarot};
 use crate::game::{
 	FinalBoss, Game, NotAtFinalBossSelect, Phase, State, Watch, at_final_boss_select,
 	final_boss_ahead, set_final_boss,
@@ -460,6 +460,11 @@ impl BalEnv {
 	fn begin_episode(&mut self, seed: &str, origin: Origin) {
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
+		if origin == Origin::NewRun && self.cfg.bans_active(seed) {
+			for &j in &self.cfg.ban_jokers {
+				self.g.history.bans.cards.insert(Center::Joker(j));
+			}
+		}
 		self.boss_locked = origin == Origin::BossFork;
 		self.final_boss_reached = origin == Origin::BossFork;
 		self.final_boss_faced = None;
@@ -509,7 +514,7 @@ impl BalEnv {
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
 		self.show_forced_cards();
-		self.rewards.start_deck(&self.g);
+		self.rewards.start_deck(&self.cfg, &self.g);
 		if let Some(gt) = self.gauntlet.as_deref_mut() {
 			// (A start point at the boss blind select starts the gauntlet in
 			// the advance above: its base takes this episode's deck counts.)

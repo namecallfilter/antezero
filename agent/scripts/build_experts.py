@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Generate Gold-stake specialist ("expert") training presets from the semantic
+metagraph, joker groups, and a baseline run's Common/Uncommon shortcut usage.
+
+Key invariants:
+- NEVER bans any Rare or Legendary joker (there are only 20 Rares; banning them
+  drastically distorts Rare shop/pack RNG).
+- Never bans a joker in the specialist's own synergy net (anchor targets,
+  associated joker_groups, or high-IDF semantic metagraph neighbors).
+- Emits YAML config overlays compatible with `az-train`.
+
+Usage:
+    python agent/scripts/build_experts.py --list
+    python agent/scripts/build_experts.py --out-dir agent/configs/experts
+    python agent/scripts/build_experts.py --jokers-csv runs/129c/jokers.csv --list
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+JOKER_SPEC_PATH = REPO_ROOT / "sim" / "data" / "joker_spec.json"
+METAGRAPH_PATH = REPO_ROOT / "sim" / "data" / "semantic_metagraph.json"
+JOKER_GROUPS_PATH = REPO_ROOT / "agent" / "data" / "joker_groups.json"
+
+ALL_DECKS = [
+    "b_red", "b_blue", "b_yellow", "b_green", "b_black",
+    "b_magic", "b_nebula", "b_ghost", "b_abandoned", "b_checkered",
+    "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic",
+]
+
+# Top Common/Uncommon scoring shortcuts from 129c @ u20000 (Gold stake).
+# Pure econ utilities (mail, golden, egg, business, riff_raff, chaos) are kept
+# unbanned by default so experts still learn healthy Gold-stake economy.
+DEFAULT_SHORTCUT_BANS = [
+    "j_supernova",
+    "j_fortune_teller",
+    "j_ice_cream",
+    "j_hanging_chad",
+    "j_blue_joker",
+    "j_abstract",
+    "j_green_joker",
+    "j_popcorn",
+    "j_raised_fist",
+    "j_gros_michel",
+    "j_hallucination",
+    "j_swashbuckler",
+    "j_sly",
+    "j_misprint",
+    "j_half",
+    "j_jolly",
+    "j_square",
+    "j_ride_the_bus",
+    "j_red_card",
+    "j_card_sharp",
+    "j_trousers",
+]
+
+ECON_UTILITIES = {
+    "j_mail", "j_golden", "j_egg", "j_business", "j_riff_raff",
+    "j_chaos", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
+    "j_delayed_grat", "j_faceless", "j_reserved_parking", "j_ticket",
+}
+
+GENERIC_CONCEPTS = {
+    "rarity:common", "rarity:uncommon", "rarity:rare", "rarity:legendary",
+    "timing:joker_pass", "effect:plus_mult", "effect:plus_chips", "effect:x_mult",
+    "effect:money", "timing:on_scored_card", "timing:on_hand_played",
+}
+
+
+@dataclass(frozen=True)
+class ExpertSpec:
+    name: str
+    description: str
+    target_jokers: tuple[str, ...]
+    groups: tuple[str, ...]
+    deck_target: str
+    reward_deck_target: float
+    deck_boosts: dict[str, float]  # relative weight at Gold stake (default deck = 1.0)
+    target_frac: float = 0.5
+    ban_jokers_frac: float = 0.85
+
+
+EXPERTS: tuple[ExpertSpec, ...] = (
+    ExpertSpec(
+        name="low_ranks",
+        description="Low-rank retrigger & scaling (Wee, Hack, Fibonacci, Odd/Even, Walkie-Talkie)",
+        target_jokers=(
+            "j_wee", "j_hack", "j_fibonacci", "j_odd_todd",
+            "j_even_steven", "j_walkie_talkie", "j_8_ball", "j_scholar",
+        ),
+        groups=("low_specific_ranks", "retriggers"),
+        deck_target="low_ranks",
+        reward_deck_target=2.0,
+        deck_boosts={"b_abandoned": 4.0, "b_erratic": 2.5, "b_magic": 1.5, "b_plasma": 1.5},
+    ),
+    ExpertSpec(
+        name="kings_steel",
+        description="Held-in-hand Steel Kings / Queens (Baron, Mime, Steel Joker, Shoot the Moon, DNA)",
+        target_jokers=(
+            "j_baron", "j_mime", "j_steel_joker", "j_shoot_the_moon",
+            "j_reserved_parking", "j_dna", "j_trading",
+        ),
+        groups=("steel_held_in_hand", "face_cards"),
+        deck_target="kings_steel",
+        reward_deck_target=2.5,
+        deck_boosts={"b_erratic": 3.0, "b_painted": 3.0, "b_plasma": 2.0, "b_ghost": 2.0},
+    ),
+    ExpertSpec(
+        name="suit_flush",
+        description="Suit & Flush builds (Bloodstone, Ancient, Arrowhead, Onyx, Blackboard, Tribe, Castle)",
+        target_jokers=(
+            "j_bloodstone", "j_ancient", "j_arrowhead", "j_onyx_agate",
+            "j_rough_gem", "j_blackboard", "j_tribe", "j_castle", "j_smeared", "j_oops",
+        ),
+        groups=("black_suits", "red_suits", "one_suit_flush", "wild_multi_suit"),
+        deck_target="suit",
+        reward_deck_target=2.0,
+        deck_boosts={"b_checkered": 4.0, "b_erratic": 2.5, "b_magic": 1.5, "b_nebula": 1.5},
+    ),
+    ExpertSpec(
+        name="straights",
+        description="Straight / Straight Flush builds (Runner, Shortcut, Four Fingers, Order, Superposition)",
+        target_jokers=(
+            "j_runner", "j_shortcut", "j_four_fingers", "j_order",
+            "j_superposition", "j_crazy", "j_devious", "j_seance",
+        ),
+        groups=("straights",),
+        deck_target="straight",
+        reward_deck_target=2.0,
+        deck_boosts={"b_abandoned": 3.5, "b_painted": 3.0, "b_blue": 1.5, "b_red": 1.5},
+    ),
+    ExpertSpec(
+        name="four_kind",
+        description="4/5-of-a-Kind & deck-fixing (Family, Trio, Idol, DNA, Sixth Sense, Trading Card, Dusk)",
+        target_jokers=(
+            "j_family", "j_trio", "j_idol", "j_dna",
+            "j_sixth_sense", "j_trading", "j_sock_and_buskin", "j_dusk",
+        ),
+        groups=("heavy_deck_fixing", "retriggers"),
+        deck_target="four_kind",
+        reward_deck_target=2.5,
+        deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
+    ),
+    ExpertSpec(
+        name="deck_growth",
+        description="Card-adding & enhancement builds (Hologram, Certificate, Marble, Stone, Vampire, Lucky Cat)",
+        target_jokers=(
+            "j_hologram", "j_certificate", "j_marble", "j_stone",
+            "j_vampire", "j_midas_mask", "j_drivers_license", "j_glass", "j_lucky_cat", "j_oops",
+        ),
+        groups=("grow_enhance_deck",),
+        deck_target="enhanced",
+        reward_deck_target=2.0,
+        deck_boosts={"b_magic": 2.5, "b_zodiac": 2.5, "b_ghost": 2.0, "b_plasma": 1.5},
+    ),
+    ExpertSpec(
+        name="face_retrigger",
+        description="Face-card retrigger builds (Photograph, Sock & Buskin, Scary Face, Smiley, Pareidolia, Hit the Road)",
+        target_jokers=(
+            "j_photograph", "j_sock_and_buskin", "j_scary_face", "j_smiley",
+            "j_pareidolia", "j_midas_mask", "j_business", "j_faceless",
+            "j_hit_the_road", "j_dusk", "j_hanging_chad",
+        ),
+        groups=("face_cards", "retriggers"),
+        deck_target="enhanced",
+        reward_deck_target=1.5,
+        deck_boosts={"b_erratic": 3.0, "b_yellow": 2.0, "b_painted": 2.0, "b_plasma": 1.5},
+    ),
+)
+
+
+def load_rarities() -> dict[str, str]:
+    spec = json.loads(JOKER_SPEC_PATH.read_text())
+    return {k: v["rarity"] for k, v in spec["entries"].items()}
+
+
+def load_metagraph_neighbors(min_specific_weight: float = 5.5) -> dict[str, set[str]]:
+    """Map each joker key to its strongly-connected joker neighbors via specific
+    (non-generic) concepts in semantic_metagraph.json."""
+    mg = json.loads(METAGRAPH_PATH.read_text())
+    nbrs: dict[str, set[str]] = {}
+    for edge in mg["edges"]:
+        a, b = edge["a"], edge["b"]
+        if not (a.startswith("j_") and b.startswith("j_")):
+            continue
+        spec_w = sum(
+            s["weight"] for s in edge["shared"] if s["concept"] not in GENERIC_CONCEPTS
+        )
+        if spec_w >= min_specific_weight:
+            nbrs.setdefault(a, set()).add(b)
+            nbrs.setdefault(b, set()).add(a)
+    return nbrs
+
+
+def shortcut_pool_from_csv(path: Path, rarities: dict[str, str], top_k: int, ban_econ: bool) -> list[str]:
+    """Read the last update's per-joker usage from a run's `jokers.csv` and
+    return the top-K Common/Uncommon jokers."""
+    rows_by_u: dict[int, list[tuple[str, float]]] = {}
+    with path.open() as f:
+        for row in csv.DictReader(f):
+            u = int(row["update"])
+            key = row["joker"]
+            if not key.startswith("j_"):
+                key = f"j_{key}"
+            held = float(row.get("held_rate", row.get("held", 0.0)))
+            rows_by_u.setdefault(u, []).append((key, held))
+    if not rows_by_u:
+        raise ValueError(f"{path}: no rows found")
+    last_u = max(rows_by_u)
+    ranked = sorted(rows_by_u[last_u], key=lambda kv: -kv[1])
+    out = []
+    for k, _ in ranked:
+        if rarities.get(k) not in ("common", "uncommon"):
+            continue
+        if not ban_econ and k in ECON_UTILITIES:
+            continue
+        out.append(k)
+        if len(out) >= top_k:
+            break
+    return out
+
+
+def build_combo_weights(deck_boosts: dict[str, float], stake: int = 8) -> dict[str, list[float]]:
+    """Gold-stake-only combo_weights table with natural decks upweighted."""
+    table: dict[str, list[float]] = {}
+    for d in ALL_DECKS:
+        row = [0.0] * 8
+        row[stake - 1] = float(deck_boosts.get(d, 1.0))
+        table[d] = row
+    return table
+
+
+def compute_ban_list(
+    spec: ExpertSpec,
+    shortcut_pool: Iterable[str],
+    rarities: dict[str, str],
+    groups: dict[str, list[str]],
+    mg_nbrs: dict[str, set[str]],
+) -> list[str]:
+    protected: set[str] = set(spec.target_jokers)
+    for g in spec.groups:
+        protected.update(groups.get(g, ()))
+    for t in spec.target_jokers:
+        protected.update(mg_nbrs.get(t, ()))
+
+    bans = []
+    for j in shortcut_pool:
+        rarity = rarities.get(j)
+        if rarity in ("rare", "legendary"):
+            continue  # hard invariant: never ban Rares or Legendaries
+        if j in protected:
+            continue
+        if j not in bans:
+            bans.append(j)
+
+    # Explicit assertion for safety.
+    assert all(rarities.get(j) in ("common", "uncommon") for j in bans), (
+        f"Rare/Legendary joker leaked into ban list for {spec.name}: {bans}"
+    )
+    return bans
+
+
+def render_yaml(spec: ExpertSpec, bans: list[str], stake: int = 8) -> str:
+    cw = build_combo_weights(spec.deck_boosts, stake=stake)
+    lines = [
+        f"# Specialist expert preset: {spec.name}",
+        f"# {spec.description}",
+        f"# Generated by agent/scripts/build_experts.py (0 Rare/Legendary jokers banned).",
+        "",
+        "all_stakes: true",
+        f"stake_only: {stake}",
+        f"combo_weights: {json.dumps(cw)}",
+        "",
+        f"target_frac: {spec.target_frac}",
+        f"target_jokers: {','.join(spec.target_jokers)}",
+        "target_trigger_reward: 0.25",
+        "target_sold_penalty: 1.0",
+        "",
+        f"ban_jokers: {','.join(bans)}",
+        f"ban_jokers_frac: {spec.ban_jokers_frac}",
+        "",
+        f"deck_target: {spec.deck_target}",
+        f"reward_deck_target: {spec.reward_deck_target}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--list", action="store_true", help="Print summary of all expert presets")
+    ap.add_argument("--out-dir", type=Path, help="Write YAML preset overlays to this directory")
+    ap.add_argument("--jokers-csv", type=Path, help="Derive shortcut ban pool from a run's jokers.csv")
+    ap.add_argument("--top-k", type=int, default=20, help="Top-K Common/Uncommon jokers from jokers.csv")
+    ap.add_argument("--ban-econ", action="store_true", help="Allow banning econ utility jokers")
+    ap.add_argument("--stake", type=int, default=8, help="Target stake (1..8, default 8 = Gold)")
+    args = ap.parse_args()
+
+    rarities = load_rarities()
+    groups = json.loads(JOKER_GROUPS_PATH.read_text())
+    mg_nbrs = load_metagraph_neighbors()
+
+    if args.jokers_csv:
+        shortcut_pool = shortcut_pool_from_csv(args.jokers_csv, rarities, args.top_k, args.ban_econ)
+    else:
+        shortcut_pool = list(DEFAULT_SHORTCUT_BANS)
+
+    if args.out_dir:
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    for spec in EXPERTS:
+        bans = compute_ban_list(spec, shortcut_pool, rarities, groups, mg_nbrs)
+        if args.list or not args.out_dir:
+            boosts = ", ".join(f"{k}:{v:g}x" for k, v in spec.deck_boosts.items())
+            print(f"[{spec.name}] {spec.description}")
+            print(f"  targets ({len(spec.target_jokers)}): {', '.join(spec.target_jokers)}")
+            print(f"  bans    ({len(bans)}, 0 rare): {', '.join(bans)}")
+            print(f"  deck_target={spec.deck_target} (reward={spec.reward_deck_target}) | boosts: {boosts}")
+        if args.out_dir:
+            out_path = args.out_dir / f"{spec.name}.yaml"
+            out_path.write_text(render_yaml(spec, bans, stake=args.stake))
+            print(f"wrote {out_path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@
 
 use super::bal_config::BalConfig;
 use super::bal_step_info::BalStepInfo;
-use super::deck_metrics::deck_metrics;
+use super::deck_metrics::{DeckTarget, deck_metrics, deck_target_score};
 use super::script::Step;
 use crate::actions::Action;
 use crate::data::Seal;
@@ -32,6 +32,9 @@ pub(super) struct Rewards {
 	/// The deck's lowest card entropy at a round start this episode (from its
 	/// deck at reset), and the round it was last measured at.
 	deck_ent_min: f64,
+	/// The deck's highest alignment with [`BalConfig::deck_target`] at a round
+	/// start this episode.
+	deck_target_max: f64,
 	deck_round: i32,
 	skips_pending: i32,
 	blue_seals: i32,
@@ -45,6 +48,7 @@ impl Rewards {
 			best_score: 0.0,
 			won_at_start: false,
 			deck_ent_min: 0.0,
+			deck_target_max: 0.0,
 			deck_round: -1,
 			skips_pending: 0,
 			blue_seals: 0,
@@ -67,8 +71,9 @@ impl Rewards {
 
 	/// Measures the deck the episode starts with, once the environment took
 	/// the steps that need no decision.
-	pub(super) fn start_deck(&mut self, g: &Game) {
+	pub(super) fn start_deck(&mut self, cfg: &BalConfig, g: &Game) {
 		self.deck_ent_min = deck_metrics(g).idol_entropy;
+		self.deck_target_max = deck_target_score(g, cfg.deck_target);
 		self.deck_round = if g.flow.state == State::SelectingHand {
 			g.run.round
 		} else {
@@ -237,6 +242,14 @@ impl Rewards {
 				info.reward += cfg.reward_deckfix * drop;
 			}
 			self.deck_ent_min = m.idol_entropy;
+		}
+		if cfg.deck_target != DeckTarget::None && cfg.reward_deck_target != 0.0 {
+			let score = deck_target_score(g, cfg.deck_target);
+			if score > self.deck_target_max + 1e-9 {
+				let gain = num::feat(score - self.deck_target_max);
+				info.reward += cfg.reward_deck_target * gain;
+				self.deck_target_max = score;
+			}
 		}
 	}
 

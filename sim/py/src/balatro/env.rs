@@ -13,9 +13,10 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	ActivationCounts, BalConfig, BalEnv, ConfigError, FIGHT_F, N_JOKERS, TargetSellMode,
-	is_script_seed, jokers_by_key, parse_target_jokers, target_weights_for,
+	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, FIGHT_F, N_JOKERS,
+	TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers, target_weights_for,
 };
+use sim::data::Joker;
 
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
@@ -92,6 +93,16 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
 			"joker_filters" => c.joker_filters = option(&key, v)?,
 			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
+			"ban_jokers" => {
+				let raw: PyBackedStr = option(&key, v)?;
+				c.ban_jokers = parse_ban_jokers(&raw).map_err(PyValueError::new_err)?;
+			}
+			"ban_jokers_frac" => c.ban_jokers_frac = option(&key, v)?,
+			"deck_target" => {
+				let mode: PyBackedStr = option(&key, v)?;
+				c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
+			}
+			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -110,6 +121,29 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			target_weights_for(&c.target_jokers, &pairs).map_err(PyValueError::new_err)?;
 	}
 	Ok(c)
+}
+
+/// Parses a comma-separated list of joker keys to ban (empty string = none).
+fn parse_ban_jokers(raw: &str) -> Result<Vec<Joker>, String> {
+	let trimmed = raw.trim();
+	if trimmed.is_empty() {
+		return Ok(Vec::new());
+	}
+	let all = jokers_by_key();
+	let mut out = Vec::new();
+	for part in trimmed.split(',') {
+		let key = part.trim();
+		if key.is_empty() {
+			continue;
+		}
+		let Some(&j) = all.iter().find(|j| j.key() == key) else {
+			return Err(format!("ban_jokers: unknown joker key {key:?}"));
+		};
+		if !out.contains(&j) {
+			out.push(j);
+		}
+	}
+	Ok(out)
 }
 
 /// The value of the option `key`. A `TypeError` names `key` and keeps the

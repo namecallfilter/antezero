@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
+use super::deck_metrics::DeckTarget;
 use crate::data::{Back, Joker};
 use crate::{Challenge, Stake};
 
@@ -239,6 +240,19 @@ pub struct BalConfig {
 	/// With `joker_filters`, the most pick sets the filter lists for the pick
 	/// masks (see the `joker_filter` module), at least 1.
 	pub joker_filter_sels: usize,
+	/// Jokers banned from the shop/pack pools in new-run episodes (for
+	/// specialist training), applied to a share [`ban_jokers_frac`](Self::ban_jokers_frac)
+	/// of seeds. Empty by default.
+	pub ban_jokers: Vec<Joker>,
+	/// Share of new-run episodes in which [`ban_jokers`](Self::ban_jokers) are
+	/// banned, in `[0, 1]`.
+	pub ban_jokers_frac: f32,
+	/// Optional build-aligned deck-shaping target (see [`DeckTarget`]), paid on
+	/// new episode highs at round start times [`reward_deck_target`](Self::reward_deck_target).
+	pub deck_target: DeckTarget,
+	/// Reward multiplier for [`deck_target`](Self::deck_target) improvements
+	/// (finite, at least 0; 0 pays nothing).
+	pub reward_deck_target: f32,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -322,6 +336,10 @@ impl Default for BalConfig {
 			joker_activation_stats: false,
 			joker_filters: false,
 			joker_filter_sels: 512,
+			ban_jokers: Vec::new(),
+			ban_jokers_frac: 1.0,
+			deck_target: DeckTarget::None,
+			reward_deck_target: 0.0,
 		}
 	}
 }
@@ -344,6 +362,15 @@ impl BalConfig {
 			super::target::unit(super::target::seed_hash(seed, 0x6368_616c_6c6e_6765))
 				< f64::from(self.challenge_frac)
 		})
+	}
+
+	/// Whether [`ban_jokers`](Self::ban_jokers) applies to the new run with
+	/// seed `seed`.
+	pub(super) fn bans_active(&self, seed: &str) -> bool {
+		// "banjoker" salt
+		!self.ban_jokers.is_empty()
+			&& super::target::unit(super::target::seed_hash(seed, 0x6261_6e6a_6f6b_6572))
+				< f64::from(self.ban_jokers_frac)
 	}
 
 	/// The length of the hand context: [`HS_CTX`](super::HS_CTX), and with
@@ -405,6 +432,12 @@ impl BalConfig {
 		}
 		if !(self.challenge_frac.is_finite() && (0.0..=1.0).contains(&self.challenge_frac)) {
 			return Err(ConfigError::ChallengeFrac(self.challenge_frac));
+		}
+		if !(self.ban_jokers_frac.is_finite() && (0.0..=1.0).contains(&self.ban_jokers_frac)) {
+			return Err(ConfigError::BanJokersFrac(self.ban_jokers_frac));
+		}
+		if !(self.reward_deck_target.is_finite() && self.reward_deck_target >= 0.0) {
+			return Err(ConfigError::DeckTargetReward(self.reward_deck_target));
 		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
@@ -485,6 +518,10 @@ pub enum ConfigError {
 	/// With [`BalConfig::boss_gauntlet`], its weights (each, combo) are not
 	/// finite and at least 0 with a positive total.
 	GauntletWeights(f32, f32),
+	/// [`BalConfig::ban_jokers_frac`] is outside `[0, 1]` or not finite.
+	BanJokersFrac(f32),
+	/// [`BalConfig::reward_deck_target`] is negative or not finite.
+	DeckTargetReward(f32),
 }
 
 impl fmt::Display for ConfigError {
@@ -535,6 +572,12 @@ impl fmt::Display for ConfigError {
 				f,
 				"gauntlet_each and gauntlet_combo must be finite and >= 0 with a positive total, got {each} and {combo}"
 			),
+			ConfigError::BanJokersFrac(x) => {
+				write!(f, "ban_jokers_frac must be in [0, 1], got {x}")
+			}
+			ConfigError::DeckTargetReward(x) => {
+				write!(f, "reward_deck_target must be finite and >= 0, got {x}")
+			}
 		}
 	}
 }

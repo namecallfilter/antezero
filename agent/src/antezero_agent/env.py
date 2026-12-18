@@ -586,10 +586,28 @@ def challenge_kwargs(cfg):
     return dict(challenge=ch, challenge_frac=float(cfg.get("challenge_frac", 1.0)))
 
 
+def expert_kwargs(cfg):
+    """The specialist/expert training curriculum settings (joker bans and build-aligned deck-fixing reward). Kept
+    separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other tools play unbanned
+    natural games."""
+    out = {}
+    ban = cfg.get("ban_jokers", "")
+    if ban:
+        out["ban_jokers"] = str(ban)
+        out["ban_jokers_frac"] = float(cfg.get("ban_jokers_frac", 1.0))
+    dt = cfg.get("deck_target", "none")
+    rdt = float(cfg.get("reward_deck_target", 0.0))
+    if dt != "none" and rdt > 0.0:
+        out["deck_target"] = str(dt)
+        out["reward_deck_target"] = rdt
+    return out
+
+
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
     cfgd = dataclasses.asdict(cfg)
     cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
     return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
                seed_start=cfg.seed * 1_000_000_000, joker_activation_stats=cfgd.get("joker_activation_stats", False),
-               **env_kwargs(cfgd), **target_kwargs(cfgd), **challenge_kwargs(cfgd), **gauntlet_kwargs(cfgd))
+               **env_kwargs(cfgd), **target_kwargs(cfgd), **challenge_kwargs(cfgd), **gauntlet_kwargs(cfgd),
+               **expert_kwargs(cfgd))
