@@ -375,8 +375,8 @@ fn non_playing_card_features(c: &Card, f: &mut [f32; CARD_F], x: &ObsCtx) {
 		0.0
 	};
 	f[13] = f32::from(c.ability.rental);
-	f[14] = num::feat(c.ability.mult);
-	f[15] = num::feat(c.ability.x_mult);
+	f[14] = finite_feat(c.ability.mult);
+	f[15] = finite_feat(c.ability.x_mult);
 	let (e0, e1) = card_extras(c);
 	f[17] = e0;
 	f[18] = e1;
@@ -428,8 +428,8 @@ fn write_scalars(g: &Game, hide_boss: bool, s: &mut [f32]) {
 	s[12] = num::feat(g.run.dollars);
 	s[13] = num::feat(g.round.hands_left);
 	s[14] = num::feat(g.round.discards_left);
-	s[15] = num::feat(g.round.chips);
-	s[16] = num::feat(g.blind.chips);
+	s[15] = finite_feat(g.round.chips);
+	s[16] = finite_feat(g.blind.chips);
 	s[17] = g.blind.kind.map_or(0.0, |k| f32::from(blind_id(k) + 1));
 	s[18] = f32::from(g.blind.is_boss());
 	s[19] = f32::from(g.blind.disabled);
@@ -470,6 +470,17 @@ fn write_scalars(g: &Game, hide_boss: bool, s: &mut [f32]) {
 }
 
 /// `x` clamped to `[0, f64::MAX]`, NaN as 0.
+/// Clamps a raw observation quantity into finite `f32` range (`0.0` for NaN,
+/// `±f32::MAX` past `3.4e38`) so values in `e39..=naneinf` stay finite before
+/// the policy applies `symlog`. Bit-identical for every value within `f32`.
+fn finite_feat(x: f64) -> f32 {
+	if x.is_nan() {
+		0.0
+	} else {
+		num::feat(x.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)))
+	}
+}
+
 fn finite(x: f64) -> f64 {
 	if x.is_nan() {
 		0.0
@@ -517,7 +528,7 @@ fn write_round_ctx(g: &Game, hide_boss: bool, p: &mut [f32]) {
 		p[40 + t] = if hide_boss && slot == BlindSlot::Boss {
 			0.0
 		} else {
-			num::feat((base * bd.mult * scale).max(0.0).ln_1p())
+			num::feat(finite(base * bd.mult * scale).ln_1p())
 		};
 		p[43 + t] = if g.setup.modifiers.no_blind_reward[slot] {
 			0.0
@@ -591,7 +602,7 @@ pub(super) fn write_obs(
 	counts[7] = write_deck(&g.areas, &ox, &ox_open, deck_rows, rest.rows(MAX_DECK));
 	write_tail(g, hide_boss, &mut counts, rest);
 	if let Some(best) = best_score {
-		obs[OBS_SIZE - 2] = num::feat(best.max(0.0).ln_1p());
+		obs[OBS_SIZE - 2] = num::feat(finite(best).ln_1p());
 	}
 }
 
@@ -746,7 +757,7 @@ fn write_tail(g: &Game, hide_boss: bool, counts: &mut [usize; 10], mut out: Unwr
 /// [`SEL_F`] floats of `out`.
 pub(super) fn write_obs_selection(blind: &Blind, round: &Round, out: &mut [f32]) {
 	out[..SEL_F].fill(0.0);
-	out[7] = num::feat((blind.chips - round.chips).max(0.0));
+	out[7] = finite_feat((blind.chips - round.chips).max(0.0));
 }
 
 /// Writes the hand context `core` to the first [`HS_CTX`] ints of `out`, all
