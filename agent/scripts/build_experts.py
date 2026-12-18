@@ -164,7 +164,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_baron", "j_mime", "j_steel_joker", "j_shoot_the_moon",
             "j_reserved_parking", "j_dna", "j_trading",
         ),
-        extra_boost_jokers=("j_juggler", "j_troubadour", "j_turtle_bean"),
+        extra_boost_jokers=("j_juggler", "j_troubadour", "j_turtle_bean", "j_raised_fist"),
         deck_target="kings_steel",
         reward_deck_target=2.5,
         deck_boosts={"b_erratic": 3.0, "b_painted": 3.0, "b_plasma": 2.0, "b_ghost": 2.0},
