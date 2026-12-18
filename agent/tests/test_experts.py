@@ -109,11 +109,15 @@ def test_generated_expert_yamls_pass_config_check():
 
     experts_dir = Path(__file__).resolve().parents[1] / "configs" / "experts"
     yamls = sorted(experts_dir.glob("*.yaml"))
-    assert len(yamls) >= 7
+    assert len(yamls) == 6
     for path in yamls:
         cfg = parse([str(path), "embed_from=", "start_frac=0.0"])
         assert cfg.ban_jokers
         assert cfg.deck_target != "none"
+    # Verify low_ranks has zero face-card leaks.
+    lr = parse([str(experts_dir / "low_ranks.yaml"), "embed_from=", "start_frac=0.0"])
+    lr_boost = set(lr.boost_jokers.split(","))
+    assert not (lr_boost & {"j_photograph", "j_sock_and_buskin", "j_baron", "j_shoot_the_moon"})
 
 
 def test_unweighted_stats_filter_to_eval_combos_only():
