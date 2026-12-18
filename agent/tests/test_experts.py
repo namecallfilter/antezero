@@ -116,6 +116,23 @@ def test_generated_expert_yamls_pass_config_check():
         assert cfg.deck_target != "none"
 
 
+def test_unweighted_stats_filter_to_eval_combos_only():
+    from collections import deque
+    from antezero_agent.logging import _combo_mean
+
+    # Simulate combos.recent with stale White-stake (100% win) and live Gold-stake (20% win).
+    recent_map = {
+        ("b_red", 1): deque([(1, 9)] * 10),
+        ("b_blue", 1): deque([(1, 9)] * 10),
+        ("b_red", 8): deque([(1, 9), (0, 4), (0, 5), (0, 3), (0, 4)]),
+        ("b_blue", 8): deque([(1, 9), (0, 5), (0, 5), (0, 4), (0, 2)]),
+    }
+    eval_set = {("b_red", 8), ("b_blue", 8)}
+    filtered = [q for c, q in recent_map.items() if q and c in eval_set]
+    assert _combo_mean(filtered, 0) == pytest.approx(0.20)
+    assert _combo_mean(filtered, 1) == pytest.approx(5.0)
+
+
 def test_balatro_env_accepts_expert_options():
     env = BalatroEnv(
         deck="b_abandoned",

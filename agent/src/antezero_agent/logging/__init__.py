@@ -92,14 +92,17 @@ class Logger:
 
     def __init__(self, cfg, run_dir, opt, plan, tally, state, meta):
         """meta: what W&B keeps with the config besides it (code version, parameter count, device)."""
-        self.cfg, self.tr, self.combos, self.starts = cfg, tally, plan.combos, plan.starts
+        self.cfg, self.tr, self.plan, self.combos, self.starts = cfg, tally, plan, plan.combos, plan.starts
         self.anneal = getattr(plan, "anneal", None)
         self.loss_replay = getattr(plan, "loss_replay", None)
         self.run_dir = run_dir
         self.out = RunLogger(run_dir, {**as_dict(cfg), **meta}, opt, cfg.resume, state.update)
         self.last_time, self.last_steps = time.time(), state.steps
         c, combos = cfg, plan.combos
-        if c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
+        eval_combos = plan.eval_combos()
+        if self.anneal is not None and eval_combos:
+            self.stake = max(s for (_, s) in eval_combos)
+        elif c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
             self.stake = max(s for (_, s) in combos.all_combos)
         else:
             self.stake = (max(int(x) for x in c.stakes.split(",")) if c.all_stakes and c.stakes
@@ -120,7 +123,8 @@ class Logger:
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
         self.last_time, self.last_steps = now, state.steps
-        recent = [q for q in combos.recent.values() if q]
+        eval_set = set(self.plan.eval_combos())
+        recent = [q for c, q in combos.recent.items() if q and (not eval_set or c in eval_set)]
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
