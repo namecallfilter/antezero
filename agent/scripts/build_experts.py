@@ -64,7 +64,7 @@ UNIVERSAL_KEEP = {
     "j_trading", "j_sixth_sense", "j_juggler", "j_turtle_bean", "j_troubadour",
     "j_drunkard", "j_merry_andy", "j_burglar",
     # Boss / tag safety
-    "j_luchador", "j_mr_bones", "j_diet_cola",
+    "j_luchador", "j_mr_bones", "j_diet_cola", "j_matador",
     # Economy & shop/consumable flow
     "j_mail", "j_golden", "j_egg", "j_business", "j_reserved_parking",
     "j_faceless", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
@@ -200,7 +200,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
         target_jokers=(
             "j_madness", "j_ceremonial", "j_stencil", "j_obelisk",
             "j_invisible", "j_campfire", "j_flower_pot", "j_seeing_double",
-            "j_loyalty_card", "j_throwback", "j_matador",
+            "j_loyalty_card", "j_throwback",
         ),
         extra_boost_jokers=("j_egg", "j_gift", "j_riff_raff"),
         extra_ban_jokers=(
@@ -212,6 +212,21 @@ EXPERTS: tuple[ExpertSpec, ...] = (
         reward_deck_target=0.0,
         deck_boosts={"b_black": 3.0, "b_ghost": 2.5, "b_anaglyph": 2.5, "b_yellow": 2.0},
         boost_jokers_mult=3.0,
+    ),
+    ExpertSpec(
+        name="econ_scaling",
+        title="Economy, Reroll & Tarot/Planet Scaling",
+        description="Underutilized econ engines & money/shop/consumable payoffs (Bull, Bootstraps, Flash, Rocket, To the Moon, Satellite, Ticket, Astronomer, Cartomancer)",
+        target_jokers=(
+            "j_bull", "j_bootstraps", "j_flash", "j_rocket",
+            "j_to_the_moon", "j_satellite", "j_ticket", "j_cloud_9",
+            "j_astronomer", "j_cartomancer",
+        ),
+        extra_boost_jokers=("j_campfire", "j_constellation", "j_gift", "j_chaos"),
+        deck_target="none",
+        reward_deck_target=0.0,
+        deck_boosts={"b_yellow": 3.5, "b_zodiac": 2.5, "b_anaglyph": 2.5, "b_magic": 2.0},
+        boost_jokers_mult=2.5,
     ),
 )
 

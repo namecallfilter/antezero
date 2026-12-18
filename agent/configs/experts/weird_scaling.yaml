@@ -9,7 +9,7 @@ combo_weights: {"b_red": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_blue": [1.
 tgt_combo_weights: {"b_red": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_blue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_yellow": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0], "b_green": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_black": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0], "b_magic": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_nebula": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_ghost": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.5], "b_abandoned": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_checkered": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_zodiac": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_painted": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_anaglyph": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.5], "b_plasma": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_erratic": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
 
 target_frac: 0.6
-target_jokers: j_madness,j_ceremonial,j_stencil,j_obelisk,j_invisible,j_campfire,j_flower_pot,j_seeing_double,j_loyalty_card,j_throwback,j_matador
+target_jokers: j_madness,j_ceremonial,j_stencil,j_obelisk,j_invisible,j_campfire,j_flower_pot,j_seeing_double,j_loyalty_card,j_throwback
 target_trigger_reward: 0.25
 target_sold_penalty: 1.0
 
@@ -18,7 +18,7 @@ ban_jokers_frac: 1.0
 ban_jokers_keep_prob: 0.2
 ban_jokers_perishable_prob: 0.85
 
-boost_jokers: j_madness,j_ceremonial,j_stencil,j_obelisk,j_invisible,j_campfire,j_flower_pot,j_seeing_double,j_loyalty_card,j_throwback,j_matador,j_egg,j_gift,j_riff_raff
+boost_jokers: j_madness,j_ceremonial,j_stencil,j_obelisk,j_invisible,j_campfire,j_flower_pot,j_seeing_double,j_loyalty_card,j_throwback,j_egg,j_gift,j_riff_raff
 boost_jokers_mult: 3.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5

@@ -109,7 +109,7 @@ def test_generated_expert_yamls_pass_config_check():
 
     experts_dir = Path(__file__).resolve().parents[1] / "configs" / "experts"
     yamls = sorted(experts_dir.glob("*.yaml"))
-    assert len(yamls) == 8
+    assert len(yamls) == 9
     for path in yamls:
         cfg = parse([str(path), "embed_from=", "start_frac=0.0"])
         assert cfg.ban_jokers

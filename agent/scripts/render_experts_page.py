@@ -33,7 +33,7 @@ UNIVERSAL_KEEP_GROUPS = [
         "j_trading", "j_sixth_sense", "j_juggler", "j_turtle_bean",
         "j_troubadour", "j_drunkard", "j_merry_andy", "j_burglar",
     ]),
-    ("Boss & Tag Safety", ["j_luchador", "j_mr_bones", "j_diet_cola"]),
+    ("Boss & Tag Safety", ["j_luchador", "j_mr_bones", "j_diet_cola", "j_matador"]),
     ("Economy & Shop/Consumable Flow", [
         "j_mail", "j_golden", "j_egg", "j_business", "j_reserved_parking",
         "j_faceless", "j_cloud_9", "j_rocket", "j_to_the_moon", "j_gift",
@@ -451,7 +451,7 @@ def build_html() -> str:
   </section>
 
   <section class="panel" id="panel-keep">
-    <h2>Universal Keep List (44 Common/Uncommon · Explicitly Never Banned)</h2>
+    <h2>Universal Keep List (45 Common/Uncommon · Explicitly Never Banned)</h2>
     <p class="pdesc">Retrigger glue, deck-fixing, hand-size/discard tech, boss counters, economy/consumables, and self-expiring early-ante food bridges remain available in every specialist.</p>
     {"".join(keep_sections)}
   </section>
