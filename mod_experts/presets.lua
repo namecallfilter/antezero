@@ -4,7 +4,7 @@ local PRESETS = {
   {
     id = "low_ranks",
     label = "Low Ranks (Abandoned Theme)",
-    desc = "Numbered 2\u20135 / Odd / Even / Ace synergies \u2014 zero face-card leakage",
+    desc = "Numbered 2-5 / Odd / Even / Ace synergies - zero face-card leakage",
     targets = { "j_wee", "j_hack", "j_fibonacci", "j_odd_todd", "j_even_steven", "j_walkie_talkie", "j_8_ball", "j_scholar" },
     boost = { j_wee = true, j_hack = true, j_fibonacci = true, j_odd_todd = true, j_even_steven = true, j_walkie_talkie = true, j_8_ball = true, j_scholar = true, j_hiker = true, j_dusk = true, j_selzer = true },
     soft_ban = { j_supernova = true, j_hologram = true, j_blackboard = true, j_green_joker = true, j_fortune_teller = true, j_card_sharp = true, j_vampire = true, j_ramen = true, j_flash = true, j_blue_joker = true, j_acrobat = true, j_trousers = true, j_half = true },
@@ -95,7 +95,7 @@ local PRESETS = {
   {
     id = "weird_scaling",
     label = "Weird / Hard-to-Use Scaling",
-    desc = "Dagger, Obelisk, Invisible, Glass, Flower Pot, Seeing Double, Loyalty, Throwback \u2014 extra 3x boost & competing scalers soft-banned",
+    desc = "Dagger, Obelisk, Invisible, Glass, Flower Pot, Seeing Double, Loyalty, Throwback - extra 3x boost & competing scalers soft-banned",
     targets = { "j_ceremonial", "j_obelisk", "j_invisible", "j_glass", "j_flower_pot", "j_seeing_double", "j_loyalty_card", "j_throwback" },
     boost = { j_ceremonial = true, j_obelisk = true, j_invisible = true, j_glass = true, j_flower_pot = true, j_seeing_double = true, j_loyalty_card = true, j_throwback = true, j_egg = true, j_gift = true, j_riff_raff = true },
     soft_ban = { j_supernova = true, j_hologram = true, j_blackboard = true, j_green_joker = true, j_fortune_teller = true, j_card_sharp = true, j_vampire = true, j_ramen = true, j_flash = true, j_blue_joker = true, j_acrobat = true, j_trousers = true, j_half = true, j_constellation = true, j_bull = true, j_bootstraps = true, j_steel_joker = true, j_lucky_cat = true, j_cavendish = true, j_madness = true, j_stencil = true },
