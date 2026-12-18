@@ -133,6 +133,36 @@ def test_unweighted_stats_filter_to_eval_combos_only():
     assert _combo_mean(filtered, 1) == pytest.approx(5.0)
 
 
+def test_expert_joker_wandb_metrics():
+    from antezero_agent.logging.run_logger import expert_joker_wandb
+    from antezero_agent.logging.trackers import JOKER_COLUMNS
+
+    idx = {c: k for k, c in enumerate(JOKER_COLUMNS)}
+    def row(**kw):
+        r = [0] * len(JOKER_COLUMNS)
+        for k, v in kw.items():
+            r[idx[k]] = v
+        return r
+
+    js = {
+        "wee": row(runs=40, wins=15, losses=5, antes_held=100, antes_trig=80),
+        "hack": row(runs=30, wins=10, losses=10, antes_held=60, antes_trig=30),
+        "supernova": row(runs=5, wins=1, losses=4, antes_held=10, antes_trig=9),
+    }
+    cfg = {
+        "target_jokers": "j_wee,j_hack",
+        "boost_jokers": "j_wee,j_hack",
+        "ban_jokers": "j_supernova",
+    }
+    m = expert_joker_wandb(js, cfg, n_g=100)
+    assert m["expert/target_trig_rate"] == pytest.approx(110 / 160)
+    assert m["expert/target_trig_per_game"] == pytest.approx(1.10)
+    assert m["expert/target_win_rate"] == pytest.approx(25 / 40)
+    assert m["expert/ban_trig_per_game"] == pytest.approx(0.09)
+    assert m["expert_joker/wee_trig_rate"] == pytest.approx(0.80)
+    assert m["expert_joker/hack_trig_rate"] == pytest.approx(0.50)
+
+
 def test_balatro_env_accepts_expert_options():
     env = BalatroEnv(
         deck="b_abandoned",
