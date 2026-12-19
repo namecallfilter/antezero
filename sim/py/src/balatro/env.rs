@@ -115,6 +115,9 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 				c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
 			}
 			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
+			"reward_deck_beta" => c.reward_deck_beta = option(&key, v)?,
+			"deck_phi_vanilla" => c.deck_phi_vanilla = option(&key, v)?,
+			"deck_phi_good" => c.deck_phi_good = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -381,7 +384,11 @@ impl PyBalatroEnv {
 	/// `blue_seals` (in the deck) (int); `score` (on the last step, the
 	/// chips of the last round) and `earned` (dollars this step) (float);
 	/// `deck_drop` (float: the bits of card entropy the deck fell below the
-	/// episode's lowest at a round start, else 0), `round_start` (bool) and
+	/// episode's lowest at a round start, else 0), `deck_shaping` (float: the
+	/// win-kept deck shaping the step paid, part of `reward`), `deck_phi` and
+	/// `deck_phi0` (float: the episode's normalised deck potential at its last
+	/// round start and at its start; 0 with the shaping off), `round_start`
+	/// (bool) and
 	/// `deck_metrics` (5 floats: at a round start the deck's rank, suit and
 	/// card entropy, its unreachable cards and its size; else 0); and for a
 	/// step that played a hand `hand_played` (the hand's position in

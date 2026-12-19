@@ -155,7 +155,8 @@ impl PyBalatroVecEnv {
 	/// starts if this step ends its game; its arrays then show the new game.
 	///
 	/// Returns a dict with the keys of `BalatroCoreEnv.step_into`, each an
-	/// array with a row per env: float32 `reward`, `earned` and `deck_drop`,
+	/// array with a row per env: float32 `reward`, `earned`, `deck_drop`,
+	/// `deck_shaping`, `deck_phi` and `deck_phi0`,
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
 	/// `won`, `illegal`, `dead_end`, `reorder_unneeded`, `round_start`,
 	/// `target_taken`, `target_sold`, `target_sold_trig`, `target_held` and

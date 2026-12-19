@@ -13,5 +13,5 @@ pub(crate) use layout::{
 	balatro_default_target_jokers, balatro_final_bosses, balatro_hands, balatro_joker_keys,
 	balatro_obs_layout, balatro_straight_lut, balatro_voucher_keys, scaling_jokers,
 };
-pub(crate) use start_pool::PyStartPool;
+pub(crate) use start_pool::{PyStartPool, balatro_deck_scores};
 pub(crate) use vec_env::PyBalatroVecEnv;

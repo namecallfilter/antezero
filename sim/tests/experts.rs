@@ -5,7 +5,8 @@
 use sim::balatro::{
 	ACT_SELECT_BLIND, BalConfig, BalEnv, DeckTarget, ExpertSchedule, deck_target_score,
 };
-use sim::data::{Back, Center, Enhancement, Joker, Rank};
+use sim::data::{Back, Center, Enhancement, Joker, Rank, Seal, Suit};
+use sim::inject::Inject;
 use sim::{Game, Stake};
 
 #[test]
@@ -263,4 +264,90 @@ fn step_info_shop_tilt_flags_the_tilted_new_runs() {
 		}
 	}
 	assert!(tilted > 0 && plain > 0, "{tilted} tilted, {plain} plain");
+}
+
+fn score(g: &Game, t: DeckTarget) -> f64 {
+	deck_target_score(g, t)
+}
+
+#[test]
+fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
+	let g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	assert!((score(&g, DeckTarget::LowCards) - 24.0 / 52.0).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::FaceCards) - 12.0 / 52.0).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::SuitShare) - 0.25).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::HeldMult) - 4.0 / 52.0).abs() < 1e-12);
+	assert!(score(&g, DeckTarget::Concentration).abs() < 1e-12);
+	let quads = score(&g, DeckTarget::FourKindReach);
+	let straight = score(&g, DeckTarget::StraightReach);
+	assert!(
+		0.0 < quads && quads < straight && straight < 1.0,
+		"{quads} {straight}"
+	);
+	for name in [
+		"four_kind_reach",
+		"straight_reach",
+		"suit_share",
+		"low_cards",
+		"held_mult",
+		"face_cards",
+		"concentration",
+	] {
+		assert!(DeckTarget::parse(name).is_ok(), "{name}");
+	}
+}
+
+#[test]
+fn suit_share_follows_the_held_suit_jokers() {
+	let mut g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	// 13 Hearts become Spades: Spades 26/52, Hearts 0.
+	for c in &mut g.areas.deck {
+		if c.suit == Suit::Hearts {
+			c.suit = Suit::Spades;
+		}
+	}
+	assert!((score(&g, DeckTarget::SuitShare) - 0.5).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::Bloodstone));
+	assert!(
+		score(&g, DeckTarget::SuitShare).abs() < 1e-12,
+		"Bloodstone pays Hearts only"
+	);
+	g.inject(Inject::joker(Joker::Blackboard));
+	assert!(
+		(score(&g, DeckTarget::SuitShare) - 0.75).abs() < 1e-12,
+		"the best held share"
+	);
+	g.inject(Inject::joker(Joker::Smeared));
+	assert!((score(&g, DeckTarget::SuitShare) - 0.75).abs() < 1e-12);
+
+	let mut a = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	a.inject(Inject::joker(Joker::Bloodstone));
+	a.inject(Inject::joker(Joker::Ancient));
+	a.areas
+		.deck
+		.retain(|c| c.suit != Suit::Clubs || c.rank != Rank::Two);
+	assert!(
+		(score(&a, DeckTarget::SuitShare) - 13.0 / 51.0).abs() < 1e-12,
+		"Ancient: top suit"
+	);
+}
+
+#[test]
+fn held_mult_counts_steel_kings_queens_red_seals_and_mime() {
+	let mut g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	for c in &mut g.areas.deck {
+		if c.rank == Rank::King && c.suit == Suit::Spades {
+			c.enhancement = Enhancement::Steel;
+			c.seal = Some(Seal::Red);
+		}
+	}
+	// 3 Kings x1, the Steel King of Spades 2 factors doubled by its Red Seal.
+	let base = (3.0 + 4.0) / 52.0;
+	assert!((score(&g, DeckTarget::HeldMult) - base).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::ShootTheMoon));
+	// Queens count, Kings do not (no Baron): 4 Queens + the Steel King's 1 x 2.
+	assert!((score(&g, DeckTarget::HeldMult) - 6.0 / 52.0).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::Baron));
+	g.inject(Inject::joker(Joker::Mime));
+	assert!((score(&g, DeckTarget::HeldMult) - 2.0 * (4.0 + base * 52.0) / 52.0).abs() < 1e-12);
 }

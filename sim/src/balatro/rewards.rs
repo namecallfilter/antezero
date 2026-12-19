@@ -35,6 +35,12 @@ pub(super) struct Rewards {
 	/// The deck's highest alignment with [`BalConfig::deck_target`] at a round
 	/// start this episode.
 	deck_target_max: f64,
+	/// The episode pays [`BalConfig::reward_deck_beta`]'s shaping: it is on
+	/// and the episode did not start past the win.
+	deck_shaping: bool,
+	/// `Φ̂` at the last round start (from the starting deck), and `Φ̂_0`.
+	deck_phi: f64,
+	deck_phi0: f64,
 	deck_round: i32,
 	skips_pending: i32,
 	blue_seals: i32,
@@ -49,6 +55,9 @@ impl Rewards {
 			won_at_start: false,
 			deck_ent_min: 0.0,
 			deck_target_max: 0.0,
+			deck_shaping: false,
+			deck_phi: 0.0,
+			deck_phi0: 0.0,
 			deck_round: -1,
 			skips_pending: 0,
 			blue_seals: 0,
@@ -74,6 +83,13 @@ impl Rewards {
 	pub(super) fn start_deck(&mut self, cfg: &BalConfig, g: &Game) {
 		self.deck_ent_min = deck_metrics(g).idol_entropy;
 		self.deck_target_max = deck_target_score(g, cfg.deck_target);
+		self.deck_shaping = cfg.deck_shaping() && !self.won_at_start;
+		self.deck_phi = if self.deck_shaping {
+			phi_hat(cfg, g)
+		} else {
+			0.0
+		};
+		self.deck_phi0 = self.deck_phi;
 		self.deck_round = if g.flow.state == State::SelectingHand {
 			g.run.round
 		} else {
@@ -201,7 +217,9 @@ impl Rewards {
 
 	/// Writes what the step since `before` earned to `info`, with the Blue
 	/// Seals in `g`'s deck, and pays the Blue Seal, money and deck rewards
-	/// (the money over the ante with [`BalConfig::money_per_ante`]).
+	/// (the money over the ante with [`BalConfig::money_per_ante`]), and
+	/// the deck shaping's correction on the last step of an episode that did
+	/// not win the run (see [`BalConfig::reward_deck_beta`]).
 	pub(super) fn end_step(
 		&mut self, cfg: &BalConfig, g: &Game, before: Tally, info: &mut BalStepInfo,
 	) {
@@ -222,6 +240,11 @@ impl Rewards {
 			info.reward += info.earned / (cfg.money_per_reward * per_ante);
 		}
 		self.deckfix_round_start(cfg, g, info);
+		if self.deck_shaping && (info.terminated || info.truncated) && !g.run_won() {
+			pay_deck_shaping(cfg, -self.deck_phi, info);
+		}
+		info.deck_phi = num::feat(self.deck_phi);
+		info.deck_phi0 = num::feat(self.deck_phi0);
 	}
 
 	/// At a round start (the first hand drawn), writes the deck's metrics to
@@ -251,6 +274,11 @@ impl Rewards {
 				self.deck_target_max = score;
 			}
 		}
+		if self.deck_shaping && !g.run_won() {
+			let phi = phi_hat(cfg, g);
+			pay_deck_shaping(cfg, phi - self.deck_phi, info);
+			self.deck_phi = phi;
+		}
 	}
 
 	pub(super) fn blind_beaten(
@@ -270,6 +298,21 @@ impl Rewards {
 			info.reward += paid;
 		}
 	}
+}
+
+/// The normalised deck potential `Φ̂` of `g` (see
+/// [`BalConfig::reward_deck_beta`]).
+fn phi_hat(cfg: &BalConfig, g: &Game) -> f64 {
+	let score = deck_target_score(g, cfg.deck_target);
+	((score - cfg.deck_phi_vanilla) / (cfg.deck_phi_good - cfg.deck_phi_vanilla)).clamp(0.0, 1.0)
+}
+
+/// Pays `β · change` of [`BalConfig::reward_deck_beta`]'s shaping into
+/// `info`'s reward and its [`deck_shaping`](BalStepInfo::deck_shaping).
+fn pay_deck_shaping(cfg: &BalConfig, change: f64, info: &mut BalStepInfo) {
+	let pay = num::feat(f64::from(cfg.reward_deck_beta) * change);
+	info.deck_shaping += pay;
+	info.reward += pay;
 }
 
 fn count_blue_seals(areas: &Areas) -> i32 {
@@ -323,5 +366,216 @@ pub(super) fn pay_chips(
 	if cfg.reward_chips != 0.0 && blind.chips > 0.0 {
 		info.reward +=
 			cfg.reward_chips * num::feat((round.chips - prev_chips) / blind.chips.max(1.0));
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::data::{Back, Rank};
+	use crate::run::Stake;
+
+	const BETA: f32 = 0.15;
+	const VANILLA: f64 = 0.4;
+	const GOOD: f64 = 0.8;
+
+	fn cfg() -> BalConfig {
+		BalConfig {
+			deck_target: DeckTarget::LowCards,
+			reward_deck_beta: BETA,
+			deck_phi_vanilla: VANILLA,
+			deck_phi_good: GOOD,
+			..BalConfig::default()
+		}
+	}
+
+	/// `Φ̂` of `g` for [`cfg`], counted here from the deck.
+	fn expected_phi(g: &Game) -> f64 {
+		let low = [
+			Rank::Ace,
+			Rank::Two,
+			Rank::Three,
+			Rank::Four,
+			Rank::Five,
+			Rank::Eight,
+		];
+		let n = g.areas.playing_card_count();
+		let k = g
+			.areas
+			.playing_cards()
+			.filter(|c| low.contains(&c.rank))
+			.count();
+		let score = num::float(k) / num::float(n);
+		((score - VANILLA) / (GOOD - VANILLA)).clamp(0.0, 1.0)
+	}
+
+	/// An episode on a fresh Gold run whose deck goes through `edits`, one
+	/// per round start, then ends as `end` says; returns each step's
+	/// shaping and the episode's `Φ̂_0`.
+	fn episode(edits: &[fn(&mut Game)], end: End) -> (Vec<f64>, f64, Vec<f64>) {
+		let cfg = cfg();
+		let mut g = Game::new_run("PBRS", Back::Yellow, Stake::Gold);
+		let mut rw = Rewards::new();
+		rw.start(&g);
+		rw.start_deck(&cfg, &g);
+		let phi0 = rw.deck_phi;
+		let mut paid = Vec::new();
+		let mut round_phi = Vec::new();
+		let mut step = |g: &mut Game, rw: &mut Rewards, terminated: bool, truncated: bool| {
+			let mut info = BalStepInfo {
+				terminated,
+				truncated,
+				..BalStepInfo::default()
+			};
+			let before = rw.tally();
+			rw.end_step(&cfg, g, before, &mut info);
+			assert_eq!(info.reward.to_bits(), info.deck_shaping.to_bits());
+			paid.push(f64::from(info.deck_shaping));
+		};
+		for (round, edit) in (1..).zip(edits) {
+			edit(&mut g);
+			g.flow.state = State::SelectingHand;
+			g.run.round = round;
+			round_phi.push(expected_phi(&g));
+			step(&mut g, &mut rw, false, false);
+			// A step inside the round pays nothing.
+			step(&mut g, &mut rw, false, false);
+		}
+		match end {
+			End::Loss => step(&mut g, &mut rw, true, false),
+			End::Truncation => step(&mut g, &mut rw, false, true),
+			End::Win => {
+				g.run.win_notified = true;
+				// The won run's next round start (Endless Mode) pays nothing.
+				g.areas.deck.retain(|c| c.rank != Rank::Ace);
+				g.run.round += 1;
+				step(&mut g, &mut rw, false, false);
+				step(&mut g, &mut rw, true, false);
+			}
+		}
+		(paid, phi0, round_phi)
+	}
+
+	#[derive(Clone, Copy)]
+	enum End {
+		Loss,
+		Truncation,
+		Win,
+	}
+
+	fn drop_faces(g: &mut Game) {
+		g.areas.deck.retain(|c| !c.rank.is_face());
+	}
+
+	fn add_kings(g: &mut Game) {
+		let kings: Vec<_> = g
+			.areas
+			.deck
+			.iter()
+			.filter(|c| c.rank == Rank::Two)
+			.copied()
+			.collect();
+		for mut c in kings {
+			c.rank = Rank::King;
+			g.areas.deck.push(c);
+		}
+	}
+
+	fn keep_low(g: &mut Game) {
+		let low = [
+			Rank::Ace,
+			Rank::Two,
+			Rank::Three,
+			Rank::Four,
+			Rank::Five,
+			Rank::Eight,
+		];
+		g.areas.deck.retain(|c| low.contains(&c.rank));
+	}
+
+	const EDITS: [fn(&mut Game); 3] = [drop_faces, add_kings, keep_low];
+	const TOL: f64 = 1e-6;
+
+	#[test]
+	fn each_round_start_pays_beta_times_the_change_in_phi() {
+		let (paid, phi0, round_phi) = episode(&EDITS, End::Loss);
+		let beta = f64::from(BETA);
+		assert!((phi0 - 0.153_846).abs() < 1e-5, "Φ̂_0 = {phi0}");
+		// 24/40, then 24/44 (four Kings added), then all low.
+		assert!((round_phi[0] - 0.5).abs() < 1e-12);
+		assert!((round_phi[1] - (24.0 / 44.0 - VANILLA) / (GOOD - VANILLA)).abs() < 1e-12);
+		assert_eq!(round_phi[2], 1.0);
+		let mut prev = phi0;
+		for (i, &phi) in round_phi.iter().enumerate() {
+			assert!(
+				(paid[2 * i] - beta * (phi - prev)).abs() < TOL,
+				"round {i}: {}",
+				paid[2 * i]
+			);
+			assert_eq!(paid[2 * i + 1], 0.0);
+			prev = phi;
+		}
+		assert!(paid[1] == 0.0 && paid[2] < 0.0, "a drop is paid too");
+	}
+
+	#[test]
+	fn a_loss_or_truncation_nets_minus_beta_phi0() {
+		for end in [End::Loss, End::Truncation] {
+			let (paid, phi0, round_phi) = episode(&EDITS, end);
+			let last = *paid.last().unwrap();
+			assert!((last + f64::from(BETA) * round_phi[2]).abs() < TOL);
+			let total: f64 = paid.iter().sum();
+			assert!((total + f64::from(BETA) * phi0).abs() < TOL, "{total}");
+		}
+		// A loss with no round start nets the same.
+		let (paid, phi0, _) = episode(&[], End::Loss);
+		assert!((paid.iter().sum::<f64>() + f64::from(BETA) * phi0).abs() < TOL);
+	}
+
+	#[test]
+	fn a_win_keeps_beta_times_the_final_gain() {
+		let (paid, phi0, round_phi) = episode(&EDITS, End::Win);
+		let total: f64 = paid.iter().sum();
+		assert!(
+			(total - f64::from(BETA) * (round_phi[2] - phi0)).abs() < TOL,
+			"{total}"
+		);
+		assert!(paid[paid.len() - 2..].iter().all(|&p| p == 0.0));
+	}
+
+	#[test]
+	fn the_shaping_is_off_at_beta_zero_and_past_the_win() {
+		let off = BalConfig {
+			reward_deck_beta: 0.0,
+			..cfg()
+		};
+		let mut g = Game::new_run("PBRS", Back::Yellow, Stake::Gold);
+		let mut rw = Rewards::new();
+		rw.start(&g);
+		rw.start_deck(&off, &g);
+		keep_low(&mut g);
+		g.flow.state = State::SelectingHand;
+		g.run.round = 1;
+		let mut info = BalStepInfo::default();
+		rw.end_step(&off, &g, rw.tally(), &mut info);
+		assert_eq!(
+			(info.reward, info.deck_shaping, info.deck_phi),
+			(0.0, 0.0, 0.0)
+		);
+
+		g.run.win_notified = true;
+		rw.start(&g);
+		rw.start_deck(&cfg(), &g);
+		g.run.round = 2;
+		let mut info = BalStepInfo {
+			terminated: true,
+			..BalStepInfo::default()
+		};
+		g.run.win_notified = false;
+		rw.end_step(&cfg(), &g, rw.tally(), &mut info);
+		assert_eq!(
+			info.deck_shaping, 0.0,
+			"an episode that starts won pays nothing"
+		);
 	}
 }

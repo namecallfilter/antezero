@@ -1252,6 +1252,7 @@ impl BalEnv {
 			gt.trial_steps += 1;
 			info.reward = mem::take(&mut gt.trial_pay);
 			info.deck_drop = 0.0;
+			info.deck_shaping = 0.0;
 			// (A trial fight's blind is not one more blind of the run.)
 			info.blinds = 0;
 		}

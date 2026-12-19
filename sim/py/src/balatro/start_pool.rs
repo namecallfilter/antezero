@@ -8,8 +8,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sim::balatro::state_edit::{self, StateEdit};
-use sim::balatro::{StartPoint, load_starts};
-use sim::game::{Game, State};
+use sim::balatro::{DeckTarget, StartPoint, deck_target_score, load_starts, replay_until};
+use sim::game::{BlindSlot, Game, State};
 use sim::{Card, HandType, num};
 
 /// The dict of `BalatroCoreEnv.deck_stats` for `g`.
@@ -53,6 +53,43 @@ pub(super) fn deck_stats_dict<'py>(py: Python<'py>, g: &Game) -> PyResult<Bound<
 	d.set_item("n_jokers", a.jokers.len())?;
 	d.set_item("jokers", kinds(&a.jokers))?;
 	Ok(d)
+}
+
+/// Replays the `.bal` script until the run is won (or the script ends) and
+/// scores the deck then: returns whether the run was won, the
+/// `deck_target_score` of each name in `targets` (as the `deck_target`
+/// option names them), and the deck stats (see `BalatroCoreEnv.deck_stats`)
+/// with `final_boss_next` (bool): the game is at the win ante with its boss
+/// next.
+///
+/// Raises `ValueError` for an unknown target name or a script that does not
+/// replay.
+#[pyfunction]
+#[expect(
+	clippy::needless_pass_by_value,
+	reason = "PyO3 extracts a Python list argument as a Vec by value"
+)]
+pub(crate) fn balatro_deck_scores<'py>(
+	py: Python<'py>, script: &str, targets: Vec<String>,
+) -> PyResult<(bool, Vec<f64>, Bound<'py, PyDict>)> {
+	let targets: Vec<DeckTarget> = targets
+		.iter()
+		.map(|t| DeckTarget::parse(t))
+		.collect::<Result<_, _>>()
+		.map_err(PyValueError::new_err)?;
+	let game = py
+		.detach(|| replay_until(script, Game::run_won))
+		.map_err(|e| PyValueError::new_err(e.to_string()))?;
+	let scores = targets
+		.iter()
+		.map(|&t| deck_target_score(&game, t))
+		.collect();
+	let stats = deck_stats_dict(py, &game)?;
+	let boss_next = game.run.ante >= game.setup.win_ante
+		&& !game.run_won()
+		&& game.blind_select.next_slot() == BlindSlot::Boss;
+	stats.set_item("final_boss_next", boss_next)?;
+	Ok((game.run_won(), scores, stats))
 }
 
 /// Start points for `BalatroCoreEnv.set_start` and
