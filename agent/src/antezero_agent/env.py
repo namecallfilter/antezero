@@ -586,6 +586,12 @@ def is_challenge(info, i):
     return "challenge" in info and bool(info["challenge"][i])
 
 
+def is_vanilla(info, i):
+    """Whether env i's game in a step's `info` is a vanilla game: no target joker (target_frac) and no shop tilt
+    (ban_jokers_frac: bans, boosts, perishable odds)."""
+    return int(info["target"][i]) < 0 and not bool(info["shop_tilt"][i])
+
+
 def challenge_kwargs(cfg):
     """The challenge settings of a run's training games (a config dict): the challenge for a share challenge_frac
     of the fresh runs (none: the options are left out, the env is the one without). Kept separate from `env_kwargs`

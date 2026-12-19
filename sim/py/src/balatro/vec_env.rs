@@ -158,7 +158,8 @@ impl PyBalatroVecEnv {
 	/// array with a row per env: float32 `reward`, `earned` and `deck_drop`,
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
 	/// `won`, `illegal`, `dead_end`, `reorder_unneeded`, `round_start`,
-	/// `target_taken`, `target_sold`, `target_sold_trig` and `target_held`,
+	/// `target_taken`, `target_sold`, `target_sold_trig`, `target_held` and
+	/// `shop_tilt`,
 	/// int32 `target_sold_ante`, `target_trigger_antes`, `target_reset_antes`
 	/// and `target_held_antes`,
 	/// float32 `deck_metrics`

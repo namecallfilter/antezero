@@ -394,7 +394,8 @@ impl PyBalatroEnv {
 	/// `target_sold_ante` (the ante of the first sale, 0 if unsold),
 	/// `target_trigger_antes` (the antes the target triggered in so far) and
 	/// `target_reset_antes` (the antes its built value was reset in) and
-	/// `target_held_antes` (the antes it was held or triggered in).
+	/// `target_held_antes` (the antes it was held or triggered in); and
+	/// `shop_tilt` (bool: the episode is a new run with the shop tilt on).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or

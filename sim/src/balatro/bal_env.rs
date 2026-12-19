@@ -110,6 +110,9 @@ pub struct BalEnv {
 	gauntlet: Option<Box<Gauntlet>>,
 	/// The hash of the episode's seed that orders its gauntlet's fights.
 	gauntlet_hash: u64,
+	/// The episode is a new run with the shop tilt on (the step info's
+	/// `shop_tilt`).
+	shop_tilt: bool,
 }
 
 /// How an episode starts.
@@ -195,6 +198,7 @@ impl BalEnv {
 			final_boss_faced: None,
 			gauntlet: None,
 			gauntlet_hash: 0,
+			shop_tilt: false,
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
@@ -472,7 +476,8 @@ impl BalEnv {
 	fn begin_episode(&mut self, seed: &str, origin: Origin) {
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
-		if origin == Origin::NewRun && self.cfg.shop_tilt_active(seed) {
+		self.shop_tilt = origin == Origin::NewRun && self.cfg.shop_tilt_active(seed);
+		if self.shop_tilt {
 			if self.cfg.ban_jokers_keep_prob == 0.0 {
 				for &j in &self.cfg.ban_jokers {
 					self.g.history.bans.cards.insert(Center::Joker(j));
@@ -1213,7 +1218,10 @@ impl BalEnv {
 
 	/// Counts a step and takes its move.
 	fn finish_step(&mut self, mv: Move<'_>) -> BalStepInfo {
-		let mut info = BalStepInfo::default();
+		let mut info = BalStepInfo {
+			shop_tilt: self.shop_tilt,
+			..BalStepInfo::default()
+		};
 		let before = self.rewards.tally();
 		let trial = self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial);
 		self.steps += 1;

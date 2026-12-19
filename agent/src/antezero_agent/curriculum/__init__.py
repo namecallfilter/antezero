@@ -64,16 +64,16 @@ class Curriculum:
         """Which envs play a new run (not a start-pool game)."""
         return self.starts.cur < 0
 
-    def game_over(self, i, won, ante, challenge=False):
+    def game_over(self, i, won, ante, challenge=False, vanilla=False):
         """Env i's game ended: pick its next one. Returns the ante its game started at from the pool (None: a new
         run). challenge: the game was a challenge run (config challenge), on the challenge's deck in place of its
-        combo's, so its combo does not count it."""
+        combo's, so its combo does not count it. vanilla: no target joker and no shop tilt (env.is_vanilla)."""
         combo = self.combos.cur[i]
         if self.anneal:
             self.anneal.game_over(i, combo, self.starts.cur[i] < 0, won, ante)
         start_ante = self.starts.game_over(i)
         was_replay = self.loss_replay is not None and bool(self.loss_replay.cur_replay[i])
-        self.combos.game_over(i, won, ante, start_ante is None and not was_replay and not challenge)
+        self.combos.game_over(i, won, ante, start_ante is None and not was_replay and not challenge, vanilla)
         if self.loss_replay:
             self.loss_replay.game_over(i, combo, start_ante is None, won, ante,
                                        self.combos, self.starts, self.anneal)
@@ -210,6 +210,7 @@ class Combos:
         self.passed = set()
         self.games, self.wins = {}, {}
         self.recent = {}
+        self.recent_vanilla = {}   # the same, vanilla games only (env.is_vanilla): win_unweighted
         E = env.n
         self.cur = [(cfg.deck, cfg.stake)] * E
         self.nxt = [(cfg.deck, cfg.stake)] * E
@@ -232,7 +233,8 @@ class Combos:
 
     def state(self):
         return {"unlocked": sorted(self.unlocked), "passed": sorted(self.passed), "combo_games": list(self.games.items()),
-                "combo_wins": list(self.wins.items()), "combo_recent": [(k, list(v)) for k, v in self.recent.items()]}
+                "combo_wins": list(self.wins.items()), "combo_recent": [(k, list(v)) for k, v in self.recent.items()],
+                "combo_recent_vanilla": [(k, list(v)) for k, v in self.recent_vanilla.items()]}
 
     def load(self, st):
         if self.cfg.curriculum:
@@ -241,6 +243,8 @@ class Combos:
         self.games = {tuple(k): v for k, v in st["combo_games"]}
         self.wins = {tuple(k): v for k, v in st["combo_wins"]}
         self.recent = {tuple(k): deque(map(tuple, v), maxlen=500) for k, v in st["combo_recent"]}
+        self.recent_vanilla = {tuple(k): deque(map(tuple, v), maxlen=500)
+                               for k, v in st.get("combo_recent_vanilla", [])}   # (older checkpoints: none)
 
     def _sample(self):
         c = self.cfg
@@ -278,8 +282,10 @@ class Combos:
                 self.assign(i)
                 self.cur[i] = self.nxt[i]
 
-    def game_over(self, i, won, ante, counted):
+    def game_over(self, i, won, ante, counted, vanilla=False):
         c = self.cur[i]
+        if counted and vanilla:   # (metric only: nothing below reads recent_vanilla)
+            self.recent_vanilla.setdefault(c, deque(maxlen=500)).append((int(won), int(ante)))
         if counted:
             self.games[c] = self.games.get(c, 0) + 1
             q = self.recent.setdefault(c, deque(maxlen=500))

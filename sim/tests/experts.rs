@@ -234,3 +234,33 @@ fn shop_tilt_sets_softban_boost_and_updates_via_schedule() {
 	assert!((tilt.boost_mult - 1.4).abs() < 1e-6);
 	assert!((tilt.other_perishable_mult - 1.15).abs() < 1e-6);
 }
+
+#[test]
+fn step_info_shop_tilt_flags_the_tilted_new_runs() {
+	let banned = vec![Joker::Supernova, Joker::BlueJoker];
+	let cfg = BalConfig {
+		ban_jokers: banned,
+		ban_jokers_frac: 0.5,
+		..BalConfig::default()
+	};
+	let mut env = BalEnv::try_new(cfg).expect("valid config");
+	let select = i32::try_from(ACT_SELECT_BLIND).expect("fits in i32");
+	let (mut tilted, mut plain) = (0, 0);
+	for i in 0..40 {
+		env.reset(&format!("TILT{i}"));
+		let banned_now = env
+			.game()
+			.history
+			.bans
+			.cards
+			.contains(Center::Joker(Joker::Supernova));
+		let info = env.step_select(select, &[]);
+		assert_eq!(info.shop_tilt, banned_now, "seed TILT{i}");
+		if banned_now {
+			tilted += 1;
+		} else {
+			plain += 1;
+		}
+	}
+	assert!(tilted > 0 && plain > 0, "{tilted} tilted, {plain} plain");
+}

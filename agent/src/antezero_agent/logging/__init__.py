@@ -113,8 +113,9 @@ class Logger:
         times: the seconds of the update's parts).
 
         win / ante average the last 2000 new runs as sampled, so combo_weights tilt them; win_unweighted /
-        ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
-        charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
+        ante_unweighted weight every combo's last 500 vanilla new runs alike: no start-pool game, no target joker
+        (target_frac), no shop tilt (ban_jokers_frac), and with anneal only the target's (Gold) combos. (Before
+        2026-12-19 they counted every new run, the means of the combo/* and combo_ante/* charts.) post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
         win), new runs and start-pool games alike. reorder_unneeded_share: the share of the rollout's steps that
         reordered the jokers where their order cannot change the next action (0 with reorder_mask). With a reorder
         cost: reorder_cost, the total the rollout's reorders paid (all envs), reorders_charged / reorders_exempt,
@@ -124,7 +125,7 @@ class Logger:
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
         self.last_time, self.last_steps = now, state.steps
         eval_set = set(self.plan.eval_combos())
-        recent = [q for c, q in combos.recent.items() if q and (not eval_set or c in eval_set)]
+        recent = [q for c, q in combos.recent_vanilla.items() if q and (not eval_set or c in eval_set)]
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],

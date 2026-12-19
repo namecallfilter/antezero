@@ -130,6 +130,10 @@ pub struct BalStepInfo {
 	/// terminal or truncated step: the winning ante's boss the episode played
 	/// (after any reroll), as its blind was set; `None` if it never set it.
 	pub final_boss: Option<FinalBoss>,
+	/// The episode is a new run with the shop tilt (bans, boosts or
+	/// perishable odds, [`BalConfig::ban_jokers_frac`](super::BalConfig::ban_jokers_frac))
+	/// on; metric only.
+	pub shop_tilt: bool,
 }
 
 impl BalStepInfo {

@@ -31,7 +31,7 @@ import torch
 
 from .. import speed as SP
 from ..config import parse_antes
-from ..env import BalatroVecEnv, StartPool, challenge_kwargs, env_kwargs, is_challenge, target_kwargs
+from ..env import BalatroVecEnv, StartPool, challenge_kwargs, env_kwargs, is_challenge, is_vanilla, target_kwargs
 from ..models.value_feats import SC_ANTE
 from .ppo import PPO
 from .rollout import Batch
@@ -275,7 +275,8 @@ class Lane:
         self.prev_round, self.prev_ante = np.where(done, 0, info["round"]), np.where(done, 0, info["ante"])
         for i in np.flatnonzero(done):
             won, combo = bool(info["won"][i]), plan.combos.cur[i]
-            start_ante = plan.game_over(i, won, info["ante"][i], challenge=is_challenge(info, i))
+            start_ante = plan.game_over(i, won, info["ante"][i], challenge=is_challenge(info, i),
+                                        vanilla=is_vanilla(info, i))
             tr.game_over(i, won, info, combo, start_ante, records, state.update, steps=step_now)
             records.game_over(i, env.reset_seeds[i])
         roll["games"] += int(done.sum())
