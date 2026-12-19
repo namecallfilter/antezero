@@ -4,7 +4,9 @@ settings) to a target (the tgt_* keys, paying the 0/1 win), alpha = Config.alpha
 Value heads (models/policy.py value_aux): head 0 `v` the source reward (value_bins over [value_min, value_max]),
 head 1 `v_aux.0` the 0/1 win (win_bins over [win_min, win_max]). The env pays the source reward on every step; the
 0/1 win reward is the env's `win01` (1 on the `won_now` step; with boss_gauntlet each won fight's share, its weight
-over the weights' total, so a game's 0/1 return stays in [0, 1]). Both heads train on every game:
+over the weights' total, so a game's 0/1 return stays in [0, 1]), plus the env's `deck_shaping` with
+reward_deck_beta (the win-kept deck shaping is on outside the anneal, so the 0/1 return is in [-beta, 1 + beta]).
+Both heads train on every game:
 - source head: rewards r, done = the env's terminal / truncation. A game the trainer stops early (at the win or past
   K endless antes, curriculum.AnnealPlan.stop) is a truncation for it: the step's reward gets + gamma * V_src(the
   state after the step), and the recursion is cut there (never a zero terminal).
@@ -237,9 +239,11 @@ class AnnealSteps:
     reward head, and the games the trainer stops (a stop's state is kept for the source head's bootstrap, then the
     env starts its next game)."""
 
-    def __init__(self, env, anneal):
+    def __init__(self, env, anneal, deck_shaping=False):
+        """deck_shaping: add the env's deck_shaping (reward_deck_beta) to the 0/1 reward."""
         self.env, self.ann = env, anneal
         self.won_before = np.zeros(env.n, bool)   # the env's game is past its win
+        self.deck_shaping = deck_shaping
         self.stopped = 0
 
     def after_step(self, t, buffer, o, term, trunc, info):
@@ -248,6 +252,8 @@ class AnnealSteps:
         # (the 0/1 reward: 1 on the winning step; with boss_gauntlet each won fight's share of it, the last fight's on
         # the winning step)
         r01 = info["win01"] if "win01" in info else won_now
+        if self.deck_shaping:   # (the win-kept deck shaping, on outside the anneal: the 0/1 head's return too)
+            r01 = r01 + info["deck_shaping"]
         done = term | trunc
         stop = self.ann.stop_cur
         forced = (stop > 0) & (info["ante"] > stop) & ~done

@@ -25,7 +25,9 @@ class Trackers:
         if saved:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
-        self.plays, self.games, self.acts = (PlayStats(), GameStats(E, gold=cfg.anneal, challenge=cfg.challenge != "none"),
+        shaping = cfg.reward_deck_beta > 0 and cfg.deck_target != "none"
+        self.plays, self.games, self.acts = (PlayStats(), GameStats(E, gold=cfg.anneal, challenge=cfg.challenge != "none",
+                                                                    deck_shaping=shaping),
                                              ActionShares(env.actions))
         cfgd = as_dict(cfg)
         self.best = BestGames(run_dir, cfgd, cfg.resume)

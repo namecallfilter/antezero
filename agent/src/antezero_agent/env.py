@@ -604,8 +604,8 @@ def challenge_kwargs(cfg):
 
 def expert_kwargs(cfg):
     """The specialist/expert training curriculum settings (joker soft-bans, boosts, perishable tilt, and build-aligned
-    deck-fixing reward). Kept separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other
-    tools play unbanned natural games."""
+    deck-fixing rewards: reward_deck_target's new highs and reward_deck_beta's win-kept shaping). Kept separate from
+    `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other tools play unbanned natural games."""
     out = {}
     ban = cfg.get("ban_jokers", "")
     boost = cfg.get("boost_jokers", "")
@@ -624,9 +624,15 @@ def expert_kwargs(cfg):
         out["other_jokers_perishable_mult"] = other_pm
     dt = cfg.get("deck_target", "none")
     rdt = float(cfg.get("reward_deck_target", 0.0))
-    if dt != "none" and rdt > 0.0:
+    beta = float(cfg.get("reward_deck_beta", 0.0))
+    if dt != "none" and (rdt > 0.0 or beta > 0.0):
         out["deck_target"] = str(dt)
-        out["reward_deck_target"] = rdt
+        if rdt > 0.0:
+            out["reward_deck_target"] = rdt
+        if beta > 0.0:
+            out["reward_deck_beta"] = beta
+            out["deck_phi_vanilla"] = float(cfg["deck_phi_vanilla"])
+            out["deck_phi_good"] = float(cfg["deck_phi_good"])
     return out
 
 

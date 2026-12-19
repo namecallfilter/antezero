@@ -1,0 +1,1715 @@
+{
+ "pool": "agent/pools/doc_human_gold_v1",
+ "recordings": 144,
+ "wins": 80,
+ "losses": 64,
+ "failed": [],
+ "vanilla_deck": "seed DECKPHI0 deck b_yellow stake 8",
+ "quantile": 0.9,
+ "targets": {
+  "four_kind_reach": {
+   "vanilla": 0.14242900787457186,
+   "good": 0.9999539839568056,
+   "p50": 0.8559022513442943,
+   "p10": 0.3018760894435366,
+   "max": 1.0,
+   "share_above_vanilla": 0.95
+  },
+  "straight_reach": {
+   "vanilla": 0.8941435623009681,
+   "good": 0.9849731060365502,
+   "p50": 0.761732020341346,
+   "p10": 0.07397358068915112,
+   "max": 0.9991292564349569,
+   "share_above_vanilla": 0.275
+  },
+  "suit_share": {
+   "vanilla": 0.25,
+   "good": 0.5968040046207166,
+   "p50": 0.3301282051282051,
+   "p10": 0.2631578947368421,
+   "max": 1.0,
+   "share_above_vanilla": 0.9375
+  },
+  "low_cards": {
+   "vanilla": 0.46153846153846156,
+   "good": 0.6112244897959184,
+   "p50": 0.39009661835748793,
+   "p10": 0.2124223602484472,
+   "max": 0.9583333333333334,
+   "share_above_vanilla": 0.2375
+  },
+  "held_mult": {
+   "vanilla": 0.07692307692307693,
+   "good": 0.43695652173913063,
+   "p50": 0.17027151403589508,
+   "p10": 0.06356925749023012,
+   "max": 0.6666666666666666,
+   "share_above_vanilla": 0.8125
+  },
+  "face_cards": {
+   "vanilla": 0.23076923076923078,
+   "good": 0.5411371237458196,
+   "p50": 0.3049062049062049,
+   "p10": 0.13029649595687331,
+   "max": 0.6666666666666666,
+   "share_above_vanilla": 0.7375
+  },
+  "concentration": {
+   "vanilla": 0.0,
+   "good": 0.3838251247180227,
+   "p50": 0.09091047084420745,
+   "p10": 0.014625232436247105,
+   "max": 1.0,
+   "share_above_vanilla": 0.9625
+  },
+  "four_kind": {
+   "vanilla": 0.0,
+   "good": 0.2507502643572886,
+   "p50": 0.07156559836764709,
+   "p10": 0.012403732714813154,
+   "max": 0.6456426197052466,
+   "share_above_vanilla": 0.9625
+  }
+ },
+ "games": [
+  {
+   "rec": "20261109-153729_8KXCIX3Y_b_blue_s8.bal",
+   "cards": 53,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(SockAndBuskin)",
+    "Joker(Egg)",
+    "Joker(LuckyCat)",
+    "Joker(HangingChad)",
+    "Joker(Trio)"
+   ],
+   "four_kind_reach": 0.8474807728551346,
+   "straight_reach": 0.9079867999575821,
+   "suit_share": 0.32075471698113206,
+   "low_cards": 0.33962264150943394,
+   "held_mult": 0.16981132075471697,
+   "face_cards": 0.33962264150943394,
+   "concentration": 0.03144159696103943,
+   "four_kind": 0.03144159696103943
+  },
+  {
+   "rec": "20261109-160220_YX8FT2P3_b_blue_s8.bal",
+   "cards": 46,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Ceremonial)",
+    "Joker(SockAndBuskin)",
+    "Joker(HangingChad)",
+    "Joker(Blueprint)",
+    "Joker(Baseball)"
+   ],
+   "four_kind_reach": 0.7852190558096219,
+   "straight_reach": 0.9673925878313355,
+   "suit_share": 0.2608695652173913,
+   "low_cards": 0.391304347826087,
+   "held_mult": 0.13043478260869565,
+   "face_cards": 0.2608695652173913,
+   "concentration": 0.04203922876375654,
+   "four_kind": 0.04203922876375654
+  },
+  {
+   "rec": "20261109-161820_R6CR1G4L_b_blue_s8.bal",
+   "cards": 56,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(SeeingDouble)",
+    "Joker(Ramen)",
+    "Joker(GreenJoker)",
+    "Joker(Space)",
+    "Joker(Burglar)"
+   ],
+   "four_kind_reach": 0.02294177045405839,
+   "straight_reach": 0.04726102430240689,
+   "suit_share": 0.2857142857142857,
+   "low_cards": 0.39285714285714285,
+   "held_mult": 0.10714285714285714,
+   "face_cards": 0.26785714285714285,
+   "concentration": 0.02504538488148811,
+   "four_kind": 0.02504538488148811
+  },
+  {
+   "rec": "20261109-163325_7KPL9CFB_b_blue_s8.bal",
+   "cards": 45,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Mail)",
+    "Joker(Yorick)",
+    "Joker(SockAndBuskin)",
+    "Joker(Photograph)",
+    "Joker(Family)",
+    "Joker(Crafty)"
+   ],
+   "four_kind_reach": 0.9349139059432277,
+   "straight_reach": 0.6431303552499852,
+   "suit_share": 0.37777777777777777,
+   "low_cards": 0.17777777777777778,
+   "held_mult": 0.26666666666666666,
+   "face_cards": 0.4888888888888889,
+   "concentration": 0.12825078083270458,
+   "four_kind": 0.12825078083270458
+  },
+  {
+   "rec": "20261109-165432_M5F4IQR8_b_blue_s8.bal",
+   "cards": 49,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Wee)",
+    "Joker(HangingChad)",
+    "Joker(CardSharp)",
+    "Joker(Chicot)",
+    "Joker(Perkeo)"
+   ],
+   "four_kind_reach": 0.749674939613234,
+   "straight_reach": 0.7485594245670062,
+   "suit_share": 0.2857142857142857,
+   "low_cards": 0.40816326530612246,
+   "held_mult": 0.1836734693877551,
+   "face_cards": 0.24489795918367346,
+   "concentration": 0.06575908098498706,
+   "four_kind": 0.06575908098498706
+  },
+  {
+   "rec": "20261109-174024_373HJGJA_b_blue_s8.bal",
+   "cards": 47,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(Ancient)",
+    "Joker(Bloodstone)",
+    "Joker(Family)",
+    "Joker(CreditCard)",
+    "Joker(MrBones)"
+   ],
+   "four_kind_reach": 0.9858121997692968,
+   "straight_reach": 0.36841223658055205,
+   "suit_share": 0.44680851063829785,
+   "low_cards": 0.7021276595744681,
+   "held_mult": 0.06382978723404255,
+   "face_cards": 0.14893617021276595,
+   "concentration": 0.19733423072824519,
+   "four_kind": 0.19733423072824519
+  },
+  {
+   "rec": "20261109-181613_76ZUVT14_b_blue_s8.bal",
+   "cards": 69,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(SockAndBuskin)",
+    "Joker(Dna)",
+    "Joker(Blueprint)",
+    "Joker(Brainstorm)",
+    "Joker(Brainstorm)"
+   ],
+   "four_kind_reach": 0.9905128799222973,
+   "straight_reach": 0.41686092000050734,
+   "suit_share": 0.5507246376811594,
+   "low_cards": 0.2318840579710145,
+   "held_mult": 0.43478260869565216,
+   "face_cards": 0.5652173913043478,
+   "concentration": 0.17127734711158527,
+   "four_kind": 0.17127734711158527
+  },
+  {
+   "rec": "20261109-183634_7UW97HDQ_b_blue_s8.bal",
+   "cards": 46,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Hologram)",
+    "Joker(Photograph)",
+    "Joker(SeeingDouble)",
+    "Joker(Trading)"
+   ],
+   "four_kind_reach": 0.9999991807989882,
+   "straight_reach": 0.40171338831973297,
+   "suit_share": 0.34782608695652173,
+   "low_cards": 0.1956521739130435,
+   "held_mult": 0.17391304347826086,
+   "face_cards": 0.5,
+   "concentration": 0.2280643666070712,
+   "four_kind": 0.2280643666070712
+  },
+  {
+   "rec": "20261109-223024_QR7TCZZM_b_blue_s8.bal",
+   "cards": 57,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(GrosMichel)",
+    "Joker(RedCard)",
+    "Joker(CardSharp)",
+    "Joker(Throwback)",
+    "Joker(Duo)"
+   ],
+   "four_kind_reach": 0.5389512544114549,
+   "straight_reach": 0.9846967042134961,
+   "suit_share": 0.2631578947368421,
+   "low_cards": 0.42105263157894735,
+   "held_mult": 0.07017543859649122,
+   "face_cards": 0.24561403508771928,
+   "concentration": 0.0,
+   "four_kind": 0.0
+  },
+  {
+   "rec": "20261109-224251_44QVNVPW_b_blue_s8.bal",
+   "cards": 51,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(SockAndBuskin)",
+    "Joker(Photograph)",
+    "Joker(HitTheRoad)",
+    "Joker(Hallucination)"
+   ],
+   "four_kind_reach": 0.5690921808926563,
+   "straight_reach": 0.7783506019431836,
+   "suit_share": 0.37254901960784315,
+   "low_cards": 0.39215686274509803,
+   "held_mult": 0.13725490196078433,
+   "face_cards": 0.37254901960784315,
+   "concentration": 0.020306866901809273,
+   "four_kind": 0.020306866901809273
+  },
+  {
+   "rec": "20261109-230132_Z3DHUW2J_b_blue_s8.bal",
+   "cards": 31,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Erosion)",
+    "Joker(Flash)",
+    "Joker(Runner)",
+    "Joker(Constellation)"
+   ],
+   "four_kind_reach": 0.7661764024609088,
+   "straight_reach": 0.7474029853857936,
+   "suit_share": 0.3225806451612903,
+   "low_cards": 0.2903225806451613,
+   "held_mult": 0.22580645161290322,
+   "face_cards": 0.3225806451612903,
+   "concentration": 0.12424819057941772,
+   "four_kind": 0.12424819057941772
+  },
+  {
+   "rec": "20261111-140429_U8154MX5_b_red_s8.bal",
+   "cards": 54,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(LustyJoker)",
+    "Joker(FortuneTeller)",
+    "Joker(Droll)",
+    "Joker(Madness)",
+    "Joker(Burnt)"
+   ],
+   "four_kind_reach": 0.8764899857411774,
+   "straight_reach": 0.9991292564349569,
+   "suit_share": 0.5,
+   "low_cards": 0.42592592592592593,
+   "held_mult": 0.14814814814814814,
+   "face_cards": 0.24074074074074073,
+   "concentration": 0.1052466981800072,
+   "four_kind": 0.007498516065703065
+  },
+  {
+   "rec": "20261112-131110_6XNKE58Z_b_blue_s8.bal",
+   "cards": 46,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Business)",
+    "Joker(IceCream)",
+    "Joker(Madness)",
+    "Joker(Constellation)",
+    "Joker(Space)"
+   ],
+   "four_kind_reach": 0.7879754244481512,
+   "straight_reach": 0.8858267701182942,
+   "suit_share": 0.30434782608695654,
+   "low_cards": 0.30434782608695654,
+   "held_mult": 0.2608695652173913,
+   "face_cards": 0.32608695652173914,
+   "concentration": 0.09658158648992199,
+   "four_kind": 0.09658158648992199
+  },
+  {
+   "rec": "20261112-165343_H7CVWK57_b_yellow_s8.bal",
+   "cards": 42,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Certificate)",
+    "Joker(Flash)",
+    "Joker(Hologram)",
+    "Joker(SixthSense)",
+    "Joker(Trading)"
+   ],
+   "four_kind_reach": 0.9999718731100483,
+   "straight_reach": 0.8576552223452145,
+   "suit_share": 0.38095238095238093,
+   "low_cards": 0.21428571428571427,
+   "held_mult": 0.21428571428571427,
+   "face_cards": 0.5,
+   "concentration": 0.17936628577320302,
+   "four_kind": 0.17936628577320302
+  },
+  {
+   "rec": "20261112-172627_S68TU61G_b_green_s8.bal",
+   "cards": 35,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(J8Ball)",
+    "Joker(Brainstorm)",
+    "Joker(Oops)",
+    "Joker(Drunkard)"
+   ],
+   "four_kind_reach": 0.9984345445516387,
+   "straight_reach": 0.22464423841702943,
+   "suit_share": 0.9142857142857143,
+   "low_cards": 0.22857142857142856,
+   "held_mult": 0.45714285714285713,
+   "face_cards": 0.5714285714285714,
+   "concentration": 0.7210727772418024,
+   "four_kind": 0.271501694038079
+  },
+  {
+   "rec": "20261113-150647_LM9Q46NT_b_black_s8.bal",
+   "cards": 51,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Blueprint)",
+    "Joker(Burglar)",
+    "Joker(Supernova)",
+    "Joker(CardSharp)",
+    "Joker(Constellation)",
+    "Joker(Ramen)"
+   ],
+   "four_kind_reach": 0.01145414609092032,
+   "straight_reach": 0.0740825774988043,
+   "suit_share": 0.29411764705882354,
+   "low_cards": 0.43137254901960786,
+   "held_mult": 0.13725490196078433,
+   "face_cards": 0.2549019607843137,
+   "concentration": 0.01825297446364038,
+   "four_kind": 0.01825297446364038
+  },
+  {
+   "rec": "20261113-160443_R3P85X3R_b_magic_s8.bal",
+   "cards": 24,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Blueprint)",
+    "Joker(Constellation)",
+    "Joker(Dusk)",
+    "Joker(HangingChad)",
+    "Joker(Trading)"
+   ],
+   "four_kind_reach": 0.3577598572887306,
+   "straight_reach": 0.03705788535509898,
+   "suit_share": 0.3333333333333333,
+   "low_cards": 0.2916666666666667,
+   "held_mult": 0.2916666666666667,
+   "face_cards": 0.625,
+   "concentration": 0.32552909144559683,
+   "four_kind": 0.32552909144559683
+  },
+  {
+   "rec": "20261113-162911_MTHDN1G3_b_nebula_s8.bal",
+   "cards": 50,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Ceremonial)",
+    "Joker(Runner)",
+    "Joker(Duo)",
+    "Joker(Blackboard)",
+    "Joker(Caino)"
+   ],
+   "four_kind_reach": 0.304020029231389,
+   "straight_reach": 0.8757828332892067,
+   "suit_share": 0.52,
+   "low_cards": 0.44,
+   "held_mult": 0.12,
+   "face_cards": 0.24,
+   "concentration": 0.02156736053548325,
+   "four_kind": 0.02156736053548325
+  },
+  {
+   "rec": "20261113-165140_12NWNJA5_b_ghost_s8.bal",
+   "cards": 52,
+   "hand_size": 11.0,
+   "jokers": [
+    "Joker(Bootstraps)",
+    "Joker(CardSharp)",
+    "Joker(ShootTheMoon)",
+    "Joker(ReservedParking)",
+    "Joker(Troubadour)"
+   ],
+   "four_kind_reach": 0.8169898687695757,
+   "straight_reach": 0.9827357548593411,
+   "suit_share": 0.2692307692307692,
+   "low_cards": 0.46153846153846156,
+   "held_mult": 0.17307692307692307,
+   "face_cards": 0.2692307692307692,
+   "concentration": 0.017586672868715403,
+   "four_kind": 0.017586672868715403
+  },
+  {
+   "rec": "20261113-170757_VTL4WC65_b_abandoned_s8.bal",
+   "cards": 35,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Mail)",
+    "Joker(Mail)",
+    "Joker(OnyxAgate)",
+    "Joker(Ticket)",
+    "Joker(Family)"
+   ],
+   "four_kind_reach": 0.999927135670687,
+   "straight_reach": 0.5937100867245473,
+   "suit_share": 0.11428571428571428,
+   "low_cards": 0.6857142857142857,
+   "held_mult": 0.05714285714285714,
+   "face_cards": 0.02857142857142857,
+   "concentration": 0.268272149030534,
+   "four_kind": 0.268272149030534
+  },
+  {
+   "rec": "20261113-173539_LVQFS6DM_b_checkered_s8.bal",
+   "cards": 35,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Bull)",
+    "Joker(Space)",
+    "Joker(Selzer)",
+    "Joker(Blueprint)",
+    "Joker(HangingChad)"
+   ],
+   "four_kind_reach": 0.9430208387873769,
+   "straight_reach": 0.9874607224440373,
+   "suit_share": 0.5714285714285714,
+   "low_cards": 0.42857142857142855,
+   "held_mult": 0.14285714285714285,
+   "face_cards": 0.3142857142857143,
+   "concentration": 0.5002944676306225,
+   "four_kind": 0.05995366299396321
+  },
+  {
+   "rec": "20261113-175553_15GKQR1I_b_zodiac_s8.bal",
+   "cards": 42,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(ShootTheMoon)",
+    "Joker(Constellation)",
+    "Joker(SixthSense)",
+    "Joker(Hologram)",
+    "Joker(Luchador)"
+   ],
+   "four_kind_reach": 0.9999519962731119,
+   "straight_reach": 0.7525721591620516,
+   "suit_share": 0.2619047619047619,
+   "low_cards": 0.19047619047619047,
+   "held_mult": 0.6666666666666666,
+   "face_cards": 0.5952380952380952,
+   "concentration": 0.16611766271766604,
+   "four_kind": 0.16611766271766604
+  },
+  {
+   "rec": "20261113-181231_345YLRUM_b_painted_s8.bal",
+   "cards": 41,
+   "hand_size": 11.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Ancient)",
+    "Joker(Stencil)",
+    "Joker(Dna)"
+   ],
+   "four_kind_reach": 0.9999998587469863,
+   "straight_reach": 0.8062155371984754,
+   "suit_share": 0.36585365853658536,
+   "low_cards": 0.1951219512195122,
+   "held_mult": 0.17073170731707318,
+   "face_cards": 0.5365853658536586,
+   "concentration": 0.18668222261686007,
+   "four_kind": 0.18668222261686007
+  },
+  {
+   "rec": "20261113-183351_E3B4H6S1_b_anaglyph_s8.bal",
+   "cards": 50,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Business)",
+    "Joker(Ancient)",
+    "Joker(HangingChad)",
+    "Joker(Dusk)",
+    "Joker(Selzer)"
+   ],
+   "four_kind_reach": 0.24448786049478757,
+   "straight_reach": 0.8815769036934704,
+   "suit_share": 0.32,
+   "low_cards": 0.4,
+   "held_mult": 0.12,
+   "face_cards": 0.26,
+   "concentration": 0.011962115705991594,
+   "four_kind": 0.011962115705991594
+  },
+  {
+   "rec": "20261114-100031_4GRZVA6F_b_plasma_s8.bal",
+   "cards": 53,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Arrowhead)",
+    "Joker(SockAndBuskin)",
+    "Joker(Golden)",
+    "Joker(Bull)",
+    "Joker(OddTodd)"
+   ],
+   "four_kind_reach": 0.9304772290814797,
+   "straight_reach": 0.9259044592926664,
+   "suit_share": 0.6415094339622641,
+   "low_cards": 0.3018867924528302,
+   "held_mult": 0.1509433962264151,
+   "face_cards": 0.39622641509433965,
+   "concentration": 0.16680510223575917,
+   "four_kind": 0.05222840698612918
+  },
+  {
+   "rec": "20261114-102332_1IXAJYE4_b_erratic_s8.bal",
+   "cards": 42,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Triboulet)",
+    "Joker(CardSharp)",
+    "Joker(Business)",
+    "Joker(Golden)",
+    "Joker(MerryAndy)"
+   ],
+   "four_kind_reach": 1.0,
+   "straight_reach": 0.0,
+   "suit_share": 0.30952380952380953,
+   "low_cards": 0.47619047619047616,
+   "held_mult": 0.07142857142857142,
+   "face_cards": 0.35714285714285715,
+   "concentration": 0.22089437415139046,
+   "four_kind": 0.22089437415139046
+  },
+  {
+   "rec": "20261116-171835_2R84F2DD_b_black_s8.bal",
+   "cards": 52,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(Wee)",
+    "Joker(HangingChad)",
+    "Joker(RedCard)",
+    "Joker(MrBones)",
+    "Joker(HitTheRoad)",
+    "Joker(Drunkard)",
+    "Joker(Splash)"
+   ],
+   "four_kind_reach": 0.8414856783794705,
+   "straight_reach": 0.9958520404819656,
+   "suit_share": 0.28846153846153844,
+   "low_cards": 0.5,
+   "held_mult": 0.07692307692307693,
+   "face_cards": 0.21153846153846154,
+   "concentration": 0.014400055462342798,
+   "four_kind": 0.014400055462342798
+  },
+  {
+   "rec": "doc-0BPp5_FxuLI_UBCWGSZD_b_plasma_s8.bal",
+   "cards": 42,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Smiley)",
+    "Joker(Shortcut)",
+    "Joker(Chaos)",
+    "Joker(Hallucination)",
+    "Joker(Runner)",
+    "Joker(SeeingDouble)"
+   ],
+   "four_kind_reach": 0.3768608939572255,
+   "straight_reach": 0.9966010309062423,
+   "suit_share": 0.2857142857142857,
+   "low_cards": 0.30952380952380953,
+   "held_mult": 0.16666666666666666,
+   "face_cards": 0.35714285714285715,
+   "concentration": 0.053566442192689134,
+   "four_kind": 0.053566442192689134
+  },
+  {
+   "rec": "doc-0XjTIumE07A_6JRG75VM_b_nebula_s8.bal",
+   "cards": 30,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Triboulet)",
+    "Joker(Brainstorm)",
+    "Joker(Square)",
+    "Joker(RedCard)",
+    "Joker(Gift)"
+   ],
+   "four_kind_reach": 1.0,
+   "straight_reach": 0.4611083469254384,
+   "suit_share": 0.8333333333333334,
+   "low_cards": 0.1,
+   "held_mult": 0.5,
+   "face_cards": 0.6333333333333333,
+   "concentration": 0.5481614479352094,
+   "four_kind": 0.32982664919206284
+  },
+  {
+   "rec": "doc-0ZR_zjm6lGE_MW1ELVDP_b_anaglyph_s8.bal",
+   "cards": 45,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Campfire)",
+    "Joker(Burnt)",
+    "Joker(Jolly)",
+    "Joker(Brainstorm)",
+    "Joker(Cavendish)",
+    "Joker(Ancient)"
+   ],
+   "four_kind_reach": 0.9024308818549851,
+   "straight_reach": 0.5668429049036955,
+   "suit_share": 0.5333333333333333,
+   "low_cards": 0.26666666666666666,
+   "held_mult": 0.4,
+   "face_cards": 0.4444444444444444,
+   "concentration": 0.10623458503285677,
+   "four_kind": 0.10623458503285677
+  },
+  {
+   "rec": "doc-107KIYeyYy4_21JXU7EP_b_blue_s8.bal",
+   "cards": 52,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Supernova)",
+    "Joker(RideTheBus)",
+    "Joker(Constellation)",
+    "Joker(DriversLicense)",
+    "Joker(CreditCard)"
+   ],
+   "four_kind_reach": 0.36296788749704906,
+   "straight_reach": 0.8391665925351526,
+   "suit_share": 0.3269230769230769,
+   "low_cards": 0.4230769230769231,
+   "held_mult": 0.17307692307692307,
+   "face_cards": 0.2692307692307692,
+   "concentration": 0.017586672868715403,
+   "four_kind": 0.017586672868715403
+  },
+  {
+   "rec": "doc-50SLrLzzlek_APGIZC1J_b_painted_s8.bal",
+   "cards": 54,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Obelisk)",
+    "Joker(Brainstorm)",
+    "Joker(WrathfulJoker)",
+    "Joker(Wily)"
+   ],
+   "four_kind_reach": 0.887779435959049,
+   "straight_reach": 0.8046591488700798,
+   "suit_share": 0.3333333333333333,
+   "low_cards": 0.6111111111111112,
+   "held_mult": 0.1111111111111111,
+   "face_cards": 0.2222222222222222,
+   "concentration": 0.0694239995913638,
+   "four_kind": 0.0694239995913638
+  },
+  {
+   "rec": "doc-5RFLCFhnXEw_CVLRFRQ4_b_blue_s8.bal",
+   "cards": 52,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Supernova)",
+    "Joker(GrosMichel)",
+    "Joker(Space)",
+    "Joker(SockAndBuskin)",
+    "Joker(HitTheRoad)",
+    "Joker(FortuneTeller)"
+   ],
+   "four_kind_reach": 0.9787600774971346,
+   "straight_reach": 0.8095663309549902,
+   "suit_share": 0.28846153846153844,
+   "low_cards": 0.4807692307692308,
+   "held_mult": 0.07692307692307693,
+   "face_cards": 0.3269230769230769,
+   "concentration": 0.08291762493886967,
+   "four_kind": 0.08291762493886967
+  },
+  {
+   "rec": "doc-88TnVBTs8HE_68A82V3U_b_erratic_s8.bal",
+   "cards": 49,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Blueprint)",
+    "Joker(Hack)",
+    "Joker(DietCola)",
+    "Joker(Vagabond)",
+    "Joker(Duo)"
+   ],
+   "four_kind_reach": 0.9989361582444068,
+   "straight_reach": 0.25369073623392235,
+   "suit_share": 0.30612244897959184,
+   "low_cards": 0.6122448979591837,
+   "held_mult": 0.061224489795918366,
+   "face_cards": 0.061224489795918366,
+   "concentration": 0.21166171444406245,
+   "four_kind": 0.21166171444406245
+  },
+  {
+   "rec": "doc-9p7qcNq_79s_3W6LCG6B_b_anaglyph_s8.bal",
+   "cards": 55,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Sly)",
+    "Joker(Hologram)",
+    "Joker(SockAndBuskin)",
+    "Joker(Mail)",
+    "Joker(Trousers)",
+    "Joker(Golden)",
+    "Joker(TodoList)",
+    "Joker(Bloodstone)",
+    "Joker(Chaos)",
+    "Joker(LustyJoker)",
+    "Joker(RedCard)",
+    "Joker(Misprint)",
+    "Joker(Swashbuckler)",
+    "Joker(Astronomer)"
+   ],
+   "four_kind_reach": 0.6217431515352116,
+   "straight_reach": 0.9823322303116113,
+   "suit_share": 0.21818181818181817,
+   "low_cards": 0.41818181818181815,
+   "held_mult": 0.10909090909090909,
+   "face_cards": 0.23636363636363636,
+   "concentration": 0.01465025210001425,
+   "four_kind": 0.01465025210001425
+  },
+  {
+   "rec": "doc-BzMdXrJJGZI_L68SU9WS_b_checkered_s8.bal",
+   "cards": 53,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(GreenJoker)",
+    "Joker(Bloodstone)",
+    "Joker(Madness)",
+    "Joker(Obelisk)",
+    "Joker(Dusk)",
+    "Joker(DriversLicense)",
+    "Joker(Throwback)"
+   ],
+   "four_kind_reach": 0.889137303951354,
+   "straight_reach": 0.9635597493380981,
+   "suit_share": 0.7169811320754716,
+   "low_cards": 0.37735849056603776,
+   "held_mult": 0.18867924528301888,
+   "face_cards": 0.2641509433962264,
+   "concentration": 0.5702341542748535,
+   "four_kind": 0.036063261224320464
+  },
+  {
+   "rec": "doc-COQctBQcbm0_W4TX4BAB_b_painted_s8.bal",
+   "cards": 45,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Photograph)",
+    "Joker(Blueprint)",
+    "Joker(DriversLicense)"
+   ],
+   "four_kind_reach": 0.9982730022250331,
+   "straight_reach": 0.6821729048251617,
+   "suit_share": 0.37777777777777777,
+   "low_cards": 0.4666666666666667,
+   "held_mult": 0.2,
+   "face_cards": 0.3111111111111111,
+   "concentration": 0.1257224341956209,
+   "four_kind": 0.1257224341956209
+  },
+  {
+   "rec": "doc-DDu8tXvMTD4_UJJB96GW_b_magic_s8.bal",
+   "cards": 49,
+   "hand_size": 5.0,
+   "jokers": [
+    "Joker(Swashbuckler)",
+    "Joker(Supernova)",
+    "Joker(Rocket)",
+    "Joker(CardSharp)",
+    "Joker(IceCream)",
+    "Joker(FourFingers)",
+    "Joker(Smeared)"
+   ],
+   "four_kind_reach": 0.4870581371727008,
+   "straight_reach": 0.2188093930141302,
+   "suit_share": 0.5918367346938775,
+   "low_cards": 0.6326530612244898,
+   "held_mult": 0.16326530612244897,
+   "face_cards": 0.20408163265306123,
+   "concentration": 0.14513897087661087,
+   "four_kind": 0.14513897087661087
+  },
+  {
+   "rec": "doc-DEi_bByrzq4_W7XW12RM_b_ghost_s8.bal",
+   "cards": 53,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Misprint)",
+    "Joker(Abstract)",
+    "Joker(Half)",
+    "Joker(LustyJoker)",
+    "Joker(Burnt)"
+   ],
+   "four_kind_reach": 0.6028969394412015,
+   "straight_reach": 0.8584698221831026,
+   "suit_share": 0.3018867924528302,
+   "low_cards": 0.3584905660377358,
+   "held_mult": 0.24528301886792453,
+   "face_cards": 0.3584905660377358,
+   "concentration": 0.028564534917632,
+   "four_kind": 0.028564534917632
+  },
+  {
+   "rec": "doc-FFqHODJzeFU_CF4C9JUW_b_anaglyph_s8.bal",
+   "cards": 51,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Constellation)",
+    "Joker(LuckyCat)",
+    "Joker(Baseball)",
+    "Joker(Order)",
+    "Joker(DietCola)"
+   ],
+   "four_kind_reach": 0.9889139052393866,
+   "straight_reach": 0.23661815701097447,
+   "suit_share": 0.4117647058823529,
+   "low_cards": 0.2549019607843137,
+   "held_mult": 0.0784313725490196,
+   "face_cards": 0.17647058823529413,
+   "concentration": 0.16419198968277515,
+   "four_kind": 0.16419198968277515
+  },
+  {
+   "rec": "doc-FyVXc7DaeqE_M4HFUQJZ_b_anaglyph_s8.bal",
+   "cards": 53,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(Certificate)",
+    "Joker(Ramen)",
+    "Joker(Square)",
+    "Joker(CardSharp)",
+    "Joker(Matador)",
+    "Joker(Mime)",
+    "Joker(Chaos)"
+   ],
+   "four_kind_reach": 0.9150519959174364,
+   "straight_reach": 0.9184390471292073,
+   "suit_share": 0.3018867924528302,
+   "low_cards": 0.5283018867924528,
+   "held_mult": 0.37735849056603776,
+   "face_cards": 0.20754716981132076,
+   "concentration": 0.05699762358654559,
+   "four_kind": 0.05699762358654559
+  },
+  {
+   "rec": "doc-GDPr6Y3KaZc_Z1E2ZAAJ_b_black_s8.bal",
+   "cards": 56,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Stuntman)",
+    "Joker(Mail)",
+    "Joker(Flash)",
+    "Joker(Brainstorm)",
+    "Joker(GreedyJoker)",
+    "Joker(Banner)"
+   ],
+   "four_kind_reach": 0.7761873430322819,
+   "straight_reach": 0.9373907078258706,
+   "suit_share": 0.3392857142857143,
+   "low_cards": 0.39285714285714285,
+   "held_mult": 0.23214285714285715,
+   "face_cards": 0.25,
+   "concentration": 0.01706260569527318,
+   "four_kind": 0.01706260569527318
+  },
+  {
+   "rec": "doc-GvKtyJjoFXQ_GCEG7MDS_b_painted_s8.bal",
+   "cards": 60,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Jolly)",
+    "Joker(Splash)",
+    "Joker(Hack)",
+    "Joker(Bull)",
+    "Joker(Blackboard)"
+   ],
+   "four_kind_reach": 0.5554834428060449,
+   "straight_reach": 0.8661714385847044,
+   "suit_share": 0.5,
+   "low_cards": 0.55,
+   "held_mult": 0.08333333333333333,
+   "face_cards": 0.2,
+   "concentration": 0.01226225313806062,
+   "four_kind": 0.01226225313806062
+  },
+  {
+   "rec": "doc-HSWhf9O-4X8_7P8BG795_b_painted_s8.bal",
+   "cards": 52,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Hologram)",
+    "Joker(ReservedParking)",
+    "Joker(Swashbuckler)",
+    "Joker(Banner)"
+   ],
+   "four_kind_reach": 0.605780930492346,
+   "straight_reach": 0.8976564691362747,
+   "suit_share": 0.3269230769230769,
+   "low_cards": 0.3269230769230769,
+   "held_mult": 0.3269230769230769,
+   "face_cards": 0.2692307692307692,
+   "concentration": 0.014385795396867906,
+   "four_kind": 0.014385795396867906
+  },
+  {
+   "rec": "doc-IvdbSVW3hDI_4A8I38BE_b_blue_s8.bal",
+   "cards": 55,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(FourFingers)",
+    "Joker(Baseball)",
+    "Joker(Constellation)",
+    "Joker(Ramen)",
+    "Joker(Campfire)"
+   ],
+   "four_kind_reach": 0.8098690583526071,
+   "straight_reach": 0.9897511598581921,
+   "suit_share": 0.4909090909090909,
+   "low_cards": 0.4,
+   "held_mult": 0.09090909090909091,
+   "face_cards": 0.21818181818181817,
+   "concentration": 0.07481014645938533,
+   "four_kind": 0.03557309291512967
+  },
+  {
+   "rec": "doc-J-O0iYtULa4_U3PNQNT8_b_magic_s8.bal",
+   "cards": 70,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Square)",
+    "Joker(Supernova)",
+    "Joker(Throwback)",
+    "Joker(Hologram)",
+    "Joker(Vampire)",
+    "Joker(Order)",
+    "Joker(TurtleBean)"
+   ],
+   "four_kind_reach": 0.6684200084057377,
+   "straight_reach": 0.7579627999452324,
+   "suit_share": 0.3,
+   "low_cards": 0.5714285714285714,
+   "held_mult": 0.02857142857142857,
+   "face_cards": 0.11428571428571428,
+   "concentration": 0.03377639153586964,
+   "four_kind": 0.03377639153586964
+  },
+  {
+   "rec": "doc-Jvcx_YtdFJ8_4M989YC9_b_ghost_s8.bal",
+   "cards": 52,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Zany)",
+    "Joker(Droll)",
+    "Joker(Chicot)",
+    "Joker(RiffRaff)",
+    "Joker(Sly)"
+   ],
+   "four_kind_reach": 0.5108095736322698,
+   "straight_reach": 0.9765192088769533,
+   "suit_share": 0.4807692307692308,
+   "low_cards": 0.4423076923076923,
+   "held_mult": 0.057692307692307696,
+   "face_cards": 0.23076923076923078,
+   "concentration": 0.08128684552893517,
+   "four_kind": 0.007577643664121836
+  },
+  {
+   "rec": "doc-KAqHsU2t_f8_BPYV1WR6_b_anaglyph_s8.bal",
+   "cards": 38,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Shortcut)",
+    "Joker(FourFingers)",
+    "Joker(FlowerPot)",
+    "Joker(SockAndBuskin)",
+    "Joker(Tribe)"
+   ],
+   "four_kind_reach": 0.8083727658134722,
+   "straight_reach": 0.9968335535761675,
+   "suit_share": 0.2631578947368421,
+   "low_cards": 0.15789473684210525,
+   "held_mult": 0.5,
+   "face_cards": 0.5789473684210527,
+   "concentration": 0.24880338828248338,
+   "four_kind": 0.24880338828248338
+  },
+  {
+   "rec": "doc-Ln-T-I4N7Cs_TXGFAWNS_b_anaglyph_s8.bal",
+   "cards": 64,
+   "hand_size": 5.0,
+   "jokers": [
+    "Joker(Flash)",
+    "Joker(Egg)",
+    "Joker(Blackboard)",
+    "Joker(Stuntman)",
+    "Joker(Invisible)",
+    "Joker(Baron)"
+   ],
+   "four_kind_reach": 0.18239756659269138,
+   "straight_reach": 0.6449186522107802,
+   "suit_share": 0.703125,
+   "low_cards": 0.453125,
+   "held_mult": 0.109375,
+   "face_cards": 0.265625,
+   "concentration": 0.0717907698924195,
+   "four_kind": 0.012419452667785658
+  },
+  {
+   "rec": "doc-M5Y8XyMRm_M_P343V4CM_b_zodiac_s8.bal",
+   "cards": 81,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(J8Ball)",
+    "Joker(Blueprint)",
+    "Joker(Dna)",
+    "Joker(FortuneTeller)",
+    "Joker(Hologram)"
+   ],
+   "four_kind_reach": 0.9894204867288788,
+   "straight_reach": 0.4589035087483675,
+   "suit_share": 0.5061728395061729,
+   "low_cards": 0.2839506172839506,
+   "held_mult": 0.04938271604938271,
+   "face_cards": 0.14814814814814814,
+   "concentration": 0.17612569540870238,
+   "four_kind": 0.17612569540870238
+  },
+  {
+   "rec": "doc-N2BgdUyMlxs_DU36Y55B_b_ghost_s8.bal",
+   "cards": 37,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(ShootTheMoon)",
+    "Joker(MysticSummit)",
+    "Joker(RaisedFist)",
+    "Joker(Bull)",
+    "Joker(Wily)",
+    "Joker(Smiley)"
+   ],
+   "four_kind_reach": 0.9901529652972718,
+   "straight_reach": 0.9207542918755505,
+   "suit_share": 0.2972972972972973,
+   "low_cards": 0.13513513513513514,
+   "held_mult": 0.2702702702702703,
+   "face_cards": 0.43243243243243246,
+   "concentration": 0.1463726559790015,
+   "four_kind": 0.1463726559790015
+  },
+  {
+   "rec": "doc-PtRD2rpYyJ4_VRVNGRHF_b_red_s8.bal",
+   "cards": 37,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Constellation)",
+    "Joker(SockAndBuskin)",
+    "Joker(Bloodstone)",
+    "Joker(Baseball)",
+    "Joker(MrBones)"
+   ],
+   "four_kind_reach": 0.9635334758020095,
+   "straight_reach": 0.9781186058886772,
+   "suit_share": 0.24324324324324326,
+   "low_cards": 0.32432432432432434,
+   "held_mult": 0.10810810810810811,
+   "face_cards": 0.35135135135135137,
+   "concentration": 0.08509170265008592,
+   "four_kind": 0.08509170265008592
+  },
+  {
+   "rec": "doc-QAi7tTvPXhc_42REVY7N_b_nebula_s8.bal",
+   "cards": 53,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Trousers)",
+    "Joker(Castle)",
+    "Joker(Clever)",
+    "Joker(TurtleBean)",
+    "Joker(Satellite)"
+   ],
+   "four_kind_reach": 0.9953828384296628,
+   "straight_reach": 0.9802740019535399,
+   "suit_share": 0.4528301886792453,
+   "low_cards": 0.4528301886792453,
+   "held_mult": 0.20754716981132076,
+   "face_cards": 0.24528301886792453,
+   "concentration": 0.1245972561844717,
+   "four_kind": 0.054845702170994604
+  },
+  {
+   "rec": "doc-SilReHqDlA8_2T3QWKC7_b_painted_s8.bal",
+   "cards": 77,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Hologram)",
+    "Joker(GreenJoker)",
+    "Joker(Brainstorm)",
+    "Joker(Zany)",
+    "Joker(DelayedGrat)"
+   ],
+   "four_kind_reach": 0.4994109893968723,
+   "straight_reach": 0.8695643732788021,
+   "suit_share": 0.33766233766233766,
+   "low_cards": 0.4025974025974026,
+   "held_mult": 0.18181818181818182,
+   "face_cards": 0.2987012987012987,
+   "concentration": 0.0,
+   "four_kind": 0.0
+  },
+  {
+   "rec": "doc-TBrf8AE0e-E_C8UDXYGV_b_painted_s8.bal",
+   "cards": 52,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(MysticSummit)",
+    "Joker(Constellation)",
+    "Joker(Acrobat)",
+    "Joker(Devious)"
+   ],
+   "four_kind_reach": 0.9999826349159374,
+   "straight_reach": 0.6309444246512877,
+   "suit_share": 0.28846153846153844,
+   "low_cards": 0.28846153846153844,
+   "held_mult": 0.15384615384615385,
+   "face_cards": 0.5384615384615384,
+   "concentration": 0.20196343632469316,
+   "four_kind": 0.20196343632469316
+  },
+  {
+   "rec": "doc-TlgYfO-aKFY_WS961JKR_b_painted_s8.bal",
+   "cards": 55,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(SockAndBuskin)",
+    "Joker(Dusk)",
+    "Joker(HangingChad)",
+    "Joker(Crazy)"
+   ],
+   "four_kind_reach": 0.7254873586086976,
+   "straight_reach": 0.7572822810463511,
+   "suit_share": 0.2909090909090909,
+   "low_cards": 0.38181818181818183,
+   "held_mult": 0.2545454545454545,
+   "face_cards": 0.36363636363636365,
+   "concentration": 0.048776496627888966,
+   "four_kind": 0.048776496627888966
+  },
+  {
+   "rec": "doc-VHc7ESE160I_G5RARG63_b_abandoned_s8.bal",
+   "cards": 34,
+   "hand_size": 14.0,
+   "jokers": [
+    "Joker(DriversLicense)",
+    "Joker(Hallucination)",
+    "Joker(Oops)",
+    "Joker(Dusk)",
+    "Joker(Acrobat)",
+    "Joker(TurtleBean)"
+   ],
+   "four_kind_reach": 1.0,
+   "straight_reach": 0.3055028462998102,
+   "suit_share": 0.29411764705882354,
+   "low_cards": 0.8235294117647058,
+   "held_mult": 0.20588235294117646,
+   "face_cards": 0.0,
+   "concentration": 0.4745349954729925,
+   "four_kind": 0.4745349954729925
+  },
+  {
+   "rec": "doc-WEHAuBmXtek_Z8U6Z1AJ_b_yellow_s8.bal",
+   "cards": 55,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Half)",
+    "Joker(Blueprint)",
+    "Joker(Cartomancer)",
+    "Joker(Photograph)",
+    "Joker(CardSharp)"
+   ],
+   "four_kind_reach": 0.7500865711719051,
+   "straight_reach": 0.5978377471081017,
+   "suit_share": 0.34545454545454546,
+   "low_cards": 0.23636363636363636,
+   "held_mult": 0.3090909090909091,
+   "face_cards": 0.4727272727272727,
+   "concentration": 0.06521178158530516,
+   "four_kind": 0.06521178158530516
+  },
+  {
+   "rec": "doc-XSKyU4GM8js_LX6LFV2Q_b_anaglyph_s8.bal",
+   "cards": 50,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(GreenJoker)",
+    "Joker(Ceremonial)",
+    "Joker(Burglar)",
+    "Joker(Space)",
+    "Joker(Duo)"
+   ],
+   "four_kind_reach": 0.07102913107086675,
+   "straight_reach": 0.05902212539090537,
+   "suit_share": 0.38,
+   "low_cards": 0.34,
+   "held_mult": 0.3,
+   "face_cards": 0.34,
+   "concentration": 0.08249541024059714,
+   "four_kind": 0.08249541024059714
+  },
+  {
+   "rec": "doc-_52Db9GC4ng_UKKZK949_b_green_s8.bal",
+   "cards": 72,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Trousers)",
+    "Joker(Hologram)",
+    "Joker(Bull)",
+    "Joker(Burglar)",
+    "Joker(DriversLicense)"
+   ],
+   "four_kind_reach": 0.05684490942183604,
+   "straight_reach": 0.07299260940227248,
+   "suit_share": 0.3055555555555556,
+   "low_cards": 0.3888888888888889,
+   "held_mult": 0.05555555555555555,
+   "face_cards": 0.2777777777777778,
+   "concentration": 0.05463922471801075,
+   "four_kind": 0.05463922471801075
+  },
+  {
+   "rec": "doc-bOI2gPl9gWo_7JZULZ15_b_magic_s8.bal",
+   "cards": 42,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(ShootTheMoon)",
+    "Joker(Ancient)",
+    "Joker(Obelisk)",
+    "Joker(Dna)",
+    "Joker(Ceremonial)"
+   ],
+   "four_kind_reach": 0.9992978489804231,
+   "straight_reach": 0.5491304803497212,
+   "suit_share": 0.3333333333333333,
+   "low_cards": 0.2857142857142857,
+   "held_mult": 0.5476190476190477,
+   "face_cards": 0.4523809523809524,
+   "concentration": 0.15319387796970196,
+   "four_kind": 0.15319387796970196
+  },
+  {
+   "rec": "doc-dxW85jAK3iU_TVBRTBY7_b_ghost_s8.bal",
+   "cards": 45,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(FortuneTeller)",
+    "Joker(Superposition)",
+    "Joker(Superposition)",
+    "Joker(HangingChad)",
+    "Joker(Bull)"
+   ],
+   "four_kind_reach": 0.9271990361099898,
+   "straight_reach": 0.997912926911453,
+   "suit_share": 0.3111111111111111,
+   "low_cards": 0.4,
+   "held_mult": 0.2,
+   "face_cards": 0.3111111111111111,
+   "concentration": 0.028648102688871968,
+   "four_kind": 0.028648102688871968
+  },
+  {
+   "rec": "doc-e0vWjiWbNNM_DYYR4M6V_b_erratic_s8.bal",
+   "cards": 50,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Half)",
+    "Joker(Jolly)",
+    "Joker(Burnt)",
+    "Joker(CardSharp)",
+    "Joker(Stone)",
+    "Joker(Obelisk)",
+    "Joker(HitTheRoad)"
+   ],
+   "four_kind_reach": 0.9363401516408307,
+   "straight_reach": 0.2601892978075852,
+   "suit_share": 0.4,
+   "low_cards": 0.38,
+   "held_mult": 0.3,
+   "face_cards": 0.38,
+   "concentration": 0.11564896649285761,
+   "four_kind": 0.11564896649285761
+  },
+  {
+   "rec": "doc-fbke3P922u0_4EXARM35_b_checkered_s8.bal",
+   "cards": 73,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Arrowhead)",
+    "Joker(Ticket)",
+    "Joker(Dna)",
+    "Joker(Hologram)",
+    "Joker(Family)"
+   ],
+   "four_kind_reach": 0.9989530055702193,
+   "straight_reach": 0.7785682581710542,
+   "suit_share": 0.863013698630137,
+   "low_cards": 0.2191780821917808,
+   "held_mult": 0.547945205479452,
+   "face_cards": 0.5342465753424658,
+   "concentration": 0.6426870099912727,
+   "four_kind": 0.15600075936790114
+  },
+  {
+   "rec": "doc-ffd-rsLEo_w_2X2JCXYM_b_zodiac_s8.bal",
+   "cards": 52,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Misprint)",
+    "Joker(GreenJoker)",
+    "Joker(EvenSteven)",
+    "Joker(Banner)",
+    "Joker(Space)"
+   ],
+   "four_kind_reach": 0.605629484117272,
+   "straight_reach": 0.4663284413946024,
+   "suit_share": 0.3076923076923077,
+   "low_cards": 0.36538461538461536,
+   "held_mult": 0.17307692307692307,
+   "face_cards": 0.3269230769230769,
+   "concentration": 0.04781323393985348,
+   "four_kind": 0.04781323393985348
+  },
+  {
+   "rec": "doc-gOdh-WJ3xoY_YXJPTJY9_b_nebula_s8.bal",
+   "cards": 57,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(Wee)",
+    "Joker(HangingChad)",
+    "Joker(Acrobat)",
+    "Joker(Family)",
+    "Joker(Dusk)"
+   ],
+   "four_kind_reach": 0.282580631352865,
+   "straight_reach": 0.8673659882064683,
+   "suit_share": 0.2631578947368421,
+   "low_cards": 0.47368421052631576,
+   "held_mult": 0.07017543859649122,
+   "face_cards": 0.17543859649122806,
+   "concentration": 0.0,
+   "four_kind": 0.0
+  },
+  {
+   "rec": "doc-gmdW7F4s_bw_HNZK35ED_b_black_s8.bal",
+   "cards": 39,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Erosion)",
+    "Joker(Astronomer)",
+    "Joker(Satellite)",
+    "Joker(Chicot)",
+    "Joker(Triboulet)",
+    "Joker(Runner)"
+   ],
+   "four_kind_reach": 0.9772202868202207,
+   "straight_reach": 0.8931780741018387,
+   "suit_share": 0.358974358974359,
+   "low_cards": 0.3076923076923077,
+   "held_mult": 0.20512820512820512,
+   "face_cards": 0.4358974358974359,
+   "concentration": 0.09995550444703183,
+   "four_kind": 0.09995550444703183
+  },
+  {
+   "rec": "doc-jTlGi-hFZEs_N4UZ74H4_b_blue_s8.bal",
+   "cards": 55,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(ReservedParking)",
+    "Joker(Campfire)",
+    "Joker(Brainstorm)",
+    "Joker(HangingChad)",
+    "Joker(Photograph)"
+   ],
+   "four_kind_reach": 0.9524311603984832,
+   "straight_reach": 0.99733876982529,
+   "suit_share": 0.2909090909090909,
+   "low_cards": 0.43636363636363634,
+   "held_mult": 0.07272727272727272,
+   "face_cards": 0.2545454545454545,
+   "concentration": 0.01930945293408526,
+   "four_kind": 0.01930945293408526
+  },
+  {
+   "rec": "doc-jkfdaahxZIc_DXGCF8PW_b_erratic_s8.bal",
+   "cards": 53,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(RiffRaff)",
+    "Joker(Splash)",
+    "Joker(Dna)",
+    "Joker(Bloodstone)",
+    "Joker(Space)",
+    "Joker(Ticket)",
+    "Joker(IceCream)"
+   ],
+   "four_kind_reach": 0.6894836921607241,
+   "straight_reach": 0.3508714758502514,
+   "suit_share": 0.20754716981132076,
+   "low_cards": 0.37735849056603776,
+   "held_mult": 0.11320754716981132,
+   "face_cards": 0.1320754716981132,
+   "concentration": 0.11945319213290972,
+   "four_kind": 0.11945319213290972
+  },
+  {
+   "rec": "doc-kirbqyMdBHo_VPP3S275_b_ghost_s8.bal",
+   "cards": 16,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(Swashbuckler)",
+    "Joker(Trading)",
+    "Joker(Square)",
+    "Joker(Egg)",
+    "Joker(Business)",
+    "Joker(DelayedGrat)"
+   ],
+   "four_kind_reach": 0.9807692307692308,
+   "straight_reach": 0.0,
+   "suit_share": 0.375,
+   "low_cards": 0.875,
+   "held_mult": 0.125,
+   "face_cards": 0.0,
+   "concentration": 0.6456426197052466,
+   "four_kind": 0.6456426197052466
+  },
+  {
+   "rec": "doc-l8LgWa6I-PA_BM2BGQPB_b_painted_s8.bal",
+   "cards": 39,
+   "hand_size": 11.0,
+   "jokers": [
+    "Joker(Square)",
+    "Joker(Trousers)",
+    "Joker(Smiley)",
+    "Joker(Clever)",
+    "Joker(WalkieTalkie)"
+   ],
+   "four_kind_reach": 1.0,
+   "straight_reach": 0.0,
+   "suit_share": 0.38461538461538464,
+   "low_cards": 0.23076923076923078,
+   "held_mult": 0.2564102564102564,
+   "face_cards": 0.6666666666666666,
+   "concentration": 0.37374625018969176,
+   "four_kind": 0.37374625018969176
+  },
+  {
+   "rec": "doc-n1Ujc2Hq7ks_JUL2KDBK_b_erratic_s8.bal",
+   "cards": 46,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(RaisedFist)",
+    "Joker(Golden)",
+    "Joker(Bull)",
+    "Joker(Matador)",
+    "Joker(SixthSense)",
+    "Joker(LoyaltyCard)"
+   ],
+   "four_kind_reach": 0.9986491673414876,
+   "straight_reach": 0.3081902311614412,
+   "suit_share": 0.4782608695652174,
+   "low_cards": 0.13043478260869565,
+   "held_mult": 0.45652173913043476,
+   "face_cards": 0.6086956521739131,
+   "concentration": 0.23420571405930402,
+   "four_kind": 0.23420571405930402
+  },
+  {
+   "rec": "doc-oXMdyGqx1Mc_H1LJ6MSB_b_zodiac_s8.bal",
+   "cards": 58,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Joker)",
+    "Joker(Crafty)",
+    "Joker(Wee)",
+    "Joker(Supernova)",
+    "Joker(Runner)",
+    "Joker(Hologram)"
+   ],
+   "four_kind_reach": 0.6338783504227457,
+   "straight_reach": 0.8666859463159196,
+   "suit_share": 0.29310344827586204,
+   "low_cards": 0.5172413793103449,
+   "held_mult": 0.1206896551724138,
+   "face_cards": 0.08620689655172414,
+   "concentration": 0.0687251847197059,
+   "four_kind": 0.0687251847197059
+  },
+  {
+   "rec": "doc-oXYNT_rIoT0_JN28N6V5_b_zodiac_s8.bal",
+   "cards": 47,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(LustyJoker)",
+    "Joker(Chaos)",
+    "Joker(Smiley)",
+    "Joker(Faceless)",
+    "Joker(Golden)",
+    "Joker(Pareidolia)"
+   ],
+   "four_kind_reach": 0.8643237298334541,
+   "straight_reach": 0.7293190708461287,
+   "suit_share": 0.2978723404255319,
+   "low_cards": 0.3191489361702128,
+   "held_mult": 0.2127659574468085,
+   "face_cards": 0.425531914893617,
+   "concentration": 0.0852393551984929,
+   "four_kind": 0.0852393551984929
+  },
+  {
+   "rec": "doc-s9BdU9BSAL8_Q2GA8PKV_b_yellow_s8.bal",
+   "cards": 60,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Flash)",
+    "Joker(Brainstorm)",
+    "Joker(Photograph)",
+    "Joker(Idol)"
+   ],
+   "four_kind_reach": 0.2691261789951942,
+   "straight_reach": 0.37539100001525266,
+   "suit_share": 0.2833333333333333,
+   "low_cards": 0.2833333333333333,
+   "held_mult": 0.11666666666666667,
+   "face_cards": 0.36666666666666664,
+   "concentration": 0.031944929352649254,
+   "four_kind": 0.031944929352649254
+  },
+  {
+   "rec": "doc-tIu3nyD178A_5CT15E6W_b_anaglyph_s8.bal",
+   "cards": 49,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Fibonacci)",
+    "Joker(Wee)",
+    "Joker(RideTheBus)",
+    "Joker(Cartomancer)",
+    "Joker(Obelisk)"
+   ],
+   "four_kind_reach": 0.3998573255088198,
+   "straight_reach": 0.8390136847308178,
+   "suit_share": 0.3877551020408163,
+   "low_cards": 0.5510204081632653,
+   "held_mult": 0.061224489795918366,
+   "face_cards": 0.14285714285714285,
+   "concentration": 0.009433731774011633,
+   "four_kind": 0.009433731774011633
+  },
+  {
+   "rec": "doc-wInI1W_EaEw_LNDW2KK8_b_magic_s8.bal",
+   "cards": 24,
+   "hand_size": 7.0,
+   "jokers": [
+    "Joker(Hallucination)",
+    "Joker(Abstract)",
+    "Joker(Fibonacci)",
+    "Joker(Mime)",
+    "Joker(Matador)",
+    "Joker(SteelJoker)",
+    "Joker(Satellite)",
+    "Joker(GrosMichel)"
+   ],
+   "four_kind_reach": 0.9811549333692288,
+   "straight_reach": 0.0,
+   "suit_share": 1.0,
+   "low_cards": 0.9583333333333334,
+   "held_mult": 0.6666666666666666,
+   "face_cards": 0.0,
+   "concentration": 1.0,
+   "four_kind": 0.5497680089175994
+  },
+  {
+   "rec": "doc-xPGzf7YJlxM_Z1DCPJSE_b_erratic_s8.bal",
+   "cards": 45,
+   "hand_size": 10.0,
+   "jokers": [
+    "Joker(Popcorn)",
+    "Joker(Bootstraps)",
+    "Joker(Troubadour)",
+    "Joker(RoughGem)",
+    "Joker(Madness)",
+    "Joker(Family)"
+   ],
+   "four_kind_reach": 0.9973673973208339,
+   "straight_reach": 0.47341868950740473,
+   "suit_share": 0.17777777777777778,
+   "low_cards": 0.7333333333333333,
+   "held_mult": 0.044444444444444446,
+   "face_cards": 0.1111111111111111,
+   "concentration": 0.1637084781441135,
+   "four_kind": 0.1637084781441135
+  },
+  {
+   "rec": "doc-yX3KKycukKE_5RV69GWF_b_black_s8.bal",
+   "cards": 59,
+   "hand_size": 8.0,
+   "jokers": [
+    "Joker(Half)",
+    "Joker(LuckyCat)",
+    "Joker(Acrobat)",
+    "Joker(HangingChad)",
+    "Joker(DietCola)",
+    "Joker(Trio)",
+    "Joker(TodoList)"
+   ],
+   "four_kind_reach": 0.8094250855843771,
+   "straight_reach": 0.7655012407374595,
+   "suit_share": 0.288135593220339,
+   "low_cards": 0.288135593220339,
+   "held_mult": 0.15254237288135594,
+   "face_cards": 0.4406779661016949,
+   "concentration": 0.07370719714393037,
+   "four_kind": 0.07370719714393037
+  },
+  {
+   "rec": "doc-z-5FwSX3KkM_T6911JAU_b_erratic_s8.bal",
+   "cards": 52,
+   "hand_size": 9.0,
+   "jokers": [
+    "Joker(HangingChad)",
+    "Joker(Golden)",
+    "Joker(Wee)",
+    "Joker(Blackboard)",
+    "Joker(Hologram)"
+   ],
+   "four_kind_reach": 0.7343056838504873,
+   "straight_reach": 0.23429680380082005,
+   "suit_share": 0.7115384615384616,
+   "low_cards": 0.3269230769230769,
+   "held_mult": 0.36538461538461536,
+   "face_cards": 0.38461538461538464,
+   "concentration": 0.10720758391307805,
+   "four_kind": 0.10720758391307805
+  }
+ ]
+}

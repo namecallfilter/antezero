@@ -30,5 +30,9 @@ ban_jokers_frac_end: 0.8
 target_frac_end: 0.15
 expert_anneal_shape: cosine
 
-deck_target: enhanced
-reward_deck_target: 2.0
+# Win-kept deck shaping (on from u0, outside the anneal): each round start pays
+# reward_deck_beta * the change in Phi^ = clip((score - deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1);
+# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
+deck_target: none
+reward_deck_target: 0.0
+reward_deck_beta: 0.0

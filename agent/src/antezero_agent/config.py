@@ -20,6 +20,10 @@ import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+# The sim's DeckTarget names (sim/src/balatro/deck_metrics.rs).
+DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
+                "straight_reach", "suit_share", "low_cards", "held_mult", "face_cards", "concentration")
+
 
 @dataclass
 class Config:
@@ -204,8 +208,16 @@ class Config:
     ban_jokers_frac_end: float = -1.0 # >= 0: end value for ban_jokers_frac (-1: hold ban_jokers_frac)
     target_frac_end: float = -1.0     # >= 0: end value for target_frac (-1: hold target_frac)
     expert_anneal_shape: str = "linear"  # linear | cosine
-    deck_target: str = "none"         # build-aligned deck-fixing target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced
+    deck_target: str = "none"         # build-aligned deck-fixing target (DECK_TARGETS; sim deck_metrics.rs DeckTarget)
     reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
+    # Win-kept deck shaping (sim BalConfig::reward_deck_beta), on with a deck_target and reward_deck_beta > 0, from u0
+    # and outside the anneal: Phi^ = clip((score - deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1); each
+    # round start pays beta * (Phi^_t - Phi^_{t-1}) (drops too), a game that ends without the win pays -beta * Phi^_last,
+    # so a loss nets -beta * Phi^_0 and a win keeps beta * (Phi^_final - Phi^_0). The env's reward carries it (the src
+    # head) and, with anneal, the 0/1 win head's reward adds it too (win_min / win_max must cover [-beta, 1 + beta]).
+    reward_deck_beta: float = 0.0
+    deck_phi_vanilla: float = 0.0     # the deck_target score Phi^ maps to 0 (scripts/calibrate_deck_phi.py)
+    deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -787,10 +799,16 @@ class Config:
             bad("target_frac_end: in [0, 1] or -1")
         if self.expert_anneal_shape not in ("linear", "cosine"):
             bad("expert_anneal_shape: linear or cosine")
-        if self.deck_target not in ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced"):
-            bad("deck_target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced")
+        if self.deck_target not in DECK_TARGETS:
+            bad("deck_target: " + " | ".join(DECK_TARGETS))
         if not (0 <= self.reward_deck_target < float("inf")):
             bad("reward_deck_target: finite and >= 0")
+        if not (0 <= self.reward_deck_beta < float("inf")):
+            bad("reward_deck_beta: finite and >= 0")
+        if self.reward_deck_beta > 0 and self.deck_target != "none" and not (
+                math.isfinite(self.deck_phi_vanilla) and math.isfinite(self.deck_phi_good)
+                and self.deck_phi_good > self.deck_phi_vanilla):
+            bad("deck_phi_vanilla / deck_phi_good: finite with deck_phi_good > deck_phi_vanilla")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -821,6 +839,10 @@ class Config:
         from .models.policy import value_grid
         if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
             bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
+        beta = self.reward_deck_beta if self.deck_target != "none" else 0.0
+        if beta > 0 and not (self.win_min <= -beta and self.win_max >= 1 + beta):
+            bad("win_min / win_max: must cover the win head's return with deck shaping, [-reward_deck_beta, "
+                "1 + reward_deck_beta]")
         if self.value_feats or self.value_mono:
             bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
         if self.tgt_combo_weights:

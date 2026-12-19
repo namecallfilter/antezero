@@ -79,7 +79,7 @@ class Collector:
         self.reorder_cost = ReorderCost(cfg)
         if getattr(plan, "anneal", None) is not None:
             from .anneal import AnnealSteps
-            self.anneal = AnnealSteps(env, plan.anneal)
+            self.anneal = AnnealSteps(env, plan.anneal, cfg.reward_deck_beta > 0 and cfg.deck_target != "none")
 
     def close(self):
         if self._pool is not None:
