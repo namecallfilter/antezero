@@ -4,11 +4,44 @@
 //! Stone cards have no rank or suit, so they are one extra category in all
 //! three entropies. Wild cards count under their printed suit.
 
-use super::deck_potential::hand_reach;
+use super::deck_potential::{hand_reach, straight_count};
 use crate::card::{PlayingCard, SuitTest};
 use crate::data::{Enhancement, HandType, Joker, Rank, Seal, Suit};
 use crate::game::Game;
 use crate::num;
+use crate::run::{Setup, Stake};
+
+/// A deck's base round at Gold stake, from the deck's and the stake's rules
+/// alone: what the reach targets draw, whatever the run has bought or
+/// gained since (vouchers, Juggler, Drunkard, Burglar, ...).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BaseRound {
+	/// The hand size plus 5 cards per discard (18 for most decks, 23 for
+	/// Red, 20 for Painted).
+	pub draw: usize,
+	/// The hands (4 for most decks, 5 for Blue, 3 for Black).
+	pub hands: usize,
+}
+
+/// The base round at Gold stake of a run on `game`'s deck.
+#[must_use]
+pub fn base_round(game: &Game) -> BaseRound {
+	let p = Setup::new(game.setup.back, Stake::Gold).starting_params;
+	// `trunc` takes a negative count to 0.
+	BaseRound {
+		draw: num::trunc(p.hand_size) + 5 * num::trunc(p.discards),
+		hands: num::trunc(p.hands).max(1),
+	}
+}
+
+/// The score of `target` on a fresh deck of `game`'s kind (its back and
+/// seed, so an Erratic deck is its own) at Gold stake: where deck shaping
+/// counts from.
+#[must_use]
+pub fn deck_target_vanilla(game: &Game, target: DeckTarget) -> f64 {
+	let fresh = Game::new_run(game.rng.seed(), game.setup.back, Stake::Gold);
+	deck_target_score(&fresh, target)
+}
 
 /// A build-aligned deck-shaping target for specialist training
 /// (`BalConfig::deck_target`): paid on new episode highs at round start
@@ -33,12 +66,15 @@ pub enum DeckTarget {
 	FourKind,
 	/// Fraction of playing cards with any enhancement, edition, or seal (Hologram / Vampire / Driver's License).
 	Enhanced,
-	/// The probability that one round's draw holds a Four of a Kind (see
-	/// [`hand_reach`]).
+	/// The probability that the deck's [`BaseRound`] draw holds a Four of a
+	/// Kind (see [`hand_reach`]).
 	FourKindReach,
-	/// The probability that one round's draw holds a Straight, with Four
-	/// Fingers and Shortcut as held (see [`hand_reach`]).
+	/// The probability that the deck's [`BaseRound`] draw holds a Straight,
+	/// with Four Fingers and Shortcut as held (see [`hand_reach`]).
 	StraightReach,
+	/// The expected number of disjoint Straights in the deck's [`BaseRound`]
+	/// draw, at most one per hand (see [`straight_count`]).
+	StraightCount,
 	/// The share of the deck in the suit the held suit jokers pay for:
 	/// Bloodstone Hearts, Arrowhead Spades, Onyx Agate Clubs, Rough Gem
 	/// Diamonds, Blackboard Spades and Clubs together; the best of them if
@@ -78,6 +114,7 @@ impl DeckTarget {
 			"enhanced" => Ok(DeckTarget::Enhanced),
 			"four_kind_reach" => Ok(DeckTarget::FourKindReach),
 			"straight_reach" => Ok(DeckTarget::StraightReach),
+			"straight_count" => Ok(DeckTarget::StraightCount),
 			"suit_share" => Ok(DeckTarget::SuitShare),
 			"low_cards" => Ok(DeckTarget::LowCards),
 			"held_mult" => Ok(DeckTarget::HeldMult),
@@ -85,7 +122,7 @@ impl DeckTarget {
 			"concentration" => Ok(DeckTarget::Concentration),
 			_ => Err(format!(
 				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced|\
-				 four_kind_reach|straight_reach|suit_share|low_cards|held_mult|face_cards|concentration, \
+				 four_kind_reach|straight_reach|straight_count|suit_share|low_cards|held_mult|face_cards|concentration, \
 				 got {s:?}"
 			)),
 		}
@@ -205,11 +242,13 @@ pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
 			c.enhancement != Enhancement::Base || c.core.edition.is_some() || c.seal.is_some()
 		}),
 		DeckTarget::Straight => straight_window(game, n),
-		DeckTarget::FourKindReach => {
-			hand_reach(game, HandType::FourOfAKind).expect("Four of a Kind needs no suits")
-		}
-		DeckTarget::StraightReach => {
-			hand_reach(game, HandType::Straight).expect("a Straight needs no suits")
+		DeckTarget::FourKindReach => hand_reach(game, HandType::FourOfAKind, base_round(game).draw)
+			.expect("Four of a Kind needs no suits"),
+		DeckTarget::StraightReach => hand_reach(game, HandType::Straight, base_round(game).draw)
+			.expect("a Straight needs no suits"),
+		DeckTarget::StraightCount => {
+			let base = base_round(game);
+			straight_count(game, base.draw, base.hands)
 		}
 		DeckTarget::SuitShare => suit_share(game, n),
 		DeckTarget::LowCards => share(|c| {

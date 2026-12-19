@@ -273,18 +273,17 @@ pub struct BalConfig {
 	/// β of the win-kept deck shaping (finite, at least 0; 0, the default,
 	/// is off). With a [`deck_target`](Self::deck_target), each round start
 	/// pays `β (Φ̂_t - Φ̂_{t-1})`, drops included, where `Φ̂ = clip((score -
-	/// deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1)` and
+	/// vanilla) / (deck_phi_good - vanilla), 0, 1)`, `vanilla` the score of
+	/// a fresh deck of the run's kind at Gold stake (0 when that reaches
+	/// `deck_phi_good`), and
 	/// `Φ̂_0` is the episode's starting deck; an episode that ends without the
 	/// run won (a loss, dead end or truncation) pays `-β Φ̂_last` on its last
 	/// step, so its shaping nets `-β Φ̂_0`, and a won run keeps `β (Φ̂_final -
 	/// Φ̂_0)`. Nothing is paid once the run is won, nor in an episode that
 	/// starts past the win.
 	pub reward_deck_beta: f32,
-	/// The [`deck_target`](Self::deck_target) score that `Φ̂` maps to 0.
-	pub deck_phi_vanilla: f64,
 	/// The [`deck_target`](Self::deck_target) score that `Φ̂` maps to 1
-	/// (above [`deck_phi_vanilla`](Self::deck_phi_vanilla) when
-	/// [`reward_deck_beta`](Self::reward_deck_beta) is on).
+	/// (finite when [`reward_deck_beta`](Self::reward_deck_beta) is on).
 	pub deck_phi_good: f64,
 }
 
@@ -393,7 +392,6 @@ impl Default for BalConfig {
 			deck_target: DeckTarget::None,
 			reward_deck_target: 0.0,
 			reward_deck_beta: 0.0,
-			deck_phi_vanilla: 0.0,
 			deck_phi_good: 1.0,
 		}
 	}
@@ -509,15 +507,8 @@ impl BalConfig {
 		if !(self.reward_deck_beta.is_finite() && self.reward_deck_beta >= 0.0) {
 			return Err(ConfigError::DeckBeta(self.reward_deck_beta));
 		}
-		if self.reward_deck_beta > 0.0
-			&& !(self.deck_phi_vanilla.is_finite()
-				&& self.deck_phi_good.is_finite()
-				&& self.deck_phi_good > self.deck_phi_vanilla)
-		{
-			return Err(ConfigError::DeckPhiRange(
-				self.deck_phi_vanilla,
-				self.deck_phi_good,
-			));
+		if self.reward_deck_beta > 0.0 && !self.deck_phi_good.is_finite() {
+			return Err(ConfigError::DeckPhiGood(self.deck_phi_good));
 		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
@@ -639,10 +630,9 @@ pub enum ConfigError {
 	DeckTargetReward(f32),
 	/// [`BalConfig::reward_deck_beta`] is negative or not finite.
 	DeckBeta(f32),
-	/// With [`BalConfig::reward_deck_beta`] on, [`BalConfig::deck_phi_vanilla`]
-	/// and [`BalConfig::deck_phi_good`] (in that order) are not finite with
-	/// the good score above the vanilla one.
-	DeckPhiRange(f64, f64),
+	/// With [`BalConfig::reward_deck_beta`] on, [`BalConfig::deck_phi_good`]
+	/// is not finite.
+	DeckPhiGood(f64),
 }
 
 impl fmt::Display for ConfigError {
@@ -705,11 +695,9 @@ impl fmt::Display for ConfigError {
 			ConfigError::DeckBeta(x) => {
 				write!(f, "reward_deck_beta must be finite and >= 0, got {x}")
 			}
-			ConfigError::DeckPhiRange(lo, hi) => write!(
-				f,
-				"deck_phi_vanilla and deck_phi_good must be finite with good > vanilla, got {lo} and \
-				 {hi}"
-			),
+			ConfigError::DeckPhiGood(x) => {
+				write!(f, "deck_phi_good must be finite, got {x}")
+			}
 		}
 	}
 }

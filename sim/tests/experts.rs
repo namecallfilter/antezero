@@ -3,7 +3,8 @@
 //! (`deck_target`, `reward_deck_target`).
 
 use sim::balatro::{
-	ACT_SELECT_BLIND, BalConfig, BalEnv, DeckTarget, ExpertSchedule, deck_target_score,
+	ACT_SELECT_BLIND, BalConfig, BalEnv, BaseRound, DeckTarget, ExpertSchedule, base_round,
+	deck_target_score, deck_target_vanilla,
 };
 use sim::data::{Back, Center, Enhancement, Joker, Rank, Seal, Suit};
 use sim::inject::Inject;
@@ -287,6 +288,7 @@ fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
 	for name in [
 		"four_kind_reach",
 		"straight_reach",
+		"straight_count",
 		"suit_share",
 		"low_cards",
 		"held_mult",
@@ -295,6 +297,79 @@ fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
 	] {
 		assert!(DeckTarget::parse(name).is_ok(), "{name}");
 	}
+}
+
+#[test]
+fn the_reach_targets_draw_the_decks_base_gold_round_whatever_the_run() {
+	let round = |back, stake| base_round(&Game::new_run("BASE", back, stake));
+	let base = |draw, hands| BaseRound { draw, hands };
+	assert_eq!(round(Back::Yellow, Stake::Gold), base(18, 4));
+	assert_eq!(round(Back::Red, Stake::Gold), base(23, 4));
+	assert_eq!(round(Back::Painted, Stake::Gold), base(20, 4));
+	assert_eq!(round(Back::Blue, Stake::Gold), base(18, 5));
+	assert_eq!(round(Back::Black, Stake::Gold), base(18, 3));
+	// The run's own stake, discards and hand size do not count.
+	assert_eq!(round(Back::Yellow, Stake::White), base(18, 4));
+	let mut g = Game::new_run("BASE", Back::Yellow, Stake::Gold);
+	let reach = score(&g, DeckTarget::FourKindReach);
+	let count = score(&g, DeckTarget::StraightCount);
+	g.round.base_discards += 3.0;
+	g.round.base_hands += 2.0;
+	g.areas.hand.limit.limit += 4.0;
+	assert_eq!(
+		score(&g, DeckTarget::FourKindReach).to_bits(),
+		reach.to_bits()
+	);
+	assert_eq!(
+		score(&g, DeckTarget::StraightCount).to_bits(),
+		count.to_bits()
+	);
+	// A Red deck's 23 cards reach a Four of a Kind more often.
+	let red = Game::new_run("BASE", Back::Red, Stake::Gold);
+	assert!(score(&red, DeckTarget::FourKindReach) > reach);
+}
+
+#[test]
+fn vanilla_is_a_fresh_deck_of_the_runs_kind() {
+	let mut g = Game::new_run("VAN", Back::Red, Stake::White);
+	g.areas.deck.retain(|c| c.rank != Rank::Queen);
+	let fresh = Game::new_run("VAN", Back::Red, Stake::Gold);
+	for t in [
+		DeckTarget::FourKindReach,
+		DeckTarget::StraightCount,
+		DeckTarget::LowCards,
+	] {
+		assert_eq!(
+			deck_target_vanilla(&g, t).to_bits(),
+			score(&fresh, t).to_bits()
+		);
+	}
+	let abandoned = Game::new_run("VAN", Back::Abandoned, Stake::Gold);
+	assert_eq!(deck_target_vanilla(&abandoned, DeckTarget::FaceCards), 0.0);
+	// An Erratic deck's vanilla is its own starting deck.
+	let erratic = Game::new_run("VAN", Back::Erratic, Stake::Gold);
+	let low = score(&erratic, DeckTarget::LowCards);
+	assert_eq!(
+		deck_target_vanilla(&erratic, DeckTarget::LowCards).to_bits(),
+		low.to_bits()
+	);
+}
+
+#[test]
+fn straight_count_grows_with_straight_ranks_and_caps_at_the_hands() {
+	let g = Game::new_run("CNT", Back::Yellow, Stake::Gold);
+	let vanilla = score(&g, DeckTarget::StraightCount);
+	assert!(vanilla > 1.0 && vanilla < 2.0, "{vanilla}");
+	// Only 2..6 left (20 cards): every 18-card draw holds three Straights.
+	let mut run = Game::new_run("CNT", Back::Yellow, Stake::Gold);
+	run.areas.deck.retain(|c| {
+		matches!(
+			c.rank,
+			Rank::Two | Rank::Three | Rank::Four | Rank::Five | Rank::Six
+		)
+	});
+	let packed = score(&run, DeckTarget::StraightCount);
+	assert!(packed > 2.5 && packed <= 3.0, "{packed}");
 }
 
 #[test]

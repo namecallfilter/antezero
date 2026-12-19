@@ -22,7 +22,7 @@ from pathlib import Path
 
 # The sim's DeckTarget names (sim/src/balatro/deck_metrics.rs).
 DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
-                "straight_reach", "suit_share", "low_cards", "held_mult", "face_cards", "concentration")
+                "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult", "face_cards", "concentration")
 
 
 @dataclass
@@ -211,13 +211,13 @@ class Config:
     deck_target: str = "none"         # build-aligned deck-fixing target (DECK_TARGETS; sim deck_metrics.rs DeckTarget)
     reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
     # Win-kept deck shaping (sim BalConfig::reward_deck_beta), on with a deck_target and reward_deck_beta > 0, from u0
-    # and outside the anneal: Phi^ = clip((score - deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1); each
+    # and outside the anneal: Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the score of a
+    # fresh deck of the game's kind at Gold (the sim computes it per game; Phi^ = 0 if it already reaches good); each
     # round start pays beta * (Phi^_t - Phi^_{t-1}) (drops too), a game that ends without the win pays -beta * Phi^_last,
     # so a loss nets -beta * Phi^_0 and a win keeps beta * (Phi^_final - Phi^_0). The env's reward carries it (the src
     # head) and, with anneal, the 0/1 win head's reward adds it too (win_min / win_max must cover [-beta, 1 + beta]).
     reward_deck_beta: float = 0.0
-    deck_phi_vanilla: float = 0.0     # the deck_target score Phi^ maps to 0 (scripts/calibrate_deck_phi.py)
-    deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1
+    deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1 (scripts/calibrate_deck_phi.py)
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -805,10 +805,8 @@ class Config:
             bad("reward_deck_target: finite and >= 0")
         if not (0 <= self.reward_deck_beta < float("inf")):
             bad("reward_deck_beta: finite and >= 0")
-        if self.reward_deck_beta > 0 and self.deck_target != "none" and not (
-                math.isfinite(self.deck_phi_vanilla) and math.isfinite(self.deck_phi_good)
-                and self.deck_phi_good > self.deck_phi_vanilla):
-            bad("deck_phi_vanilla / deck_phi_good: finite with deck_phi_good > deck_phi_vanilla")
+        if self.reward_deck_beta > 0 and self.deck_target != "none" and not math.isfinite(self.deck_phi_good):
+            bad("deck_phi_good: finite")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))

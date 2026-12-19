@@ -28,7 +28,7 @@ from typing import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOKER_SPEC_PATH = REPO_ROOT / "sim" / "data" / "joker_spec.json"
-# deck_phi_vanilla / deck_phi_good per deck_target, from scripts/calibrate_deck_phi.py.
+# deck_phi_good per deck_target (and the vanilla scores, for the comments), from scripts/calibrate_deck_phi.py.
 DECK_PHI_PATH = REPO_ROOT / "agent" / "configs" / "experts" / "deck_phi_calibration.json"
 DECK_BETA = 0.15
 # The 0/1 win head's grid with the deck shaping: its return is in [-beta, 1 + beta]; 0.02-wide bins centred on 0 and 1.
@@ -125,7 +125,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_superposition", "j_crazy", "j_devious", "j_seance",
         ),
         extra_boost_jokers=("j_juggler", "j_troubadour", "j_drunkard"),
-        deck_target="straight_reach",
+        deck_target="straight_count",
         deck_boosts={"b_abandoned": 3.5, "b_painted": 3.0, "b_blue": 1.5, "b_red": 1.5},
     ),
     ExpertSpec(
@@ -344,7 +344,8 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
         "expert_anneal_shape: cosine",
         "",
         "# Win-kept deck shaping (on from u0, outside the anneal): each round start pays",
-        "# reward_deck_beta * the change in Phi^ = clip((score - deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1);",
+        "# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the",
+        "# score of a fresh deck of the game's kind at Gold (computed per game by the sim);",
         "# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).",
         f"deck_target: {spec.deck_target}",
         "reward_deck_target: 0.0",
@@ -353,8 +354,8 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
     if spec.reward_deck_beta > 0:
         cal = deck_phi[spec.deck_target]
         lines += [
-            f"deck_phi_vanilla: {cal['vanilla']:.6f}",
-            f"deck_phi_good: {cal['good']:.6f}   # p90 over {deck_phi_wins} human Gold wins ({DECK_PHI_PATH.name})",
+            f"# vanilla {cal['vanilla']:.6f} for most decks ({cal['vanilla_min']:.6f}..{cal['vanilla_max']:.6f} over all 15)",
+            f"deck_phi_good: {cal['good']:.6f}   # top 1% (p99) of {deck_phi_wins} human Gold wins ({DECK_PHI_PATH.name})",
             *(f"{k}: {v}" for k, v in WIN_GRID.items()),
         ]
     return "\n".join(lines) + "\n"

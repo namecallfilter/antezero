@@ -631,7 +631,6 @@ def expert_kwargs(cfg):
             out["reward_deck_target"] = rdt
         if beta > 0.0:
             out["reward_deck_beta"] = beta
-            out["deck_phi_vanilla"] = float(cfg["deck_phi_vanilla"])
             out["deck_phi_good"] = float(cfg["deck_phi_good"])
     return out
 

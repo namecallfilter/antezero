@@ -31,7 +31,8 @@ target_frac_end: 0.15
 expert_anneal_shape: cosine
 
 # Win-kept deck shaping (on from u0, outside the anneal): each round start pays
-# reward_deck_beta * the change in Phi^ = clip((score - deck_phi_vanilla) / (deck_phi_good - deck_phi_vanilla), 0, 1);
+# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the
+# score of a fresh deck of the game's kind at Gold (computed per game by the sim);
 # a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
 deck_target: none
 reward_deck_target: 0.0

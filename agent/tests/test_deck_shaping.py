@@ -22,7 +22,7 @@ from antezero_agent.env import BalatroEnv, expert_kwargs
 from test_best_score_reward import random_action
 
 BETA = 0.15
-SHAPING = dict(deck_target="four_kind_reach", reward_deck_beta=BETA, deck_phi_vanilla=0.1, deck_phi_good=1.0)
+SHAPING = dict(deck_target="four_kind_reach", reward_deck_beta=BETA, deck_phi_good=1.0)
 
 
 def test_random_games_net_minus_beta_phi0_and_leave_the_rest_unchanged():
@@ -69,12 +69,12 @@ def test_config_passes_the_shaping_and_checks_the_win_grid():
                                                                              reward_deck_target=2.0)))
     base = ["embed_from=", "start_frac=0.0", "reward_mode=best_score", "value_bins=64", "value_min=-1",
             "value_max=15", "anneal=1", "anneal_end=10", "tgt_stakes=8",
-            "deck_target=four_kind_reach", "reward_deck_beta=0.15", "deck_phi_vanilla=0.14", "deck_phi_good=1.0"]
+            "deck_target=four_kind_reach", "reward_deck_beta=0.15", "deck_phi_good=1.0"]
     with pytest.raises(SystemExit, match="win_min / win_max"):
         parse(base).check()
     parse(base + ["win_min=-0.17", "win_max=1.17", "win_bins=67"]).check()
-    with pytest.raises(SystemExit, match="deck_phi_vanilla"):
-        Config(deck_target="low_cards", reward_deck_beta=0.1, deck_phi_vanilla=0.5, deck_phi_good=0.5,
+    with pytest.raises(SystemExit, match="deck_phi_good"):
+        Config(deck_target="low_cards", reward_deck_beta=0.1, deck_phi_good=float("inf"),
                embed_from="", start_frac=0.0).check()
 
 

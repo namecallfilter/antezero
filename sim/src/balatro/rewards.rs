@@ -2,7 +2,7 @@
 
 use super::bal_config::BalConfig;
 use super::bal_step_info::BalStepInfo;
-use super::deck_metrics::{DeckTarget, deck_metrics, deck_target_score};
+use super::deck_metrics::{DeckTarget, deck_metrics, deck_target_score, deck_target_vanilla};
 use super::script::Step;
 use crate::actions::Action;
 use crate::data::Seal;
@@ -38,6 +38,9 @@ pub(super) struct Rewards {
 	/// The episode pays [`BalConfig::reward_deck_beta`]'s shaping: it is on
 	/// and the episode did not start past the win.
 	deck_shaping: bool,
+	/// The target's score on a fresh deck of the episode's kind
+	/// ([`deck_target_vanilla`]), where `Φ̂` counts from.
+	deck_vanilla: f64,
 	/// `Φ̂` at the last round start (from the starting deck), and `Φ̂_0`.
 	deck_phi: f64,
 	deck_phi0: f64,
@@ -56,6 +59,7 @@ impl Rewards {
 			deck_ent_min: 0.0,
 			deck_target_max: 0.0,
 			deck_shaping: false,
+			deck_vanilla: 0.0,
 			deck_phi: 0.0,
 			deck_phi0: 0.0,
 			deck_round: -1,
@@ -85,7 +89,8 @@ impl Rewards {
 		self.deck_target_max = deck_target_score(g, cfg.deck_target);
 		self.deck_shaping = cfg.deck_shaping() && !self.won_at_start;
 		self.deck_phi = if self.deck_shaping {
-			phi_hat(cfg, g)
+			self.deck_vanilla = deck_target_vanilla(g, cfg.deck_target);
+			phi_hat(cfg, g, self.deck_vanilla)
 		} else {
 			0.0
 		};
@@ -275,7 +280,7 @@ impl Rewards {
 			}
 		}
 		if self.deck_shaping && !g.run_won() {
-			let phi = phi_hat(cfg, g);
+			let phi = phi_hat(cfg, g, self.deck_vanilla);
 			pay_deck_shaping(cfg, phi - self.deck_phi, info);
 			self.deck_phi = phi;
 		}
@@ -300,11 +305,15 @@ impl Rewards {
 	}
 }
 
-/// The normalised deck potential `Φ̂` of `g` (see
-/// [`BalConfig::reward_deck_beta`]).
-fn phi_hat(cfg: &BalConfig, g: &Game) -> f64 {
+/// The normalised deck potential `Φ̂` of `g` from the score `vanilla` of a
+/// fresh deck of its kind (see [`BalConfig::reward_deck_beta`]); 0 when that
+/// deck already reaches [`BalConfig::deck_phi_good`].
+fn phi_hat(cfg: &BalConfig, g: &Game, vanilla: f64) -> f64 {
+	if cfg.deck_phi_good <= vanilla {
+		return 0.0;
+	}
 	let score = deck_target_score(g, cfg.deck_target);
-	((score - cfg.deck_phi_vanilla) / (cfg.deck_phi_good - cfg.deck_phi_vanilla)).clamp(0.0, 1.0)
+	((score - vanilla) / (cfg.deck_phi_good - vanilla)).clamp(0.0, 1.0)
 }
 
 /// Pays `β · change` of [`BalConfig::reward_deck_beta`]'s shaping into
@@ -376,14 +385,14 @@ mod tests {
 	use crate::run::Stake;
 
 	const BETA: f32 = 0.15;
-	const VANILLA: f64 = 0.4;
+	/// The low-card share of a fresh deck: 24 of 52.
+	const VANILLA: f64 = 24.0 / 52.0;
 	const GOOD: f64 = 0.8;
 
 	fn cfg() -> BalConfig {
 		BalConfig {
 			deck_target: DeckTarget::LowCards,
 			reward_deck_beta: BETA,
-			deck_phi_vanilla: VANILLA,
 			deck_phi_good: GOOD,
 			..BalConfig::default()
 		}
@@ -409,12 +418,13 @@ mod tests {
 		((score - VANILLA) / (GOOD - VANILLA)).clamp(0.0, 1.0)
 	}
 
-	/// An episode on a fresh Gold run whose deck goes through `edits`, one
-	/// per round start, then ends as `end` says; returns each step's
-	/// shaping and the episode's `Φ̂_0`.
+	/// An episode on a Gold run that starts without its Queens and whose
+	/// deck goes through `edits`, one per round start, then ends as `end`
+	/// says; returns each step's shaping and the episode's `Φ̂_0`.
 	fn episode(edits: &[fn(&mut Game)], end: End) -> (Vec<f64>, f64, Vec<f64>) {
 		let cfg = cfg();
 		let mut g = Game::new_run("PBRS", Back::Yellow, Stake::Gold);
+		g.areas.deck.retain(|c| c.rank != Rank::Queen);
 		let mut rw = Rewards::new();
 		rw.start(&g);
 		rw.start_deck(&cfg, &g);
@@ -500,10 +510,13 @@ mod tests {
 	fn each_round_start_pays_beta_times_the_change_in_phi() {
 		let (paid, phi0, round_phi) = episode(&EDITS, End::Loss);
 		let beta = f64::from(BETA);
-		assert!((phi0 - 0.153_846).abs() < 1e-5, "Φ̂_0 = {phi0}");
+		let hat = |share: f64| (share - VANILLA) / (GOOD - VANILLA);
+		// 24/48 without the Queens, against a fresh deck's 24/52.
+		assert!((phi0 - hat(0.5)).abs() < 1e-12, "Φ̂_0 = {phi0}");
+		assert!((phi0 - 0.113_636).abs() < 1e-5, "Φ̂_0 = {phi0}");
 		// 24/40, then 24/44 (four Kings added), then all low.
-		assert!((round_phi[0] - 0.5).abs() < 1e-12);
-		assert!((round_phi[1] - (24.0 / 44.0 - VANILLA) / (GOOD - VANILLA)).abs() < 1e-12);
+		assert!((round_phi[0] - hat(0.6)).abs() < 1e-12);
+		assert!((round_phi[1] - hat(24.0 / 44.0)).abs() < 1e-12);
 		assert_eq!(round_phi[2], 1.0);
 		let mut prev = phi0;
 		for (i, &phi) in round_phi.iter().enumerate() {

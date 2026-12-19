@@ -116,7 +116,6 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			}
 			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
 			"reward_deck_beta" => c.reward_deck_beta = option(&key, v)?,
-			"deck_phi_vanilla" => c.deck_phi_vanilla = option(&key, v)?,
 			"deck_phi_good" => c.deck_phi_good = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
