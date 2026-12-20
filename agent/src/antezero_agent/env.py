@@ -619,6 +619,9 @@ def expert_kwargs(cfg):
     if boost:
         out["boost_jokers"] = str(boost)
         out["boost_jokers_mult"] = float(cfg.get("boost_jokers_mult", 1.0))
+        rare_mult = float(cfg.get("boost_jokers_rare_mult", 0.0))
+        if rare_mult > 0.0:
+            out["boost_jokers_rare_mult"] = rare_mult
         out["boost_jokers_perishable_prob"] = float(cfg.get("boost_jokers_perishable_prob", 0.3))
     if other_pm != 1.0:
         out["other_jokers_perishable_mult"] = other_pm
@@ -632,6 +635,11 @@ def expert_kwargs(cfg):
         if beta > 0.0:
             out["reward_deck_beta"] = beta
             out["deck_phi_good"] = float(cfg["deck_phi_good"])
+    wht = cfg.get("win_hand_target", "none")
+    rwh = float(cfg.get("reward_win_hand", 0.0))
+    if wht != "none" and rwh > 0.0:
+        out["win_hand_target"] = str(wht)
+        out["reward_win_hand"] = rwh
     return out
 
 

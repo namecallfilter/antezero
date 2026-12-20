@@ -239,11 +239,13 @@ class AnnealSteps:
     reward head, and the games the trainer stops (a stop's state is kept for the source head's bootstrap, then the
     env starts its next game)."""
 
-    def __init__(self, env, anneal, deck_shaping=False):
-        """deck_shaping: add the env's deck_shaping (reward_deck_beta) to the 0/1 reward."""
+    def __init__(self, env, anneal, deck_shaping=False, win_hand=False):
+        """deck_shaping: add the env's deck_shaping (reward_deck_beta) to the 0/1 reward.
+        win_hand: add the env's win_hand_bonus (reward_win_hand) to the 0/1 reward."""
         self.env, self.ann = env, anneal
         self.won_before = np.zeros(env.n, bool)   # the env's game is past its win
         self.deck_shaping = deck_shaping
+        self.win_hand = win_hand
         self.stopped = 0
 
     def after_step(self, t, buffer, o, term, trunc, info):
@@ -254,6 +256,8 @@ class AnnealSteps:
         r01 = info["win01"] if "win01" in info else won_now
         if self.deck_shaping:   # (the win-kept deck shaping, on outside the anneal: the 0/1 head's return too)
             r01 = r01 + info["deck_shaping"]
+        if self.win_hand:       # (small winning-hand bonus, on outside the anneal: the 0/1 head's return too)
+            r01 = r01 + info["win_hand_bonus"]
         done = term | trunc
         stop = self.ann.stop_cur
         forced = (stop > 0) & (info["ante"] > stop) & ~done

@@ -5,6 +5,7 @@
 use super::reach::{Draw, StraightRules};
 use crate::data::HandType;
 use crate::game::Game;
+use crate::num;
 
 /// The probability that a draw of `seen` cards (at most the deck) from
 /// `game`'s deck (every playing card it owns) holds a hand of type `hand`,
@@ -45,6 +46,66 @@ pub fn hand_reach(game: &Game, hand: HandType, seen: usize) -> Option<f64> {
 			return None;
 		}
 	})
+}
+
+/// The probability that a draw of `seen` cards (at most the deck) from
+/// `game`'s deck holds at least `need` cards of its single most numerous
+/// non-Stone rank (Stone cards are drawn but have no rank).
+///
+/// When `need <= 4` and the deck's base hand size is at least 8 (all 15
+/// Balatro decks at Gold stake), discarding 5 non-target cards on every
+/// discard while holding up to 3 copies of the dominant rank sees the full
+/// `hand_size + 5 * discards` cards, so this is the exact sequential
+/// digging probability for that rank.
+#[must_use]
+pub fn top_rank_reach(game: &Game, need: usize, seen: usize) -> f64 {
+	let mut counts = [0usize; 13];
+	let mut total = 0;
+	for c in game.areas.playing_cards() {
+		total += 1;
+		if !c.is_stone() {
+			counts[c.rank.index()] += 1;
+		}
+	}
+	let copies = counts.into_iter().max().unwrap_or(0);
+	hypergeom_at_least(total, copies, seen, need)
+}
+
+/// Exact `P(Hypergeom(total, copies, min(seen, total)) >= need)` computed by
+/// ratio products (no binomial overflow at any deck size).
+fn hypergeom_at_least(total: usize, copies: usize, seen: usize, need: usize) -> f64 {
+	if need == 0 {
+		return 1.0;
+	}
+	let seen = seen.min(total);
+	if copies < need || seen < need {
+		return 0.0;
+	}
+	let other = total - copies;
+	let k_min = seen.saturating_sub(other);
+	if k_min >= need {
+		return 1.0;
+	}
+	let mut p = if k_min == 0 {
+		let lo = copies.min(seen);
+		let hi = copies.max(seen);
+		(0..lo).fold(1.0, |acc, j| {
+			acc * num::float(total - hi - j) / num::float(total - j)
+		})
+	} else {
+		let undrawn = total - seen;
+		(0..undrawn).fold(1.0, |acc, j| {
+			acc * num::float(copies - j) / num::float(total - j)
+		})
+	};
+	let mut fail = p;
+	for k in k_min..need - 1 {
+		let num_term = num::float(copies - k) * num::float(seen - k);
+		let den_term = num::float(k + 1) * num::float(other + k + 1 - seen);
+		p *= num_term / den_term;
+		fail += p;
+	}
+	(1.0 - fail).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -100,5 +161,40 @@ mod tests {
 		for hand in [HandType::FourOfAKind, HandType::Straight] {
 			assert_eq!(hand_reach(&red, hand, 18), hand_reach(&yellow, hand, 18));
 		}
+	}
+
+	#[test]
+	fn top_rank_reach_is_exact_and_penalises_off_rank_bloat() {
+		let g = fresh(Stake::Gold);
+		// Standard 52: 4 copies of top rank in 18 draws -> C(4,4)*C(48,14)/C(52,18).
+		let exact = (18.0 * 17.0 * 16.0 * 15.0) / (52.0 * 51.0 * 50.0 * 49.0);
+		let p = top_rank_reach(&g, 4, 18);
+		assert!((p - exact).abs() < 1e-12, "{p} vs {exact}");
+		// Small non-zero k_min edge case: total=20, copies=5, seen=18 -> k_min=3, P(X>=4)=1-P(X=3).
+		// P(X=3) = C(5,3)*C(15,15)/C(20,18) = 10 / 190.
+		let edge = hypergeom_at_least(20, 5, 18, 4);
+		assert!((edge - (1.0 - 10.0 / 190.0)).abs() < 1e-12, "{edge}");
+		// Guaranteed hit when k_min >= need (total=20, copies=6, seen=18 -> k_min=4).
+		assert_eq!(hypergeom_at_least(20, 6, 18, 4), 1.0);
+		// Adding an off-rank card to a deck with a dominant rank lowers top_rank_reach.
+		let mut stacked = fresh(Stake::Gold);
+		let extra_king = *stacked
+			.areas
+			.deck
+			.iter()
+			.find(|c| c.rank == Rank::King)
+			.unwrap();
+		let extra_two = *stacked
+			.areas
+			.deck
+			.iter()
+			.find(|c| c.rank == Rank::Two)
+			.unwrap();
+		stacked.areas.deck.push(extra_king);
+		let p_king = top_rank_reach(&stacked, 4, 18);
+		assert!(p_king > p, "{p_king} <= {p}");
+		stacked.areas.deck.push(extra_two);
+		let p_bloated = top_rank_reach(&stacked, 4, 18);
+		assert!(p_bloated < p_king, "{p_bloated} >= {p_king}");
 	}
 }

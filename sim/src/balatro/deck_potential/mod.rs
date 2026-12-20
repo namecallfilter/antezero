@@ -6,5 +6,5 @@ mod hand_reach;
 mod reach;
 mod straight_count;
 
-pub use self::hand_reach::hand_reach;
+pub use self::hand_reach::{hand_reach, top_rank_reach};
 pub use self::straight_count::straight_count;

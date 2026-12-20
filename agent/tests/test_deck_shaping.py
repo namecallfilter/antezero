@@ -22,7 +22,7 @@ from antezero_agent.env import BalatroEnv, expert_kwargs
 from test_best_score_reward import random_action
 
 BETA = 0.15
-SHAPING = dict(deck_target="four_kind_reach", reward_deck_beta=BETA, deck_phi_good=1.0)
+SHAPING = dict(deck_target="four_kind_dig", reward_deck_beta=BETA, deck_phi_good=1.0)
 
 
 def test_random_games_net_minus_beta_phi0_and_leave_the_rest_unchanged():
@@ -69,10 +69,20 @@ def test_config_passes_the_shaping_and_checks_the_win_grid():
                                                                              reward_deck_target=2.0)))
     base = ["embed_from=", "start_frac=0.0", "reward_mode=best_score", "value_bins=64", "value_min=-1",
             "value_max=15", "anneal=1", "anneal_end=10", "tgt_stakes=8",
-            "deck_target=four_kind_reach", "reward_deck_beta=0.15", "deck_phi_good=1.0"]
+            "deck_target=four_kind_dig", "reward_deck_beta=0.15", "deck_phi_good=1.0"]
     with pytest.raises(SystemExit, match="win_min / win_max"):
         parse(base).check()
     parse(base + ["win_min=-0.17", "win_max=1.17", "win_bins=67"]).check()
+    with pytest.raises(SystemExit, match="win_min / win_max"):
+        parse(base + ["win_hand_target=four_kind", "reward_win_hand=0.05",
+                      "win_min=-0.17", "win_max=1.17", "win_bins=67"]).check()
+    parse(base + ["win_hand_target=four_kind", "reward_win_hand=0.05",
+                  "win_min=-0.17", "win_max=1.23", "win_bins=70"]).check()
+    ek = expert_kwargs(dataclasses.asdict(Config(boost_jokers="j_family,j_dna", boost_jokers_mult=2.0,
+                                                 boost_jokers_rare_mult=4.0, win_hand_target="four_kind",
+                                                 reward_win_hand=0.05)))
+    assert ek["boost_jokers_rare_mult"] == 4.0 and ek["win_hand_target"] == "four_kind"
+    assert ek["reward_win_hand"] == 0.05
     with pytest.raises(SystemExit, match="deck_phi_good"):
         Config(deck_target="low_cards", reward_deck_beta=0.1, deck_phi_good=float("inf"),
                embed_from="", start_frac=0.0).check()
@@ -93,12 +103,13 @@ class FakePlan:
 def test_the_win_heads_reward_adds_the_shaping(on):
     E = 3
     buf = AnnealBuffer(1, E, 4, 3, torch.device("cpu"), torch.device("cpu"))
-    steps = AnnealSteps(FakeEnv(E), FakePlan(E), deck_shaping=on)
+    steps = AnnealSteps(FakeEnv(E), FakePlan(E), deck_shaping=on, win_hand=on)
     f = np.zeros(E, bool)
     info = {"won_now": np.array([True, False, False]), "ante": np.array([8, 3, 2]), "won": f.copy(),
-            "deck_shaping": np.array([0.0, 0.05, -0.1], np.float32)}
+            "deck_shaping": np.array([0.0, 0.05, -0.1], np.float32),
+            "win_hand_bonus": np.array([0.05, 0.0, 0.0], np.float32)}
     steps.after_step(0, buf, {}, f.copy(), np.array([False, False, True]), info)
-    want = [1.0, 0.05, -0.1] if on else [1.0, 0.0, 0.0]
+    want = [1.05, 0.05, -0.1] if on else [1.0, 0.0, 0.0]
     assert buf.r01[0].tolist() == pytest.approx(want)
 
 

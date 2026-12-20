@@ -20,6 +20,7 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_family,j_trio,j_idol,j_dna,j_sixth_sense,j_trading,j_vagabond,j_dusk,j_zany,j_wily,j_selzer,j_erosion,j_cartomancer
 boost_jokers_mult: 2.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 
@@ -34,11 +35,15 @@ expert_anneal_shape: cosine
 # reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the
 # score of a fresh deck of the game's kind at Gold (computed per game by the sim);
 # a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
-deck_target: four_kind_reach
+deck_target: four_kind_dig
 reward_deck_target: 0.0
 reward_deck_beta: 0.15
-# vanilla 0.142429 for most decks (0.142429..0.376246 over all 15)
+# vanilla 0.011303 for most decks (0.011303..0.177754 over all 15)
 deck_phi_good: 1.000000   # top 1% (p99) of 80 human Gold wins (deck_phi_calibration.json)
-win_bins: 67
+
+# Small win bonus (outside the anneal) when >50% of the winning boss round's points come from the target hand:
+win_hand_target: four_kind
+reward_win_hand: 0.05
+win_bins: 70
 win_min: -0.17
-win_max: 1.17
+win_max: 1.23

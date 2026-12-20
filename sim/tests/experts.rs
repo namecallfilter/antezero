@@ -238,6 +238,23 @@ fn shop_tilt_sets_softban_boost_and_updates_via_schedule() {
 }
 
 #[test]
+fn boost_jokers_rare_mult_propagates_to_shop_tilt() {
+	let cfg = BalConfig {
+		boost_jokers: vec![Joker::Family, Joker::Dna],
+		boost_jokers_mult: 2.0,
+		boost_jokers_rare_mult: 4.0,
+		ban_jokers_frac: 1.0,
+		..BalConfig::default()
+	};
+	let mut env = BalEnv::try_new(cfg).expect("valid config");
+	env.reset("RAREBOOST");
+	let tilt = &env.game().history.shop_tilt;
+	assert!(tilt.has_weight_tilt());
+	assert!((tilt.boost_mult - 2.0).abs() < 1e-6);
+	assert!((tilt.boost_rare_mult - 4.0).abs() < 1e-6);
+}
+
+#[test]
 fn step_info_shop_tilt_flags_the_tilted_new_runs() {
 	let banned = vec![Joker::Supernova, Joker::BlueJoker];
 	let cfg = BalConfig {
@@ -280,13 +297,15 @@ fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
 	assert!((score(&g, DeckTarget::HeldMult) - 4.0 / 52.0).abs() < 1e-12);
 	assert!(score(&g, DeckTarget::Concentration).abs() < 1e-12);
 	let quads = score(&g, DeckTarget::FourKindReach);
+	let quads_dig = score(&g, DeckTarget::FourKindDig);
 	let straight = score(&g, DeckTarget::StraightReach);
 	assert!(
-		0.0 < quads && quads < straight && straight < 1.0,
-		"{quads} {straight}"
+		0.0 < quads_dig && quads_dig < quads && quads < straight && straight < 1.0,
+		"{quads_dig} {quads} {straight}"
 	);
 	for name in [
 		"four_kind_reach",
+		"four_kind_dig",
 		"straight_reach",
 		"straight_count",
 		"suit_share",
@@ -336,6 +355,7 @@ fn vanilla_is_a_fresh_deck_of_the_runs_kind() {
 	let fresh = Game::new_run("VAN", Back::Red, Stake::Gold);
 	for t in [
 		DeckTarget::FourKindReach,
+		DeckTarget::FourKindDig,
 		DeckTarget::StraightCount,
 		DeckTarget::LowCards,
 	] {

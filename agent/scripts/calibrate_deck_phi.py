@@ -32,8 +32,8 @@ import numpy as np
 import antezero_sim
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TARGETS = ("four_kind_reach", "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult", "face_cards",
-           "concentration", "four_kind")
+TARGETS = ("four_kind_reach", "four_kind_dig", "straight_reach", "straight_count", "suit_share", "low_cards",
+           "held_mult", "face_cards", "concentration", "four_kind")
 DECKS = ("b_red", "b_blue", "b_yellow", "b_green", "b_black", "b_magic", "b_nebula", "b_ghost", "b_abandoned",
          "b_checkered", "b_zodiac", "b_painted", "b_anaglyph", "b_plasma", "b_erratic")
 QUANTILE = 0.99

@@ -20,6 +20,7 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_ceremonial,j_obelisk,j_invisible,j_glass,j_flower_pot,j_seeing_double,j_loyalty_card,j_throwback,j_egg,j_gift,j_riff_raff
 boost_jokers_mult: 3.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 

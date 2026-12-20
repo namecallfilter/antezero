@@ -45,6 +45,10 @@ pub(super) struct Rewards {
 	deck_phi: f64,
 	deck_phi0: f64,
 	deck_round: i32,
+	/// Round of `round_total_chips` / `round_target_chips` for [`BalConfig::win_hand_target`].
+	hand_round: i32,
+	round_total_chips: f64,
+	round_target_chips: f64,
 	skips_pending: i32,
 	blue_seals: i32,
 	tally: Tally,
@@ -63,6 +67,9 @@ impl Rewards {
 			deck_phi: 0.0,
 			deck_phi0: 0.0,
 			deck_round: -1,
+			hand_round: -1,
+			round_total_chips: 0.0,
+			round_target_chips: 0.0,
 			skips_pending: 0,
 			blue_seals: 0,
 			tally: Tally {
@@ -78,6 +85,9 @@ impl Rewards {
 		self.win_score = 0.0;
 		self.best_score = 0.0;
 		self.won_at_start = g.run_won();
+		self.hand_round = -1;
+		self.round_total_chips = 0.0;
+		self.round_target_chips = 0.0;
 		self.blue_seals = count_blue_seals(&g.areas);
 		self.skips_pending = 0;
 	}
@@ -86,7 +96,12 @@ impl Rewards {
 	/// the steps that need no decision.
 	pub(super) fn start_deck(&mut self, cfg: &BalConfig, g: &Game) {
 		self.deck_ent_min = deck_metrics(g).idol_entropy;
-		self.deck_target_max = deck_target_score(g, cfg.deck_target);
+		self.deck_target_max = if cfg.deck_target != DeckTarget::None && cfg.reward_deck_target != 0.0
+		{
+			deck_target_score(g, cfg.deck_target)
+		} else {
+			0.0
+		};
 		self.deck_shaping = cfg.deck_shaping() && !self.won_at_start;
 		self.deck_phi = if self.deck_shaping {
 			self.deck_vanilla = deck_target_vanilla(g, cfg.deck_target);
@@ -144,19 +159,44 @@ impl Rewards {
 
 	/// Pays [`BalConfig::reward_best_score`] (times
 	/// [`BalConfig::reward_best_score_scale`]) for the hand the step played,
-	/// whose score `info` holds.
-	pub(super) fn hand_scored(&mut self, cfg: &BalConfig, info: &mut BalStepInfo) {
-		if cfg.reward_best_score {
-			let sc = if info.hand_score.is_finite() {
-				info.hand_score
-			} else {
-				1e308
-			};
-			if sc > self.best_score {
-				let gain = sc.max(1.0).log10() - self.best_score.max(1.0).log10();
-				info.reward += num::feat(gain * f64::from(cfg.reward_best_score_scale));
-				self.best_score = sc;
-			}
+	/// whose score `info` holds, and tracks the round's chip share for
+	/// [`BalConfig::win_hand_target`].
+	pub(super) fn hand_scored(&mut self, cfg: &BalConfig, round: i32, info: &mut BalStepInfo) {
+		let sc = if info.hand_score.is_finite() {
+			info.hand_score.max(0.0)
+		} else {
+			1e308
+		};
+		if self.hand_round != round {
+			self.hand_round = round;
+			self.round_total_chips = 0.0;
+			self.round_target_chips = 0.0;
+		}
+		self.round_total_chips += sc;
+		if let Some(hand) = info.hand_played
+			&& cfg.win_hand_target.matches(hand)
+		{
+			self.round_target_chips += sc;
+		}
+		if cfg.reward_best_score && sc > self.best_score {
+			let gain = sc.max(1.0).log10() - self.best_score.max(1.0).log10();
+			info.reward += num::feat(gain * f64::from(cfg.reward_best_score_scale));
+			self.best_score = sc;
+		}
+	}
+
+	/// The [`BalConfig::reward_win_hand`] bonus earned by the current round
+	/// (strictly more than half of the round's scored hand points from
+	/// [`BalConfig::win_hand_target`]), or `0.0`.
+	pub(super) fn win_hand_pay(&self, cfg: &BalConfig) -> f32 {
+		if !self.won_at_start
+			&& cfg.win_hand()
+			&& self.round_total_chips > 0.0
+			&& self.round_target_chips > 0.5 * self.round_total_chips
+		{
+			cfg.reward_win_hand
+		} else {
+			0.0
 		}
 	}
 
@@ -183,6 +223,11 @@ impl Rewards {
 	pub(super) fn won(
 		&self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
 	) {
+		let hand_pay = share.unwrap_or(1.0) * self.win_hand_pay(cfg);
+		if hand_pay != 0.0 {
+			info.win_hand_bonus = hand_pay;
+			info.reward += hand_pay;
+		}
 		if let Some(share) = share {
 			info.reward += share * self.win_payment(cfg, chips);
 			return;
@@ -590,5 +635,58 @@ mod tests {
 			info.deck_shaping, 0.0,
 			"an episode that starts won pays nothing"
 		);
+	}
+
+	#[test]
+	fn win_hand_bonus_requires_strict_majority_of_winning_round_points() {
+		use super::super::bal_config::WinHandTarget;
+		use crate::data::HandType;
+
+		let cfg = BalConfig {
+			win_hand_target: WinHandTarget::FourKind,
+			reward_win_hand: 0.05,
+			reward_best_score: true,
+			..BalConfig::default()
+		};
+		let g = Game::new_run("WINHAND", Back::Yellow, Stake::Gold);
+		let mut rw = Rewards::new();
+		rw.start(&g);
+
+		// Round 1: big 4oaK (should be cleared when Round 2 starts).
+		let mut i1 = BalStepInfo {
+			hand_played: Some(HandType::FourOfAKind),
+			hand_score: 1000.0,
+			..BalStepInfo::default()
+		};
+		rw.hand_scored(&cfg, 1, &mut i1);
+
+		// Round 2: 600 Pair + 400 Five of a Kind -> 40% target (no bonus).
+		let mut i2 = BalStepInfo {
+			hand_played: Some(HandType::Pair),
+			hand_score: 600.0,
+			..BalStepInfo::default()
+		};
+		rw.hand_scored(&cfg, 2, &mut i2);
+		let mut i3 = BalStepInfo {
+			hand_played: Some(HandType::FiveOfAKind),
+			hand_score: 400.0,
+			..BalStepInfo::default()
+		};
+		rw.hand_scored(&cfg, 2, &mut i3);
+		let mut win_no = BalStepInfo::default();
+		rw.won(&cfg, 1000.0, None, &mut win_no);
+		assert_eq!(win_no.win_hand_bonus, 0.0);
+
+		// Add a 300 Flush Five -> 700 / 1300 > 50% (pays bonus).
+		let mut i4 = BalStepInfo {
+			hand_played: Some(HandType::FlushFive),
+			hand_score: 300.0,
+			..BalStepInfo::default()
+		};
+		rw.hand_scored(&cfg, 2, &mut i4);
+		let mut win_yes = BalStepInfo::default();
+		rw.won(&cfg, 1300.0, None, &mut win_yes);
+		assert!((win_yes.win_hand_bonus - 0.05).abs() < 1e-6);
+		assert!((win_yes.reward - 0.05).abs() < 1e-6);
 	}
 }

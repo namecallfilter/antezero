@@ -367,6 +367,9 @@ pub struct ShopTilt {
 	pub ban_perishable_prob: f32,
 	/// Relative pool weight of boosted jokers (`>= 1.0`, `1.0` = neutral).
 	pub boost_mult: f32,
+	/// Optional relative pool weight override for Rare boosted jokers
+	/// (`0.0` = use `boost_mult`; `>= 1.0` = override for Rares, e.g. `4.0`).
+	pub boost_rare_mult: f32,
 	/// Perishable probability for boosted jokers in shops/packs (`0.0..=0.7`).
 	pub boost_perishable_prob: f32,
 	/// Multiplier on vanilla perishable probability (`0.30`) for neutral jokers.
@@ -381,6 +384,7 @@ impl Default for ShopTilt {
 			ban_keep_prob: 1.0,
 			ban_perishable_prob: 0.3,
 			boost_mult: 1.0,
+			boost_rare_mult: 0.0,
 			boost_perishable_prob: 0.3,
 			other_perishable_mult: 1.0,
 		}
@@ -391,7 +395,8 @@ impl ShopTilt {
 	/// Whether any joker pool weight differs from `1.0`.
 	pub fn has_weight_tilt(&self) -> bool {
 		(!self.soft_ban.is_empty() && (self.ban_keep_prob - 1.0).abs() > f32::EPSILON)
-			|| (!self.boost.is_empty() && (self.boost_mult - 1.0).abs() > f32::EPSILON)
+			|| (!self.boost.is_empty()
+				&& ((self.boost_mult - 1.0).abs() > f32::EPSILON || self.boost_rare_mult > 1.0))
 	}
 
 	/// Whether any perishable sticker probability differs from vanilla.

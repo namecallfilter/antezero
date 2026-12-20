@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -31,8 +32,17 @@ JOKER_SPEC_PATH = REPO_ROOT / "sim" / "data" / "joker_spec.json"
 # deck_phi_good per deck_target (and the vanilla scores, for the comments), from scripts/calibrate_deck_phi.py.
 DECK_PHI_PATH = REPO_ROOT / "agent" / "configs" / "experts" / "deck_phi_calibration.json"
 DECK_BETA = 0.15
-# The 0/1 win head's grid with the deck shaping: its return is in [-beta, 1 + beta]; 0.02-wide bins centred on 0 and 1.
-WIN_GRID = {"win_bins": 67, "win_min": -0.17, "win_max": 1.17}
+BOOST_RARE_MULT = 4.0
+
+
+def win_grid(beta: float, win_hand: float) -> dict[str, int | float]:
+    """0.02-wide HL-Gauss bins centred on 0 and 1 covering [-beta, 1 + beta + win_hand] with >= 0.01 margin."""
+    n_neg = math.ceil((beta + 0.01 - 1e-12) / 0.02)
+    n_pos = math.ceil((beta + win_hand + 0.01 - 1e-12) / 0.02)
+    lo = -round((2 * n_neg + 1) * 0.01, 2)
+    hi = round(1.0 + (2 * n_pos + 1) * 0.01, 2)
+    bins = 51 + n_neg + n_pos
+    return {"win_bins": bins, "win_min": lo, "win_max": hi}
 
 ALL_DECKS = [
     "b_red", "b_blue", "b_yellow", "b_green", "b_black",
@@ -97,9 +107,12 @@ class ExpertSpec:
     ban_jokers_keep_prob: float = 0.20
     ban_jokers_perishable_prob: float = 0.85
     boost_jokers_mult: float = 2.0
+    boost_jokers_rare_mult: float = BOOST_RARE_MULT
     boost_jokers_perishable_prob: float = 0.15
     other_jokers_perishable_mult: float = 1.5
     reward_deck_beta: float = DECK_BETA  # win-kept deck shaping weight (0 with deck_target "none")
+    win_hand_target: str = "none"        # optional small win bonus for winning with majority target-hand points
+    reward_win_hand: float = 0.0
 
 
 # v2 Specialist Roster: 8 clean, audited archetypes with zero cross-niche leakage.
@@ -152,7 +165,9 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_sixth_sense", "j_trading", "j_vagabond", "j_dusk",
         ),
         extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion", "j_cartomancer"),
-        deck_target="four_kind_reach",
+        deck_target="four_kind_dig",
+        win_hand_target="four_kind",
+        reward_win_hand=0.05,
         deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
     ),
     ExpertSpec(
@@ -333,6 +348,7 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
         "",
         f"boost_jokers: {','.join(boost)}",
         f"boost_jokers_mult: {spec.boost_jokers_mult}",
+        f"boost_jokers_rare_mult: {spec.boost_jokers_rare_mult}",
         f"boost_jokers_perishable_prob: {spec.boost_jokers_perishable_prob}",
         f"other_jokers_perishable_mult: {spec.other_jokers_perishable_mult}",
         "",
@@ -356,8 +372,18 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
         lines += [
             f"# vanilla {cal['vanilla']:.6f} for most decks ({cal['vanilla_min']:.6f}..{cal['vanilla_max']:.6f} over all 15)",
             f"deck_phi_good: {cal['good']:.6f}   # top 1% (p99) of {deck_phi_wins} human Gold wins ({DECK_PHI_PATH.name})",
-            *(f"{k}: {v}" for k, v in WIN_GRID.items()),
         ]
+    if spec.reward_win_hand > 0 and spec.win_hand_target != "none":
+        lines += [
+            "",
+            "# Small win bonus (outside the anneal) when >50% of the winning boss round's points come from the target hand:",
+            f"win_hand_target: {spec.win_hand_target}",
+            f"reward_win_hand: {spec.reward_win_hand}",
+        ]
+    if spec.reward_deck_beta > 0 or (spec.reward_win_hand > 0 and spec.win_hand_target != "none"):
+        grid = win_grid(spec.reward_deck_beta if spec.deck_target != "none" else 0.0,
+                        spec.reward_win_hand if spec.win_hand_target != "none" else 0.0)
+        lines += [f"{k}: {v}" for k, v in grid.items()]
     return "\n".join(lines) + "\n"
 
 

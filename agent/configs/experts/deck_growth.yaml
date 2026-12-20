@@ -20,6 +20,7 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_hologram,j_certificate,j_marble,j_stone,j_vampire,j_midas_mask,j_drivers_license,j_glass,j_lucky_cat,j_oops,j_dna
 boost_jokers_mult: 2.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 

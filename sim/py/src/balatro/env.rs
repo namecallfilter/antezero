@@ -14,7 +14,7 @@ use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
 	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule, FIGHT_F,
-	N_JOKERS, TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers,
+	N_JOKERS, TargetSellMode, WinHandTarget, is_script_seed, jokers_by_key, parse_target_jokers,
 	target_weights_for,
 };
 use sim::data::Joker;
@@ -108,6 +108,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 					parse_joker_list("boost_jokers", &raw).map_err(PyValueError::new_err)?;
 			}
 			"boost_jokers_mult" => c.boost_jokers_mult = option(&key, v)?,
+			"boost_jokers_rare_mult" => c.boost_jokers_rare_mult = option(&key, v)?,
 			"boost_jokers_perishable_prob" => c.boost_jokers_perishable_prob = option(&key, v)?,
 			"other_jokers_perishable_mult" => c.other_jokers_perishable_mult = option(&key, v)?,
 			"deck_target" => {
@@ -117,6 +118,11 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
 			"reward_deck_beta" => c.reward_deck_beta = option(&key, v)?,
 			"deck_phi_good" => c.deck_phi_good = option(&key, v)?,
+			"win_hand_target" => {
+				let mode: String = option(&key, v)?;
+				c.win_hand_target = WinHandTarget::parse(&mode).map_err(PyValueError::new_err)?;
+			}
+			"reward_win_hand" => c.reward_win_hand = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",

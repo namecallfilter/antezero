@@ -4,7 +4,7 @@
 //! Stone cards have no rank or suit, so they are one extra category in all
 //! three entropies. Wild cards count under their printed suit.
 
-use super::deck_potential::{hand_reach, straight_count};
+use super::deck_potential::{hand_reach, straight_count, top_rank_reach};
 use crate::card::{PlayingCard, SuitTest};
 use crate::data::{Enhancement, HandType, Joker, Rank, Seal, Suit};
 use crate::game::Game;
@@ -69,6 +69,10 @@ pub enum DeckTarget {
 	/// The probability that the deck's [`BaseRound`] draw holds a Four of a
 	/// Kind (see [`hand_reach`]).
 	FourKindReach,
+	/// The exact sequential probability of digging a Four of a Kind of the
+	/// deck's single most numerous rank in its [`BaseRound`] draw
+	/// (see [`top_rank_reach`]).
+	FourKindDig,
 	/// The probability that the deck's [`BaseRound`] draw holds a Straight,
 	/// with Four Fingers and Shortcut as held (see [`hand_reach`]).
 	StraightReach,
@@ -113,6 +117,7 @@ impl DeckTarget {
 			"four_kind" => Ok(DeckTarget::FourKind),
 			"enhanced" => Ok(DeckTarget::Enhanced),
 			"four_kind_reach" => Ok(DeckTarget::FourKindReach),
+			"four_kind_dig" => Ok(DeckTarget::FourKindDig),
 			"straight_reach" => Ok(DeckTarget::StraightReach),
 			"straight_count" => Ok(DeckTarget::StraightCount),
 			"suit_share" => Ok(DeckTarget::SuitShare),
@@ -122,7 +127,7 @@ impl DeckTarget {
 			"concentration" => Ok(DeckTarget::Concentration),
 			_ => Err(format!(
 				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced|\
-				 four_kind_reach|straight_reach|straight_count|suit_share|low_cards|held_mult|face_cards|concentration, \
+				 four_kind_reach|four_kind_dig|straight_reach|straight_count|suit_share|low_cards|held_mult|face_cards|concentration, \
 				 got {s:?}"
 			)),
 		}
@@ -244,6 +249,7 @@ pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
 		DeckTarget::Straight => straight_window(game, n),
 		DeckTarget::FourKindReach => hand_reach(game, HandType::FourOfAKind, base_round(game).draw)
 			.expect("Four of a Kind needs no suits"),
+		DeckTarget::FourKindDig => top_rank_reach(game, 4, base_round(game).draw),
 		DeckTarget::StraightReach => hand_reach(game, HandType::Straight, base_round(game).draw)
 			.expect("a Straight needs no suits"),
 		DeckTarget::StraightCount => {

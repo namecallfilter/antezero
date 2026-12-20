@@ -20,9 +20,11 @@ import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
-# The sim's DeckTarget names (sim/src/balatro/deck_metrics.rs).
+# The sim's DeckTarget and WinHandTarget names (sim/src/balatro/{deck_metrics,bal_config}.rs).
 DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
-                "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult", "face_cards", "concentration")
+                "four_kind_dig", "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult",
+                "face_cards", "concentration")
+WIN_HAND_TARGETS = ("none", "four_kind", "straight", "flush")
 
 
 @dataclass
@@ -201,6 +203,7 @@ class Config:
     ban_jokers_perishable_prob: float = 0.3  # perishable prob on soft-banned jokers (0..1; suppresses eternal)
     boost_jokers: str = ""            # comma list of favorite / synergy joker keys to boost in shop/packs ("": none)
     boost_jokers_mult: float = 1.0    # relative pool weight of boost_jokers (>= 1.0; e.g. 2.0)
+    boost_jokers_rare_mult: float = 0.0  # optional pool weight override for Rare boost_jokers (0: use boost_jokers_mult; >= 1.0: override, e.g. 4.0)
     boost_jokers_perishable_prob: float = 0.3  # perishable prob on boost_jokers (0..0.7; e.g. 0.15 = half)
     other_jokers_perishable_mult: float = 1.0  # multiplier on vanilla 0.30 perishable prob for neutral jokers (e.g. 1.5)
     expert_anneal_start: int = 0      # independent slow anneal start update for expert game shares
@@ -218,6 +221,11 @@ class Config:
     # head) and, with anneal, the 0/1 win head's reward adds it too (win_min / win_max must cover [-beta, 1 + beta]).
     reward_deck_beta: float = 0.0
     deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1 (scripts/calibrate_deck_phi.py)
+    # Optional small win bonus (on outside the anneal, added to src and 0/1 win head): paid on winning the run when
+    # strictly >50% of the winning boss round's scored hand points came from `win_hand_target` (e.g. four_kind = 4oaK,
+    # 5oaK, Flush Five). win_max must cover 1 + reward_deck_beta + reward_win_hand.
+    win_hand_target: str = "none"     # none | four_kind | straight | flush
+    reward_win_hand: float = 0.0      # bonus paid on win with majority target-hand points (0: off)
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -787,6 +795,8 @@ class Config:
             bad("ban_jokers_perishable_prob: in [0, 1]")
         if not (1 <= self.boost_jokers_mult < float("inf")):
             bad("boost_jokers_mult: finite and >= 1")
+        if not (self.boost_jokers_rare_mult == 0 or 1 <= self.boost_jokers_rare_mult < float("inf")):
+            bad("boost_jokers_rare_mult: 0 or finite and >= 1")
         if not (0 <= self.boost_jokers_perishable_prob <= 0.7):
             bad("boost_jokers_perishable_prob: in [0, 0.7]")
         if not (0 <= self.other_jokers_perishable_mult < float("inf")):
@@ -807,6 +817,10 @@ class Config:
             bad("reward_deck_beta: finite and >= 0")
         if self.reward_deck_beta > 0 and self.deck_target != "none" and not math.isfinite(self.deck_phi_good):
             bad("deck_phi_good: finite")
+        if self.win_hand_target not in WIN_HAND_TARGETS:
+            bad("win_hand_target: " + " | ".join(WIN_HAND_TARGETS))
+        if not (0 <= self.reward_win_hand < float("inf")):
+            bad("reward_win_hand: finite and >= 0")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -838,9 +852,10 @@ class Config:
         if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
             bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
         beta = self.reward_deck_beta if self.deck_target != "none" else 0.0
-        if beta > 0 and not (self.win_min <= -beta and self.win_max >= 1 + beta):
-            bad("win_min / win_max: must cover the win head's return with deck shaping, [-reward_deck_beta, "
-                "1 + reward_deck_beta]")
+        wh = self.reward_win_hand if self.win_hand_target != "none" else 0.0
+        if (beta > 0 or wh > 0) and not (self.win_min <= -beta and self.win_max >= 1 + beta + wh):
+            bad("win_min / win_max: must cover the win head's return with deck shaping / win-hand bonus, "
+                "[-reward_deck_beta, 1 + reward_deck_beta + reward_win_hand]")
         if self.value_feats or self.value_mono:
             bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
         if self.tgt_combo_weights:

@@ -107,6 +107,10 @@ pub struct BalStepInfo {
 	pub deck_phi: f32,
 	/// The episode's starting deck's `Φ̂_0`; 0 with the shaping off.
 	pub deck_phi0: f32,
+	/// Bonus paid on winning the run when majority of the winning round's
+	/// scored points came from [`BalConfig::win_hand_target`](super::BalConfig::win_hand_target),
+	/// part of [`reward`](Self::reward); 0 otherwise.
+	pub win_hand_bonus: f32,
 	/// The episode's target joker, its position in
 	/// [`jokers_by_key`](super::jokers_by_key); `None` for an untargeted
 	/// episode.

@@ -72,7 +72,7 @@ enum Field {
 }
 
 /// Every key but `deck_metrics`, in the order the dicts hold them.
-const FIELDS: [(&str, Field); 47] = [
+const FIELDS: [(&str, Field); 48] = [
 	("reward", Field::F32(|s| s.reward)),
 	("terminated", Field::Bool(|s| s.terminated)),
 	("truncated", Field::Bool(|s| s.truncated)),
@@ -108,6 +108,7 @@ const FIELDS: [(&str, Field); 47] = [
 	("deck_shaping", Field::F32(|s| s.deck_shaping)),
 	("deck_phi", Field::F32(|s| s.deck_phi)),
 	("deck_phi0", Field::F32(|s| s.deck_phi0)),
+	("win_hand_bonus", Field::F32(|s| s.win_hand_bonus)),
 	("round_start", Field::Bool(|s| s.deck_metrics.is_some())),
 	("target", Field::I32(target_id)),
 	("target_taken", Field::Bool(|s| s.target_taken)),

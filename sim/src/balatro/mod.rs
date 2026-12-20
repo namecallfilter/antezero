@@ -26,14 +26,16 @@ mod target;
 
 pub use self::action_ids::*;
 pub use self::activation::{ActivationCounts, N_JOKERS};
-pub use self::bal_config::{BalConfig, ConfigError, ExpertSchedule, TargetSellMode};
+pub use self::bal_config::{
+	BalConfig, ConfigError, ExpertSchedule, TargetSellMode, WinHandTarget,
+};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
 pub use self::deck_metrics::{
 	BaseRound, DeckMetrics, DeckTarget, base_round, deck_metrics, deck_target_score,
 	deck_target_vanilla,
 };
-pub use self::deck_potential::hand_reach;
+pub use self::deck_potential::{hand_reach, top_rank_reach};
 pub use self::gauntlet::FIGHT_F;
 pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
