@@ -210,6 +210,8 @@ class Config:
     expert_anneal_end: int = 0        # <= expert_anneal_start: off (constant); > start: anneal to *_end
     ban_jokers_frac_end: float = -1.0 # >= 0: end value for ban_jokers_frac (-1: hold ban_jokers_frac)
     target_frac_end: float = -1.0     # >= 0: end value for target_frac (-1: hold target_frac)
+    target_anneal_start: int = -1     # optional separate start update for target_frac (-1: use expert_anneal_start)
+    target_anneal_end: int = -1       # optional separate end update for target_frac (-1: use expert_anneal_end)
     expert_anneal_shape: str = "linear"  # linear | cosine
     deck_target: str = "none"         # build-aligned deck-fixing target (DECK_TARGETS; sim deck_metrics.rs DeckTarget)
     reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
@@ -803,6 +805,8 @@ class Config:
             bad("other_jokers_perishable_mult: finite and >= 0")
         if self.expert_anneal_start < 0 or self.expert_anneal_end < 0:
             bad("expert_anneal_start / expert_anneal_end: >= 0")
+        if self.target_anneal_start < -1 or self.target_anneal_end < -1:
+            bad("target_anneal_start / target_anneal_end: >= 0 or -1")
         if self.ban_jokers_frac_end >= 0 and not (0 <= self.ban_jokers_frac_end <= 1):
             bad("ban_jokers_frac_end: in [0, 1] or -1")
         if self.target_frac_end >= 0 and not (0 <= self.target_frac_end <= 1):
@@ -893,24 +897,39 @@ class Config:
         t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
         return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
 
-    def expert_progress_at(self, update):
-        """Progress in [0.0, 1.0] along the independent expert anneal schedule."""
-        if self.expert_anneal_end <= self.expert_anneal_start or update <= self.expert_anneal_start:
+    def _expert_curve(self, update, start, end):
+        if end <= start or update <= start:
             return 0.0
-        if update >= self.expert_anneal_end:
+        if update >= end:
             return 1.0
-        t = (update - self.expert_anneal_start) / (self.expert_anneal_end - self.expert_anneal_start)
+        t = (update - start) / (end - start)
         return t if self.expert_anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+
+    def has_expert_anneal(self):
+        t0 = self.expert_anneal_start if self.target_anneal_start < 0 else self.target_anneal_start
+        t1 = self.expert_anneal_end if self.target_anneal_end < 0 else self.target_anneal_end
+        return self.expert_anneal_end > self.expert_anneal_start or t1 > t0
+
+    def expert_progress_at(self, update):
+        """Progress in [0.0, 1.0] along the expert shop-tilt anneal schedule."""
+        return self._expert_curve(update, self.expert_anneal_start, self.expert_anneal_end)
+
+    def target_progress_at(self, update):
+        """Progress in [0.0, 1.0] along target_frac's anneal schedule (falls back to expert_anneal_*)."""
+        t0 = self.expert_anneal_start if self.target_anneal_start < 0 else self.target_anneal_start
+        t1 = self.expert_anneal_end if self.target_anneal_end < 0 else self.target_anneal_end
+        return self._expert_curve(update, t0, t1)
 
     def expert_schedule_at(self, update):
         """The 7-tuple passed to `env.set_expert_schedule` at `update`.
         Anneals game shares (`ban_jokers_frac`, `target_frac`) cleanly while keeping per-game tilt sharp."""
-        p = self.expert_progress_at(update)
+        p_ban = self.expert_progress_at(update)
+        p_tgt = self.target_progress_at(update)
         ban_end = self.ban_jokers_frac if self.ban_jokers_frac_end < 0 else self.ban_jokers_frac_end
         tgt_end = self.target_frac if self.target_frac_end < 0 else self.target_frac_end
         return (
-            float(self.ban_jokers_frac + p * (ban_end - self.ban_jokers_frac)),
-            float(self.target_frac + p * (tgt_end - self.target_frac)),
+            float(self.ban_jokers_frac + p_ban * (ban_end - self.ban_jokers_frac)),
+            float(self.target_frac + p_tgt * (tgt_end - self.target_frac)),
             float(self.ban_jokers_keep_prob),
             float(self.ban_jokers_perishable_prob),
             float(self.boost_jokers_mult),

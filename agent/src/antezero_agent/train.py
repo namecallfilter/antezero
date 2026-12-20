@@ -87,14 +87,14 @@ def main(argv=None):
         probe = ProbeEnv(cfg) if cfg.dom_weight > 0 or bc_on else None
         algo.attach(collector, DomBuilder(cfg, env.groups, probe) if cfg.dom_weight > 0 else None,
                     HumanBC(cfg, probe) if bc_on else None)
-        if cfg.expert_anneal_end > cfg.expert_anneal_start:
+        if cfg.has_expert_anneal():
             env.set_expert_schedule(cfg.expert_schedule_at(state.update))
         first = collector.reset(state)
         if cfg.compile:
             net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
     else:
         collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
-        if cfg.expert_anneal_end > cfg.expert_anneal_start:
+        if cfg.has_expert_anneal():
             env.set_expert_schedule(cfg.expert_schedule_at(state.update))
         first = collector.reset(state)
         if cfg.compile:
@@ -109,7 +109,7 @@ def main(argv=None):
     at_stop = 0 < cfg.stop_update <= state.update   # (stop_update: a planned end, as a finish)
     while state.steps < cfg.total_steps and not run.stopped and not at_stop:
         plan.set_update(state.update)
-        if cfg.expert_anneal_end > cfg.expert_anneal_start:
+        if cfg.has_expert_anneal():
             env.set_expert_schedule(cfg.expert_schedule_at(state.update))
         algo.begin_update(state)
         t0 = time.perf_counter()

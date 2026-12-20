@@ -83,6 +83,16 @@ def test_config_passes_the_shaping_and_checks_the_win_grid():
                                                  reward_win_hand=0.05)))
     assert ek["boost_jokers_rare_mult"] == 4.0 and ek["win_hand_target"] == "four_kind"
     assert ek["reward_win_hand"] == 0.05
+    c_split = Config(ban_jokers_frac=1.0, ban_jokers_frac_end=0.8, target_frac=0.6, target_frac_end=0.0,
+                     expert_anneal_start=2000, expert_anneal_end=15000,
+                     target_anneal_start=2882, target_anneal_end=5000, expert_anneal_shape="cosine",
+                     embed_from="", start_frac=0.0).check()
+    assert c_split.has_expert_anneal()
+    b0, t0 = c_split.expert_schedule_at(2882)[:2]
+    b5, t5 = c_split.expert_schedule_at(5000)[:2]
+    b15, t15 = c_split.expert_schedule_at(15000)[:2]
+    assert t0 == pytest.approx(0.6) and t5 == pytest.approx(0.0) and t15 == pytest.approx(0.0)
+    assert b0 > 0.99 and 0.95 < b5 < 0.99 and b15 == pytest.approx(0.8)
     with pytest.raises(SystemExit, match="deck_phi_good"):
         Config(deck_target="low_cards", reward_deck_beta=0.1, deck_phi_good=float("inf"),
                embed_from="", start_frac=0.0).check()
