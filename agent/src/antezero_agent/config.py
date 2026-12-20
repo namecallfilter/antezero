@@ -222,12 +222,18 @@ class Config:
     # so a loss nets -beta * Phi^_0 and a win keeps beta * (Phi^_final - Phi^_0). The env's reward carries it (the src
     # head) and, with anneal, the 0/1 win head's reward adds it too (win_min / win_max must cover [-beta, 1 + beta]).
     reward_deck_beta: float = 0.0
+    reward_deck_beta_end: float = -1.0  # >= 0: end value for 0/1 head deck shaping along expert_anneal (-1: hold)
     deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1 (scripts/calibrate_deck_phi.py)
-    # Optional small win bonus (on outside the anneal, added to src and 0/1 win head): paid on winning the run when
-    # strictly >50% of the winning boss round's scored hand points came from `win_hand_target` (e.g. four_kind = 4oaK,
-    # 5oaK, Flush Five). win_max must cover 1 + reward_deck_beta + reward_win_hand.
+    # Optional target-hand win objective (on outside the anneal, on the 0/1 win head):
+    # - win_hand_target: none | four_kind (4oaK/5oaK/Flush Five) | straight | flush; sets info["win_hand_hit"] when
+    #   strictly >50% of the winning boss round's scored hand points come from matching hands.
+    # - reward_win_hand: optional additive bonus on matching wins (added to src + 0/1 head).
+    # - win_other_scale / win_other_scale_end: multiplier in [0, 1] on `win01` for NON-matching wins (e.g. 0.25 -> 0.80
+    #   along expert_anneal gives a 4:1 preference for matching wins at u2k that anneals to 1.25:1 by u12k).
     win_hand_target: str = "none"     # none | four_kind | straight | flush
-    reward_win_hand: float = 0.0      # bonus paid on win with majority target-hand points (0: off)
+    reward_win_hand: float = 0.0      # additive bonus paid on win with majority target-hand points (0: off)
+    win_other_scale: float = 1.0      # 0/1 win multiplier for non-matching wins (1.0: off; e.g. 0.25 = 4:1 ratio)
+    win_other_scale_end: float = -1.0 # >= 0: end value for win_other_scale along expert_anneal (-1: hold)
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -819,12 +825,20 @@ class Config:
             bad("reward_deck_target: finite and >= 0")
         if not (0 <= self.reward_deck_beta < float("inf")):
             bad("reward_deck_beta: finite and >= 0")
+        if self.reward_deck_beta_end != -1.0 and not (0 <= self.reward_deck_beta_end < float("inf")):
+            bad("reward_deck_beta_end: finite >= 0 or -1")
         if self.reward_deck_beta > 0 and self.deck_target != "none" and not math.isfinite(self.deck_phi_good):
             bad("deck_phi_good: finite")
         if self.win_hand_target not in WIN_HAND_TARGETS:
             bad("win_hand_target: " + " | ".join(WIN_HAND_TARGETS))
         if not (0 <= self.reward_win_hand < float("inf")):
             bad("reward_win_hand: finite and >= 0")
+        if not (0 <= self.win_other_scale <= 1):
+            bad("win_other_scale: in [0, 1]")
+        if self.win_other_scale_end != -1.0 and not (0 <= self.win_other_scale_end <= 1):
+            bad("win_other_scale_end: in [0, 1] or -1")
+        if (self.win_other_scale < 1.0 or (0 <= self.win_other_scale_end < 1.0)) and self.win_hand_target == "none":
+            bad("win_other_scale: requires win_hand_target != none")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if not self.grouped and max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -855,7 +869,8 @@ class Config:
         from .models.policy import value_grid
         if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
             bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
-        beta = self.reward_deck_beta if self.deck_target != "none" else 0.0
+        beta_end = self.reward_deck_beta if self.reward_deck_beta_end < 0 else self.reward_deck_beta_end
+        beta = max(self.reward_deck_beta, beta_end) if self.deck_target != "none" else 0.0
         wh = self.reward_win_hand if self.win_hand_target != "none" else 0.0
         if (beta > 0 or wh > 0) and not (self.win_min <= -beta and self.win_max >= 1 + beta + wh):
             bad("win_min / win_max: must cover the win head's return with deck shaping / win-hand bonus, "
@@ -919,6 +934,20 @@ class Config:
         t0 = self.expert_anneal_start if self.target_anneal_start < 0 else self.target_anneal_start
         t1 = self.expert_anneal_end if self.target_anneal_end < 0 else self.target_anneal_end
         return self._expert_curve(update, t0, t1)
+
+    def deck_beta_at(self, update):
+        """Effective win-kept deck shaping beta at `update` along expert_anneal_*."""
+        if self.deck_target == "none" or self.reward_deck_beta <= 0:
+            return 0.0
+        end = self.reward_deck_beta if self.reward_deck_beta_end < 0 else self.reward_deck_beta_end
+        return float(self.reward_deck_beta + self.expert_progress_at(update) * (end - self.reward_deck_beta))
+
+    def win_other_scale_at(self, update):
+        """Effective 0/1 win multiplier for non-matching wins at `update` along expert_anneal_*."""
+        if self.win_hand_target == "none":
+            return 1.0
+        end = self.win_other_scale if self.win_other_scale_end < 0 else self.win_other_scale_end
+        return float(self.win_other_scale + self.expert_progress_at(update) * (end - self.win_other_scale))
 
     def expert_schedule_at(self, update):
         """The 7-tuple passed to `env.set_expert_schedule` at `update`.

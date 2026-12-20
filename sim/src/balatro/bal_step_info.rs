@@ -111,6 +111,10 @@ pub struct BalStepInfo {
 	/// scored points came from [`BalConfig::win_hand_target`](super::BalConfig::win_hand_target),
 	/// part of [`reward`](Self::reward); 0 otherwise.
 	pub win_hand_bonus: f32,
+	/// Whether this step won the run (or a gauntlet fight) with strictly more
+	/// than half of the winning round's scored points from
+	/// [`BalConfig::win_hand_target`](super::BalConfig::win_hand_target).
+	pub win_hand_hit: bool,
 	/// The episode's target joker, its position in
 	/// [`jokers_by_key`](super::jokers_by_key); `None` for an untargeted
 	/// episode.

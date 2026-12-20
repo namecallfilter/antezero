@@ -93,6 +93,24 @@ def test_config_passes_the_shaping_and_checks_the_win_grid():
     b15, t15 = c_split.expert_schedule_at(15000)[:2]
     assert t0 == pytest.approx(0.6) and t5 == pytest.approx(0.0) and t15 == pytest.approx(0.0)
     assert b0 > 0.99 and 0.95 < b5 < 0.99 and b15 == pytest.approx(0.8)
+    c_wo = Config(deck_target="four_kind_dig", reward_deck_beta=0.40, reward_deck_beta_end=0.10,
+                  win_hand_target="four_kind", win_other_scale=0.25, win_other_scale_end=0.80,
+                  expert_anneal_start=2000, expert_anneal_end=12000, expert_anneal_shape="cosine",
+                  embed_from="", start_frac=0.0).check()
+    assert c_wo.deck_beta_at(0) == pytest.approx(0.40) and c_wo.deck_beta_at(12000) == pytest.approx(0.10)
+    assert c_wo.win_other_scale_at(2000) == pytest.approx(0.25) and c_wo.win_other_scale_at(12000) == pytest.approx(0.80)
+    buf = AnnealBuffer(1, 2, 4, 3, torch.device("cpu"), torch.device("cpu"))
+    steps = AnnealSteps(FakeEnv(2), FakePlan(2), deck_shaping=True, cfg=c_wo)
+    steps.set_update(2000)
+    f = np.zeros(2, bool)
+    info = {"won_now": np.array([True, True]), "ante": np.array([8, 8]), "won": f.copy(),
+            "win_hand_hit": np.array([True, False]), "deck_shaping": np.array([0.08, -0.04], np.float32)}
+    steps.after_step(0, buf, {}, f.copy(), f.copy(), info)
+    assert buf.r01[0].tolist() == pytest.approx([1.08, 0.21])
+    steps.set_update(12000)
+    steps.after_step(0, buf, {}, f.copy(), f.copy(), info)
+    # At u12000: w_other=0.80, beta_scale=0.10/0.40=0.25 -> [1.0 + 0.02, 0.80 - 0.01]
+    assert buf.r01[0].tolist() == pytest.approx([1.02, 0.79])
     with pytest.raises(SystemExit, match="deck_phi_good"):
         Config(deck_target="low_cards", reward_deck_beta=0.1, deck_phi_good=float("inf"),
                embed_from="", start_frac=0.0).check()

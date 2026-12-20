@@ -62,7 +62,8 @@ class GameStats:
         if self.shaping is not None:
             self.deck_paid[sl] += info["deck_shaping"]
         if self.win_hand_hits is not None:
-            self.win_hand_got[sl] |= info["win_hand_bonus"] > 0
+            hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
+            self.win_hand_got[sl] |= hit
         rs = np.flatnonzero(info["round_start"])
         if rs.size:
             deck = self.deck[sl]

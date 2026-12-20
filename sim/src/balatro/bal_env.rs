@@ -379,6 +379,7 @@ impl BalEnv {
 		}
 		let total = gauntlet::total_weight(&self.cfg);
 		let full_pay = self.rewards.win_payment(&self.cfg, self.g.round.chips);
+		let full_hand_hit = self.rewards.win_hand_hit(&self.cfg);
 		let full_hand_pay = self.rewards.win_hand_pay(&self.cfg);
 		let gt = self.gauntlet.as_deref_mut().expect("checked above");
 		let boss = gt.boss().expect("a trial fight is in play");
@@ -390,6 +391,7 @@ impl BalEnv {
 			gt.score += w;
 			let share = w / total;
 			info.win01 = share;
+			info.win_hand_hit = full_hand_hit;
 			info.win_hand_bonus = share * full_hand_pay;
 			gt.trial_pay = share * (full_pay + full_hand_pay);
 		}

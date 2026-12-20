@@ -110,9 +110,15 @@ class ExpertSpec:
     boost_jokers_rare_mult: float = BOOST_RARE_MULT
     boost_jokers_perishable_prob: float = 0.15
     other_jokers_perishable_mult: float = 1.5
+    expert_anneal_end: int = 15000
+    target_anneal_start: int = -1
+    target_anneal_end: int = -1
     reward_deck_beta: float = DECK_BETA  # win-kept deck shaping weight (0 with deck_target "none")
-    win_hand_target: str = "none"        # optional small win bonus for winning with majority target-hand points
-    reward_win_hand: float = 0.0
+    reward_deck_beta_end: float = -1.0   # >= 0: end value along expert_anneal (-1: hold)
+    win_hand_target: str = "none"        # target-hand family for winning boss round (four_kind = 4oaK/5oaK/Flush Five)
+    reward_win_hand: float = 0.0         # optional additive bonus on matching wins
+    win_other_scale: float = 1.0         # 0/1 win multiplier for non-matching wins (e.g. 0.25 = 4:1 ratio)
+    win_other_scale_end: float = -1.0    # >= 0: end value along expert_anneal (-1: hold)
 
 
 # v2 Specialist Roster: 8 clean, audited archetypes with zero cross-niche leakage.
@@ -166,8 +172,16 @@ EXPERTS: tuple[ExpertSpec, ...] = (
         ),
         extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion", "j_cartomancer"),
         deck_target="four_kind_dig",
+        expert_anneal_end=12000,
+        target_anneal_start=2000,
+        target_anneal_end=5000,
+        target_frac_end=0.0,
+        reward_deck_beta=0.40,
+        reward_deck_beta_end=0.10,
         win_hand_target="four_kind",
-        reward_win_hand=0.05,
+        reward_win_hand=0.0,
+        win_other_scale=0.25,
+        win_other_scale_end=0.80,
         deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
     ),
     ExpertSpec(
@@ -354,9 +368,11 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
         "",
         "# Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):",
         "expert_anneal_start: 2000",
-        "expert_anneal_end: 15000",
+        f"expert_anneal_end: {spec.expert_anneal_end}",
         f"ban_jokers_frac_end: {spec.ban_jokers_frac_end}",
         f"target_frac_end: {spec.target_frac_end}",
+        *([f"target_anneal_start: {spec.target_anneal_start}",
+           f"target_anneal_end: {spec.target_anneal_end}"] if spec.target_anneal_start >= 0 else []),
         "expert_anneal_shape: cosine",
         "",
         "# Win-kept deck shaping (on from u0, outside the anneal): each round start pays",
@@ -366,6 +382,7 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
         f"deck_target: {spec.deck_target}",
         "reward_deck_target: 0.0",
         f"reward_deck_beta: {spec.reward_deck_beta}",
+        *([f"reward_deck_beta_end: {spec.reward_deck_beta_end}"] if spec.reward_deck_beta_end >= 0 else []),
     ]
     if spec.reward_deck_beta > 0:
         cal = deck_phi[spec.deck_target]
@@ -373,16 +390,19 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: d
             f"# vanilla {cal['vanilla']:.6f} for most decks ({cal['vanilla_min']:.6f}..{cal['vanilla_max']:.6f} over all 15)",
             f"deck_phi_good: {cal['good']:.6f}   # top 1% (p99) of {deck_phi_wins} human Gold wins ({DECK_PHI_PATH.name})",
         ]
-    if spec.reward_win_hand > 0 and spec.win_hand_target != "none":
+    if spec.win_hand_target != "none" and (spec.reward_win_hand > 0 or spec.win_other_scale < 1.0):
         lines += [
             "",
-            "# Small win bonus (outside the anneal) when >50% of the winning boss round's points come from the target hand:",
+            "# Target-hand win objective (outside the anneal) when >50% of the winning boss round's points match:",
             f"win_hand_target: {spec.win_hand_target}",
             f"reward_win_hand: {spec.reward_win_hand}",
+            *([f"win_other_scale: {spec.win_other_scale}"] if spec.win_other_scale < 1.0 else []),
+            *([f"win_other_scale_end: {spec.win_other_scale_end}"] if spec.win_other_scale_end >= 0 else []),
         ]
-    if spec.reward_deck_beta > 0 or (spec.reward_win_hand > 0 and spec.win_hand_target != "none"):
-        grid = win_grid(spec.reward_deck_beta if spec.deck_target != "none" else 0.0,
-                        spec.reward_win_hand if spec.win_hand_target != "none" else 0.0)
+    beta_max = max(spec.reward_deck_beta, spec.reward_deck_beta_end) if spec.deck_target != "none" else 0.0
+    wh_add = spec.reward_win_hand if spec.win_hand_target != "none" else 0.0
+    if beta_max > 0 or wh_add > 0:
+        grid = win_grid(beta_max, wh_add)
         lines += [f"{k}: {v}" for k, v in grid.items()]
     return "\n".join(lines) + "\n"
 

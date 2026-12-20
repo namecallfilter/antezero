@@ -26,7 +26,7 @@ class Trackers:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
         shaping = cfg.reward_deck_beta > 0 and cfg.deck_target != "none"
-        win_hand = cfg.reward_win_hand > 0 and cfg.win_hand_target != "none"
+        win_hand = cfg.win_hand_target != "none"
         self.plays, self.games, self.acts = (PlayStats(), GameStats(E, gold=cfg.anneal, challenge=cfg.challenge != "none",
                                                                     deck_shaping=shaping, win_hand=win_hand),
                                              ActionShares(env.actions))

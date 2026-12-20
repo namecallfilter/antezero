@@ -185,15 +185,20 @@ impl Rewards {
 		}
 	}
 
-	/// The [`BalConfig::reward_win_hand`] bonus earned by the current round
-	/// (strictly more than half of the round's scored hand points from
-	/// [`BalConfig::win_hand_target`]), or `0.0`.
-	pub(super) fn win_hand_pay(&self, cfg: &BalConfig) -> f32 {
-		if !self.won_at_start
-			&& cfg.win_hand()
+	/// Whether the current round has strictly more than half of its scored
+	/// hand points from [`BalConfig::win_hand_target`] (and the episode did
+	/// not start past the win).
+	pub(super) fn win_hand_hit(&self, cfg: &BalConfig) -> bool {
+		!self.won_at_start
+			&& cfg.win_hand_target != super::bal_config::WinHandTarget::None
 			&& self.round_total_chips > 0.0
 			&& self.round_target_chips > 0.5 * self.round_total_chips
-		{
+	}
+
+	/// The [`BalConfig::reward_win_hand`] bonus earned by the current round,
+	/// or `0.0`.
+	pub(super) fn win_hand_pay(&self, cfg: &BalConfig) -> f32 {
+		if cfg.reward_win_hand > 0.0 && self.win_hand_hit(cfg) {
 			cfg.reward_win_hand
 		} else {
 			0.0
@@ -223,6 +228,7 @@ impl Rewards {
 	pub(super) fn won(
 		&self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
 	) {
+		info.win_hand_hit = self.win_hand_hit(cfg);
 		let hand_pay = share.unwrap_or(1.0) * self.win_hand_pay(cfg);
 		if hand_pay != 0.0 {
 			info.win_hand_bonus = hand_pay;
@@ -675,7 +681,7 @@ mod tests {
 		rw.hand_scored(&cfg, 2, &mut i3);
 		let mut win_no = BalStepInfo::default();
 		rw.won(&cfg, 1000.0, None, &mut win_no);
-		assert_eq!(win_no.win_hand_bonus, 0.0);
+		assert!(!win_no.win_hand_hit && win_no.win_hand_bonus == 0.0);
 
 		// Add a 300 Flush Five -> 700 / 1300 > 50% (pays bonus).
 		let mut i4 = BalStepInfo {
@@ -686,6 +692,7 @@ mod tests {
 		rw.hand_scored(&cfg, 2, &mut i4);
 		let mut win_yes = BalStepInfo::default();
 		rw.won(&cfg, 1300.0, None, &mut win_yes);
+		assert!(win_yes.win_hand_hit);
 		assert!((win_yes.win_hand_bonus - 0.05).abs() < 1e-6);
 		assert!((win_yes.reward - 0.05).abs() < 1e-6);
 	}

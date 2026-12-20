@@ -637,9 +637,10 @@ def expert_kwargs(cfg):
             out["deck_phi_good"] = float(cfg["deck_phi_good"])
     wht = cfg.get("win_hand_target", "none")
     rwh = float(cfg.get("reward_win_hand", 0.0))
-    if wht != "none" and rwh > 0.0:
+    if wht != "none":
         out["win_hand_target"] = str(wht)
-        out["reward_win_hand"] = rwh
+        if rwh > 0.0:
+            out["reward_win_hand"] = rwh
     return out
 
 
