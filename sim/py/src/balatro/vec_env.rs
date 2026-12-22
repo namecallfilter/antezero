@@ -9,7 +9,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
-use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS};
+use sim::MAX_SEED_LEN;
+use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, is_script_seed};
 
 use super::env::{config, config_error};
 use super::outputs::Outputs;
@@ -36,6 +37,29 @@ fn input<'a, T: Element, D: Dimension>(
 		return Err(PyValueError::new_err(format!("{name} is not C-contiguous")));
 	}
 	Ok(a.as_slice().expect("a C-contiguous array is one slice"))
+}
+
+/// Validates that `seeds` has `expected` entries and every entry is a legal
+/// Balatro script seed.
+///
+/// # Errors
+///
+/// Returns a `ValueError` on length mismatch or an invalid seed string.
+fn validate_str_seeds(seeds: &[String], name: &str, expected: usize) -> PyResult<()> {
+	if seeds.len() != expected {
+		return Err(PyValueError::new_err(format!(
+			"{name} has length {}, expected {expected}",
+			seeds.len()
+		)));
+	}
+	for (i, seed) in seeds.iter().enumerate() {
+		if !is_script_seed(seed) {
+			return Err(PyValueError::new_err(format!(
+				"{name}[{i}] = {seed:?}: a seed is 1 to {MAX_SEED_LEN} bytes without whitespace or '#'"
+			)));
+		}
+	}
+	Ok(())
 }
 
 /// `num_envs` games stepped together on `threads` threads, each as a
@@ -120,6 +144,41 @@ impl PyBalatroVecEnv {
 		Ok(())
 	}
 
+	/// Starts a game in every env using string seeds (`seeds` of length
+	/// `num_envs`, e.g. `"TEST0000"`) and writes the five arrays.
+	///
+	/// Raises `ValueError`, and starts nothing, on a length mismatch, an
+	/// invalid seed string, or an output array of the wrong shape or not
+	/// C-contiguous.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes the seeds and the five output arrays, and pyo3 extracts `seeds` as an owned Vec<String>"
+	)]
+	fn reset_all_str<'py>(
+		&mut self, py: Python<'py>, seeds: Vec<String>, obs: &Bound<'py, PyArrayDyn<f32>>,
+		sel: &Bound<'py, PyArrayDyn<f32>>, masks: &Bound<'py, PyArrayDyn<u8>>,
+		specs: &Bound<'py, PyArrayDyn<i32>>, hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		validate_str_seeds(&seeds, "seeds", n)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(&seeds)
+					.zip(rows)
+					.for_each(|((env, seed), row)| {
+						env.reset(seed.as_str());
+						row.write(env);
+					});
+			});
+		});
+		Ok(())
+	}
+
 	/// Takes one step in every env and writes the five arrays.
 	///
 	/// `actions` is an int32 array `(num_envs,)`. `picks` is an int32 array
@@ -168,6 +227,50 @@ impl PyBalatroVecEnv {
 						let info = env.step_select(action, &picks[..k]);
 						if info.terminated || info.truncated {
 							env.reset_index(seed);
+						}
+						row.write(env);
+						info
+					})
+					.collect()
+			})
+		});
+		infos_vec_to_dict(py, &infos)
+	}
+
+	/// Takes one step in every env like `step_all`, using string
+	/// `reset_seeds` (length `num_envs`) for any env whose episode ends on
+	/// this step.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes actions, picks, reset seeds and the five output arrays, and pyo3 extracts the inputs as owned values"
+	)]
+	fn step_all_str<'py>(
+		&mut self, py: Python<'py>, actions: PyReadonlyArray1<'py, i32>,
+		picks: PyReadonlyArray2<'py, i32>, reset_seeds: Vec<String>,
+		obs: &Bound<'py, PyArrayDyn<f32>>, sel: &Bound<'py, PyArrayDyn<f32>>,
+		masks: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
+		hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<Bound<'py, PyDict>> {
+		let n = self.envs.len();
+		let actions = input(&actions, "actions", &[n])?;
+		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
+		validate_str_seeds(&reset_seeds, "reset_seeds", n)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		let infos: Vec<BalStepInfo> = py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(actions)
+					.zip(picks.par_chunks(MAX_PICKS))
+					.zip(&reset_seeds)
+					.zip(rows)
+					.map(|((((env, &action), picks), seed), row)| {
+						let k = picks.iter().take_while(|&&c| c >= 0).count();
+						let info = env.step_select(action, &picks[..k]);
+						if info.terminated || info.truncated {
+							env.reset(seed.as_str());
 						}
 						row.write(env);
 						info

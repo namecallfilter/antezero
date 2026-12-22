@@ -222,6 +222,15 @@ class BalatroEnv(gym.Env if gym else object):
         self._core = None
 
 
+def _is_str_seeds(seeds):
+    """True when `seeds` is a non-empty sequence/array of string seeds (e.g. ['TEST0000', ...])."""
+    if seeds is None or isinstance(seeds, (str, bytes)):
+        return False
+    if isinstance(seeds, np.ndarray):
+        return seeds.dtype.kind in ("U", "S") or (seeds.dtype == object and seeds.size > 0 and isinstance(seeds.flat[0], str))
+    return len(seeds) > 0 and isinstance(seeds[0], str)
+
+
 class BalatroVecEnv:
     """N environments stepped in parallel in Rust with Rayon and auto-reset on episode end. `options` are
     antezero_sim.BalatroCoreEnv's; `max_free_actions` is ignored as in BalatroEnv."""
@@ -270,25 +279,36 @@ class BalatroVecEnv:
         if seeds is None:
             seeds = np.arange(self.next_seed, self.next_seed + self.n, dtype=np.uint64)
             self.next_seed += self.n
-        seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
-        self._core.reset_all(seeds, self._obs, self._sel, self._masks, self._specs, self._hctx)
+        if _is_str_seeds(seeds):
+            self._core.reset_all_str([str(s) for s in seeds], self._obs, self._sel, self._masks, self._specs,
+                                     self._hctx)
+        else:
+            seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
+            self._core.reset_all(seeds, self._obs, self._sel, self._masks, self._specs, self._hctx)
         return self._obs_dict(), self._infos_now({})
 
     def step(self, actions, cards=None, reset_seeds=None):
         if isinstance(actions, tuple):
             actions, cards = actions
         a = np.ascontiguousarray(actions, dtype=np.int32)
-        if reset_seeds is None:
-            np.add(self._seed_ar, self.next_seed, out=self.reset_seeds)
-            self.next_seed += self.n
-        else:
-            self.reset_seeds[:] = reset_seeds
         c = self._cards if cards is None else np.ascontiguousarray(cards, dtype=np.int32)
-        infos = dict(
-            self._core.step_all(
-                a, c, self.reset_seeds, self._obs, self._sel, self._masks, self._specs, self._hctx
+        if _is_str_seeds(reset_seeds):
+            infos = dict(
+                self._core.step_all_str(
+                    a, c, [str(s) for s in reset_seeds], self._obs, self._sel, self._masks, self._specs, self._hctx
+                )
             )
-        )
+        else:
+            if reset_seeds is None:
+                np.add(self._seed_ar, self.next_seed, out=self.reset_seeds)
+                self.next_seed += self.n
+            else:
+                self.reset_seeds[:] = reset_seeds
+            infos = dict(
+                self._core.step_all(
+                    a, c, self.reset_seeds, self._obs, self._sel, self._masks, self._specs, self._hctx
+                )
+            )
         infos = self._infos_now(infos)
         return (
             self._obs_dict(),
