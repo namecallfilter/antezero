@@ -13,7 +13,8 @@ from antezero_agent.models.layers import DeckCrossAttention, DeckRankEncoder, dr
 from antezero_agent.models.policy import Policy
 from antezero_agent.train import main
 
-from deck_rank_fixtures import C_BASE, G, GOLDEN, GOLDEN_CONFIGS, GROUPS, M, RECIPE, SMALL, build, deck_states, snapshot
+from deck_rank_fixtures import (C_BASE, G, GOLDEN, GOLDEN_CONFIGS, GOLDEN_TORCH, GROUPS, M, RECIPE, SMALL, build,
+                                deck_states, snapshot)
 from test_joker_model import TINY
 
 CPU = torch.device("cpu")
@@ -67,6 +68,8 @@ def _deck(rows):
 def test_default_is_bit_identical_to_the_code_before_deck_mode(name):
     """The golden snapshot was written by deck_rank_fixtures.py with the code before deck_mode existed: the same
     state-dict keys / shapes / values, the same RNG draws during construction, bit-equal outputs and gradients."""
+    if torch.__version__ != GOLDEN_TORCH:
+        pytest.skip(f"golden written with torch {GOLDEN_TORCH} (this is {torch.__version__})")
     gold = torch.load(GOLDEN, weights_only=False)[name]
     s = snapshot(GOLDEN_CONFIGS[name])
     assert s["sd"].keys() == gold["sd"].keys()

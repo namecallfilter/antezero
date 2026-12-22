@@ -16,6 +16,7 @@ CENTER = IDS["center"]
 C_BASE = CENTER["c_base"] + 1
 M = {k: CENTER[k] + 1 for k in ("m_bonus", "m_glass", "m_gold", "m_lucky", "m_mult", "m_steel", "m_stone", "m_wild")}
 GOLDEN = Path(__file__).resolve().parent / "data" / "deck_mode_default_golden.pt"
+GOLDEN_TORCH = "2.14.1+cu130"   # (the torch build that wrote it: bit-equality holds only within one build)
 SMALL = ["d_model=32", "layers=2", "heads=2", "embed_from=", "start_pool=", "compile=0"]
 # The arms' recipe (run_136j.sh's architecture flags) at a small width, and plainer variants.
 RECIPE = ["emb_fix=1", "ent_enc=rolemat", "ent_id_dropout=0", "ent_delta_wd=0", "ent_role_fix=1",
