@@ -286,6 +286,14 @@ class Config:
     held_capacity: float = 6.0
     held_recompute: bool = True       # activation-checkpoint the experts (less memory, ~1/3 more expert FLOPs)
     deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
+    # Draw-pile rank tokens (models/policy.py, DeckRankEncoder in models/layers.py): the draw pile pooled into 13 rank
+    # tokens (ranks 2..14; per-card nonlinear embeddings of suit / enhancement / edition / seal / chips / debuff summed
+    # per rank / deck_len, + per-rank count / suit scalars). default: off (the model without them, exactly).
+    # xattn_13: the sequence is unchanged and the layers of deck_xattn_layers cross-attend into the rank tokens (zero-init
+    # output; rank-relation bias from each card's rank). xattn_13_mix: + 1 self-attention + MLP layer over the 13 tokens
+    # first. self_13: the 13 tokens are sequence slots in place of the draw-pile slots (seal tokens / special cards).
+    deck_mode: str = "default"        # default | xattn_13 | xattn_13_mix | self_13
+    deck_xattn_layers: str = "all"    # xattn_13*: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
     # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
     # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
     # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
@@ -607,6 +615,16 @@ class Config:
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.num_enc not in ("linear", "periodic", "periodic_clean"):
             bad("num_enc: one of linear, periodic, periodic_clean")
+        if self.deck_mode not in ("default", "xattn_13", "xattn_13_mix", "self_13"):
+            bad("deck_mode: one of default, xattn_13, xattn_13_mix, self_13")
+        if self.deck_mode.startswith("xattn"):
+            if self.critic_stream or self.critic_expert:
+                bad(f"deck_mode {self.deck_mode}: not with critic_stream / critic_expert")
+            try:
+                from .models.policy import expert_layers
+                expert_layers(self.deck_xattn_layers, self.layers)
+            except ValueError as ex:
+                bad(f"deck_xattn_layers {self.deck_xattn_layers!r}: {ex}")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.stop_update < 0:

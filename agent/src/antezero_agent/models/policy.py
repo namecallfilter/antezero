@@ -8,8 +8,8 @@ import torch.nn.functional as F
 from .. import speed as SP
 from ..env import ACTIONS, FIGHT_LEN, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
-from .layers import (FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, pad_inputs,
-                     symlog)
+from .layers import (N_DRAW_RANKS, DeckCrossAttention, DeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE,
+                     JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, draw_rank_relations, pad_inputs, symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -22,7 +22,8 @@ N_CENTER, N_BLIND, N_TAG = 300, 31, 25
 _JOKER_IDS = sorted(v for k, v in CENTER.items() if k.startswith("j_"))
 J_FIRST, N_JOKER = _JOKER_IDS[0] + 1, len(_JOKER_IDS)   # joker center features: J_FIRST .. J_FIRST + N_JOKER - 1
 assert _JOKER_IDS == list(range(_JOKER_IDS[0], _JOKER_IDS[0] + N_JOKER))
-JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")   # card groups whose joker cards are routed to their joker's experts
+JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")
+DECK_MODES = ("default", "xattn_13", "xattn_13_mix", "self_13")   # card groups whose joker cards are routed to their joker's experts
 _HAND_TABLES = {}
 
 
@@ -163,7 +164,16 @@ class Policy(nn.Module):
     softmax, whose gate becomes a Bernoulli: P(filter) = sigmoid(jmove_gate(ro) + joker_filter_gate_bias), the other
     actions sharing the rest as before (so a checkpoint without filters plays as before with P(filter) =
     sigmoid(bias)). The joker rows' triggerable / in-filter columns (20, 21) enter through `num`'s zero input columns.
-    Card picks under a filter are masked by HS.FilterMasker (the env's listed pick sets in the hand context)."""
+    Card picks under a filter are masked by HS.FilterMasker (the env's listed pick sets in the hand context).
+    Draw-pile rank tokens (deck_mode; default: off, and then the model is exactly the one without): DeckRankEncoder
+    pools the draw pile into 13 rank tokens dr (B, 13, d), ranks 2..14 (models/layers.py).
+    - xattn_13: the sequence is unchanged; every layer of deck_xattn_layers ("all", or a comma list) adds a
+      DeckCrossAttention of the table tokens into dr after its self-attention (zero-init output, so a checkpoint
+      without it plays exactly as before), with a rank-relation bias from each card token's rank to the 13 ranks.
+    - xattn_13_mix: as xattn_13, dr first through one FastEncoderLayer over the 13 tokens (rank-offset bias).
+    - self_13: the 13 rank tokens are sequence slots in place of the draw-pile slots (the seal tokens, or the special
+      cards); their t_rank is 2..14, so pair_bias's rank relations reach them; the deck token (slot 3) is then the
+      histogram of the whole draw pile. Not an identity at the start (the draw-pile tokens differ)."""
 
     def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None,
                  target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
@@ -180,8 +190,12 @@ class Policy(nn.Module):
                  num_enc="linear", pair_bias=False, rel_attr_bias=False, val_res=False,
                  pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
                  pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False,
-                 fight_obs=False):
+                 fight_obs=False, deck_mode="default", deck_xattn_layers="all"):
         super().__init__()
+        if deck_mode not in DECK_MODES:
+            raise ValueError(f"deck_mode {deck_mode!r}: one of {', '.join(DECK_MODES)}")
+        self.deck_mode = deck_mode
+        self.self13 = deck_mode == "self_13"   # (the slot layout: 13 draw-rank slots in place of the draw-pile slots)
         self.d = d
         K = int(readout_tokens)
         if K < 1 or readout_mode not in ("shared", "split", "value_token"):
@@ -469,6 +483,15 @@ class Policy(nn.Module):
         # so the model starts as the one without. The global token feeds every token, so the policy and the value
         # (its heads, the critic stream forked from the trunk, a separate critic's own fight_in) all read them.
         self.fight_in = ZeroLinear(self.n_fight, 2 * d) if self.n_fight else None
+        # Draw-pile rank tokens (deck_mode): created last, so deck_mode=default builds exactly the model without.
+        self.deck_rank_enc = self.deck_rank_xattn = None
+        if deck_mode != "default":
+            if deck_mode.startswith("xattn") and (critic_stream or critic_expert):
+                raise ValueError(f"deck_mode {deck_mode}: not with critic_stream / critic_expert (their encoders)")
+            self.deck_rank_enc = DeckRankEncoder(d, heads, mix=deck_mode == "xattn_13_mix")
+            if deck_mode.startswith("xattn"):
+                self.deck_rank_xattn = nn.ModuleDict({str(i): DeckCrossAttention(d, heads)
+                                                      for i in expert_layers(deck_xattn_layers, layers)})
 
     @property
     def moe(self):
@@ -517,6 +540,12 @@ class Policy(nn.Module):
         hist[:, tot + 1] = (symlog(f[..., 16]) * present).sum(1)
         return hist / 13.0
 
+    def deck_ranks(self, fdeck, cw=None):
+        """The draw pile fdeck (B, 120, CARD_F) as 13 rank tokens (B, 13, d) (DeckRankEncoder), its cards' attributes
+        embedded with the card tables (center: the entity encoder's table cw when there is one)."""
+        tables = (cw if cw is not None else self.center.weight, self.suit.weight, self.edition.weight, self.seal.weight)
+        return self.deck_rank_enc(fdeck, tables, self.rank.weight[2:2 + N_DRAW_RANKS])
+
     def row_lens(self, x):
         """(B,) each row's real tokens: 4 + present cards + tags + draw-pile tokens (+ the target token)."""
         Bn = x.shape[0]
@@ -524,7 +553,9 @@ class Policy(nn.Module):
         n = 4 + (f_cards[..., 0] > 0).sum(1) + (self.part(x, "tags")[..., 0].long() > 0).sum(1)
         fdeck = self.part(x, "deck")
         ids_d = fdeck.long()
-        if self.deck_seal_tokens:
+        if self.self13:
+            n = n + N_DRAW_RANKS
+        elif self.deck_seal_tokens:
             pres = fdeck[..., 0] > 0
             seals = ids_d[..., 5].clamp(0, 4)
             n = n + sum((pres & (seals == s)).any(1).long() for s in range(1, 5))
@@ -535,8 +566,8 @@ class Policy(nn.Module):
     def n_slots(self):
         """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ the target token's) (+ the extra
         readout tokens', last)."""
-        return (4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
-                + int(self.target_token) + self.n_xro)
+        n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else self.g["deck"][1])
+        return 4 + self.card_rows + self.g["tags"][1] + n_draw + int(self.target_token) + self.n_xro
 
     def forward(self, x, extra=False, critic=True):
         """critic: with a critic stream, whether to run it (False: the value output is the value head on the actor's
@@ -601,7 +632,15 @@ class Policy(nn.Module):
         cm = f_cards[..., 0] > 0
         tg = self.part(x, "tags")[..., 0].long()
         tm = tg > 0
-        if self.deck_seal_tokens:
+        dr = None
+        if self.deck_rank_enc is not None:
+            dr = self.deck_ranks(fdeck, cw)
+        if self.self13:   # (the 13 draw-rank slots, always present; the deck token: the whole draw pile)
+            deck = self.deck(self.deck_counts(fdeck))
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm,
+                              torch.ones(Bn, N_DRAW_RANKS, dtype=torch.bool, device=x.device)], 1)
+            all_cards = f_cards
+        elif self.deck_seal_tokens:
             pres_d = fdeck[..., 0] > 0
             seals_d = ids_d[..., 5].clamp(0, 4)
             deck = self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == 0))))
@@ -630,7 +669,11 @@ class Policy(nn.Module):
         tok = inv[:, self.atok]
         sub = order[:, 4:] - 4
         is_tag = (sub >= self.card_rows) & (sub < self.card_rows + tg.shape[1])
-        if self.deck_seal_tokens:
+        if self.self13:
+            r_idx = sub - self.card_rows - tg.shape[1]
+            is_rank_deck = (r_idx >= 0) & (r_idx < N_DRAW_RANKS)
+            c_idx = torch.where(sub < self.card_rows, sub, 0)
+        elif self.deck_seal_tokens:
             is_seal_deck = sub >= self.card_rows + tg.shape[1]
             c_idx = torch.where(sub < self.card_rows, sub, 0)
         else:
@@ -654,7 +697,10 @@ class Policy(nn.Module):
         t_idx = (sub - self.card_rows).clamp(0, tg.shape[1] - 1)
         tt = self.tag(tg.gather(1, t_idx).clamp(0, N_TAG)) + self.group.weight[len(CARD_GROUPS) + 1]
         ct = torch.where(is_tag[..., None], tt, ct)
-        if self.deck_seal_tokens:
+        if self.self13:
+            rt = dr.to(ct.dtype).gather(1, r_idx.clamp(0, N_DRAW_RANKS - 1)[..., None].expand(-1, -1, self.d))
+            ct = torch.where(is_rank_deck[..., None], rt + self.group.weight[len(CARD_GROUPS) + 2], ct)
+        elif self.deck_seal_tokens:
             s_idx = (sub - self.card_rows - tg.shape[1]).clamp(0, 3)
             st = seal_toks.gather(1, s_idx[..., None].expand(-1, -1, self.d))
             ct = torch.where(is_seal_deck[..., None], st, ct)
@@ -683,6 +729,8 @@ class Policy(nn.Module):
             t_gi = torch.cat([pre_gi, c_gi], 1)
             z4 = torch.zeros(Bn, 4, dtype=torch.long, device=x.device)
             c_rank = torch.where(is_card, ids[..., 2].clamp(0, 15), 0)
+            if self.self13:   # (the draw-rank slots carry their rank, so the rank relations reach them)
+                c_rank = torch.where(is_rank_deck, r_idx.clamp(0, N_DRAW_RANKS - 1) + 2, c_rank)
             c_suit = torch.where(is_card, torch.where(cid == HAND_CENTERS["m_wild"], 5, ids[..., 3].clamp(0, 5)), 0)
             t_rank = torch.cat([z4, c_rank], 1)
             t_suit = torch.cat([z4, c_suit], 1)
@@ -700,6 +748,15 @@ class Policy(nn.Module):
             pb = self.pair_bias_mod(t_gi, t_rank, t_suit, t_sel, t_jslot, attr_in).to(seq.dtype)
             valid = keep[:, None, None, :] if am is None else am
             am = pb.masked_fill(~valid, float("-inf"))
+        deck_x = None
+        if self.deck_rank_xattn is not None:   # (the query tokens' ranks: cards with a rank; 0 for every other token)
+            is_cardrow = sub < self.card_rows
+            if not self.deck_seal_tokens:
+                is_cardrow = is_cardrow | ((sub >= self.card_rows + tg.shape[1])   # (the special draw-pile cards)
+                                           & (sub < self.card_rows + tg.shape[1] + self.g["deck"][1]))
+            q_rank = torch.where(is_cardrow & (fc[..., 29] > 0.5), ids[..., 2].clamp(0, 15), 0)
+            rels, noncard = draw_rank_relations(torch.cat([torch.zeros_like(q_rank[:, :4]), q_rank], 1))
+            deck_x = (self.deck_rank_xattn, dr, rels, noncard)
         vrows = None
         if self.cstream is not None:
             vrows = inv[:, self.ro_v_slots] if self.n_xro else None
@@ -707,10 +764,13 @@ class Policy(nn.Module):
         elif self.critic is not None:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
         elif not self.target_token and self.jexp is None:
-            h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
-                          else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
+            if deck_x is None:
+                h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
+                              else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
+            else:
+                h = self.norm(self.enc(seq, src_key_padding_mask=~keep, attn_mask=am, deck=deck_x))
         else:
-            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, deck=deck_x)
         hc = None
         if self.cstream is not None:
             h, hc = h
@@ -877,7 +937,8 @@ class Policy(nn.Module):
             return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         return x[:, self.tgt_off].long().clamp(0, N_CENTER)
 
-    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None, vrows=None, critic=True):
+    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None, vrows=None, critic=True,
+                      deck=None):
         """The encoder with the joker experts (and / or the target token, packed in seq at slot tgt_slot)."""
         Bn = x.shape[0]
         route = None
@@ -906,6 +967,9 @@ class Policy(nn.Module):
                 priv = self.critic.priv_tokens(self, x[:, x.shape[1] - self.n_priv:])
             hg, hv = self.critic.encode(self.enc, seq, keep, attn_mask, self.jexp, route, priv)
             return self.norm(hg), hv
+        if deck is not None:
+            return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask,
+                                      deck=deck))
         if attn_mask is None:
             return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
         return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask))

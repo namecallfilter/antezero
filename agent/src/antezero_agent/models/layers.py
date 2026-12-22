@@ -74,13 +74,18 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False):
+    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False, deck_kv=None):
+        """deck_kv: None, or (a DeckCrossAttention, its inputs (dr, rels, noncard)): its output is added after the
+        self-attention, before the MLP (deck_mode xattn_13 / xattn_13_mix)."""
         if return_v:
             a, v_raw = self.self_attn(self.norm1(x), pad, attn_mask, v0=v0, return_v=True)
         else:
             a = self.self_attn(self.norm1(x), pad) if (attn_mask is None and v0 is None) \
                 else self.self_attn(self.norm1(x), pad, attn_mask, v0=v0)
         x = x + a
+        if deck_kv is not None:
+            xa, dr, rels, noncard = deck_kv
+            x = x + xa(x, dr, rels, noncard)
         if lora is None:
             x = x + self.linear2(F.relu(self.linear1(self.norm2(x))))
         else:
@@ -101,21 +106,157 @@ class FastEncoder(nn.Module):
             for lyr in self.layers[1:]:
                 lyr.self_attn.v_res_logit = nn.Parameter(torch.full((1, lyr.self_attn.h, 1, 1), -2.0))
 
-    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None):
+    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None, deck=None):
         """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers. attn_mask:
-        an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask."""
+        an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask. deck: None, or
+        (a ModuleDict of DeckCrossAttention by layer index, dr, rels, noncard): those layers cross-attend into the
+        draw-pile rank tokens dr (deck_mode xattn_13 / xattn_13_mix)."""
         v0 = None
         for i, layer in enumerate(self.layers):
             j = -1 if lora is None else lora.slot[i]
             lr = None if j < 0 else (lora, j, route)
+            dk = None
+            if deck is not None and str(i) in deck[0]:
+                dk = (deck[0][str(i)], *deck[1:])
             if self.val_res:
                 if i == 0:
-                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True)
+                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True, deck_kv=dk)
                 else:
-                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0)
-            else:
+                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0, deck_kv=dk)
+            elif dk is None:
                 x = layer(x, src_key_padding_mask, lr, attn_mask)
+            else:
+                x = layer(x, src_key_padding_mask, lr, attn_mask, deck_kv=dk)
         return x
+
+
+N_DRAW_RANKS = 13   # draw-pile rank tokens: ranks 2..14 (Ace high)
+
+
+def draw_rank_relations(q_rank):
+    """The rank relations of query tokens of rank q_rank (B, L) (< 2: no rank, e.g. a joker, the readout or a Stone
+    card) to the 13 draw-pile ranks 2..14: (rels (B, L, 13, 3) float: same_rank, rank_diff_1 (Straight neighbours,
+    incl. A-2), rank_diff_2 (one apart, Shortcut, incl. A-3); noncard (B, L) float: 1 for the rankless queries).
+    The Ace counts high and low (unlike rel_bias.PairwiseBias's |diff| == 11, which also pairs 2 with K)."""
+    r = torch.arange(2, 2 + N_DRAW_RANKS, device=q_rank.device)
+    has = (q_rank >= 2)[..., None]
+    diff = (q_rank[..., None] - r).abs()
+    lo = (torch.where(q_rank == 14, 1, q_rank)[..., None] - torch.where(r == 14, 1, r)).abs()   # (the Ace as 1)
+    rels = torch.stack([has & (diff == 0), has & ((diff == 1) | (lo == 1)), has & ((diff == 2) | (lo == 2))], -1)
+    return rels.float(), (q_rank < 2).float()
+
+
+class DeckCrossAttention(nn.Module):
+    """One-way cross-attention of the table tokens x (B, L, d) into the 13 draw-pile rank tokens dr (B, 13, d)
+    (deck_mode xattn_13 / xattn_13_mix): queries norm_q(x) (no query projection), keys / values kv_proj(dr), a
+    pre-softmax bias (B, H, L, 13) = rels . rel_b (per head: same_rank, rank_diff_1, rank_diff_2 (draw_rank_relations)
+    from the query's rank to the draw rank) + noncard * nc_b (a per-head, per-draw-rank bias for rankless queries),
+    and out_proj, zero at the start (weight and bias), so the layer adds exactly 0 until it learns. No mask: an empty
+    rank stays visible (its is_empty scalar says so). The rank tokens get no query / output projection and no MLP.
+    rel_b / nc_b are 1-D (flattened) so the Muon optimizer leaves them to Adam."""
+
+    def __init__(self, d, heads):
+        super().__init__()
+        self.h, self.dh = heads, d // heads
+        self.norm_q = nn.LayerNorm(d)
+        self.kv_proj = nn.Linear(d, 2 * d)
+        self.out_proj = nn.Linear(d, d)
+        nn.init.zeros_(self.out_proj.weight), nn.init.zeros_(self.out_proj.bias)
+        self.rel_b = nn.Parameter(torch.zeros(3 * heads))
+        self.nc_b = nn.Parameter(torch.zeros(heads * N_DRAW_RANKS))
+
+    def forward(self, x, dr, rels, noncard):
+        Bn, L, d = x.shape
+        R, h, dh = dr.shape[1], self.h, self.dh
+        q = self.norm_q(x).view(Bn, L, h, dh).transpose(1, 2)                       # (B, H, L, dh)
+        k, v = self.kv_proj(dr).view(Bn, R, 2, h, dh).permute(2, 0, 3, 1, 4)         # (B, H, 13, dh) each
+        bias = torch.einsum("blrk,kh->bhlr", rels, self.rel_b.view(3, h))
+        bias = bias + noncard[:, None, :, None] * self.nc_b.view(h, R)[None, :, None, :]
+        q = q.to(k.dtype)
+        o = F.scaled_dot_product_attention(q, k, v, attn_mask=bias.to(q.dtype))
+        return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
+
+
+class DeckRankEncoder(nn.Module):
+    """The draw pile fdeck (B, 120, CARD_F) as 13 rank tokens (B, 13, d), one per rank 2..14 (deck_mode != default).
+
+    Per card: e(c) = mlp(attr(c) + card_num([symlog(chips), debuff])), attr(c) the sum of the policy's center / suit
+    / edition / seal embeddings of the card, mlp Linear(d, 2d) - GELU - Linear(2d, d): the nonlinearity binds a card's
+    attributes before pooling, so decks with the same per-attribute marginals but other conjunctions pool differently.
+    Pooled by rank over the present ranked cards (present, has_rank, rank 2..14; a Stone card keeps its rank id but has
+    has_rank 0, so it is left out of every rank token yet counted in deck_len):
+        p_r = 13 / max(deck_len, 1) * sum_{rank(c) = r} e(c)
+    (bounded for any pile: a norm at most 13 max |e|; 13 / deck_len makes a fresh 52-card deck's p_r the mean of the
+    rank's 4 embeddings; each card weighs its single-draw probability). Token r = norm(p_r + rank_emb[r] +
+    scal([symlog(count_r), count_r / deck_len, suit_counts_r (4) / deck_len, count_r == 0]) + zone), rank_emb the
+    policy's rank table (given) and zone a learned draw-rank vector. Empty ranks are tokens like any other.
+    mix (xattn_13_mix): then one FastEncoderLayer over the 13 tokens with a per-head rank_diff_1 / rank_diff_2 bias
+    (zero at the start; mix_b, 1-D).
+
+    Computed exactly but without a matmul per card: mlp[0] is linear, so it is applied to the embedding tables (and
+    composed with card_num) once per forward and gathered per card; mlp[2] is linear, so it is applied after pooling,
+    to the 13 pooled hidden vectors (sum_c W2 g_c + b2 = W2 sum_c g_c + count b2). Per card only gathers, a GELU and
+    a scatter-add remain (120 cards x 2d), not 120 x 4 d^2 multiply-adds."""
+    SCAL = 7
+
+    def __init__(self, d, heads, mix=False):
+        super().__init__()
+        self.card_num = nn.Linear(2, d)
+        self.mlp = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
+        self.scal = nn.Linear(self.SCAL, d)
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+        self.norm = nn.LayerNorm(d)
+        self.mix = None
+        if mix:
+            self.mix = FastEncoderLayer(d, heads)
+            self.mix_b = nn.Parameter(torch.zeros(2 * heads))
+            rels, _ = draw_rank_relations(torch.arange(2, 2 + N_DRAW_RANKS)[None])   # (1, 13, 13, 3)
+            self.register_buffer("mix_rel", rels[0, :, :, 1:].permute(2, 0, 1).contiguous(), persistent=False)
+            # (2, 13, 13): rank_diff_1, rank_diff_2 between the draw ranks
+
+    @staticmethod
+    def ranked(fdeck):
+        """(present (B, 120), ranked (B, 120): present with a rank 2..14, rank index (B, 120) 0..12)."""
+        present = fdeck[..., 0] > 0
+        rank = fdeck[..., 2].long()
+        ranked = present & (fdeck[..., 29] > 0.5) & (rank >= 2) & (rank <= 14)
+        return present, ranked, (rank - 2).clamp(0, N_DRAW_RANKS - 1)
+
+    def pooled(self, fdeck, tables):
+        """(p (B, 13, d) the pooled card embeddings p_r, count (B, 13), suit counts (B, 13, 4), deck_len (B, 1)).
+        tables: the (center, suit, edition, seal) embedding weights."""
+        Bn, R = fdeck.shape[0], N_DRAW_RANKS
+        present, ranked, ri = self.ranked(fdeck)
+        ids = fdeck[..., 1:6].long()
+        lin1, lin2 = self.mlp[0], self.mlp[2]
+        cols = (ids[..., 0].clamp(0, tables[0].shape[0] - 1), ids[..., 2].clamp(0, 5), ids[..., 3].clamp(0, 5),
+                ids[..., 4].clamp(0, 5))
+        h = sum(F.embedding(c, F.linear(t, lin1.weight)) for c, t in zip(cols, tables))   # (B, 120, 2d)
+        num = torch.stack([symlog(fdeck[..., 16]), fdeck[..., 6]], -1)
+        wn = lin1.weight @ self.card_num.weight   # (2d, 2); broadcast products, not a skinny (K = 2) matmul
+        h = h + num[..., :1] * wn[:, 0] + num[..., 1:] * wn[:, 1] + (lin1.weight @ self.card_num.bias + lin1.bias)
+        w = ranked.float()
+        g = self.mlp[1](h).float() * w[..., None]
+        n = present.float().sum(1, keepdim=True).clamp(min=1)                       # deck_len (B, 1)
+        gs = g.new_zeros(Bn, R, g.shape[-1]).scatter_add_(1, ri[..., None].expand(-1, -1, g.shape[-1]), g)
+        cnt = w.new_zeros(Bn, R).scatter_add_(1, ri, w)
+        scale = (R / n)[..., None]
+        p = F.linear(gs * scale, lin2.weight).float() + (cnt[..., None] * scale) * lin2.bias.float()
+        suit = (fdeck[..., 3].long() - 1).clamp(0, 3)
+        sc = w.new_zeros(Bn, R * 4).scatter_add_(1, ri * 4 + suit, w * (fdeck[..., 3] >= 1).float()).view(Bn, R, 4)
+        return p, cnt, sc, n
+
+    def forward(self, fdeck, tables, rank_emb):
+        """fdeck (B, 120, CARD_F); tables the (center, suit, edition, seal) embedding weights; rank_emb (13, d)."""
+        p, cnt, sc, n = self.pooled(fdeck, tables)
+        scal = torch.cat([symlog(cnt)[..., None], (cnt / n)[..., None], sc / n[..., None], (cnt == 0).float()[..., None]],
+                         -1)
+        tok = self.norm(p + rank_emb.float() + self.scal(scal).float() + self.zone.float())
+        if self.mix is not None:
+            bias = torch.einsum("kij,kh->hij", self.mix_rel, self.mix_b.view(2, -1))[None].to(tok.dtype)
+            pad = torch.zeros(tok.shape[0], tok.shape[1], dtype=torch.bool, device=tok.device)
+            tok = self.mix(tok, pad, attn_mask=bias.expand(tok.shape[0], -1, -1, -1))
+        return tok
 
 
 try:
