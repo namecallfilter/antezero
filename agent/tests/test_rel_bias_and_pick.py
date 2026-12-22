@@ -144,3 +144,28 @@ def test_lookahead_from_state_matches_bruteforce():
     prep_rep = tuple(t[:, None].expand(-1, M, *t.shape[1:]).reshape(N * M, *t.shape[1:]) for t in prep)
     ht_ref = Policy._eval_hand(cand.reshape(N * M, M), prep_rep).view(N, M)
     assert torch.equal(ht_fast, ht_ref)
+
+
+@pytest.mark.parametrize("bf16", [False, True])
+def test_val_res_grads_and_roundtrip(bf16):
+    torch.manual_seed(0)
+    m0 = models.build(parse(SMALL), GROUPS, CPU).model
+    cfg = parse(SMALL + ["val_res=1"])
+    torch.manual_seed(0)
+    m = models.build(cfg, GROUPS, CPU).model
+    assert not hasattr(m.enc.layers[0].self_attn, "v_res_logit")
+    assert hasattr(m.enc.layers[1].self_attn, "v_res_logit")
+    assert not hasattr(m0.enc.layers[1].self_attn, "v_res_logit")
+    x = states()
+    m.train()
+    with torch.autocast("cpu", dtype=torch.bfloat16, enabled=bf16):
+        out_sum(m, x).backward()
+    g = m.enc.layers[1].self_attn.v_res_logit.grad
+    assert g is not None and g.abs().sum() > 0
+    mc = models.model_config(cfg)
+    assert mc.get("val_res") is True
+    m2 = models._make(mc, GROUPS)
+    m2.load_state_dict(m.state_dict())
+    m.eval(); m2.eval()
+    with torch.no_grad():
+        assert torch.allclose(m(x)[0], m2(x)[0], atol=1e-5)

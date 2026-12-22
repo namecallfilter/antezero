@@ -259,7 +259,7 @@ class Config:
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
     lr: float = 6e-4                  # peak learning rate
-    lr_schedule: str = "exp"          # exp: decays toward lr_floor over ~lr_decay_updates | linear: to 0 over the budget
+    lr_schedule: str = "exp"          # exp | log_rational (smooth log-space rational to lr_floor at budget, half-drop at lr_decay_updates) | const | linear
     lr_floor: float = 5e-5            # exp: the floor
     lr_decay_updates: int = 800       # exp: within lr_floor of the floor after this many updates
     optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
@@ -285,6 +285,7 @@ class Config:
     # Relational attention bias (models/rel_bias.py; off by default: bit-identical).
     pair_bias: bool = False           # PairwiseBias from 125b (same_rank, same_suit, rank_diff_1/2, both_sel, joker_left/adj, group pairs)
     rel_attr_bias: bool = False       # unified attr<->attr spec bias across joker/tarot/planet/spectral/card/boss/voucher/booster/tag (+ To-Do List hand + live card flags)
+    val_res: bool = False             # ResFormer value residual: blend layer-0 V into deeper layers' attention V (off by default: bit-identical)
     # Card-pick loop extensions (models/pick_loop.py; off by default: bit-identical).
     pick_pair_rank: int = 0           # low-rank pairwise card compatibility matrix rank (0: off)
     pick_pair_exact: bool = False     # exact pair features (same rank/suit, straight diffs) weighted by q0

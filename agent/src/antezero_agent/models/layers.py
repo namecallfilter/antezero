@@ -47,14 +47,19 @@ class FastSelfAttention(nn.Module):
         nn.init.zeros_(self.in_proj_bias)
         nn.init.zeros_(self.out_proj.bias)
 
-    def forward(self, x, pad, attn_mask=None):
+    def forward(self, x, pad, attn_mask=None, v0=None, return_v=False):
         """attn_mask: an optional (B, 1, L, L) boolean mask (True = may attend) used instead of the padding mask."""
         Bn, L, d = x.shape
         fp8 = self.__dict__.get("in_proj_fp8")   # (fp8=1: a Float8Linear sharing in_proj_weight / in_proj_bias)
         qkv = F.linear(x, self.in_proj_weight, self.in_proj_bias) if fp8 is None else fp8(x)
         q, k, v = qkv.view(Bn, L, 3, self.h, self.dh).permute(2, 0, 3, 1, 4)
+        v_raw = v
+        if v0 is not None and hasattr(self, "v_res_logit"):
+            lam = torch.sigmoid(self.v_res_logit).to(v.dtype)
+            v = (1.0 - lam) * v + lam * v0
         o = F.scaled_dot_product_attention(q, k, v, attn_mask=~pad[:, None, None, :] if attn_mask is None else attn_mask)
-        return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
+        out = self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
+        return (out, v_raw) if return_v else out
 
 
 class FastEncoderLayer(nn.Module):
@@ -69,28 +74,47 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad, lora=None, attn_mask=None):
-        x = x + (self.self_attn(self.norm1(x), pad) if attn_mask is None else self.self_attn(self.norm1(x), pad, attn_mask))
+    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False):
+        if return_v:
+            a, v_raw = self.self_attn(self.norm1(x), pad, attn_mask, v0=v0, return_v=True)
+        else:
+            a = self.self_attn(self.norm1(x), pad) if (attn_mask is None and v0 is None) \
+                else self.self_attn(self.norm1(x), pad, attn_mask, v0=v0)
+        x = x + a
         if lora is None:
-            return x + self.linear2(F.relu(self.linear1(self.norm2(x))))
-        adapter, layer, route = lora   # (JokerLoRA / JokerMLP, its layer index, adapter.route(...))
-        return x + adapter.apply_mlp(self, self.norm2(x), layer, route)
+            x = x + self.linear2(F.relu(self.linear1(self.norm2(x))))
+        else:
+            adapter, layer, route = lora   # (JokerLoRA / JokerMLP, its layer index, adapter.route(...))
+            x = x + adapter.apply_mlp(self, self.norm2(x), layer, route)
+        return (x, v_raw) if return_v else x
 
 
 class FastEncoder(nn.Module):
     """nn.TransformerEncoder of FastEncoderLayers: copies of one layer (as nn.TransformerEncoder deep-copies its
     layer), the same state-dict keys (layers.i.*), forward(src, src_key_padding_mask) with True = padding."""
 
-    def __init__(self, layer, n):
+    def __init__(self, layer, n, val_res=False):
         super().__init__()
         self.layers = nn.ModuleList([copy.deepcopy(layer) for _ in range(n)])
+        self.val_res = bool(val_res)
+        if self.val_res:
+            for lyr in self.layers[1:]:
+                lyr.self_attn.v_res_logit = nn.Parameter(torch.full((1, lyr.self_attn.h, 1, 1), -2.0))
 
     def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None):
         """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers. attn_mask:
         an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask."""
+        v0 = None
         for i, layer in enumerate(self.layers):
             j = -1 if lora is None else lora.slot[i]
-            x = layer(x, src_key_padding_mask, None if j < 0 else (lora, j, route), attn_mask)
+            lr = None if j < 0 else (lora, j, route)
+            if self.val_res:
+                if i == 0:
+                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True)
+                else:
+                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0)
+            else:
+                x = layer(x, src_key_padding_mask, lr, attn_mask)
         return x
 
 
