@@ -53,6 +53,15 @@ RARITY_COLORS = {
     "legendary": ("#a855f7", "#7e22ce"),
 }
 
+# Live / latest specialist run status badges (updated 2026-12-22)
+EXPERT_RUN_STATUS: dict[str, tuple[str, str]] = {
+    "four_kind": ("✓ 136i: 51.87% @ u23k (82.7% 4oaK, vanilla Stage 2)", "st-live"),
+    "straights": ("⏳ 136j: Queued (2-stage SNR auto-batch, u0→10k→15k)", "st-queued"),
+    "low_ranks": ("pilot 135/135a (d192) · d384 v3 pending", "st-next"),
+    "suit_flush": ("v3 recipe ready (win_hand_target=flush)", "st-next"),
+    "kings_steel": ("pilot 135c (d192) · d384 v3 pending", "st-next"),
+}
+
 
 def parse_lua_positions(lua_path: Path) -> tuple[dict[str, tuple[int, int]], dict[str, tuple[int, int]]]:
     lua = lua_path.read_text()
@@ -181,29 +190,51 @@ def build_html() -> str:
             <div class="row-label">Extra Niche Soft-Bans (competing scaling +Mult / ×Mult · 0.2× shop, 85% perishable)</div>
             <div class="jgrid compact">{eb_cards}</div>
           </div>"""
-        dt_pill = (
-            f'deck_target: <strong>{html.escape(spec.deck_target)}</strong> (+{spec.reward_deck_target:g})'
-            if spec.deck_target != "none" else "deck_target: <strong>none</strong> (joker-focused)"
-        )
+        if spec.deck_target != "none" and spec.reward_deck_beta > 0:
+            beta_s = (
+                f"β={spec.reward_deck_beta:g}→{spec.reward_deck_beta_end:g}"
+                if spec.reward_deck_beta_end >= 0
+                else f"β={spec.reward_deck_beta:g}"
+            )
+            dt_pill = f'deck_target: <strong>{html.escape(spec.deck_target)}</strong> ({beta_s}, win-kept)'
+        else:
+            dt_pill = "deck_target: <strong>none</strong> (joker-focused)"
+        wh_pill = ""
+        if spec.win_hand_target != "none":
+            wos = (
+                f"{spec.win_other_scale:g}→{spec.win_other_scale_end:g}"
+                if spec.win_other_scale_end >= 0
+                else f"{spec.win_other_scale:g}"
+            )
+            wh_pill = f'<span class="pill pill-wh">win_hand: <strong>{html.escape(spec.win_hand_target)}</strong> (other×{wos})</span>'
+        status_pill = ""
+        if spec.name in EXPERT_RUN_STATUS:
+            st_txt, st_cls = EXPERT_RUN_STATUS[spec.name]
+            status_pill = f'<span class="pill {st_cls}">{html.escape(st_txt)}</span>'
+        tgt_end_u = spec.target_anneal_end if spec.target_anneal_end > 0 else spec.expert_anneal_end
+        ban_s = f"ban_frac {int(spec.ban_jokers_frac*100)}%→{int(spec.ban_jokers_frac_end*100)}% (u2k→u{spec.expert_anneal_end//1000}k)"
+        tgt_s = f"target_frac {int(spec.target_frac*100)}%→{int(spec.target_frac_end*100)}% (u2k→u{tgt_end_u//1000}k)"
         expert_cards_html.append(f"""
         <section class="expert-card" id="exp-{spec.name}">
           <div class="exp-head">
             <div>
-              <div class="exp-kicker">configs/experts/{spec.name}.yaml</div>
+              <div class="exp-kicker">configs/experts/{spec.name}.yaml · {ban_s} · {tgt_s}</div>
               <h2>{html.escape(spec.title)}</h2>
               <p class="exp-desc">{html.escape(spec.description)}</p>
             </div>
             <div class="exp-pills">
+              {status_pill}
               <span class="pill pill-dt">{dt_pill}</span>
-              <span class="pill pill-cnt">{len(spec.target_jokers)} anchors · {len(boost)} boosted ({spec.boost_jokers_mult:g}×) · {len(bans)} soft-ban</span>
+              {wh_pill}
+              <span class="pill pill-cnt">{len(spec.target_jokers)} anchors · {len(boost)} boosted ({spec.boost_jokers_mult:g}× / {spec.boost_jokers_rare_mult:g}× Rare) · {len(bans)} soft-ban</span>
             </div>
           </div>
           <div class="decks-row">
-            <span class="row-label">Boosted Decks</span>
+            <span class="row-label">Stage 1 Boosted Decks (Uniform 15 in Stage 2)</span>
             <div class="decks-list">{deck_chips}</div>
           </div>
           <div class="joker-block">
-            <div class="row-label">Anchor Targets (first-pack gift {int(spec.target_frac*100)}% → {int(spec.target_frac_end*100)}%) &amp; Boosted Synergies ({spec.boost_jokers_mult:g}× shop, {int(spec.boost_jokers_perishable_prob*100)}% perishable)</div>
+            <div class="row-label">Anchor Targets (first-pack gift {int(spec.target_frac*100)}% → {int(spec.target_frac_end*100)}%) &amp; Boosted Synergies ({spec.boost_jokers_mult:g}× shop / {spec.boost_jokers_rare_mult:g}× Rare, {int(spec.boost_jokers_perishable_prob*100)}% perishable)</div>
             <div class="jgrid">{target_cards}{extra_cards}</div>
           </div>{extra_ban_html}
         </section>
@@ -328,6 +359,10 @@ def build_html() -> str:
     white-space: nowrap;
   }}
   .pill-dt {{ border-color: rgba(45,212,191,0.45); color: #ccfbf1; }}
+  .pill-wh {{ border-color: rgba(245,185,66,0.55); color: #fef3c7; }}
+  .st-live {{ border-color: rgba(74,222,128,0.65); background: rgba(20,83,45,0.45); color: #bbf7d0; font-weight: 600; }}
+  .st-queued {{ border-color: rgba(96,165,250,0.65); background: rgba(30,58,138,0.45); color: #dbeafe; font-weight: 600; }}
+  .st-next {{ border-color: rgba(148,163,184,0.35); color: var(--muted); }}
   .pill-cnt {{ color: var(--muted); }}
 
   .decks-row {{
@@ -432,8 +467,8 @@ def build_html() -> str:
 <div class="wrap">
   <header>
     <div>
-      <h1>AnteZero Specialists v2 — Joker Rosters &amp; ShopTilt</h1>
-      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches · 0 Rares banned · top-left <strong>#rank</strong> = 129c @ u20k <strong>final Ante-8 winning lineup</strong> rank (<span style="color:#fb923c">#1–30 top carries</span> · <span style="color:#38bdf8">#91–150 underused</span>) · hover for stats</p>
+      <h1>AnteZero Specialists v3 — 2-Stage Curriculum, Auto-Batch &amp; ShopTilt</h1>
+      <p class="sub">{len(be.EXPERTS)} audited Gold-stake niches (d384×8L) · 0 Rares banned · updated 2026-12-22 · top-left <strong>#rank</strong> = 129c @ u20k <strong>final Ante-8 winning lineup</strong> rank (<span style="color:#fb923c">#1–30 top carries</span> · <span style="color:#38bdf8">#91–150 underused</span>) · hover for stats</p>
     </div>
     <div class="controls">
       <input id="search" type="search" placeholder="Search joker (e.g. wee, baron, photo, rare)..." autocomplete="off">
@@ -443,24 +478,24 @@ def build_html() -> str:
 
   <div class="summary-strip">
     <div class="stat-box">
-      <div class="k">Favorite / Boosted Jokers</div>
-      <div class="v" style="color:var(--teal)">2.0× pool weight · 15% perishable</div>
-      <div class="d">30% eternal, 55% clean (~2.1–2.6× more usable copies; ~3.1× vs neutral)</div>
+      <div class="k">Live Benchmarks (8,010 Gold Greedy)</div>
+      <div class="v" style="color:var(--green)">129l: 59.33% · 136i: 51.87% @ u23k</div>
+      <div class="d">129l (+6.47 pp over 129c) · 136i (+8.94 pp over 136g, 82.7% 4oaK on 100% vanilla shops) · 136j queued</div>
     </div>
     <div class="stat-box">
-      <div class="k">{len(be.DEFAULT_SHORTCUT_BANS)} Soft-Banned Pairslop Carries</div>
-      <div class="v" style="color:var(--red)">0.2× pool weight · 85% perishable</div>
-      <div class="d">0% eternal, 15% clean (~95.5% fewer usable copies; auto-exempt in own niche; Constellation kept)</div>
+      <div class="k">Stage 1: Discovery (u0→u10k, 1024×64)</div>
+      <div class="v" style="color:var(--teal)">ShopTilt 100%→0% · SNR Auto-Batch 4k→8k</div>
+      <div class="d">2.0×/4.0× Rare boosts (15% per.) · target_frac 60%→0% (u5k) · win-kept β 0.40→0.10 · other×0.25→0.80</div>
     </div>
     <div class="stat-box">
-      <div class="k">Neutral &amp; Universal Keep</div>
-      <div class="v" style="color:var(--blue)">1.0× pool weight · 45% perishable</div>
-      <div class="d">1.5× vanilla perishable on Gold; 0 Rares/Legendaries ever banned</div>
+      <div class="k">Stage 2: Vanilla Polish (u10k→u15k, 2048×64)</div>
+      <div class="v" style="color:var(--gold)">100% Vanilla Shops &amp; Uniform 15 Decks</div>
+      <div class="d">mb=16,384 (auto→32k if sig&lt;20%) · lr=1.2e-5 + one-way KL brake · 1/1/1 aux heads · ent_target=1.15</div>
     </div>
     <div class="stat-box">
-      <div class="k">Dual Overlapping Schedules</div>
-      <div class="v" style="color:var(--gold)">Stake u0→2k · Expert u2k→15k (cos)</div>
-      <div class="d">ban_jokers_frac 100%→80% (≤20% vanilla) · target_frac 60%→15%</div>
+      <div class="k">Key Discoveries Applied</div>
+      <div class="v" style="color:var(--blue)">B_crit ≈ 1,600·(1−WR)⁻³·³ · BestGames +20%</div>
+      <div class="d">SNR batch doubling clears the ~53% mb=4k noise wall · Ante-9 BestGames fix · every-100u checkpoint soup</div>
     </div>
   </div>
 
