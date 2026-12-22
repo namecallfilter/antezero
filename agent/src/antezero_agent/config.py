@@ -14,6 +14,7 @@ run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `p
 """
 import ast
 import math
+import re
 import dataclasses
 import sys
 from dataclasses import dataclass, field, fields
@@ -75,6 +76,17 @@ class Config:
     # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
     # but pays nothing until the deck is fixed further. Logged as deck_bits (bits fixed per game). 0 = off.
     reward_deckfix: float = 0.0
+    # Reorder cost (the trainer's, algorithms/reorder_cost.py; ppo / anneal only): reorder_cost is subtracted from the
+    # reward of every REORDER_JOKERS step, reorder_cost_unneeded more from one the sim reports as reorder_unneeded
+    # (its order cannot matter: none with reorder_mask). With reorder_cost_exempt, a reorder whose order can matter
+    # (not reorder_unneeded) while a non-debuffed Blueprint or Brainstorm is held (the jokers before the step) pays
+    # neither. It is part of the env reward the source critic learns, so with anneal it goes to the source head
+    # (src: the reward minus its deck-fixing part) and is annealed out with it; the 0/1 win head never sees it.
+    # Logged per update: reorder_cost (total paid), reorders_charged, reorders_exempt. 120-series scale (shaped return
+    # ~6 per game, 15-25 reorders per game): 0.005 costs ~1-2% of a game's return.
+    reorder_cost: float = 0.0
+    reorder_cost_exempt: bool = True
+    reorder_cost_unneeded: float = 0.0
 
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
@@ -269,6 +281,20 @@ class Config:
     ent_layers: int = 1               # ent_enc=xfmr: attention layers per level
     ent_heads: int = 4                # ent_enc=xfmr: heads
     ent_role_fix: bool = False        # ent_enc: store multiplicative role_emb at +-out_std (0.02) and rescale by 1/out_std in forward so Adam moves it at the same relative rate as concept_emb
+    num_enc: str = "linear"           # numeric feature encoder: linear (default, bit-identical) | periodic (125b) | periodic_clean (no symlog on already-logged round_ctx)
+    # Relational attention bias (models/rel_bias.py; off by default: bit-identical).
+    pair_bias: bool = False           # PairwiseBias from 125b (same_rank, same_suit, rank_diff_1/2, both_sel, joker_left/adj, group pairs)
+    rel_attr_bias: bool = False       # unified attr<->attr spec bias across joker/tarot/planet/spectral/card/boss/voucher/booster/tag (+ To-Do List hand + live card flags)
+    # Card-pick loop extensions (models/pick_loop.py; off by default: bit-identical).
+    pick_pair_rank: int = 0           # low-rank pairwise card compatibility matrix rank (0: off)
+    pick_pair_exact: bool = False     # exact pair features (same rank/suit, straight diffs) weighted by q0
+    pick_chosen_emb: bool = False     # query-to-cards attention with chosen/not-chosen embeddings
+    pick_set_attn: bool = False       # candidate-to-chosen order-aware attention + q_step
+    pick_gru: bool = False            # GRU over chosen cards in pick order
+    pick_lookahead: bool = False      # 1-card poker-hand lookahead
+    pick_step_key: bool = False       # zero-init per-step low-rank candidate key offset (active at k=0 too for Chad/Photograph)
+    pick_init_fix: bool = False       # scale pick_loop embeddings (ae, s_step, s_pos) to 0.02 instead of 0.5
+    pick_attn_dim: int = 32           # hidden width of pick_chosen_emb / pick_set_attn / pick_gru / pick_step_key
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -301,6 +327,14 @@ class Config:
     ent_ema: float = 0.1
     ent_coef_min: float = 1e-4
     ent_coef_max: float = 0.05
+    # Entropy exclusion: a comma list of action kinds (as in the act/* metrics: reorder_jokers, play, buy, sell_joker,
+    # joker_right ...; a kind covers its numbered actions) that get no entropy gradient. The bonus takes the entropy
+    # of the policy renormalised over the legal non-excluded actions (the jmove gate / sub-distribution kept, the
+    # excluded logits left out entirely), and no card-pick entropy on rows whose stored action is excluded (e.g. the
+    # reorder permutation picks); rows with only excluded actions legal give 0. The logged `ent` and the entropy
+    # controller (ent_target, and share_ctl's entropy term) read this same entropy, so an ent_target tuned on a run
+    # without the exclusion may need retuning. Empty: the full entropy, bit for bit as before.
+    ent_exclude: str = ""
     vf_coef: float = 0.5              # value loss weight
     max_grad_norm: float = 0.5        # gradient norm clip
     # Gradient-share controller (off by default): sets vf_coef and ent_coef from the trunk (Muon matrices) gradient
@@ -411,6 +445,10 @@ class Config:
             raise SystemExit(f"config: {msg}")
         if self.ent_enc not in ("none", "sum", "rolemat", "deepsets", "xfmr"):
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
+        if self.num_enc not in ("linear", "periodic", "periodic_clean"):
+            bad("num_enc: one of linear, periodic, periodic_clean")
+        if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
+            bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):
@@ -419,6 +457,16 @@ class Config:
             bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
+        if not (0 <= self.reorder_cost < float("inf") and 0 <= self.reorder_cost_unneeded < float("inf")):
+            bad("reorder_cost / reorder_cost_unneeded: finite and >= 0")
+        if (self.reorder_cost or self.reorder_cost_unneeded) and self.algo != "ppo":
+            bad("reorder_cost: the ppo collector only")
+        if self.ent_exclude:
+            from .env import ACTIONS
+            kinds = {"play" if a.startswith("PLAY") else re.sub(r"_\d+$", "", a).lower() for a in ACTIONS}
+            unknown = sorted({k.strip().lower() for k in self.ent_exclude.split(",") if k.strip()} - kinds)
+            if unknown:
+                bad(f"ent_exclude: unknown action kinds {unknown} (kinds: {', '.join(sorted(kinds))})")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
             bad("curriculum, all_white and all_stakes are exclusive")
         if self.all_decks and not self.curriculum:

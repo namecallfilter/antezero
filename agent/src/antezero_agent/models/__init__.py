@@ -50,6 +50,14 @@ def model_config(cfg):
         mc["critic_trunk_aux"] = True
     if getattr(cfg, "critic_separate", False):
         mc["critic_separate"] = True
+    if getattr(cfg, "num_enc", "linear") != "linear":
+        mc["num_enc"] = cfg.num_enc
+    if getattr(cfg, "pair_bias", False):
+        mc["pair_bias"] = True
+    if getattr(cfg, "rel_attr_bias", False):
+        mc["rel_attr_bias"] = True
+    if any(getattr(cfg, k, False) for k in PICK_KEYS if k not in ("pick_attn_dim", "pick_init_fix")):
+        mc.update({k: getattr(cfg, k) for k in PICK_KEYS})
     if getattr(cfg, "ent_enc", "none") != "none":
         mc.update({k: getattr(cfg, k) for k in ENT_ENC_KEYS})
         mc["ent_out_std"] = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else 1.0
@@ -71,11 +79,14 @@ STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_ma
                "critic_stream_init", "critic_ffn_add", "critic_sdpa")
 ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "ent_rank", "ent_layers", "ent_heads",
                 "ent_role_fix")
+PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_lookahead", "pick_attn_dim",
+             "pick_set_attn", "pick_gru", "pick_step_key", "pick_init_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
-              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias")
+              + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.", "pair_bias_mod.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
@@ -351,6 +362,8 @@ def build(cfg, groups, dev):
     model = _make(model_config(cfg), groups).to(dev)
     if getattr(model, "cstream", None) is not None:
         model.critic_rollout = bool(cfg.critic_rollout)
+    if getattr(cfg, "ent_exclude", "") and hasattr(model, "set_ent_exclude"):   # (a training option, not saved)
+        model.set_ent_exclude(cfg.ent_exclude)
     if cfg.fp8:
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
