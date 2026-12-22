@@ -71,7 +71,7 @@ use crate::game::Game;
 /// its trigger path runs once per boss) and Mr. Bones (insurance; its rare
 /// save also triggers it). Blueprint and Brainstorm are not passive: they
 /// trigger through what they copy. Oops! All 6s is not passive either: it
-/// triggers on the lucky rolls it helps ([`oops_roll`]).
+/// triggers on the lucky rolls it helps (`oops_roll`).
 pub const PASSIVE: &[Joker] = &[
 	Joker::FourFingers,
 	Joker::CreditCard,
@@ -151,7 +151,7 @@ pub struct Watch {
 	/// A watched joker had a real effect since the flag was cleared.
 	pub fired: bool,
 	/// A watched joker's built value was reset by the player's choice
-	/// ([`resets_on_choice`]) since the flag was cleared.
+	/// (`resets_on_choice`) since the flag was cleared.
 	pub reset: bool,
 	/// A watched joker's sale fired its sell ability (Luchador disabling
 	/// the boss, Diet Cola's tag, Invisible Joker's copy) since the flag was
