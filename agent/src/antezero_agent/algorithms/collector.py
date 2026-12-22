@@ -71,6 +71,10 @@ class Collector:
             self._copy_events = None
         self.records = None
         self.prev_round, self.prev_ante = np.zeros(env.n, np.int32), np.zeros(env.n, np.int32)
+        self.anneal = None
+        if getattr(plan, "anneal", None) is not None:
+            from .anneal import AnnealSteps
+            self.anneal = AnnealSteps(env, plan.anneal)
 
     def close(self):
         if self._pool is not None:
@@ -281,6 +285,8 @@ class Collector:
             fresh = plan.fresh()
             tr.before_step(o, a_np, fresh)
             o, r, term, trunc, info = env.step(a_np, pk_np)
+            if self.anneal is not None:   # (games the trainer stops end here, as won)
+                term = self.anneal.after_step(t, buffer, o, term, trunc, info)
             done = term | trunc
             ok = ~info["illegal"]
             tr.after_step(r, info, ok, fresh)

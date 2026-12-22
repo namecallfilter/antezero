@@ -50,7 +50,14 @@ struct Plan<F: Fn(u32, u32) -> bool> {
 /// The rewards of every step of the episode `env` is at the start of, and
 /// its last step.
 fn play<F: Fn(u32, u32) -> bool>(env: &mut BalEnv, plan: &Plan<F>) -> (Vec<f32>, BalStepInfo) {
-	let mut rewards = Vec::new();
+	let infos = play_steps(env, plan);
+	let last = *infos.last().expect("an episode has a step");
+	(infos.iter().map(|i| i.reward).collect(), last)
+}
+
+/// What every step of the episode `env` is at the start of did.
+fn play_steps<F: Fn(u32, u32) -> bool>(env: &mut BalEnv, plan: &Plan<F>) -> Vec<BalStepInfo> {
+	let mut infos = Vec::new();
 	for _ in 0..2000 {
 		let done = env.game().run.blinds_cleared;
 		let info = match env.game().flow.state {
@@ -82,9 +89,9 @@ fn play<F: Fn(u32, u32) -> bool>(env: &mut BalEnv, plan: &Plan<F>) -> (Vec<f32>,
 			| State::BuffoonPack => step(env, ACT_SKIP_PACK, &[]),
 			s => panic!("no plan for state {s:?}"),
 		};
-		rewards.push(info.reward);
+		infos.push(info);
 		if info.terminated || info.truncated {
-			return (rewards, info);
+			return infos;
 		}
 	}
 	panic!("the episode did not end in 2000 steps");
@@ -250,4 +257,40 @@ fn without_reward_final_blind_the_winning_blind_is_not_paid() {
 	assert!(last.won);
 	assert_eq!(rewards.iter().sum::<f32>(), WIN + BLIND * 23.0);
 	assert_eq!(*rewards.last().expect("steps"), WIN);
+}
+
+#[test]
+fn won_now_marks_the_winning_step_once() {
+	let plan = Plan {
+		skip: |_, _| false,
+		lose_at: None,
+	};
+	// Without Endless Mode: the terminal win step.
+	let infos = play_steps(&mut fresh_env(3, config()), &plan);
+	let wins: Vec<usize> = (0..infos.len()).filter(|&k| infos[k].won_now).collect();
+	assert_eq!(wins, [infos.len() - 1], "only the last step");
+	assert!(infos[infos.len() - 1].won);
+
+	// In Endless Mode up to ante 9: the step that beat the ante-8 boss, and
+	// not the step that ends the episode past it.
+	let endless = BalConfig {
+		endless_ante: 9,
+		..config()
+	};
+	let infos = play_steps(&mut fresh_env(3, endless), &plan);
+	let wins: Vec<usize> = (0..infos.len()).filter(|&k| infos[k].won_now).collect();
+	assert_eq!(wins.len(), 1, "one winning step");
+	let k = wins[0];
+	assert!(k + 1 < infos.len(), "the episode goes on after the win");
+	assert!(!infos[k].terminated && infos[k].ante > 8);
+	assert_eq!(infos[k - 1].ante, 8);
+	let end = infos[infos.len() - 1];
+	assert!(end.terminated && end.won && !end.won_now);
+
+	// A lost run never sets it.
+	let lost_run = play_steps(&mut fresh_env(4, config()), &Plan {
+		skip: |_, _| false,
+		lose_at: Some(5),
+	});
+	assert!(lost_run.iter().all(|i| !i.won_now));
 }

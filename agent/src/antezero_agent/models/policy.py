@@ -170,13 +170,22 @@ class Policy(nn.Module):
                  moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
                  held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
                  value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
-                 joker_filter_gate_bias=-4.0):
+                 joker_filter_gate_bias=-4.0, value_feats=False, value_mono=False, critic_expert=False,
+                 critic_kv_stopgrad=False, critic_privileged=False, critic_priv_draw=16, critic_ffn_init="copy",
+                 critic_ffn="replace", critic_attn="shared", critic_stream=False, critic_fork=8, critic_ffn_dim=0,
+                 critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
+                 critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
-        if K < 1 or readout_mode not in ("shared", "split"):
-            raise ValueError(f"readout_tokens {K} >= 1; readout_mode {readout_mode!r}: shared or split")
-        if readout_mode == "split":
+        if K < 1 or readout_mode not in ("shared", "split", "value_token"):
+            raise ValueError(f"readout_tokens {K} >= 1; readout_mode {readout_mode!r}: shared, split or value_token")
+        self.value_token = readout_mode == "value_token"
+        if self.value_token:
+            if K != 2:
+                raise ValueError(f"readout_mode value_token: readout_tokens 2 (got {K})")
+            ro_v, ro_p = [1], [0]
+        elif readout_mode == "split":
             kv = int(value_readouts) or K // 2
             if not 1 <= kv < K:
                 raise ValueError(f"readout_mode split: 1 <= value_readouts ({kv}) < readout_tokens ({K})")
@@ -239,6 +248,38 @@ class Policy(nn.Module):
             nn.init.orthogonal_(self.v[2].weight, gain=0.01)
             with torch.no_grad():
                 self.v[2].bias.copy_(self.hl_gauss(torch.zeros(())).clamp(min=1e-6).log())
+        # Extra value heads (value_aux, the anneal's 0/1 win head): the value function is one shared value readout
+        # h = value_readout(readout state) (v[0], v[1]: Linear + GELU) feeding a thin HL-Gauss output layer per reward,
+        # each with its own bin grid: v[2] the run's own reward (head 0), v_aux[k - 1] one more per (bins, lo, hi).
+        # With any, the forward's value output is the heads' logits side by side (B, sum of bins), value() gives
+        # (B, heads) and value_loss() takes and gives (B, heads). value_heads_out() names the output layers.
+        self.v_aux = None
+        self.n_vheads = 1
+        if value_aux:
+            if not value_bins or value_feats:
+                raise ValueError("value_aux needs an HL-Gauss value head (value_bins) and no value_feats")
+            self.v_aux = nn.ModuleList()
+            grids = [(value_bins, (float(value_range[0]), float(value_range[1])))]
+            for bins, lo, hi in value_aux:
+                self.v_aux.append(nn.Linear(dv, int(bins)))
+                grids.append((int(bins), (float(lo), float(hi))))
+            self.n_vheads = len(grids)
+            self.v_head_bins = [b for b, _ in grids]
+            self.v_shape = (sum(self.v_head_bins),)
+            self.v_head_grids = []
+            for k, (bins, (lo, hi)) in enumerate(grids):
+                grid = value_grid(lo, hi, bins)
+                if grid is None:
+                    raise ValueError(f"value_aux head {k}: no {bins} finite, distinct float32 bins over [{lo}, {hi}]")
+                if k:
+                    self.register_buffer(f"v_edges_{k}", grid[0], persistent=False)
+                    self.register_buffer(f"v_centers_{k}", grid[1], persistent=False)
+                    head = self.v_aux[k - 1]
+                    nn.init.orthogonal_(head.weight, gain=0.01)
+                    with torch.no_grad():
+                        head.bias.copy_(self._hl_gauss(torch.zeros(()), grid[0], grid[2]).clamp(min=1e-6).log())
+                self.v_head_grids.append(grid[2])
+            self.value_aux = tuple((int(b), float(lo), float(hi)) for b, lo, hi in value_aux)
         self.tok_off = {}
         off = 4
         for name in CARD_GROUPS:
@@ -331,6 +372,68 @@ class Policy(nn.Module):
             is_ro = torch.zeros(self.n_slots(), dtype=torch.bool)
             is_ro[0], is_ro[self.base_slots:] = True, True
             self.register_buffer("ro_slot_mask", is_ro, persistent=False)
+        if self.value_token:   # (the value token's key: seen by its own query only)
+            is_v = torch.zeros(self.n_slots(), dtype=torch.bool)
+            is_v[self.base_slots] = True
+            self.register_buffer("vt_slot_mask", is_v, persistent=False)
+        # Injected value features (value_feats): a zero-initialised input to the value head's first layer, so a model
+        # warm-started from one without them values every state as before. value_mono: a monotone path, non-negative
+        # weights (softplus, starting near 0) on the features a better state can only raise, tilting the value
+        # distribution toward its higher bins.
+        self.vfeat = self.v_feat = None
+        if value_feats:
+            from .value_feats import ValueFeatures, scaling_table
+            self.vfeat = ValueFeatures(groups, scaling_table(), CENTER)
+            self.v_feat = nn.Linear(self.vfeat.dim, dv, bias=False)
+            nn.init.zeros_(self.v_feat.weight)
+            self.register_buffer("feat_mu", torch.zeros(self.vfeat.dim))
+            self.register_buffer("feat_sd", torch.ones(self.vfeat.dim))
+        self.v_mono = bool(value_mono)
+        if self.v_mono:
+            if not value_feats or not value_bins:
+                raise ValueError("value_mono needs value_feats and an HL-Gauss value head (value_bins)")
+            self.mono_w = nn.Parameter(torch.full((int(self.vfeat.mono.sum()),), -4.0))
+            c = self.v_centers.float()
+            self.register_buffer("tilt", (c - c.mean()) / c.std(), persistent=False)
+        # The critic expert (critic_expert; models/critic.py): created last, so the model without it is unchanged.
+        self.critic, self.n_priv = None, 0
+        if critic_expert:
+            if K != 1 or self.readout_readonly or value_feats:
+                raise ValueError("critic_expert needs readout_tokens=1, readout_readonly=0 and value_feats=0")
+            from .critic import CriticExpert
+            self.critic = CriticExpert(d, layers, heads, self.cf, critic_kv_stopgrad, critic_privileged,
+                                       critic_priv_draw, critic_ffn, critic_attn)
+            self.critic.ffn_init = critic_ffn_init
+            self.n_priv = self.critic.n_priv
+        # The critic stream (critic_stream; models/critic_stream.py): created last, so the model without it is
+        # unchanged. critic_rollout: whether act() runs it (default not: PPO's value pass gives the rollout's values).
+        self.cstream, self.critic_rollout = None, False
+        if critic_stream:
+            if critic_expert:
+                raise ValueError("critic_stream and critic_expert are exclusive")
+            from .critic_stream import CriticStream
+            self.cstream = CriticStream(d, layers, heads, critic_fork, critic_ffn_dim, critic_attn_map,
+                                        critic_stopgrad, critic_stream_init, critic_ffn_add, critic_sdpa)
+            self.cstream.copy_from_actor(self)
+        # critic_trunk_aux: the critic's own copies of the value heads (cv.v, cv.v_aux) read the critic stream and give
+        # the values; the shared heads (v, v_aux) read the actor's readout, an auxiliary loss only. The forward's value
+        # output is then [critic heads' logits, shared heads' logits]; value() reads the first half, value_loss() is
+        # the sum of both halves' losses (per head).
+        self.cv = None
+        if critic_trunk_aux:
+            if self.cstream is None or not value_bins or value_feats:
+                raise ValueError("critic_trunk_aux needs critic_stream, value_bins and no value_feats")
+            import copy
+            self.cv = nn.ModuleDict({"v": copy.deepcopy(self.v)})
+            if self.v_aux is not None:
+                self.cv["v_aux"] = copy.deepcopy(self.v_aux)
+        self.v_width = sum(self.v_head_bins) if self.v_aux is not None else max(1, value_bins)
+        # critic_separate: models._make attaches `sep`, a second Policy of the same architecture without any critic,
+        # whose value heads give the values (the forward's value output is [its heads, the shared heads] as with
+        # critic_trunk_aux). Nothing is shared with it.
+        self.sep, self.critic_separate = None, bool(critic_separate)
+        if critic_separate and (self.cstream is not None or not value_bins or value_feats or critic_expert):
+            raise ValueError("critic_separate: value_bins, and not with critic_stream / critic_expert / value_feats")
 
     @property
     def moe(self):
@@ -400,25 +503,27 @@ class Policy(nn.Module):
         return (4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
                 + int(self.target_token) + self.n_xro)
 
-    def forward(self, x, extra=False):
+    def forward(self, x, extra=False, critic=True):
+        """critic: with a critic stream, whether to run it (False: the value output is the value head on the actor's
+        stream, as without one)."""
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
-            return self._rows(x, extra)
+            return self._rows(x, extra, None, critic)
         rows = self._rows if self.rows_fn is None else self.rows_fn[self.training]
         S = self.n_slots()
         lens = self.row_lens(x)
         if self.len_buckets <= 1:
             ln = int(lens.max())
-            return rows(x, extra, min(S, -(-ln // self.len_round) * self.len_round))
+            return rows(x, extra, min(S, -(-ln // self.len_round) * self.len_round), critic)
         plan = SP.bucket_plan(torch.bincount(lens, minlength=S + 1).tolist(), self.len_buckets, self.len_round, S)
         if len(plan) == 1:
-            return rows(x, extra, plan[0][1])
+            return rows(x, extra, plan[0][1], critic)
         order = torch.argsort(lens, stable=True)
         inv = torch.empty_like(order)
         inv[order] = torch.arange(len(order), device=order.device)
         outs, s0 = [], 0
         for nb, L in plan:
             idx = order[s0:s0 + nb]
-            outs.append(rows(x.index_select(0, idx), extra, L))
+            outs.append(rows(x.index_select(0, idx), extra, L, critic))
             s0 += nb
 
         def merge(parts):
@@ -429,11 +534,11 @@ class Policy(nn.Module):
             return type(parts[0])(merge([p[i] for p in parts]) for i in range(len(parts[0])))
         return merge(outs)
 
-    def _rows(self, x, extra=False, L=None):
+    def _rows(self, x, extra=False, L=None, critic=True):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
-        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, -self.n_sel:]]
+        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, x.shape[1] - self.n_priv - self.n_sel:x.shape[1] - self.n_priv]]
         h0 = self.glob[0](symlog(torch.cat(parts, 1)))
         h0 = h0 + self.glob_ctx(self.part(x, "round_ctx")[:, 0])
         glob = self.glob[2](self.glob[1](h0))
@@ -517,21 +622,51 @@ class Policy(nn.Module):
         if self.readout_readonly:   # (queries x keys: a readout key only for readout queries)
             isr = self.ro_slot_mask[order]
             am = (keep[:, None, :] & (isr[:, :, None] | ~isr[:, None, :]))[:, None]
-        if not self.target_token and self.jexp is None:
+        elif self.value_token:   # (the value token's key only for its own query)
+            isv = self.vt_slot_mask[order]
+            am = (keep[:, None, :] & (isv[:, :, None] | ~isv[:, None, :]))[:, None]
+        vrows = None
+        if self.cstream is not None:
+            vrows = inv[:, self.ro_v_slots] if self.n_xro else None
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, vrows=vrows, critic=critic)
+        elif self.critic is not None:
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
+        elif not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                           else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
         else:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
-        if self.n_xro:
+        hc = None
+        if self.cstream is not None:
+            h, hc = h
+        if self.critic is not None:   # (the value token's state, from the critic expert)
+            h, ro_v = h
+            ro = h[:, 0]
+        elif self.n_xro:
             ro_v = h.gather(1, inv[:, self.ro_v_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
             ro = h.gather(1, inv[:, self.ro_p_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
         else:
             ro = ro_v = h[:, 0]
+        ro_v_a = ro_v
+        if hc is not None:   # (the value readout state(s), from the critic stream)
+            ro_v = hc.flatten(1)
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
-        v = self.v(ro_v).view(Bn, *self.v_shape)
+        if self.sep is not None:   # (critic_separate: [the separate critic's heads, the shared heads])
+            vt = self._heads(ro_v_a, self.v, self.v_aux, Bn)
+            vc = self.sep._rows(x, False, L, True)[1] if critic else vt
+            v = torch.cat([vc, vt], -1)
+        elif self.cv is not None:   # (critic_trunk_aux: [the critic's heads on the stream, the shared heads])
+            vt = self._heads(ro_v_a, self.v, self.v_aux, Bn)
+            vc = vt if hc is None else self._heads(ro_v, self.cv["v"], self.cv["v_aux"] if self.v_aux is not None
+                                                   else None, Bn)
+            v = torch.cat([vc, vt], -1)
+        elif self.v_aux is not None:
+            v = self._heads(ro_v, self.v, self.v_aux, Bn)
+        else:
+            v = self.v(ro_v).view(Bn, *self.v_shape) if self.vfeat is None else self._value_feats(x, ro_v)
         if not extra:
             return logits, v
         off = self.tok_off["hand"]
@@ -549,24 +684,116 @@ class Policy(nn.Module):
         mods = (jc[..., None] == self.mod_centers).any(1)
         return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h, ro
 
+    @property
+    def _vsplit(self):
+        """Whether the value output is [the critic's heads, the shared heads] (critic_trunk_aux / critic_separate)."""
+        return self.cv is not None or self.sep is not None
+
+    def critic_values(self, x):
+        """The values (B,) / (B, heads) the critic gives x (PPO's value pass): critic_separate runs the separate
+        network alone; otherwise the full forward."""
+        if self.sep is not None:
+            return self._value1(self.sep(x)[1])
+        return self.value(self(x)[1])
+
+    @torch.no_grad()
+    def copy_separate_from_actor(self):
+        """critic_separate made from a checkpoint without one: the separate network <- the actor's weights."""
+        own = {k: t for k, t in self.state_dict().items() if not k.startswith(("sep.", "cstream.", "cv."))}
+        self.sep.load_state_dict(own, strict=False)
+
+    def _heads(self, ro_v, v, v_aux, Bn):
+        """The value logits of value heads (v, v_aux) on the value readout state(s) ro_v."""
+        if v_aux is None:
+            return v(ro_v).view(Bn, *self.v_shape)
+        hv = v[1](v[0](ro_v))
+        return torch.cat([v[2](hv)] + [out(hv) for out in v_aux], -1)
+
+    @torch.no_grad()
+    def copy_critic_heads(self):
+        """critic_trunk_aux: the critic's value heads <- the shared ones (a model without them, as loaded)."""
+        self.cv["v"].load_state_dict(self.v.state_dict())
+        if self.v_aux is not None:
+            self.cv["v_aux"].load_state_dict(self.v_aux.state_dict())
+
+    def _value_feats(self, x, ro_v):
+        """The value head's output with the injected features (value_feats, value_mono)."""
+        f = self.vfeat(x)
+        fz = ((f - self.feat_mu) / self.feat_sd).to(ro_v.dtype)
+        v = self.v[2](self.v[1](self.v[0](ro_v) + self.v_feat(fz)))
+        if self.v_mono:
+            lam = (F.softplus(self.mono_w) * f[:, self.vfeat.mono]).sum(1, keepdim=True)
+            v = v.float() + lam * self.tilt
+        return v.view(x.shape[0], *self.v_shape)
+
     def hl_gauss(self, target):
         """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""
-        t = target.float().clamp(self.v_edges[0], self.v_edges[-1])[..., None]
-        cdf = torch.special.ndtr((self.v_edges - t) / self.v_sigma)
+        return self._hl_gauss(target, self.v_edges, self.v_sigma)
+
+    @staticmethod
+    def _hl_gauss(target, edges, sigma):
+        t = target.float().clamp(edges[0], edges[-1])[..., None]
+        cdf = torch.special.ndtr((edges - t) / sigma)
         p = cdf[..., 1:] - cdf[..., :-1]
         return p / p.sum(-1, keepdim=True)
 
+    def _head_grid(self, k):
+        """(edges, centers, sigma) of value head k (value_aux)."""
+        if k == 0:
+            return self.v_edges, self.v_centers, self.v_sigma
+        return getattr(self, f"v_edges_{k}"), getattr(self, f"v_centers_{k}"), self.v_head_grids[k]
+
+    def value_readout(self, ro_v):
+        """The shared value representation (B, dv) of the value readout state(s) ro_v, which every value head's output
+        layer reads (value_aux)."""
+        return self.v[1](self.v[0](ro_v))
+
+    def value_heads_out(self):
+        """The value heads' output layers by name (value_aux): {"src": v[2], "win": v_aux[0]}; with two aux heads (the
+        anneal's anneal_src_split=deckfix) {"src": v[2], "deckfix": v_aux[0], "win": v_aux[1]}."""
+        names = ["win"] if len(self.v_aux) == 1 else ["deckfix", "win"] + [f"aux{k}" for k in range(2, len(self.v_aux))]
+        return {"src": self.v[2], **dict(zip(names, self.v_aux))}
+
+    def value_heads(self, vout):
+        """The forward's value output split per head (value_aux): a list of (B, bins_k) logits (critic_trunk_aux: the
+        critic's heads)."""
+        if self._vsplit:
+            vout = vout[..., :self.v_width]
+        return list(vout.split(self.v_head_bins, -1))
+
     def value(self, vout):
-        """The values (B,) of the forward's value output."""
-        if not self.v_bins:
-            return vout.float()
-        return (vout.float().softmax(-1) * self.v_centers).sum(-1)
+        """The values (B,) of the forward's value output; (B, heads) with value_aux (critic_trunk_aux: the critic's
+        heads')."""
+        if self._vsplit:
+            vout = vout[..., :self.v_width]
+        return self._value1(vout)
 
     def value_loss(self, vout, target):
         """Each row's value loss (B,) against returns `target` (B,): half the squared error, or the HL-Gauss
-        cross-entropy."""
+        cross-entropy. With value_aux: per head, (B, heads) against `target` (B, heads). critic_trunk_aux: the critic
+        heads' loss + the shared heads' (the auxiliary trunk loss), per head."""
+        if self._vsplit:
+            return self._value_loss1(vout[..., :self.v_width], target) + self._value_loss1(vout[..., self.v_width:],
+                                                                                            target)
+        return self._value_loss1(vout, target)
+
+    def _value1(self, vout):
+        if not self.v_bins:
+            return vout.float()
+        if self.v_aux is not None:
+            return torch.stack([(lg.float().softmax(-1) * self._head_grid(k)[1]).sum(-1)
+                                for k, lg in enumerate(vout.split(self.v_head_bins, -1))], -1)
+        return (vout.float().softmax(-1) * self.v_centers).sum(-1)
+
+    def _value_loss1(self, vout, target):
         if not self.v_bins:
             return 0.5 * (vout - target) ** 2
+        if self.v_aux is not None:
+            out = []
+            for k, lg in enumerate(vout.split(self.v_head_bins, -1)):
+                edges, _, sigma = self._head_grid(k)
+                out.append(-(self._hl_gauss(target[:, k], edges, sigma) * lg.float().log_softmax(-1)).sum(-1))
+            return torch.stack(out, -1)
         return -(self.hl_gauss(target) * vout.float().log_softmax(-1)).sum(-1)
 
     def target_ids(self, x):
@@ -575,7 +802,7 @@ class Policy(nn.Module):
             return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         return x[:, self.tgt_off].long().clamp(0, N_CENTER)
 
-    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None):
+    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None, vrows=None, critic=True):
         """The encoder with the joker experts (and / or the target token, packed in seq at slot tgt_slot)."""
         Bn = x.shape[0]
         route = None
@@ -595,6 +822,15 @@ class Policy(nn.Module):
                 pos = torch.cat([pos, inv[:, self.tgt_slot:self.tgt_slot + 1]], 1)
             tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
             route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
+        if self.cstream is not None:
+            hg, hc = self.cstream.encode(self.enc, seq, keep, attn_mask, self.jexp, route, vrows, run=critic)
+            return self.norm(hg), hc
+        if self.critic is not None:
+            priv = None
+            if self.critic.privileged:
+                priv = self.critic.priv_tokens(self, x[:, x.shape[1] - self.n_priv:])
+            hg, hv = self.critic.encode(self.enc, seq, keep, attn_mask, self.jexp, route, priv)
+            return self.norm(hg), hv
         if attn_mask is None:
             return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
         return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask))
@@ -837,13 +1073,13 @@ class Policy(nn.Module):
         compiled graph (_act_post); same distribution as the eager path."""
         if self.act_post_fn is not None and pick_fn is None and not greedy:
             with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-                out = self(x, extra=True)
+                out = self(x, extra=True, critic=self.critic_rollout)
                 st_tab = HS.straight_table(x.device, HS.straight_modes(hctx_np))
                 return self.act_post_fn(out[0], out[1], out[2], out[3], out[4][0], out[4][1], out[5], out[6],
                                         mask, spec_t, hctx_t, *st_tab)
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-            out = self(x, extra=True)
+            out = self(x, extra=True, critic=self.critic_rollout)
             logits, v = out[0], out[1]
             lp_a, _ = self.action_dist(logits, out[6], mask)
         a = lp_a.argmax(1) if greedy else torch.multinomial(lp_a.exp(), 1, True).squeeze(1)

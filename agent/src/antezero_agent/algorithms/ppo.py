@@ -10,11 +10,13 @@ An algorithm (algorithms.ALGORITHMS) gives the training loop:
 - `update(last_x, state) -> metrics`, after it (state.update already counts this update).
 """
 import math
+import time
 
 import torch
 import torch.nn as nn
 
 from .. import speed as SP
+from ..models import is_value_param
 from .optim import build_optimizer, muon_params
 from .rollout import RolloutBuffer
 from .schedules import compute_lr, update_ent_controller, update_kl_controller, update_share_controller
@@ -27,6 +29,10 @@ class PPO:
         """`net`: a models.Net (its model, card-picker call site and text-embedding tables). `opt` replaces the
         Muon + Adam optimizer (tests)."""
         self.cfg, self.net, self.model, self.dev = cfg, net, net.model, dev
+        self.freeze_policy = bool(getattr(cfg, "freeze_policy", False))
+        if self.freeze_policy:
+            for n, p in net.model.named_parameters():
+                p.requires_grad_(is_value_param(n, net.model))
         if opt is None:
             self.opt, self.emb_ids = build_optimizer(net.model, cfg, dev, net.emb_params)
         else:
@@ -34,7 +40,7 @@ class PPO:
         self.pick_train = net.pick_train or net.model.pick_cards
         self.moe = getattr(net.model, "moe", None) is not None
         self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
-        self.share = bool(getattr(cfg, "share_ctl", False))
+        self.share = bool(getattr(cfg, "share_ctl", False)) and not self.freeze_policy
         self._share_active = True   # step() sets it each update (False before share_start)
         if self.share:
             # the trunk (Muon's matrices, whether or not Muon is the optimizer), where the shares are measured
@@ -42,6 +48,7 @@ class PPO:
             self.state["share_ctl"] = new_share_ctl(cfg)
         self.buffer = self.buf_dev = self.pgather = None
         self.amp, self.lr = False, float("nan")
+        self.t_value_pass = float("nan")
 
     def state_dict(self):
         """The controllers' state (the KL controller's lr factor, the entropy coefficient, their EMAs; with
@@ -73,6 +80,10 @@ class PPO:
 
     def update(self, last_x, state):
         """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
+        if self.freeze_policy:
+            ent_coef = self.state["ent_ctl"]["coef"]
+            m = self.optimize(last_x, ent_coef, split=False)
+            return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
         split = state.update % GRAD_SPLIT_EVERY == 1
         if self.share:   # the gradient-share controller sets both coefficients (the entropy controller is bypassed)
             self._share_active = state.update >= self.cfg.share_start
@@ -104,19 +115,18 @@ class PPO:
             ctl = self.state["share_ctl"]
             share_m = dict.fromkeys(("share_pg", "share_ent", "share_vl", "share_vf_ratio", "share_ent_ratio"),
                                     float("nan"))
-        with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
-            _, last_out = self.model(last_x)
-        b = self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda)
-        n = self.buffer.T * self.buffer.E
+        b, rows = self.batch(last_x)
+        n = self.buffer.T * self.buffer.E if rows is None else len(rows)
         self.model.train()
         nan = float("nan")
         stats, norms, split_m = [], [], {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         for _ in range(c.epochs):
             perm = torch.randperm(n, device=self.dev)
+            if rows is not None:
+                perm = rows[perm]
             for i in range(0, n, c.minibatch_size):
                 jb = perm[i:i + c.minibatch_size]
-                a_mb = b.adv[jb]
-                a_mb = (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
+                a_mb = self.mb_adv(b, jb)
                 while True:
                     # Out of GPU memory: use less (out_of_memory) and redo this minibatch (and the split). The
                     # microbatch only splits the gradient accumulation (losses are summed / the minibatch size), so
@@ -139,23 +149,94 @@ class PPO:
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     self.out_of_memory(cs)
-                    b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
+                    b = self.rebind_x(b)   # (the buffer's observations may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
-                if self.moe:
+                if self.moe and not self.freeze_policy:
                     self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
-        ret_var = float(b.ret.var())
-        out_of_range = float(((b.ret < c.value_min) | (b.ret > c.value_max)).float().mean()) if c.value_bins else nan
+        ev, out_of_range = self.value_fit(b, rows)
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
-                "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, "ret_out_of_range": out_of_range,
+                "ev": ev, "ret_out_of_range": out_of_range, "t_value_pass": self.t_value_pass,
                 **split_m, **joker_m}
+
+    def mb_adv(self, b, jb):
+        """The advantages the policy loss takes for the rows jb of the batch b."""
+        return self.norm_adv(b.adv[jb])
+
+    def value_term(self, vout, b, j, nb):
+        """Rows j's value loss, summed / nb."""
+        return self.model.value_loss(vout, b.ret[j]).sum() / nb
+
+    def value_fit(self, b, rows):
+        """(explained variance, share of returns outside the value range) of the update's batch."""
+        c = self.cfg
+        ret = b.ret if rows is None else b.ret[rows]
+        ret_var = float(ret.var())
+        out_of_range = (float(((ret < c.value_min) | (ret > c.value_max)).float().mean()) if c.value_bins
+                        else float("nan"))
+        return self.explained_variance(b, rows, ret_var), out_of_range
+
+    def batch(self, last_x):
+        """(the update's Batch, the rows of it to train on: None for all of its T * E rows). PPO: the rollout buffer
+        with its GAE advantages, bootstrapped from the values of last_x."""
+        c = self.cfg
+        if self.needs_value_pass():
+            self.value_pass()
+        with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+            _, last_out = self.model(last_x)
+        return self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda), None
+
+    def needs_value_pass(self):
+        """Whether the rollout's stored values must be recomputed before GAE: a critic stream (critic_stream=1) that
+        the rollout did not run (critic_rollout=0), so act() stored the value head on the actor's stream."""
+        m = self.model
+        return (getattr(m, "cstream", None) is not None or getattr(m, "sep", None) is not None) and not m.critic_rollout
+
+    @torch.no_grad()
+    def value_pass(self):
+        """The rollout's values (buffer.v) from the full model (with its critic stream), in no-grad batches of
+        value_pass_batch rows (self.t_value_pass: its seconds)."""
+        buf, model = self.buffer, self.model
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        was = model.training
+        model.eval()
+        X, V = buf.x.reshape(buf.T * buf.E, -1), buf.v.view(buf.T * buf.E, -1)   # (V: (rows, value heads))
+        bs = int(getattr(self.cfg, "value_pass_batch", 8192))
+        for s in range(0, X.shape[0], bs):
+            xb = X[s:s + bs]
+            if xb.device != self.dev:
+                xb = xb.to(self.dev, non_blocking=True)
+            with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                vals = model.critic_values(xb)
+            V[s:s + bs] = vals.float().reshape(len(xb), -1)
+        model.train(was)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        self.t_value_pass = time.perf_counter() - t0
+
+    def rebind_x(self, b):
+        """b with the buffer's observations as they are now (after out_of_memory moved them)."""
+        buf = self.buffer
+        return b._replace(x=buf.x.reshape(buf.T * buf.E, *buf.x.shape[2:]))
+
+    @staticmethod
+    def norm_adv(a_mb):
+        """A minibatch's advantages as the policy loss takes them: normalised to mean 0, std 1."""
+        return (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
+
+    @staticmethod
+    def explained_variance(b, rows, ret_var):
+        """The explained variance of the returns by the rollout's values (adv = ret - value under GAE)."""
+        return 1 - float(b.adv.var()) / ret_var if ret_var > 0 else float("nan")
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:
@@ -186,12 +267,18 @@ class PPO:
             xb = self.pgather(b.x, j)
         else:
             xb = b.x[j.cpu()].to(self.dev, non_blocking=True)
+        if self.freeze_policy:
+            with torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
+                _, vout = self.model(xb)
+            vl = self.value_term(vout, b, j, nb)
+            z = torch.zeros((), device=self.dev)
+            return z, vl, z, torch.zeros(len(j), device=self.dev)
         lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
                                                         b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
         d = lp - b.logp[j]
         ratio = d.exp()
         pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
-        vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
+        vl = self.value_term(vout, b, j, nb)
         return pg, vl, ent_sum / nb, d
 
     def _minibatch(self, jb, a_mb, b, ent_coef, vf_coef):
@@ -200,19 +287,19 @@ class PPO:
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
-        if self.moe:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
+        if self.moe and not self.freeze_policy:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
             self.model.moe_aux_weight(getattr(c, "moe_aux_coef", 0.0) / nb)
         acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
             pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
-            loss = pg + vf_coef * vl - ent_coef * ent
+            loss = vf_coef * vl if self.freeze_policy else pg + vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
                 ratio = d.exp()
                 kl = (ratio - 1 - d).sum() / nb
                 clipped = (ratio != ratio.clamp(1 - c.clip, 1 + c.clip)).sum()
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
-        if self.moe:
+        if self.moe and not self.freeze_policy:
             self.model.moe_aux_weight(0.0)
         return acc
 
@@ -220,6 +307,9 @@ class PPO:
         """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss (a_: their
         normalised advantages), and their cosine. Each part has its own forward and backward, since a compiled
         graph's backward runs once."""
+        if self.freeze_policy:
+            nan = float("nan")
+            return {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         ps, gs = list(self.model.parameters()), []
         for value in (False, True):
             self.opt.zero_grad()

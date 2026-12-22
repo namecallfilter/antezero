@@ -94,19 +94,35 @@ def act_greedy(model, x, mask, spec_t, hctx_t, hctx_np=None, amp=False):
     return a, torch.stack(outs, 1)
 
 
+def run_config_path(ckpt_path):
+    """The config.json of the run a checkpoint file belongs to: beside it (`runs/N/ckpt.pt`), or in the run
+    directory above a `ckpts/` folder (`runs/N/ckpts/ckpt_u18500.pt`). None if neither exists."""
+    p = Path(ckpt_path)
+    for d in (p.parent, p.parent.parent) if p.parent.name == "ckpts" else (p.parent,):
+        if (d / "config.json").exists():
+            return d / "config.json"
+    return None
+
+
 def load_policy(path, groups, dev):
-    """Load a Policy from a run directory or `.pt` file (`model.pt` or `ckpt.pt`)."""
+    """Load a Policy from a run directory or `.pt` file (`model.pt`, `ckpt.pt` or `ckpts/ckpt_uN.pt`).
+
+    The settings come from the run's config.json (see `run_config_path`), overridden by the checkpoint's model
+    config. The HL-Gauss value grid comes from the checkpoint's stored `value_range`, else the run config's
+    value_min / value_max; a checkpoint with a categorical value head and neither raises ValueError, as does a
+    run config whose grid disagrees with the checkpoint's."""
     p = Path(path)
     if p.is_dir():
         cfg_path = p / "config.json"
         ckpt_path = p / "model.pt" if (p / "model.pt").exists() else p / "ckpt.pt"
     else:
         ckpt_path = p
-        cfg_path = p.parent / "config.json"
+        cfg_path = run_config_path(p)
     ck = torch.load(ckpt_path, map_location=dev, weights_only=False)
     mcfg = ck.get("config", {})
     cfg = Config()
-    if cfg_path.exists():
+    saved = {}
+    if cfg_path is not None and cfg_path.exists():
         saved = json.loads(cfg_path.read_text())
         for k, v in saved.items():
             if hasattr(cfg, k):
@@ -114,6 +130,16 @@ def load_policy(path, groups, dev):
     for k, v in mcfg.items():
         if hasattr(cfg, k):
             setattr(cfg, k, v)
+    if cfg.value_bins:
+        stored = mcfg.get("value_range")
+        from_run = (saved["value_min"], saved["value_max"]) if "value_min" in saved and "value_max" in saved else None
+        if stored is None and from_run is None:
+            raise ValueError(f"{ckpt_path}: a {cfg.value_bins}-bin value head, but neither the checkpoint's "
+                             f"value_range nor a run config.json gives its range")
+        if stored is not None and from_run is not None and tuple(map(float, stored)) != tuple(map(float, from_run)):
+            raise ValueError(f"{ckpt_path}: value_range {tuple(stored)} disagrees with {cfg_path}'s "
+                             f"value_min / value_max {from_run}")
+        cfg.value_min, cfg.value_max = map(float, stored if stored is not None else from_run)
     cfg.embed_from = ""
     cfg.compile = False
     net = build(cfg, groups, dev)

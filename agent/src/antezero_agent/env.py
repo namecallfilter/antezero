@@ -315,6 +315,12 @@ class BalatroVecEnv:
             infos,
         )
 
+    def reset_some(self, ids, seeds):
+        """Start a new game in the envs `ids` only (each with the seed index at the same position of `seeds`, and as
+        its set_deck / set_start say), writing their rows of the arrays; the other envs are left as they are."""
+        self._core.reset_some(np.ascontiguousarray(ids, dtype=np.int64), np.ascontiguousarray(seeds, dtype=np.uint64),
+                              self._obs, self._sel, self._masks, self._specs, self._hctx)
+
     def take_joker_activation(self):
         """int64 (150, 2) in JOKER_KEYS order: the antes each joker was held / triggered in over the finished antes
         of new runs since the last call (option joker_activation_stats; all 0 without it)."""
