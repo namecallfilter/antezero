@@ -1,0 +1,2177 @@
+{
+ "_doc": "Spectral cards (inject_cons set 2).",
+ "entries": {
+  "c_familiar": {
+   "key": "c_familiar",
+   "name": "Familiar",
+   "text": "Destroy 1 random card in your hand, add #1# random Enhanced face cards to your hand",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "destroy_card",
+     "magnitude": 1,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "create_playing_card",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [
+      "face",
+      "enhanced"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    0
+   ],
+   "game_config": "{remove_card = true, extra = 3}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_card",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "random cards in hand",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_SJ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_SQ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_SK",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_HJ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_HQ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_HK",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_CJ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_CQ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_CK",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_DJ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_DQ",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_DK",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 face cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_bonus",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_mult",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_wild",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_glass",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_steel",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_stone",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_gold",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_lucky",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_grim": {
+   "key": "c_grim",
+   "name": "Grim",
+   "text": "Destroy 1 random card in your hand, add #1# random Enhanced Aces to your hand",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "destroy_card",
+     "magnitude": 1,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "create_playing_card",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [
+      "A",
+      "enhanced"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    1
+   ],
+   "game_config": "{remove_card = true, extra = 2}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_card",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "random cards in hand",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_SA",
+     "weight": 0.25,
+     "role": "creates",
+     "rule": "uniform over 4 Aces",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_HA",
+     "weight": 0.25,
+     "role": "creates",
+     "rule": "uniform over 4 Aces",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_CA",
+     "weight": 0.25,
+     "role": "creates",
+     "rule": "uniform over 4 Aces",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_DA",
+     "weight": 0.25,
+     "role": "creates",
+     "rule": "uniform over 4 Aces",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_bonus",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_mult",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_wild",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_glass",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_steel",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_stone",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_gold",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_lucky",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_incantation": {
+   "key": "c_incantation",
+   "name": "Incantation",
+   "text": "Destroy 1 random card in your hand, add #1# random Enhanced numbered cards to your hand",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "destroy_card",
+     "magnitude": 1,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "create_playing_card",
+     "magnitude": 4,
+     "cond_kind": "none",
+     "cond_value": [
+      "numbered",
+      "enhanced"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    2
+   ],
+   "game_config": "{remove_card = true, extra = 4}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_card",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "random cards in hand",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S2",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S3",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S4",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S5",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S6",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S7",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S8",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_S9",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_ST",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H2",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H3",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H4",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H5",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H6",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H7",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H8",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_H9",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_HT",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C2",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C3",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C4",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C5",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C6",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C7",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C8",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_C9",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_CT",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D2",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D3",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D4",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D5",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D6",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D7",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D8",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_D9",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "card_DT",
+     "weight": 0.027778,
+     "role": "creates",
+     "rule": "uniform over 36 numbered cards",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_bonus",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_mult",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_wild",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_glass",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_steel",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_stone",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_gold",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "m_lucky",
+     "weight": 0.125,
+     "role": "enhancement",
+     "rule": "uniform over 8 enhancements",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_talisman": {
+   "key": "c_talisman",
+   "name": "Talisman",
+   "text": "Add a Gold Seal to 1 selected card in your hand",
+   "cost": 4,
+   "targets": {
+    "min": 1,
+    "max": 1
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_seal",
+     "magnitude": 1,
+     "cond_kind": "selected_cards",
+     "cond_value": [
+      "gold"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    3
+   ],
+   "game_config": "{extra = 'Gold', max_highlighted = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "auto:game_lua",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:CONSUMABLE_DEFS",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "s_gold",
+     "weight": 1,
+     "role": "seal",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_aura": {
+   "key": "c_aura",
+   "name": "Aura",
+   "text": "Add Foil, Holographic, or Polychrome effect to 1 selected card in hand",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "selected_cards",
+     "cond_value": [
+      "foil",
+      "holo",
+      "polychrome"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    4
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_foil",
+     "weight": 0.5,
+     "role": "edition",
+     "rule": "poll_edition odds, no Negative",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "e_holo",
+     "weight": 0.35,
+     "role": "edition",
+     "rule": "poll_edition odds, no Negative",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "e_polychrome",
+     "weight": 0.15,
+     "role": "edition",
+     "rule": "poll_edition odds, no Negative",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_wraith": {
+   "key": "c_wraith",
+   "name": "Wraith",
+   "text": "Creates a random Rare Joker, sets money to $0",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "create_joker",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "rare"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "set_money_zero",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    5
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "default",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "j_dna",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_vagabond",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_baron",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_obelisk",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_baseball",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_ancient",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_campfire",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_blueprint",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_wee",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_hit_the_road",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_duo",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_trio",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_family",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_order",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_tribe",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_stuntman",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_invisible",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_brainstorm",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_drivers_license",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_burnt",
+     "weight": 0.05,
+     "role": "creates",
+     "rule": "uniform over 20 rare jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "effect:set_money_zero",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "set_money_zero None",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_sigil": {
+   "key": "c_sigil",
+   "name": "Sigil",
+   "text": "Converts all cards in hand to a single random suit",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "set_suit",
+     "magnitude": 8,
+     "cond_kind": "all_hand_cards",
+     "cond_value": [
+      "random"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "every card in hand becomes one random suit",
+   "inject_code": [
+    2,
+    6
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "suit:Spades",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Hearts",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Clubs",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Diamonds",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_ouija": {
+   "key": "c_ouija",
+   "name": "Ouija",
+   "text": "Converts all cards in hand to a single random rank -1 hand size",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "set_rank",
+     "magnitude": 8,
+     "cond_kind": "all_hand_cards",
+     "cond_value": [
+      "random"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "hand_size",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "every card in hand becomes one random rank",
+   "inject_code": [
+    2,
+    7
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "rank:2",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:3",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:4",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:5",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:6",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:7",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:8",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:9",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:10",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:J",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:Q",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:K",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:A",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "effect:hand_size",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "hand_size -1",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_ectoplasm": {
+   "key": "c_ectoplasm",
+   "name": "Ectoplasm",
+   "text": "Add Negative to a random Joker, -#1# hand size",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "random_joker_without_edition",
+     "cond_value": [
+      "negative"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "hand_size",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "the hand-size cost grows by 1 each use",
+   "inject_code": [
+    2,
+    8
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_negative",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "effect:hand_size",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "hand_size -1",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_immolate": {
+   "key": "c_immolate",
+   "name": "Immolate",
+   "text": "Destroys #1# random cards in hand, gain $#2#",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "destroy_card",
+     "magnitude": 5,
+     "cond_kind": "random_hand_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "money",
+     "magnitude": 20,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    9
+   ],
+   "game_config": "{remove_card = true, extra = {destroy = 5, dollars = 20}}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_card",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "random cards in hand",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "effect:money",
+     "weight": 1,
+     "role": "modifies",
+     "rule": "money 20",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_ankh": {
+   "key": "c_ankh",
+   "name": "Ankh",
+   "text": "Create a copy of a random Joker, destroy all other Jokers",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "duplicate_joker",
+     "magnitude": 1,
+     "cond_kind": "random_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "destroy_joker",
+     "magnitude": 1,
+     "cond_kind": "all_other_jokers",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "copy of a random joker; destroys the others (not eternal); the copy loses Negative",
+   "inject_code": [
+    2,
+    10
+   ],
+   "game_config": "{extra = 2}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:held_joker",
+     "weight": 1.0,
+     "role": "copies",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "concept:other_jokers",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "every other joker (not Eternal)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_deja_vu": {
+   "key": "c_deja_vu",
+   "name": "Deja Vu",
+   "text": "Add a Red Seal to 1 selected card in your hand",
+   "cost": 4,
+   "targets": {
+    "min": 1,
+    "max": 1
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_seal",
+     "magnitude": 1,
+     "cond_kind": "selected_cards",
+     "cond_value": [
+      "red"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    11
+   ],
+   "game_config": "{extra = 'Red', max_highlighted = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "auto:game_lua",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:CONSUMABLE_DEFS",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "s_red",
+     "weight": 1,
+     "role": "seal",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_hex": {
+   "key": "c_hex",
+   "name": "Hex",
+   "text": "Add Polychrome to a random Joker, destroy all other Jokers",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_edition",
+     "magnitude": 1,
+     "cond_kind": "random_joker_without_edition",
+     "cond_value": [
+      "polychrome"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_use",
+     "effect": "destroy_joker",
+     "magnitude": 1,
+     "cond_kind": "all_other_jokers",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    12
+   ],
+   "game_config": "{extra = 2}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "e_polychrome",
+     "weight": 1,
+     "role": "edition",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "concept:other_jokers",
+     "weight": 1,
+     "role": "destroys",
+     "rule": "every other joker (not Eternal)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_trance": {
+   "key": "c_trance",
+   "name": "Trance",
+   "text": "Add a Blue Seal to 1 selected card in your hand",
+   "cost": 4,
+   "targets": {
+    "min": 1,
+    "max": 1
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_seal",
+     "magnitude": 1,
+     "cond_kind": "selected_cards",
+     "cond_value": [
+      "blue"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    13
+   ],
+   "game_config": "{extra = 'Blue', max_highlighted = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "auto:game_lua",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:CONSUMABLE_DEFS",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "s_blue",
+     "weight": 1,
+     "role": "seal",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_medium": {
+   "key": "c_medium",
+   "name": "Medium",
+   "text": "Add a Purple Seal to 1 selected card in your hand",
+   "cost": 4,
+   "targets": {
+    "min": 1,
+    "max": 1
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "add_seal",
+     "magnitude": 1,
+     "cond_kind": "selected_cards",
+     "cond_value": [
+      "purple"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    14
+   ],
+   "game_config": "{extra = 'Purple', max_highlighted = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "auto:game_lua",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:CONSUMABLE_DEFS",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "s_purple",
+     "weight": 1,
+     "role": "seal",
+     "rule": "named",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_cryptid": {
+   "key": "c_cryptid",
+   "name": "Cryptid",
+   "text": "Create #1# copies of 1 selected card in your hand",
+   "cost": 4,
+   "targets": {
+    "min": 1,
+    "max": 1
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "copy_card",
+     "magnitude": 2,
+     "cond_kind": "selected_cards",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "2 copies of the selected card added to the deck",
+   "inject_code": [
+    2,
+    15
+   ],
+   "game_config": "{extra = 2, max_highlighted = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "concept:selected_card",
+     "weight": 2.0,
+     "role": "copies",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "c_soul": {
+   "key": "c_soul",
+   "name": "The Soul",
+   "text": "Creates a Legendary Joker (Must have room)",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "create_joker",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "legendary"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    16
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "j_caino",
+     "weight": 0.2,
+     "role": "creates",
+     "rule": "uniform over 5 legendary jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_triboulet",
+     "weight": 0.2,
+     "role": "creates",
+     "rule": "uniform over 5 legendary jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_yorick",
+     "weight": 0.2,
+     "role": "creates",
+     "rule": "uniform over 5 legendary jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_chicot",
+     "weight": 0.2,
+     "role": "creates",
+     "rule": "uniform over 5 legendary jokers",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "j_perkeo",
+     "weight": 0.2,
+     "role": "creates",
+     "rule": "uniform over 5 legendary jokers",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "c_black_hole": {
+   "key": "c_black_hole",
+   "name": "Black Hole",
+   "text": "Upgrade every poker hand by 1 level",
+   "cost": 4,
+   "targets": {
+    "min": 0,
+    "max": 0
+   },
+   "clauses": [
+    {
+     "timing": "on_use",
+     "effect": "level_hand",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "all"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "inject_code": [
+    2,
+    17
+   ],
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "cost": "auto:CONSUMABLE_DEFS",
+    "game_config": "auto:game_lua",
+    "inject_code": "auto:enum",
+    "name": "auto:CONSUMABLE_DEFS",
+    "notes": "hand",
+    "targets": "auto:CONSUMABLE_DEFS",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "hand:High Card",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Pair",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Two Pair",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Three of a Kind",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Full House",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Four of a Kind",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight Flush",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Five of a Kind",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush House",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush Five",
+     "weight": 1,
+     "role": "levels",
+     "rule": "every hand type",
+     "source": "auto:pool_rule"
+    }
+   ]
+  }
+ }
+}

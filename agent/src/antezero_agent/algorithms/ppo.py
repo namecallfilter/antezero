@@ -152,6 +152,9 @@ class PPO:
                     b = self.rebind_x(b)   # (the buffer's observations may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
+                ent = getattr(self.model, "entity_encoder", None)
+                if ent is not None:   # (ent_enc: usage EMA + frequency-scaled delta_id shrinkage)
+                    ent.post_step(self.lr * self.cfg.emb_lr_mult)
                 if self.moe and not self.freeze_policy:
                     self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
@@ -161,6 +164,8 @@ class PPO:
         if self.share:
             split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
+        if getattr(self.model, "entity_encoder", None) is not None:
+            joker_m = {**joker_m, **self.model.entity_encoder.stats()}
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
                 "ev": ev, "ret_out_of_range": out_of_range, "t_value_pass": self.t_value_pass,

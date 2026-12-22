@@ -50,6 +50,10 @@ def model_config(cfg):
         mc["critic_trunk_aux"] = True
     if getattr(cfg, "critic_separate", False):
         mc["critic_separate"] = True
+    if getattr(cfg, "ent_enc", "none") != "none":
+        mc.update({k: getattr(cfg, k) for k in ENT_ENC_KEYS})
+        mc["ent_out_std"] = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else 1.0
+        mc["ent_seed"] = int(cfg.seed)
     return mc
 
 
@@ -65,6 +69,8 @@ CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "crit
                "critic_ffn", "critic_attn")
 STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
                "critic_stream_init", "critic_ffn_add", "critic_sdpa")
+ENT_ENC_KEYS = ("ent_enc", "ent_id_dropout", "ent_delta_wd", "ent_shrink_max", "ent_rank", "ent_layers", "ent_heads",
+                "ent_role_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
@@ -104,6 +110,9 @@ def _make(mc, groups):
         m.sep = _make({k: v for k, v in mc.items() if k not in ("critic_separate", "critic_trunk_aux")
                        and k not in STREAM_KEYS and k not in CRITIC_KEYS}, groups)
         m.copy_separate_from_actor()
+    if mc.get("ent_enc", "none") != "none":
+        from .entity_rl import attach_from_mc
+        attach_from_mc(m, mc, skip_text_init=True)
     return m
 
 
@@ -125,8 +134,9 @@ def copy_text_embeddings(model, path, dev):
     params = []
     with torch.no_grad():
         for n, m in model.named_modules():
-            if isinstance(m, nn.Embedding) and f"{n}.weight" in sd:
-                m.weight.copy_(sd[f"{n}.weight"])
+            key = "center.weight" if n == "center.base" else f"{n}.weight"
+            if isinstance(m, nn.Embedding) and key in sd:
+                m.weight.copy_(sd[key])
                 params.append(m.weight)
     print(f"embeddings from {path}: {len(params)} tables", flush=True)
     return params
@@ -348,4 +358,7 @@ def build(cfg, groups, dev):
     if getattr(cfg, "emb_fix", False):
         print(f"emb_fix: {rescale_embeddings(model, cfg.emb_std)} embedding tables scaled to std {cfg.emb_std}",
               flush=True)
+    if getattr(cfg, "ent_enc", "none") != "none":
+        from .entity_rl import attach
+        attach(model, cfg)
     return Net(model, pick_roll, pick_train, emb)

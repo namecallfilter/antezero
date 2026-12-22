@@ -259,6 +259,16 @@ class Config:
     emb_std: float = 0.02             # emb_fix: the tables' std (the trunk's weights are ~0.03 RMS)
     emb_eps: float = 1e-8             # emb_fix: Adam eps of the embedding group (the rest keep 1e-5)
     emb_lr_mult: float = 1.0          # emb_fix: the embedding group's lr = lr x this
+    ent_enc: str = "none"             # linked entity embeddings (models/entity_rl.py): none | sum (A: sum of
+    #                                   role (*) concept) | rolemat (B: rho(sum W_role concept)) | deepsets (C) | xfmr
+    #                                   (D: clause-hierarchical attention + PMA); center rows = spec encoder + delta_id
+    ent_id_dropout: float = 0.1       # ent_enc: DropoutNet row dropout of delta_id (training passes only)
+    ent_delta_wd: float = 0.1         # ent_enc: delta_id shrinkage per step: lr x this x (mean usage / usage)
+    ent_shrink_max: float = 20.0      # ent_enc: cap on the 1 / usage factor
+    ent_rank: int = 16                # ent_enc=rolemat: rank of the per-role low-rank part
+    ent_layers: int = 1               # ent_enc=xfmr: attention layers per level
+    ent_heads: int = 4                # ent_enc=xfmr: heads
+    ent_role_fix: bool = False        # ent_enc: store multiplicative role_emb at +-out_std (0.02) and rescale by 1/out_std in forward so Adam moves it at the same relative rate as concept_emb
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -399,6 +409,8 @@ class Config:
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
+        if self.ent_enc not in ("none", "sum", "rolemat", "deepsets", "xfmr"):
+            bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):

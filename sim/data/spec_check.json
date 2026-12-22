@@ -1,0 +1,7826 @@
+{
+ "booster": {
+  "p_arcana_jumbo_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_jumbo_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_mega_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_mega_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_normal_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_normal_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_normal_3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_arcana_normal_4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_buffoon_jumbo_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_buffoon_mega_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_buffoon_normal_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_buffoon_normal_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_jumbo_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_jumbo_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_mega_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_mega_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_normal_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_normal_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_normal_3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_celestial_normal_4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_spectral_jumbo_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_spectral_mega_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_spectral_normal_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_spectral_normal_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_jumbo_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_jumbo_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_mega_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_mega_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_normal_1": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_normal_2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_normal_3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  },
+  "p_standard_normal_4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for booster (data only)"
+   ]
+  }
+ },
+ "boss": {
+  "bl_arm": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_big": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_club": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_eye": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_final_acorn": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_final_bell": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_final_heart": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_final_leaf": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_final_vessel": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_fish": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_flint": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_goad": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_head": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_hook": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_house": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_manacle": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_mark": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_mouth": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_needle": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_ox": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_pillar": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_plant": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_psychic": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_serpent": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_small": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_tooth": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_wall": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_water": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_wheel": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  },
+  "bl_window": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for boss (data only)"
+   ]
+  }
+ },
+ "card": {
+  "card_C2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C5": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C6": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C7": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C8": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_C9": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_CA": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_CJ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_CK": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_CQ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_CT": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D5": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D6": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D7": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D8": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_D9": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_DA": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_DJ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_DK": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_DQ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_DT": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H5": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H6": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H7": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H8": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_H9": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_HA": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_HJ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_HK": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_HQ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_HT": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S2": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S3": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S4": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S5": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S6": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S7": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S8": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_S9": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_SA": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_SJ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_SK": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_SQ": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  },
+  "card_ST": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for card (data only)"
+   ]
+  }
+ },
+ "card_mod": {
+  "e_base": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "joker": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {},
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "e_foil": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "joker": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "joker": {
+     "chips": 15
+    },
+    "scored": {
+     "chips": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "e_holo": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "joker": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "joker": {
+     "mult_add": 15
+    },
+    "scored": {
+     "mult_add": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "e_negative": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "joker": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "joker": {
+     "joker_slots": 15
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "consumable_slots on a consumable: not generated",
+    "hand_size (self_card): no context for it"
+   ]
+  },
+  "e_polychrome": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "joker": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "joker": {
+     "mult_mul": 15
+    },
+    "scored": {
+     "mult_mul": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_base": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {},
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_bonus": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "chips": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_glass": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "cards_count": 2,
+     "mult_mul": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_gold": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_lucky": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "dollars": 1,
+     "mult_add": 2
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_mult": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "mult_add": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_steel": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "held": {
+     "mult_mul": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "m_stone": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "chips": 15
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "rule_change (self_card): no context for it"
+   ]
+  },
+  "m_wild": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "rule_change (self_card): no context for it"
+   ]
+  },
+  "s_blue": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "round_end": {
+     "consumables": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "s_gold": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "scored": {
+     "dollars": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "s_none": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {},
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "s_purple": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "discard": {
+     "consumables": 15
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "s_red": {
+   "n": {
+    "discard": 15,
+    "held": 15,
+    "round_end": 15,
+    "scored": 15
+   },
+   "observed": {
+    "held": {},
+    "scored": {
+     "chips": 15
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "on_held_card/retrigger never observed in 15 held states"
+   ]
+  }
+ },
+ "deck": {
+  "b_abandoned": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "deck_cards": "(52, 40)",
+     "discards_left": "(4, 3)",
+     "mail": "(4, 3)",
+     "rr_discards": "(4, 3)",
+     "starting_deck_size": "(52, 40)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_anaglyph": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "on_boss_defeated/create_tag: not visible at run start"
+   ]
+  },
+  "b_black": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "hands_left": "(4, 3)",
+     "joker_limit": "(5, 6)",
+     "joker_real_limit": "(5, 6)",
+     "rr_discards": "(4, 3)",
+     "rr_hands": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_blue": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "hands_left": "(4, 5)",
+     "rr_discards": "(4, 3)",
+     "rr_hands": "(4, 5)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_challenge": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "challenge deck: no plain run"
+   ]
+  },
+  "b_checkered": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "deck_cards": "(52, 52)",
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_erratic": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "deck_cards": "(52, 52)",
+     "discards_left": "(4, 3)",
+     "mail": "(4, 13)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_ghost": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "consumables": "([], ['c_hex'])",
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)",
+     "spectral_rate": "(0, 2)"
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "rule_change: not visible at run start"
+   ]
+  },
+  "b_green": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "on_round_end/money: not visible at run start",
+    "on_round_end/money: not visible at run start",
+    "on_round_end/no_interest: not visible at run start"
+   ]
+  },
+  "b_magic": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "consumable_limit": "(2, 3)",
+     "consumables": "([], ['c_fool', 'c_fool'])",
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)",
+     "vouchers": "([], ['v_crystal_ball'])"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_nebula": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "consumable_limit": "(2, 1)",
+     "consumable_real_limit": "(2, 1)",
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)",
+     "vouchers": "([], ['v_telescope'])"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_painted": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "hand_limit": "(8, 10)",
+     "hand_real_limit": "(8, 10)",
+     "joker_limit": "(5, 4)",
+     "joker_real_limit": "(5, 4)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_plasma": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "balance_chips_mult: not visible at run start",
+    "blind_size: not visible at run start"
+   ]
+  },
+  "b_red": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_yellow": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "dollars": "(4, 14)",
+     "rr_discards": "(4, 3)"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "b_zodiac": {
+   "n": {
+    "runs": 2
+   },
+   "observed": {
+    "changed": {
+     "discards_left": "(4, 3)",
+     "planet_rate": "(4, 9.6)",
+     "rr_discards": "(4, 3)",
+     "shop_joker_max": "(2, 3)",
+     "tarot_rate": "(4, 9.6)",
+     "vouchers": "([], ['v_overstock_norm', 'v_planet_merchant', 'v_tarot_merchant'])"
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  }
+ },
+ "joker": {
+  "j_8_ball": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "consumables": 2
+    }
+   },
+   "prob": [
+    "clause 0: fired 2/30 (p=0.25 per trigger)"
+   ],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_abstract": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_acrobat": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ancient": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mixed": 1,
+     "mult_mul": 16
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_arrowhead": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 17
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_astronomer": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "shop": {
+     "shop_cost": 6
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_banner": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 26
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_baron": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_baseball": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 9
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_blackboard": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_bloodstone": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mixed": 1,
+     "mult_mul": 10
+    }
+   },
+   "prob": [
+    "clause 0: fired 11/30 (p=0.5 per trigger)"
+   ],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_blue_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_blueprint": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_bootstraps": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 14
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_brainstorm": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_bull": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 27
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_burglar": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "select": {
+     "discards": 30,
+     "hands": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_burnt": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "level": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_business": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "dollars": 7
+    }
+   },
+   "prob": [
+    "clause 0: fired 7/30 (p=0.5 per trigger)"
+   ],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_caino": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_hanged": 23
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_campfire": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "sell_other": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_card_sharp": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 17,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 6
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_cartomancer": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "select": {
+     "consumables": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_castle": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "discard": 17
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_cavendish": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    },
+    "round_end": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "clause 1 (on_round_end/destroy_joker) never observed in 30 round_end states"
+   ]
+  },
+  "j_ceremonial": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    },
+    "select": {
+     "jokers": 30,
+     "sell": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "select": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_certificate": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "select": {
+     "cards_count": 30,
+     "cards_mod": 30,
+     "hand_cards": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_chaos": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "inject": {
+     "free_reroll": 30
+    },
+    "reroll": {
+     "dollars": 30,
+     "free_reroll": 30
+    },
+    "sell_self": {
+     "free_reroll": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_chicot": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (disable_boss) not observed in any context"
+   ]
+  },
+  "j_clever": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_cloud_9": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 1,
+    "use_cryptid": 2
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_constellation": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_planet": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_crafty": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_crazy": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_credit_card": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "inject": {
+     "debt": 30
+    },
+    "sell_self": {
+     "debt": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_delayed_grat": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 25
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_devious": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_diet_cola": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "sell_self": {
+     "tags": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_dna": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "cards_count": 1,
+     "cards_mod": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_drivers_license": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_cryptid": 4,
+    "use_hanged": 6
+   },
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (joker_pass/x_mult) never observed in 30 play states"
+   ]
+  },
+  "j_droll": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_drunkard": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "discards": 30
+    },
+    "sell_self": {
+     "discards": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_duo": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 22
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_dusk": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 19,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 5,
+     "mult_mul": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_egg": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "sell": 2
+    },
+    "round_end": {
+     "sell": 28
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 2,
+    "round_end": 28
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_erosion": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_even_steven": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 15
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_faceless": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "dollars": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_family": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_fibonacci": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 18
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_flash": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "reroll": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_flower_pot": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 5
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_fortune_teller": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 11
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_four_fingers": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 1,
+     "hand_name": 1,
+     "mult_add": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_gift": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 19,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "sell": 6
+    },
+    "round_end": {
+     "sell": 24
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 6,
+    "round_end": 24
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_glass": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 1
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_gluttenous_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 17
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_golden": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_greedy_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 17
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_green_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "discard": 30,
+    "play": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_gros_michel": {
+   "n": {
+    "discard": 30,
+    "end_shop": 25,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 25,
+    "play": 30,
+    "reroll": 25,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 25,
+    "sell_self": 25,
+    "shop": 25,
+    "skip_pack": 25,
+    "use_cryptid": 30,
+    "use_hanged": 29,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    },
+    "round_end": {
+     "jokers": 5,
+     "sell": 5
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hack": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 16,
+     "mult_mul": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_half": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 11
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hallucination": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "open_pack": {
+     "consumables": 16
+    },
+    "skip_pack": {
+     "consumables": 16
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hanging_chad": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 21,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30,
+     "mult_mul": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hiker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "card_perma": 30,
+     "chips": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hit_the_road": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "discard": 2,
+    "play": 8,
+    "round_end": 22
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_hologram": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_cryptid": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ice_cream": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_idol": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_invisible": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "sell_self": {
+     "jokers": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 6,
+    "round_end": 24
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_jolly": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 22
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_juggler": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "hand_cards": 30
+    },
+    "inject": {
+     "hand_size": 30
+    },
+    "play": {
+     "hand_cards": 19
+    },
+    "select": {
+     "hand_cards": 30
+    },
+    "sell_self": {
+     "hand_size": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_loyalty_card": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 20
+   },
+   "status": "partial",
+   "untestable": [
+    "clause 0 (joker_pass/x_mult) never observed in 30 play states"
+   ]
+  },
+  "j_luchador": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "sell_self": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_sell_self/disable_boss) never observed in 30 sell_self states"
+   ]
+  },
+  "j_lucky_cat": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "scale on lucky_card_triggered never seen in 30 play states"
+   ]
+  },
+  "j_lusty_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 23
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_mad": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 9
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_madness": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    },
+    "select": {
+     "jokers": 30,
+     "sell": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "select": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_mail": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "dollars": 6
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_marble": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "select": {
+     "cards_count": 30,
+     "cards_mod": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_matador": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_hand_played/money) never observed in 30 play states"
+   ]
+  },
+  "j_merry_andy": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "hand_cards": 30
+    },
+    "inject": {
+     "hand_size": 30
+    },
+    "play": {
+     "hand_cards": 26
+    },
+    "round_end": {
+     "discards": 30
+    },
+    "select": {
+     "hand_cards": 30
+    },
+    "sell_self": {
+     "discards": 30,
+     "hand_size": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_midas_mask": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "cards_mod": 9,
+     "mult_mul": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_mime": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 6
+    },
+    "round_end": {
+     "dollars": 4
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_misprint": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 27
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_mr_bones": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "final_loss": {
+     "survive": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_mystic_summit": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_obelisk": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 30
+   },
+   "status": "partial",
+   "untestable": [
+    "clause 0 (joker_pass/x_mult) never observed in 30 play states"
+   ]
+  },
+  "j_odd_todd": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 22
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_onyx_agate": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 19
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_oops": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "inject": {
+     "odds": 30
+    },
+    "play": {
+     "cards_count": 2,
+     "cards_mod": 2
+    },
+    "sell_self": {
+     "odds": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_order": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_pareidolia": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (rule_change) not observed in any context"
+   ]
+  },
+  "j_perkeo": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "end_shop": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_shop_end/copy_consumable) never observed in 30 end_shop states"
+   ]
+  },
+  "j_photograph": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 14
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_popcorn": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 6,
+    "round_end": 24
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_raised_fist": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ramen": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "discard": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_red_card": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "skip_pack": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_reserved_parking": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "dollars": 9
+    }
+   },
+   "prob": [
+    "clause 0: fired 9/30 (p=0.5 per trigger)"
+   ],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ride_the_bus": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 16
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_riff_raff": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "select": {
+     "discards": 2,
+     "free_reroll": 4,
+     "hand_cards": 1,
+     "hand_size": 1,
+     "joker_slots": 1,
+     "jokers": 30,
+     "sell": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ring_master": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (rule_change) not observed in any context"
+   ]
+  },
+  "j_rocket": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "scale on boss_defeated: context not generated"
+   ]
+  },
+  "j_rough_gem": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "dollars": 16
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_runner": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "scale on hand_contains never seen in 30 play states"
+   ]
+  },
+  "j_satellite": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_round_end/money) never observed in 30 round_end states"
+   ]
+  },
+  "j_scary_face": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_scholar": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 7,
+     "mult_add": 7
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_seance": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_hand_played/create_spectral) never observed in 30 play states"
+   ]
+  },
+  "j_seeing_double": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 18
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_selzer": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30,
+     "dollars": 1,
+     "mult_add": 6,
+     "mult_mul": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_shoot_the_moon": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 11
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_shortcut": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (rule_change) not observed in any context"
+   ]
+  },
+  "j_sixth_sense": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "cards_count": 1,
+     "cards_mod": 1,
+     "consumables": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_sly": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 19
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_smeared": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (rule_change) not observed in any context"
+   ]
+  },
+  "j_smiley": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 13
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_sock_and_buskin": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 8,
+     "mult_add": 1
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_space": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 8,
+     "level": 8,
+     "mult_mixed": 8
+    }
+   },
+   "prob": [
+    "clause 0: fired 8/30 (p=0.25 per trigger)"
+   ],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_splash": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {},
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "partial",
+   "untestable": [
+    "passive clause 0 (rule_change) not observed in any context"
+   ]
+  },
+  "j_square": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 10
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_steel_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 8
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_cryptid": 2,
+    "use_hanged": 3
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_stencil": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "sell_other": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_stone": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 6
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "use_hanged": 1
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_stuntman": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "hand_cards": 30
+    },
+    "inject": {
+     "hand_size": 30
+    },
+    "play": {
+     "chips": 30,
+     "hand_cards": 22
+    },
+    "select": {
+     "hand_cards": 30
+    },
+    "sell_self": {
+     "hand_size": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_supernova": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 18,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_superposition": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {}
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "untestable",
+   "untestable": [
+    "clause 0 (on_hand_played/create_tarot) never observed in 30 play states"
+   ]
+  },
+  "j_swashbuckler": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 6,
+    "round_end": 13,
+    "sell_other": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_throwback": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 12
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_ticket": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "dollars": 6
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_to_the_moon": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "round_end": {
+     "dollars": 20
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_todo_list": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "dollars": 3
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 7,
+    "round_end": 23
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_trading": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "cards_count": 2,
+     "cards_mod": 2,
+     "dollars": 2
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_tribe": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 28,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 8
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_triboulet": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mixed": 1,
+     "mult_mul": 7
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_trio": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_troubadour": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "hand_cards": 30
+    },
+    "inject": {
+     "hand_size": 30
+    },
+    "play": {
+     "hand_cards": 23
+    },
+    "round_end": {
+     "hands": 30
+    },
+    "select": {
+     "hand_cards": 30,
+     "hands": 30
+    },
+    "sell_self": {
+     "hand_size": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_trousers": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 5
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_turtle_bean": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 27,
+    "use_planet": 30
+   },
+   "observed": {
+    "discard": {
+     "hand_cards": 30
+    },
+    "inject": {
+     "hand_size": 30
+    },
+    "play": {
+     "hand_cards": 24
+    },
+    "round_end": {
+     "hand_size": 30
+    },
+    "select": {
+     "hand_cards": 30
+    },
+    "sell_self": {
+     "hand_size": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 6,
+    "round_end": 24
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_vagabond": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "consumables": 16
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_vampire": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 22,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "cards_mod": 16,
+     "chips": 3,
+     "dollars": 1,
+     "mult_mixed": 10,
+     "mult_mul": 20
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 16
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_walkie_talkie": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 26,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 10,
+     "mult_add": 10
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_wee": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 23,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "play": 2
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_wily": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "chips": 8
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_wrathful_joker": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 25,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 19
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  },
+  "j_yorick": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 20,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_mul": 30
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {
+    "discard": 30
+   },
+   "status": "pass",
+   "untestable": []
+  },
+  "j_zany": {
+   "n": {
+    "discard": 30,
+    "end_shop": 30,
+    "final_loss": 30,
+    "inject": 30,
+    "open_pack": 30,
+    "play": 30,
+    "reroll": 30,
+    "round_end": 30,
+    "select": 30,
+    "sell_other": 30,
+    "sell_self": 30,
+    "shop": 30,
+    "skip_pack": 30,
+    "use_cryptid": 30,
+    "use_hanged": 24,
+    "use_planet": 30
+   },
+   "observed": {
+    "play": {
+     "mult_add": 11
+    }
+   },
+   "prob": [],
+   "reasons": [],
+   "self": {},
+   "status": "pass",
+   "untestable": []
+  }
+ },
+ "planet": {
+  "c_ceres": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_earth": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_eris": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_jupiter": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_mars": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_mercury": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_neptune": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_planet_x": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_pluto": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_saturn": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_uranus": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_venus": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  }
+ },
+ "spectral": {
+  "c_ankh": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_aura": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_black_hole": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "level": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_cryptid": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_deja_vu": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_ectoplasm": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "hand_size": 30,
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_familiar": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_grim": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_hex": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_immolate": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30,
+    "dollars": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_incantation": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_medium": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_ouija": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30,
+    "hand_size": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_sigil": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_soul": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_talisman": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_trance": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_wraith": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "dollars": 21,
+    "hand_size": 3,
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  }
+ },
+ "stake": {
+  "stake_black": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_blue": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_gold": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_green": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_orange": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_purple": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_red": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  },
+  "stake_white": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for stake (data only)"
+   ]
+  }
+ },
+ "tag": {
+  "tag_boss": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_buffoon": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_charm": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_coupon": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_d_six": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_double": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_economy": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_ethereal": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_foil": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_garbage": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_handy": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_holo": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_investment": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_juggle": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_meteor": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_negative": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_orbital": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_polychrome": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_rare": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_skip": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_standard": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_top_up": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_uncommon": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  },
+  "tag_voucher": {
+   "n": {},
+   "observed": {},
+   "reasons": [],
+   "status": "untestable",
+   "untestable": [
+    "no sim check for tag (data only)"
+   ]
+  }
+ },
+ "tarot": {
+  "c_chariot": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_death": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_devil": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_emperor": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "consumables": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_empress": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_fool": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "consumables": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_hanged_man": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_count": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_heirophant": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_hermit": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "dollars": 28
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_high_priestess": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "consumables": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_judgement": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "hand_size": 1,
+    "jokers": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_justice": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_lovers": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_magician": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_moon": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_star": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_strength": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_sun": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 27
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_temperance": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "dollars": 30
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_tower": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_wheel_of_fortune": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "jokers": 4
+   },
+   "prob": [
+    "fired 4/30 (p=0.25)"
+   ],
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "c_world": {
+   "n": {
+    "use": 30
+   },
+   "observed": {
+    "cards_mod": 29
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  }
+ },
+ "voucher": {
+  "v_antimatter": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "joker_limit": [
+      5,
+      6
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_blank": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_clearance_sale": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "discount_percent": [
+      0,
+      25
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_crystal_ball": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "consumable_limit": [
+      2,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_directors_cut": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "boss_reroll: no state field"
+   ]
+  },
+  "v_glow_up": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "edition_rate": [
+      2,
+      4
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_grabber": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "hands_left": [
+      4,
+      5
+     ],
+     "rr_hands": [
+      4,
+      5
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "hands_left": [
+     4,
+     5
+    ]
+   },
+   "untestable": []
+  },
+  "v_hieroglyph": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "ante": [
+      1,
+      0
+     ],
+     "hands_left": [
+      4,
+      3
+     ],
+     "rr_hands": [
+      4,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "hands_left": [
+     4,
+     3
+    ]
+   },
+   "untestable": []
+  },
+  "v_hone": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "edition_rate": [
+      1,
+      2
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_illusion": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "shop_playing_card_mods: no state field"
+   ]
+  },
+  "v_liquidation": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "discount_percent": [
+      25,
+      50
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_magic_trick": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "playing_card_rate": [
+      0,
+      4
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_money_tree": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "interest_cap": [
+      50,
+      100
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_nacho_tong": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "hands_left": [
+      5,
+      6
+     ],
+     "rr_hands": [
+      5,
+      6
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "hands_left": [
+     5,
+     6
+    ]
+   },
+   "untestable": []
+  },
+  "v_observatory": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "held_planet: no state field"
+   ]
+  },
+  "v_omen_globe": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "spectral_in_arcana: no state field"
+   ]
+  },
+  "v_overstock_norm": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "shop_joker_max": [
+      2,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_overstock_plus": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "shop_joker_max": [
+      3,
+      4
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_paint_brush": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "hand_limit": [
+      8,
+      9
+     ],
+     "hand_real_limit": [
+      8,
+      9
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "hand_real_limit": [
+     8,
+     9
+    ]
+   },
+   "untestable": []
+  },
+  "v_palette": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "hand_limit": [
+      9,
+      10
+     ],
+     "hand_real_limit": [
+      9,
+      10
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "hand_real_limit": [
+     9,
+     10
+    ]
+   },
+   "untestable": []
+  },
+  "v_petroglyph": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "ante": [
+      0,
+      -1
+     ],
+     "discards_left": [
+      4,
+      3
+     ],
+     "rr_discards": [
+      4,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "discards_left": [
+     4,
+     3
+    ]
+   },
+   "untestable": []
+  },
+  "v_planet_merchant": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "planet_rate": [
+      4,
+      9.6
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_planet_tycoon": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "planet_rate": [
+      9.6,
+      32
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_recyclomancy": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "discards_left": [
+      5,
+      6
+     ],
+     "rr_discards": [
+      5,
+      6
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "discards_left": [
+     5,
+     6
+    ]
+   },
+   "untestable": []
+  },
+  "v_reroll_glut": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "reroll_cost": [
+      5,
+      3
+     ],
+     "rr_reroll_cost": [
+      5,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "rr_reroll_cost": [
+     5,
+     3
+    ]
+   },
+   "untestable": []
+  },
+  "v_reroll_surplus": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "reroll_cost": [
+      5,
+      3
+     ],
+     "rr_reroll_cost": [
+      5,
+      3
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "rr_reroll_cost": [
+     5,
+     3
+    ]
+   },
+   "untestable": []
+  },
+  "v_retcon": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "boss_reroll: no state field"
+   ]
+  },
+  "v_seed_money": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "interest_cap": [
+      25,
+      50
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_tarot_merchant": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "tarot_rate": [
+      4,
+      9.6
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_tarot_tycoon": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "tarot_rate": [
+      9.6,
+      32
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "untestable": []
+  },
+  "v_telescope": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {}
+   },
+   "reasons": [],
+   "status": "partial",
+   "untestable": [
+    "celestial_pack_contents: no state field"
+   ]
+  },
+  "v_wasteful": {
+   "n": {
+    "inject": 1
+   },
+   "observed": {
+    "changed": {
+     "discards_left": [
+      4,
+      5
+     ],
+     "rr_discards": [
+      4,
+      5
+     ]
+    }
+   },
+   "reasons": [],
+   "status": "pass",
+   "unexplained_fields": {
+    "discards_left": [
+     4,
+     5
+    ]
+   },
+   "untestable": []
+  }
+ }
+}
