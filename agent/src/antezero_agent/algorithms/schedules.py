@@ -93,3 +93,68 @@ def update_share_controller(cfg, ctl, n_pg, n_ent, n_vl, active=True):
     if getattr(cfg, "share_ent_ctl", True):
         ctl["ent"] = float(np.clip(want_ent, cfg.ent_coef_min, cfg.ent_coef_max))
     ctl["n"] += 1
+
+
+def new_snr_mb_ctl(cfg):
+    """Initial state for the SNR-triggered minibatch controller (checkpointed in algo.state_dict())."""
+    mb = int(cfg.minibatch_size)
+    b1 = int(cfg.microbatch_size) if cfg.microbatch_size > 0 else mb
+    return {"mb": mb, "b1": min(b1, mb), "b2": mb, "m1": [], "m2": [], "jumps": []}
+
+
+def estimate_snr_from_moments(m1_mean, m2_mean, b1, b2):
+    """Two-scale McCandlish estimator from E[||g_b1||^2] and E[||g_b2||^2] (b1 < b2).
+    Returns (sig_at_b2 in [0, 1], b_crit >= 0 or inf); (nan, nan) if inputs are degenerate."""
+    if b1 <= 0 or b2 <= b1 or not (math.isfinite(m1_mean) and math.isfinite(m2_mean)) or m2_mean <= 0:
+        return float("nan"), float("nan")
+    sigma2 = (m1_mean - m2_mean) / (1.0 / b1 - 1.0 / b2)
+    if sigma2 <= 0:
+        return 1.0, 0.0
+    g_true2 = m2_mean - sigma2 / b2
+    if g_true2 <= 0:
+        return 0.0, float("inf")
+    return float(g_true2 / m2_mean), float(sigma2 / g_true2)
+
+
+def update_snr_mb_controller(cfg, update, m1, m2, b1, b2, ctl, batch_rows):
+    """Record one two-scale gradient probe (m1 = ||g_b1||^2, m2 = ||g_b2||^2) and double minibatch_size when both
+    the full pooled window (snr_mb_window probes) and its recent half stay below snr_mb_thresh.
+    Returns (new_mb, jumped, sig, bcrit_logged)."""
+    nan = float("nan")
+    if cfg.snr_mb_thresh <= 0:
+        return int(ctl["mb"]), False, nan, nan
+    if b1 <= 0 or b2 <= b1 or not (math.isfinite(m1) and math.isfinite(m2)) or m2 <= 0:
+        return int(ctl["mb"]), False, nan, nan
+    if int(ctl.get("b1", 0)) != int(b1) or int(ctl.get("b2", 0)) != int(b2):
+        ctl["b1"], ctl["b2"] = int(b1), int(b2)
+        ctl["m1"], ctl["m2"] = [], []
+    W = int(cfg.snr_mb_window)
+    ctl["m1"].append(float(m1))
+    ctl["m2"].append(float(m2))
+    if len(ctl["m1"]) > W:
+        ctl["m1"] = ctl["m1"][-W:]
+        ctl["m2"] = ctl["m2"][-W:]
+    n = len(ctl["m1"])
+    min_log = min(W, max(10, W // 4))
+    if n < min_log:
+        return int(ctl["mb"]), False, nan, nan
+    sig, bcrit = estimate_snr_from_moments(sum(ctl["m1"]) / n, sum(ctl["m2"]) / n, b1, b2)
+    bcrit_log = bcrit if math.isfinite(bcrit) else nan
+    cap = min(int(cfg.snr_mb_max), int(batch_rows)) if cfg.snr_mb_max > 0 else int(batch_rows)
+    cur_mb = int(ctl["mb"])
+    if update >= cfg.snr_mb_start and n >= W and cur_mb < cap and sig < cfg.snr_mb_thresh:
+        half = max(1, W // 2)
+        sig_half, _ = estimate_snr_from_moments(sum(ctl["m1"][-half:]) / half, sum(ctl["m2"][-half:]) / half, b1, b2)
+        if sig_half < cfg.snr_mb_thresh:
+            new_mb = min(cur_mb * 2, cap)
+            if new_mb > cur_mb and int(batch_rows) % new_mb != 1:
+                ctl["mb"] = new_mb
+                ctl["b2"] = new_mb
+                ctl["m1"], ctl["m2"] = [], []
+                ctl.setdefault("jumps", []).append({
+                    "update": int(update), "from": cur_mb, "to": new_mb,
+                    "sig": float(sig), "sig_half": float(sig_half),
+                    "bcrit": float(bcrit) if math.isfinite(bcrit) else None,
+                })
+                return new_mb, True, sig, bcrit_log
+    return cur_mb, False, sig, bcrit_log

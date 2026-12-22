@@ -242,9 +242,10 @@ class BestGames:
         d, s = c
         e = BalatroEnv(deck=d, stake=s, record=True, **env_kwargs(self.cfgd), **gauntlet_kwargs(self.cfgd))
         e.reset(seed=int(rec.seed[i]))
+        inf = {}
         for a_, pk in zip(rec.acts[i, :rec.len[i]], rec.picks[i, :rec.len[i]]):
             *_, inf = e.step((int(a_), [int(q) for q in pk if q >= 0]))
-        if inf.get("won"):
+        if inf.get("won") or inf.get("ante", 0) > 8:
             (self.run / "best" / f"{d}.bal").write_text(e.script())
             self.best[d] = {"stake": int(s), "score": float(score), "seed": int(rec.seed[i]), "update": update}
             json.dump(self.best, open(self.run / "best.json", "w"), indent=1)

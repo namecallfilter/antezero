@@ -62,9 +62,10 @@ class Trackers:
         elif start_ante is None:
             self.fresh_games += 1
             t_idx = int(info["target"][j]) if "target" in info else -1
+            shop_tilt = bool(info["shop_tilt"][j]) if "shop_tilt" in info else False
             if won:
                 self.completion.won(combo[1], self.jok.last[i])
-                if t_idx < 0:
+                if t_idx < 0 and not shop_tilt:
                     self.best.won(i, combo, info["score"][j], records, update)
             if t_idx >= 0:
                 self.target_replays.maybe_save(i, combo, JOKER_KEYS[t_idx], records, steps)

@@ -407,6 +407,15 @@ class Config:
     epochs: int = 1                   # passes over each rollout
     minibatch_size: int = 4096        # rows per optimizer step
     microbatch_size: int = 2048       # rows per forward / backward (gradient accumulation; memory only)
+    # SNR-triggered minibatch doubling (off at snr_mb_thresh <= 0): estimates gradient signal share sig@B from the
+    # two-scale probes (microbatch_size vs minibatch_size on minibatch 0 every GRAD_SPLIT_EVERY updates). Once
+    # update >= snr_mb_start and `snr_mb_window` probes accumulate at the current minibatch_size, doubles
+    # minibatch_size (up to snr_mb_max, capped at num_envs * num_steps) when both the full window and its recent
+    # half have sig@B < snr_mb_thresh.
+    snr_mb_thresh: float = 0.0
+    snr_mb_window: int = 100
+    snr_mb_start: int = 3000
+    snr_mb_max: int = 0
     ent_coef: float = 0.01            # entropy bonus (the start value when the entropy controller is on)
     # Entropy controller (off at ent_target 0): from update ent_start on, ent_coef is adapted to hold an EMA of the
     # policy entropy at ent_target, like SAC's automatic temperature: each update
@@ -715,6 +724,10 @@ class Config:
             bad("minibatch_size leaves a last minibatch of one row, whose advantages cannot be normalised")
         if self.microbatch_size < 0:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
+        if self.snr_mb_thresh < 0 or self.snr_mb_thresh >= 1:
+            bad("snr_mb_thresh: in [0, 1) (0: off)")
+        if self.snr_mb_window < 2 or self.snr_mb_start < 0 or self.snr_mb_max < 0:
+            bad("snr_mb_window >= 2, snr_mb_start >= 0, snr_mb_max >= 0")
         if self.double_buffer and self.num_envs < 2:
             bad("double_buffer needs num_envs >= 2")
         if self.boss_gauntlet:

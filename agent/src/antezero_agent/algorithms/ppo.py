@@ -19,7 +19,8 @@ from .. import speed as SP
 from ..models import is_value_param
 from .optim import build_optimizer, muon_params
 from .rollout import RolloutBuffer
-from .schedules import compute_lr, update_ent_controller, update_kl_controller, update_share_controller
+from .schedules import (compute_lr, new_snr_mb_ctl, update_ent_controller, update_kl_controller,
+                        update_share_controller, update_snr_mb_controller)
 
 GRAD_SPLIT_EVERY = 10   # updates between measurements of the policy / value gradient split (two extra passes each)
 
@@ -46,6 +47,10 @@ class PPO:
             # the trunk (Muon's matrices, whether or not Muon is the optimizer), where the shares are measured
             self.trunk = muon_params(net.model, cfg, net.emb_params)
             self.state["share_ctl"] = new_share_ctl(cfg)
+        self.snr_mb = float(getattr(cfg, "snr_mb_thresh", 0.0)) > 0 and not self.freeze_policy
+        if self.snr_mb:
+            self.state["snr_mb"] = new_snr_mb_ctl(cfg)
+        self._mb0_probe = None
         self.buffer = self.buf_dev = self.pgather = None
         self.amp, self.lr = False, float("nan")
         self.t_value_pass = float("nan")
@@ -60,6 +65,21 @@ class PPO:
         self.state = {"kl_ctl": d["kl_ctl"], "ent_ctl": ent_ctl or {"coef": self.cfg.ent_coef, "ema": None}}
         if self.share:   # (a checkpoint without it, e.g. from a run without the controller: a fresh controller)
             self.state["share_ctl"] = d.get("share_ctl") or new_share_ctl(self.cfg)
+        if self.snr_mb:
+            ctl = d.get("snr_mb")
+            if ctl is None:
+                self.state["snr_mb"] = new_snr_mb_ctl(self.cfg)
+            else:
+                batch_rows = self.cfg.num_envs * self.cfg.num_steps
+                cap = min(int(self.cfg.snr_mb_max), batch_rows) if self.cfg.snr_mb_max > 0 else batch_rows
+                mb = min(max(int(self.cfg.minibatch_size), int(ctl.get("mb", self.cfg.minibatch_size))), cap)
+                ctl = dict(ctl)
+                ctl["mb"] = mb
+                if mb != int(ctl.get("b2", mb)):
+                    ctl["b2"] = mb
+                    ctl["m1"], ctl["m2"] = [], []
+                self.state["snr_mb"] = ctl
+                self.cfg.minibatch_size = mb
 
     def setup(self, obs_dim, n_actions, amp):
         c = self.cfg
@@ -89,12 +109,35 @@ class PPO:
             self._share_active = state.update >= self.cfg.share_start
             m = self.optimize(last_x, None, split=split, share=(state.update - 1) % self.cfg.share_every == 0)
             update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
-            return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"]}
+            snr_m = self._step_snr_mb(state, m, split)
+            return {**m, **snr_m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"]}
         ent_coef = self.state["ent_ctl"]["coef"]   # the coefficient this update uses
         m = self.optimize(last_x, ent_coef, split=split)
         update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
         update_ent_controller(self.cfg, state.update, m["ent"], self.state["ent_ctl"])
-        return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
+        snr_m = self._step_snr_mb(state, m, split)
+        return {**m, **snr_m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
+
+    def _step_snr_mb(self, state, m, split):
+        if not self.snr_mb:
+            return {}
+        nan = float("nan")
+        sig = bcrit = nan
+        if split and self._mb0_probe is not None:
+            g_pg, g_v, g_cos = m.get("grad_pg", nan), m.get("grad_v", nan), m.get("grad_cos", nan)
+            if math.isfinite(g_pg) and math.isfinite(g_v) and math.isfinite(g_cos):
+                m1 = g_pg * g_pg + g_v * g_v + 2.0 * g_pg * g_v * g_cos
+                n0, b1, b2 = self._mb0_probe
+                old_mb = int(self.cfg.minibatch_size)
+                batch_rows = self.buffer.T * self.buffer.E
+                new_mb, jumped, sig, bcrit = update_snr_mb_controller(
+                    self.cfg, state.update, m1, n0 * n0, b1, b2, self.state["snr_mb"], batch_rows)
+                if jumped:
+                    self.cfg.minibatch_size = new_mb
+                    bc_s = f"{bcrit / 1000:.1f}k" if math.isfinite(bcrit) else "inf"
+                    print(f"[snr_mb] u={state.update}: minibatch_size {old_mb} -> {new_mb} "
+                          f"(sig={sig:.3f}, B_crit={bc_s})", flush=True)
+        return {"minibatch_size": int(self.cfg.minibatch_size), "snr_sig": sig, "snr_bcrit": bcrit}
 
     def optimize(self, last_x, ent_coef, split=False, share=False):
         """One PPO update on the full buffer. Returns the means over its minibatches of the policy loss (pg), value
@@ -118,6 +161,7 @@ class PPO:
         b, rows = self.batch(last_x)
         n = self.buffer.T * self.buffer.E if rows is None else len(rows)
         self.model.train()
+        self._mb0_probe = None
         nan = float("nan")
         stats, norms, split_m = [], [], {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
         for _ in range(c.epochs):
@@ -151,6 +195,8 @@ class PPO:
                     self.out_of_memory(cs)
                     b = self.rebind_x(b)   # (the buffer's observations may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
+                if len(norms) == 1:
+                    self._mb0_probe = (float(norms[0]), min(cs, len(jb)), len(jb))
                 self.opt.step()
                 ent = getattr(self.model, "entity_encoder", None)
                 if ent is not None:   # (ent_enc: usage EMA + frequency-scaled delta_id shrinkage)
