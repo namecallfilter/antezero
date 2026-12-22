@@ -1,0 +1,208 @@
+"""Standardized Gold-stake benchmark runner with real-Balatro string seeds (`TEST0000..TEST9999`, `VAL00000..VAL09999`).
+
+Game `k` (0-indexed) plays seed `TEST{k:04d}` (or `VAL{k:05d}`) on `DECKS[k % 15]` at Gold stake (8), matching
+Balatro's canonical 15-deck UI order.
+
+Single checkpoint:
+    python -m antezero_agent.eval_bench runs/129l --suite test --device cuda --amp --out evals/test_129l
+
+Multi-checkpoint value-weighted log-prob ensemble (`vmix_logp`, w_m = softmax(V_m / tau)):
+    python -m antezero_agent.eval_bench runs/129l runs/136i --suite val --games 1500 --tau 0.05 --device cuda --amp --out DIR
+"""
+import argparse
+import csv
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .algorithms.collector import obs_tensor, policy_inputs
+from .config import as_dict
+from .env import DECKS, FINAL_BOSSES, BalatroEnv, BalatroVecEnv, env_kwargs
+from .eval_jokers import load_policy
+from .evaluation import BENCH_SUITES, GreedyEval, boss_name, make_seed_fn
+from .models import Net
+from .models import hand_select as HS
+
+
+@torch.no_grad()
+def _pick_for(m, out, a, spec_t, hctx_t, hctx_np, amp):
+    vi = m.sel_vmap[a]
+    lo_, hi_, el_ = spec_t.gather(1, vi.clamp(min=0)[:, None, None].expand(-1, 1, 3)).squeeze(1).unbind(1)
+    hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
+    tgt = torch.where((vi >= 0) & (hi_ >= 0), m.sel_ht[vi.clamp(min=0)], -1)
+    msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
+    fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), m.filter_sels) if m.joker_filters else None
+    with torch.autocast("cuda", torch.bfloat16, enabled=amp):
+        pk, _, _, _ = m.pick_cards(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
+                                   masker=msk, record=True, joker_h=out[5].float(), greedy=True,
+                                   **({"fmask": fm} if fm is not None else {}))
+    return pk
+
+
+@torch.no_grad()
+def run_vmix_logp(models, cfg, combos, games, envs, threads, dev, amp, seed_fn, tau=0.05):
+    """Run K-model value-weighted log-prob ensemble (w_m = softmax(V_m / tau), score = sum_m w_m * logp_m)."""
+    E = min(envs, games)
+    kwargs = env_kwargs({**as_dict(cfg), "endless_ante": 8})
+    env = BalatroVecEnv(E, threads=threads, **kwargs)
+    obs_t = obs_tensor(env, dev)
+    combo = lambda k: combos[k % len(combos)]
+    seeds_of = lambda arr: [seed_fn(int(k)) for k in arr]
+    cur, nxt = np.arange(E), np.arange(E, 2 * E)
+    for i in range(E):
+        env.set_deck(i, *combo(cur[i]))
+    o, info = env.reset(seeds=seeds_of(cur))
+    for i in range(E):
+        env.set_deck(i, *combo(nxt[i]))
+    won, ante, steps = np.zeros(games, bool), np.zeros(games, np.int64), np.zeros(games, np.int64)
+    left, queue, timeouts, illegal = games, 2 * E, 0, 0
+    K = len(models)
+    owner_steps = np.zeros(K, dtype=np.int64)
+    for m in models:
+        m.eval()
+    t0 = time.time()
+    while left:
+        x, mask, spec_t, hctx_t, hctx_np = policy_inputs(obs_t, o, info, dev)
+        outs, lps, vs = [], [], []
+        with torch.autocast("cuda", torch.bfloat16, enabled=amp):
+            for m in models:
+                out = m(x, extra=True)
+                lp, _ = m.action_dist(out[0], out[6], mask)
+                outs.append(out)
+                lps.append(lp)
+                v_all = m.value(out[1])
+                vs.append(v_all[:, -1] if v_all.ndim > 1 else v_all)
+        v_mat = torch.stack(vs, dim=1)                                   # (E, K)
+        w = torch.softmax(v_mat / tau, dim=1).clamp(1e-6, 1.0)           # (E, K)
+        w = w / w.sum(dim=1, keepdim=True)
+        lp_stack = torch.stack(lps, dim=1)                               # (E, K, A)
+        mix = (w[:, :, None] * lp_stack).sum(dim=1)
+        score = torch.where(mask, mix, torch.full_like(mix, -1e9))
+        a = score.argmax(1)
+        owner = w.argmax(1)
+        for j in range(K):
+            owner_steps[j] += int((owner == j).sum())
+        pks = torch.stack([_pick_for(m, out, a, spec_t, hctx_t, hctx_np, amp) for m, out in zip(models, outs)], dim=1)
+        pk = pks.gather(1, owner[:, None, None].expand(-1, 1, pks.shape[2])).squeeze(1)
+        apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
+        o, _, term, trunc, info = env.step(apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32),
+                                           reset_seeds=seeds_of(nxt))
+        illegal += int(info["illegal"][cur < games].sum())
+        for i in np.flatnonzero(term | trunc):
+            if cur[i] < games:
+                won[cur[i]], ante[cur[i]], steps[cur[i]] = info["won"][i], info["ante"][i], info["steps"][i]
+                timeouts += int(trunc[i])
+                left -= 1
+            cur[i], nxt[i], queue = nxt[i], queue, queue + 1
+            env.set_deck(i, *combo(nxt[i]))
+    k_idx = np.arange(games) % len(combos)
+    per = {c: (int((k_idx == j).sum()), int(won[k_idx == j].sum()), float(ante[k_idx == j].mean()))
+           for j, c in enumerate(combos[:games])}
+    tot_s = max(1, int(owner_steps.sum()))
+    return {
+        "combos": per, "games": games, "wins": int(won.sum()), "ante": float(ante.mean()),
+        "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
+        "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps},
+        "owner_step_share": [float(c / tot_s) for c in owner_steps],
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("checkpoints", nargs="+", help="1 checkpoint (single model) or 2+ checkpoints (vmix_logp ensemble)")
+    ap.add_argument("--suite", choices=sorted(BENCH_SUITES), default="test",
+                    help="test (TEST0000..TEST9999), val (VAL00000..VAL09999), or dev (900M..)")
+    ap.add_argument("--seed-prefix", default=None, help="override seed prefix (e.g. TEST, VAL)")
+    ap.add_argument("--seed-width", type=int, default=4, help="zero-pad width when using --seed-prefix")
+    ap.add_argument("--games", type=int, default=None, help="number of games (default: suite default, 10000 for test/val)")
+    ap.add_argument("--stake", type=int, default=None, help="stake 1..8 (default: suite default, 8 = Gold)")
+    ap.add_argument("--envs", type=int, default=300)
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--amp", action="store_true", help="bf16 autocast (CUDA / ROCm)")
+    ap.add_argument("--tau", type=float, default=0.05, help="vmix_logp softmax temperature for 2+ checkpoints")
+    ap.add_argument("--boss", action="store_true", help="also evaluate 5 showdown + combo boss forks (single model)")
+    ap.add_argument("--out", default=None, help="optional output directory for summary.json and games.csv")
+    a = ap.parse_args(argv)
+
+    suite_info = BENCH_SUITES[a.suite]
+    games = a.games if a.games is not None else suite_info["games"]
+    stake = a.stake if a.stake is not None else suite_info["stake"]
+    seed_fn = make_seed_fn(a.suite, prefix=a.seed_prefix, width=a.seed_width)
+    combos = [(d, stake) for d in DECKS]
+    dev = torch.device(a.device)
+    groups = BalatroEnv().groups
+
+    loaded = [load_policy(p, groups, dev) for p in a.checkpoints]
+    models = [m for m, _ in loaded]
+    cfg = loaded[0][1]
+
+    if len(models) == 1:
+        cfg.eval_games, cfg.num_envs, cfg.env_threads = games, a.envs, a.threads
+        net = Net(models[0], models[0].pick_cards, models[0].pick_cards)
+        res = GreedyEval(cfg, dev, boss=a.boss).run(net, combos, a.amp, seed_fn=seed_fn)
+    else:
+        if a.boss:
+            raise SystemExit("--boss is currently supported for single-checkpoint evals only")
+        res = run_vmix_logp(models, cfg, combos, games, a.envs, a.threads, dev, a.amp, seed_fn, tau=a.tau)
+
+    deck_wrs = [w / n for (n, w, _) in res["combos"].values() if n > 0]
+    unweighted_wr = float(np.mean(deck_wrs)) if deck_wrs else float("nan")
+    summary = {
+        "checkpoints": [str(p) for p in a.checkpoints],
+        "suite": a.suite if a.seed_prefix is None else f"custom:{a.seed_prefix}",
+        "first_seed": str(seed_fn(0)),
+        "last_seed": str(seed_fn(games - 1)),
+        "games": games,
+        "stake": stake,
+        "wins": res["wins"],
+        "win_rate": res["wins"] / games,
+        "unweighted_deck_win_rate": unweighted_wr,
+        "ante": res["ante"],
+        "steps_per_game": res["steps_per_game"],
+        "timeouts": res["timeouts"],
+        "illegal": res["illegal"],
+        "seconds": res["seconds"],
+        "per_deck": {d: {"games": n, "wins": w, "win_rate": w / n, "ante": an}
+                     for (d, _), (n, w, an) in res["combos"].items()},
+    }
+    if "owner_step_share" in res:
+        summary["tau"] = a.tau
+        summary["owner_step_share"] = res["owner_step_share"]
+    if "boss" in res:
+        summary["boss"] = res["boss"]
+
+    if a.out:
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "summary.json").write_text(json.dumps(summary, indent=1))
+        pg = res["per_game"]
+        bg = res.get("boss_games")
+        boss_names = [boss_name(k) for k in FINAL_BOSSES]
+        with open(out / "games.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            hdr = ["game", "seed", "deck", "stake", "won", "ante", "steps"]
+            if bg is not None:
+                hdr += ["first_boss", "faced_boss", *[f"{n}_won" for n in boss_names], "build_score"]
+            w.writerow(hdr)
+            for k in range(games):
+                row = [k, str(seed_fn(k)), combos[k % len(combos)][0], stake,
+                       int(pg["won"][k]), int(pg["ante"][k]), int(pg["steps"][k])]
+                if bg is not None:
+                    first, faced = int(bg["first"][k]), int(bg["faced"][k])
+                    row += [boss_names[first] if first >= 0 else "", boss_names[faced] if faced >= 0 else "",
+                            *["" if math.isnan(v) else int(v) for v in bg["clone_won"][k]],
+                            f"{bg['build_score'][k]:.3f}"]
+                w.writerow(row)
+
+    print(f"{summary['suite']} ({summary['first_seed']}..{summary['last_seed']}, N={games}): "
+          f"WR={100*summary['win_rate']:.2f}% (unweighted={100*unweighted_wr:.2f}%, {res['wins']}/{games}), "
+          f"ante={res['ante']:.3f}, t={res['seconds']:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
