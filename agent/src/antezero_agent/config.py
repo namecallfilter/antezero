@@ -56,7 +56,11 @@ class Config:
     #                                       sigmoid(bias) (-4: 1.8%) whatever the other actions' logits
 
     # ---- reward ------------------------------------------------------------------------------------------------------
-    reward_mode: str = "blinds"       # blinds | clears | best_score | money
+    reward_mode: str = "blinds"       # blinds | clears | best_score | money | money_ante
+    #                                   money_ante: only the money earned (income, spending not taken off; a sale
+    #                                   counts only what its sell value gained), each step's dollars over
+    #                                   money_per_reward x max(1, ante at the step's end); no win reward, no partial
+    #                                   credit for a lost blind (early money pays the most)
     #                                   clears: reward_blind per blind cleared (the run's winning boss too), a skipped
     #                                   blind paid only with the next clear (+reward_blind each), reward_win for the
     #                                   win, no partial credit for a lost blind; needs win_log=0, reward_skip_deferred=1
@@ -65,7 +69,7 @@ class Config:
     reward_win: float = 10.0          # blinds / money: reward for winning when win_log=False
     win_log: bool = True              # blinds / money: a win pays log10(final round chips) instead of reward_win
     reward_skip_deferred: bool = True # blinds: a skipped blind's +1 is paid when the next blind is beaten
-    money_per_reward: float = 15.0    # money: dollars per unit of reward
+    money_per_reward: float = 15.0    # money / money_ante: dollars per unit of reward
     # Deck fixing, on top of any reward_mode: at each round start, reward_deckfix per bit the deck's card entropy
     # (rank + suit, Stone one category; standard deck log2 52 = 5.70) falls below its lowest this game. The lowest
     # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
@@ -249,6 +253,12 @@ class Config:
     optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
     muon_wd: float = 0.05             # Muon weight decay
     embed_adam: bool = True           # embedding tables in Adam, not Muon
+    emb_fix: bool = False             # every nn.Embedding table (text init included) rescaled to std emb_std at
+                                      # build, and all of them in their own Adam group (eps emb_eps, lr x
+                                      # emb_lr_mult). Off: the old tables (std ~1) and groups, bit for bit
+    emb_std: float = 0.02             # emb_fix: the tables' std (the trunk's weights are ~0.03 RMS)
+    emb_eps: float = 1e-8             # emb_fix: Adam eps of the embedding group (the rest keep 1e-5)
+    emb_lr_mult: float = 1.0          # emb_fix: the embedding group's lr = lr x this
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -389,8 +399,10 @@ class Config:
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
-        if self.reward_mode not in ("blinds", "clears", "best_score", "money"):
-            bad("reward_mode: one of blinds, clears, best_score, money")
+        if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
+            bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
+        if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):
+            bad("money_per_reward: > 0 and finite")
         if self.reward_mode == "clears" and (self.win_log or not self.reward_skip_deferred or self.endless_ante > 8):
             bad("reward_mode clears: needs win_log=0, reward_skip_deferred=1 and endless_ante <= 8 (no Endless Mode)")
         if not (0 <= self.reward_deckfix < float("inf")):

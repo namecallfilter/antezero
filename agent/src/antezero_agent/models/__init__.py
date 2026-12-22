@@ -132,6 +132,21 @@ def copy_text_embeddings(model, path, dev):
     return params
 
 
+def rescale_embeddings(model, std):
+    """Every nn.Embedding table scaled to element std `std` (its geometry kept; all-zero tables stay zero). Returns the
+    number of tables scaled."""
+    n, seen = 0, set()
+    with torch.no_grad():
+        for m in model.modules():
+            if isinstance(m, nn.Embedding) and id(m.weight) not in seen:
+                seen.add(id(m.weight))
+                s = m.weight.float().std()
+                if s > 0:
+                    m.weight.mul_(std / s)
+                    n += 1
+    return n
+
+
 @dataclass
 class Net:
     """A run's model with its card-picker call sites (compiled or not) and its text-embedding tables. pick_roll None:
@@ -330,4 +345,7 @@ def build(cfg, groups, dev):
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
     emb = copy_text_embeddings(model, cfg.embed_from, dev) if cfg.embed_from else []
+    if getattr(cfg, "emb_fix", False):
+        print(f"emb_fix: {rescale_embeddings(model, cfg.emb_std)} embedding tables scaled to std {cfg.emb_std}",
+              flush=True)
     return Net(model, pick_roll, pick_train, emb)

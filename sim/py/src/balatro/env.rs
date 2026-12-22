@@ -48,6 +48,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reward_lose_partial" => c.reward_lose_partial = option(&key, v)?,
 			"reward_money" => c.reward_money = option(&key, v)?,
 			"money_per_reward" => c.money_per_reward = option(&key, v)?,
+			"money_per_ante" => c.money_per_ante = option(&key, v)?,
 			"reward_best_score" => c.reward_best_score = option(&key, v)?,
 			"reward_deckfix" => c.reward_deckfix = option(&key, v)?,
 			"reward_chips" => c.reward_chips = option(&key, v)?,
@@ -181,7 +182,8 @@ enum Seed<'a> {
 /// `endless_ante` above 8 to play on after the win until that ante's boss is
 /// beaten; `reward_lose` for a lost run, plus with `reward_lose_partial` the
 /// share of the blind's chips that was scored; `reward_money` to pay the
-/// dollars earned over `money_per_reward` in place of `reward_blind`;
+/// dollars earned over `money_per_reward` in place of `reward_blind`
+/// (`money_per_ante` also divides it by the ante, at least 1);
 /// `reward_best_score` to pay the episode's return as `log10` of its best
 /// hand score (`floor(chips x mult)`) as it improves, in place of the blind,
 /// win, loss partial credit and money rewards; `reward_deckfix` per bit the

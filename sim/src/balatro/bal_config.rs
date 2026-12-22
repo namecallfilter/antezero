@@ -38,6 +38,9 @@ pub struct BalConfig {
 	/// The dollars that pay a reward of 1 with `reward_money`, which needs it
 	/// positive and finite.
 	pub money_per_reward: f32,
+	/// With `reward_money`, divide each step's money reward by the ante
+	/// (at least 1) the step ends at, so early money pays the most.
+	pub money_per_ante: bool,
 	/// Pay the episode's return as `log10` of its best hand score
 	/// (`floor(chips x mult)`), as it improves: each hand that beats the best
 	/// so far pays `log10(new best) - log10(old best)`, counting from the
@@ -224,6 +227,7 @@ impl Default for BalConfig {
 			reward_lose_partial: true,
 			reward_money: false,
 			money_per_reward: 15.0,
+			money_per_ante: false,
 			reward_best_score: false,
 			reward_deckfix: 0.0,
 			reward_chips: 0.0,
