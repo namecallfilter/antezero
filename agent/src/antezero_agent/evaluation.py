@@ -196,13 +196,14 @@ class GreedyEval:
         self.boss = BossForks(self.env, dev, cfg.env_threads, kwargs) if boss else None
         self.boss_weights = (cfg.eval_boss_each, cfg.eval_boss_combo)
 
-    def run(self, net, combos, amp, forks=True, seed_fn=None):
+    def run(self, net, combos, amp, forks=True, seed_fn=None, record_actions=False):
         """Play every game with the network (a models.Net) over `combos` (Combos.played). `seed_fn`: optional
         callable `k -> int | str` giving game k's seed (default: integer `SEED0 + k`). Returns {"combos": {combo:
         (games, wins, mean final ante)}, "games", "wins", "ante", "steps_per_game", "timeouts", "illegal" (refused
         actions), "seconds", "per_game": {"won", "ante", "steps"}}; with the final-boss eval (and `forks`), also
         "boss" (boss_summary's dict, with the copies' "fork_seconds", "fork_steps", "fork_illegal" and
-        "fork_truncated") and "boss_games" (per game: won, first, faced, clone_won, build_score)."""
+        "fork_truncated") and "boss_games" (per game: won, first, faced, clone_won, build_score). With
+        `record_actions=True`, also includes `"recorded_actions": list[np.ndarray]` of `(T, 1+P)` action+pick arrays."""
         env, G, E = self.env, self.games, self.env.n
         t0 = time.time()
         boss = self.boss if forks else None
@@ -221,6 +222,8 @@ class GreedyEval:
             env.set_deck(i, *combo(nxt[i]))
         won, ante, steps = np.zeros(G, bool), np.zeros(G, np.int64), np.zeros(G, np.int64)
         left, queue, timeouts, illegal = G, 2 * E, 0, 0
+        rec_bufs = [[] for _ in range(E)] if record_actions else None
+        recorded = [None] * G if record_actions else None
         net.model.eval()
         while left:
             ok = np.isfinite(env.obs_buffer).all(1) & np.isfinite(o["selection"]).all(1)
@@ -231,6 +234,10 @@ class GreedyEval:
             a, _, _, pk, _, _ = net.model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=net.pick_roll,
                                               greedy=True)
             apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
+            if rec_bufs is not None:
+                for i in range(E):
+                    if cur[i] < G:
+                        rec_bufs[i].append(apk[i].copy())
             o, _, term, trunc, info = env.step(apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32),
                                                reset_seeds=seeds_of(nxt))
             illegal += int(info["illegal"][cur < G].sum())
@@ -240,8 +247,13 @@ class GreedyEval:
                 if cur[i] < G:
                     won[cur[i]], ante[cur[i]], steps[cur[i]] = info["won"][i], info["ante"][i], info["steps"][i]
                     faced[cur[i]] = info["final_boss"][i]
+                    if recorded is not None:
+                        recorded[cur[i]] = np.asarray(rec_bufs[i], dtype=np.int32)
+                        rec_bufs[i] = []
                     timeouts += int(trunc[i])
                     left -= 1
+                elif rec_bufs is not None:
+                    rec_bufs[i] = []
                 cur[i], nxt[i], queue = nxt[i], queue, queue + 1
                 env.set_deck(i, *combo(nxt[i]))
             if boss is not None:
@@ -254,6 +266,8 @@ class GreedyEval:
         res = {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
                "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
                "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps}}
+        if recorded is not None:
+            res["recorded_actions"] = recorded
         if boss is not None:
             summary, score = boss_summary(won, boss.first, faced, boss.clone_won, *self.boss_weights)
             res["boss"] = {**summary, "fork_seconds": boss.seconds, "fork_steps": boss.steps,
