@@ -53,6 +53,7 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reward_chips" => c.reward_chips = option(&key, v)?,
 			"reward_blue_seal" => c.reward_blue_seal = option(&key, v)?,
 			"reward_skip_deferred" => c.reward_skip_deferred = option(&key, v)?,
+			"reward_final_blind" => c.reward_final_blind = option(&key, v)?,
 			"step_cost" => c.step_cost = option(&key, v)?,
 			"toggle_cost" => c.toggle_cost = option(&key, v)?,
 			"reorder_mask" => c.reorder_mask = option(&key, v)?,
@@ -188,7 +189,8 @@ enum Seed<'a> {
 /// on top of the other rewards; `reward_chips` times the share of the
 /// blind's chips a played hand scores; `reward_blue_seal` for each Blue Seal
 /// the deck gains; `reward_skip_deferred` to pay a skipped blind when the
-/// next one is beaten; `step_cost` taken from every step and `toggle_cost`
+/// next one is beaten; `reward_final_blind` to pay `reward_blind` for the
+/// blind that wins the run too; `step_cost` taken from every step and `toggle_cost`
 /// from a joker reorder; `reorder_mask` to mask joker reorders where the
 /// order cannot change what the next action does; `disable_softlocks` to
 /// allow skipping a pack the game would be stuck in; `obs_hide_face_down`
