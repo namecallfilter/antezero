@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use super::deck_metrics::DeckTarget;
-use crate::data::{Back, Joker};
+use crate::data::{Back, HandType, Joker};
 use crate::{Challenge, Stake};
 
 /// The options of a [`BalEnv`](super::BalEnv).
@@ -251,6 +251,10 @@ pub struct BalConfig {
 	/// Relative shop/pack pool weight of [`boost_jokers`](Self::boost_jokers)
 	/// (`>= 1.0`, default `1.0`).
 	pub boost_jokers_mult: f32,
+	/// Optional relative pool weight override for Rare jokers in
+	/// [`boost_jokers`](Self::boost_jokers) (`0.0` = use `boost_jokers_mult`;
+	/// `>= 1.0` = override for Rares, e.g. `4.0`).
+	pub boost_jokers_rare_mult: f32,
 	/// Perishable probability for [`boost_jokers`](Self::boost_jokers) in
 	/// shops/packs (`0.0..=0.7`, default `0.30`; e.g. `0.15` = half).
 	pub boost_jokers_perishable_prob: f32,
@@ -263,6 +267,82 @@ pub struct BalConfig {
 	/// Reward multiplier for [`deck_target`](Self::deck_target) improvements
 	/// (finite, at least 0; 0 pays nothing).
 	pub reward_deck_target: f32,
+	/// β of the win-kept deck shaping (finite, at least 0; 0, the default,
+	/// is off). With a [`deck_target`](Self::deck_target), each round start
+	/// pays `β (Φ̂_t - Φ̂_{t-1})`, drops included, where `Φ̂ = clip((score -
+	/// vanilla) / (deck_phi_good - vanilla), 0, 1)`, `vanilla` the score of
+	/// a fresh deck of the run's kind at Gold stake (0 when that reaches
+	/// `deck_phi_good`), and
+	/// `Φ̂_0` is the episode's starting deck; an episode that ends without the
+	/// run won (a loss, dead end or truncation) pays `-β Φ̂_last` on its last
+	/// step, so its shaping nets `-β Φ̂_0`, and a won run keeps `β (Φ̂_final -
+	/// Φ̂_0)`. Nothing is paid once the run is won, nor in an episode that
+	/// starts past the win.
+	pub reward_deck_beta: f32,
+	/// The [`deck_target`](Self::deck_target) score that `Φ̂` maps to 1
+	/// (finite when [`reward_deck_beta`](Self::reward_deck_beta) is on).
+	pub deck_phi_good: f64,
+	/// Optional target poker-hand family for [`reward_win_hand`](Self::reward_win_hand):
+	/// paid once on the step that wins the run if strictly more than half of
+	/// the winning round's scored hand points came from matching hands.
+	pub win_hand_target: WinHandTarget,
+	/// Bonus paid on winning the run when majority of the final boss round's
+	/// scored points came from [`win_hand_target`](Self::win_hand_target)
+	/// (finite, at least 0; 0 is off).
+	pub reward_win_hand: f32,
+}
+
+/// Target poker-hand family for [`BalConfig::win_hand_target`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WinHandTarget {
+	/// Off (default).
+	#[default]
+	None,
+	/// Four of a Kind, Five of a Kind, or Flush Five.
+	FourKind,
+	/// Straight or Straight Flush.
+	Straight,
+	/// Flush, Straight Flush, Flush House, or Flush Five.
+	Flush,
+}
+
+impl WinHandTarget {
+	/// Parses a `win_hand_target` option name.
+	///
+	/// # Errors
+	///
+	/// Returns an error naming `s` if it is not a known target.
+	pub fn parse(s: &str) -> Result<WinHandTarget, String> {
+		match s {
+			"" | "none" => Ok(WinHandTarget::None),
+			"four_kind" => Ok(WinHandTarget::FourKind),
+			"straight" => Ok(WinHandTarget::Straight),
+			"flush" => Ok(WinHandTarget::Flush),
+			_ => Err(format!(
+				"win_hand_target must be none|four_kind|straight|flush, got {s:?}"
+			)),
+		}
+	}
+
+	/// Whether `hand` belongs to this target family.
+	#[must_use]
+	pub fn matches(self, hand: HandType) -> bool {
+		match self {
+			WinHandTarget::None => false,
+			WinHandTarget::FourKind => matches!(
+				hand,
+				HandType::FourOfAKind | HandType::FiveOfAKind | HandType::FlushFive
+			),
+			WinHandTarget::Straight => matches!(hand, HandType::Straight | HandType::StraightFlush),
+			WinHandTarget::Flush => matches!(
+				hand,
+				HandType::Flush
+					| HandType::StraightFlush
+					| HandType::FlushHouse
+					| HandType::FlushFive
+			),
+		}
+	}
 }
 
 /// Runtime-updatable specialist / expert schedule values (passed to
@@ -363,15 +443,36 @@ impl Default for BalConfig {
 			ban_jokers_perishable_prob: 0.3,
 			boost_jokers: Vec::new(),
 			boost_jokers_mult: 1.0,
+			boost_jokers_rare_mult: 0.0,
 			boost_jokers_perishable_prob: 0.3,
 			other_jokers_perishable_mult: 1.0,
 			deck_target: DeckTarget::None,
 			reward_deck_target: 0.0,
+			reward_deck_beta: 0.0,
+			deck_phi_good: 1.0,
+			win_hand_target: WinHandTarget::None,
+			reward_win_hand: 0.0,
 		}
 	}
 }
 
 impl BalConfig {
+	/// Whether the win-kept deck shaping is on: a
+	/// [`deck_target`](Self::deck_target) and a positive
+	/// [`reward_deck_beta`](Self::reward_deck_beta).
+	#[must_use]
+	pub fn deck_shaping(&self) -> bool {
+		self.deck_target != DeckTarget::None && self.reward_deck_beta > 0.0
+	}
+
+	/// Whether the winning-hand bonus is on: a
+	/// [`win_hand_target`](Self::win_hand_target) and a positive
+	/// [`reward_win_hand`](Self::reward_win_hand).
+	#[must_use]
+	pub fn win_hand(&self) -> bool {
+		self.win_hand_target != WinHandTarget::None && self.reward_win_hand > 0.0
+	}
+
 	/// Whether a won run goes on in Endless Mode: [`endless_ante`] is past
 	/// the final ante, 8.
 	///
@@ -470,6 +571,15 @@ impl BalConfig {
 		if !(self.reward_deck_target.is_finite() && self.reward_deck_target >= 0.0) {
 			return Err(ConfigError::DeckTargetReward(self.reward_deck_target));
 		}
+		if !(self.reward_deck_beta.is_finite() && self.reward_deck_beta >= 0.0) {
+			return Err(ConfigError::DeckBeta(self.reward_deck_beta));
+		}
+		if self.reward_deck_beta > 0.0 && !self.deck_phi_good.is_finite() {
+			return Err(ConfigError::DeckPhiGood(self.deck_phi_good));
+		}
+		if !(self.reward_win_hand.is_finite() && self.reward_win_hand >= 0.0) {
+			return Err(ConfigError::WinHandReward(self.reward_win_hand));
+		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
 		}
@@ -539,6 +649,14 @@ impl BalConfig {
 				return Err(ConfigError::ShopTilt(name, val));
 			}
 		}
+		if !(self.boost_jokers_rare_mult.is_finite()
+			&& (self.boost_jokers_rare_mult == 0.0 || self.boost_jokers_rare_mult >= 1.0))
+		{
+			return Err(ConfigError::ShopTilt(
+				"boost_jokers_rare_mult",
+				self.boost_jokers_rare_mult,
+			));
+		}
 		Ok(())
 	}
 }
@@ -588,6 +706,13 @@ pub enum ConfigError {
 	ShopTilt(&'static str, f32),
 	/// [`BalConfig::reward_deck_target`] is negative or not finite.
 	DeckTargetReward(f32),
+	/// [`BalConfig::reward_deck_beta`] is negative or not finite.
+	DeckBeta(f32),
+	/// With [`BalConfig::reward_deck_beta`] on, [`BalConfig::deck_phi_good`]
+	/// is not finite.
+	DeckPhiGood(f64),
+	/// [`BalConfig::reward_win_hand`] is negative or not finite.
+	WinHandReward(f32),
 }
 
 impl fmt::Display for ConfigError {
@@ -646,6 +771,15 @@ impl fmt::Display for ConfigError {
 			}
 			ConfigError::DeckTargetReward(x) => {
 				write!(f, "reward_deck_target must be finite and >= 0, got {x}")
+			}
+			ConfigError::DeckBeta(x) => {
+				write!(f, "reward_deck_beta must be finite and >= 0, got {x}")
+			}
+			ConfigError::DeckPhiGood(x) => {
+				write!(f, "deck_phi_good must be finite, got {x}")
+			}
+			ConfigError::WinHandReward(x) => {
+				write!(f, "reward_win_hand must be finite and >= 0, got {x}")
 			}
 		}
 	}

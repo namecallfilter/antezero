@@ -20,6 +20,7 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_wee,j_hack,j_fibonacci,j_odd_todd,j_even_steven,j_walkie_talkie,j_8_ball,j_scholar,j_hiker,j_dusk,j_selzer
 boost_jokers_mult: 2.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 
@@ -30,5 +31,15 @@ ban_jokers_frac_end: 0.8
 target_frac_end: 0.15
 expert_anneal_shape: cosine
 
-deck_target: low_ranks
-reward_deck_target: 2.0
+# Win-kept deck shaping (on from u0, outside the anneal): each round start pays
+# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the
+# score of a fresh deck of the game's kind at Gold (computed per game by the sim);
+# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
+deck_target: low_cards
+reward_deck_target: 0.0
+reward_deck_beta: 0.15
+# vanilla 0.461538 for most decks (0.461538..0.600000 over all 15)
+deck_phi_good: 0.892500   # top 1% (p99) of 80 human Gold wins (deck_phi_calibration.json)
+win_bins: 67
+win_min: -0.17
+win_max: 1.17

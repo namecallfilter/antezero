@@ -20,15 +20,35 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_family,j_trio,j_idol,j_dna,j_sixth_sense,j_trading,j_vagabond,j_dusk,j_zany,j_wily,j_selzer,j_erosion,j_cartomancer
 boost_jokers_mult: 2.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 
 # Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):
 expert_anneal_start: 2000
-expert_anneal_end: 15000
+expert_anneal_end: 12000
 ban_jokers_frac_end: 0.8
-target_frac_end: 0.15
+target_frac_end: 0.0
+target_anneal_start: 2000
+target_anneal_end: 5000
 expert_anneal_shape: cosine
 
-deck_target: four_kind
-reward_deck_target: 2.5
+# Win-kept deck shaping (on from u0, outside the anneal): each round start pays
+# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the
+# score of a fresh deck of the game's kind at Gold (computed per game by the sim);
+# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
+deck_target: four_kind_dig
+reward_deck_target: 0.0
+reward_deck_beta: 0.4
+reward_deck_beta_end: 0.1
+# vanilla 0.011303 for most decks (0.011303..0.177754 over all 15)
+deck_phi_good: 1.000000   # top 1% (p99) of 80 human Gold wins (deck_phi_calibration.json)
+
+# Target-hand win objective (outside the anneal) when >50% of the winning boss round's points match:
+win_hand_target: four_kind
+reward_win_hand: 0.0
+win_other_scale: 0.25
+win_other_scale_end: 0.8
+win_bins: 93
+win_min: -0.43
+win_max: 1.43

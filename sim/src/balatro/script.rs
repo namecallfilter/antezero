@@ -647,6 +647,44 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 	Ok(points.into_iter().map(|(_, point)| point).collect())
 }
 
+/// Replays the `.bal` script line by line until `stop` holds for the game
+/// (checked before the first line and after each) or the script ends, and
+/// returns the game then.
+///
+/// # Errors
+///
+/// Returns an error if the header or a line is not of the format, or a line
+/// is not legal in the game.
+pub fn replay_until(
+	script: &str, mut stop: impl FnMut(&Game) -> bool,
+) -> Result<Game, ScriptError> {
+	let mut lines = script
+		.lines()
+		.map(|raw| raw.split_once('#').map_or(raw, |(code, _)| code).trim())
+		.filter(|line| !line.is_empty());
+	let header = Header::parse(lines.next().ok_or(ScriptError::Empty)?)?;
+	let mut game = header.new_game();
+	game.set_tracing(false);
+	let mut fight_base: Option<Game> = None;
+	for (number, code) in (1..).zip(lines) {
+		if stop(&game) {
+			break;
+		}
+		let parsed = Step::parse(code).ok_or_else(|| ScriptError::Unparseable {
+			line: number,
+			text: code.to_string(),
+		})?;
+		parsed
+			.replay(&mut game, &mut fight_base)
+			.map_err(|cause| ScriptError::Illegal {
+				line: number,
+				text: code.to_string(),
+				cause,
+			})?;
+	}
+	Ok(game)
+}
+
 #[cfg(test)]
 mod tests {
 	use std::sync::Arc;

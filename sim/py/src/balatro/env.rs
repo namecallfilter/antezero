@@ -14,7 +14,7 @@ use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
 	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule, FIGHT_F,
-	N_JOKERS, TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers,
+	N_JOKERS, TargetSellMode, WinHandTarget, is_script_seed, jokers_by_key, parse_target_jokers,
 	target_weights_for,
 };
 use sim::data::Joker;
@@ -92,32 +92,13 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
 			"joker_filters" => c.joker_filters = option(&key, v)?,
 			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
-			"ban_jokers" => {
-				let raw: PyBackedStr = option(&key, v)?;
-				c.ban_jokers =
-					parse_joker_list("ban_jokers", &raw).map_err(PyValueError::new_err)?;
-			}
-			"ban_jokers_frac" => c.ban_jokers_frac = option(&key, v)?,
-			"ban_jokers_keep_prob" => c.ban_jokers_keep_prob = option(&key, v)?,
-			"ban_jokers_perishable_prob" => c.ban_jokers_perishable_prob = option(&key, v)?,
-			"boost_jokers" => {
-				let raw: PyBackedStr = option(&key, v)?;
-				c.boost_jokers =
-					parse_joker_list("boost_jokers", &raw).map_err(PyValueError::new_err)?;
-			}
-			"boost_jokers_mult" => c.boost_jokers_mult = option(&key, v)?,
-			"boost_jokers_perishable_prob" => c.boost_jokers_perishable_prob = option(&key, v)?,
-			"other_jokers_perishable_mult" => c.other_jokers_perishable_mult = option(&key, v)?,
-			"deck_target" => {
-				let mode: PyBackedStr = option(&key, v)?;
-				c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
-			}
-			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
 			_ => {
-				return Err(PyTypeError::new_err(format!(
-					"unexpected keyword argument '{}'",
-					&*key
-				)));
+				if !specialist_option(&mut c, &key, v)? {
+					return Err(PyTypeError::new_err(format!(
+						"unexpected keyword argument '{}'",
+						&*key
+					)));
+				}
 			}
 		}
 	}
@@ -131,6 +112,49 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			target_weights_for(&c.target_jokers, &pairs).map_err(PyValueError::new_err)?;
 	}
 	Ok(c)
+}
+
+/// Sets one of the specialist-training options (joker bans and boosts, the
+/// deck target and its shaping, the winning-hand bonus) on `c`. Returns
+/// `false` when `key` is none of them.
+///
+/// # Errors
+///
+/// As [`config`]: a `TypeError` for a value of the wrong type and a
+/// `ValueError` for an unknown joker, deck target or hand target.
+fn specialist_option(c: &mut BalConfig, key: &str, v: &Bound<'_, PyAny>) -> PyResult<bool> {
+	match key {
+		"ban_jokers" => {
+			let raw: PyBackedStr = option(key, v)?;
+			c.ban_jokers = parse_joker_list("ban_jokers", &raw).map_err(PyValueError::new_err)?;
+		}
+		"ban_jokers_frac" => c.ban_jokers_frac = option(key, v)?,
+		"ban_jokers_keep_prob" => c.ban_jokers_keep_prob = option(key, v)?,
+		"ban_jokers_perishable_prob" => c.ban_jokers_perishable_prob = option(key, v)?,
+		"boost_jokers" => {
+			let raw: PyBackedStr = option(key, v)?;
+			c.boost_jokers =
+				parse_joker_list("boost_jokers", &raw).map_err(PyValueError::new_err)?;
+		}
+		"boost_jokers_mult" => c.boost_jokers_mult = option(key, v)?,
+		"boost_jokers_rare_mult" => c.boost_jokers_rare_mult = option(key, v)?,
+		"boost_jokers_perishable_prob" => c.boost_jokers_perishable_prob = option(key, v)?,
+		"other_jokers_perishable_mult" => c.other_jokers_perishable_mult = option(key, v)?,
+		"deck_target" => {
+			let mode: PyBackedStr = option(key, v)?;
+			c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
+		}
+		"reward_deck_target" => c.reward_deck_target = option(key, v)?,
+		"reward_deck_beta" => c.reward_deck_beta = option(key, v)?,
+		"deck_phi_good" => c.deck_phi_good = option(key, v)?,
+		"win_hand_target" => {
+			let mode: String = option(key, v)?;
+			c.win_hand_target = WinHandTarget::parse(&mode).map_err(PyValueError::new_err)?;
+		}
+		"reward_win_hand" => c.reward_win_hand = option(key, v)?,
+		_ => return Ok(false),
+	}
+	Ok(true)
 }
 
 /// Parses a comma-separated list of joker keys (empty string = none).
@@ -377,7 +401,11 @@ impl PyBalatroEnv {
 	/// `blue_seals` (in the deck) (int); `score` (on the last step, the
 	/// chips of the last round) and `earned` (dollars this step) (float);
 	/// `deck_drop` (float: the bits of card entropy the deck fell below the
-	/// episode's lowest at a round start, else 0), `round_start` (bool) and
+	/// episode's lowest at a round start, else 0), `deck_shaping` (float: the
+	/// win-kept deck shaping the step paid, part of `reward`), `deck_phi` and
+	/// `deck_phi0` (float: the episode's normalised deck potential at its last
+	/// round start and at its start; 0 with the shaping off), `round_start`
+	/// (bool) and
 	/// `deck_metrics` (5 floats: at a round start the deck's rank, suit and
 	/// card entropy, its unreachable cards and its size; else 0); and for a
 	/// step that played a hand `hand_played` (the hand's position in
