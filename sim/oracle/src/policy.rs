@@ -42,6 +42,11 @@ pub struct Policy {
 	rng: Xorshift,
 	/// Probability of an injection before each action.
 	inject_rate: f64,
+	/// Tops the money up to this on entering each shop (an injection, which
+	/// draws nothing from `rng`).
+	top_up: Option<f64>,
+	/// The round of the last shop topped up.
+	topped_up_round: Option<i32>,
 	rerolls_this_shop: u32,
 	acts: Vec<Action>,
 	scratch: Scratch,
@@ -53,9 +58,21 @@ impl Policy {
 		Policy {
 			rng: Xorshift::new(seed),
 			inject_rate,
+			top_up: None,
+			topped_up_round: None,
 			rerolls_this_shop: 0,
 			acts: Vec::new(),
 			scratch: Scratch::default(),
+		}
+	}
+
+	/// The policy, topping the money up to `dollars` on entering each shop
+	/// (so that it buys, rerolls and opens packs far more), if `Some`.
+	#[must_use]
+	pub fn with_top_up(self, dollars: Option<f64>) -> Policy {
+		Policy {
+			top_up: dollars,
+			..self
 		}
 	}
 
@@ -73,6 +90,13 @@ impl Policy {
 		}
 		if g.flow.phase != Phase::Shop {
 			self.rerolls_this_shop = 0;
+		} else if let Some(dollars) = self.top_up
+			&& self.topped_up_round != Some(g.run.round)
+		{
+			self.topped_up_round = Some(g.run.round);
+			if g.run.dollars < dollars {
+				return Some(Command::Inject(Inject::Dollars(dollars - g.run.dollars)));
+			}
 		}
 		if self.inject_rate > 0.0
 			&& self.rng.chance(self.inject_rate)

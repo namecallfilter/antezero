@@ -281,3 +281,36 @@ class PlayStats:
         out.update({f"plays/upgraded_{nm.lower().replace(' ', '_')}": self.upgraded[k] / self.declared[k]
                     for k, nm in enumerate(self.NAMES[:12]) if self.declared[k]})
         return out
+
+
+class GauntletStats:
+    """The boss gauntlet's results (config boss_gauntlet), from the step infos: each fight's result by its boss
+    (fight_boss / fight_won on the step that ends it) and each gauntlet's build score and trial-fight steps (on its
+    last fight's end), over the last `window` of each. row(): gauntlet/win_<boss> (the share of that boss's fights
+    won; the combo's is gauntlet/win_combo), gauntlet/score (mean build score; its maximum is the weights' total),
+    gauntlet/extra_steps (mean steps of the five trial fights, the steps a gauntlet adds to its game), and
+    gauntlet/done (gauntlets ended since the last row)."""
+
+    def __init__(self, bosses, window=2000):
+        from collections import deque
+        self.bosses = list(bosses)
+        self.fights = [deque(maxlen=window) for _ in self.bosses]
+        self.scores, self.steps = deque(maxlen=window), deque(maxlen=window)
+        self.done = 0
+
+    def step(self, info):
+        b = info["fight_boss"]
+        for i in np.flatnonzero(b >= 0):
+            self.fights[int(b[i])].append(bool(info["fight_won"][i]))
+            if not info["fight_end"][i]:   # (the last fight: the gauntlet's end)
+                self.scores.append(float(info["gauntlet_score"][i]))
+                self.steps.append(int(info["gauntlet_steps"][i]))
+                self.done += 1
+
+    def row(self):
+        mean = lambda q: float(np.mean(q)) if q else float("nan")   # noqa: E731
+        out = {f"gauntlet/win_{k.removeprefix('bl_final_')}": mean(q) for k, q in zip(self.bosses, self.fights)}
+        out.update({"gauntlet/score": mean(self.scores), "gauntlet/extra_steps": mean(self.steps),
+                    "gauntlet/done": self.done})
+        self.done = 0
+        return out

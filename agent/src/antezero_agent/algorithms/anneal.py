@@ -3,7 +3,8 @@ settings) to a target (the tgt_* keys, paying the 0/1 win), alpha = Config.alpha
 
 Value heads (models/policy.py value_aux): head 0 `v` the source reward (value_bins over [value_min, value_max]),
 head 1 `v_aux.0` the 0/1 win (win_bins over [win_min, win_max]). The env pays the source reward on every step; the
-0/1 win reward is the env's `won_now` flag. Both heads train on every game:
+0/1 win reward is the env's `win01` (1 on the `won_now` step; with boss_gauntlet each won fight's share, its weight
+over the weights' total, so a game's 0/1 return stays in [0, 1]). Both heads train on every game:
 - source head: rewards r, done = the env's terminal / truncation. A game the trainer stops early (at the win or past
   K endless antes, curriculum.AnnealPlan.stop) is a truncation for it: the step's reward gets + gamma * V_src(the
   state after the step), and the recursion is cut there (never a zero terminal).
@@ -68,9 +69,9 @@ class AnnealBuffer(RolloutBuffer):
         self.rid = torch.zeros(T, E, dtype=torch.long, device=dev)
         self.boot = []   # (t, env ids (k,), observation rows (k, obs_dim)) of the steps the trainer stopped a game at
 
-    def store_anneal(self, t, won_now, done01, valid01, rid, rdf=None):
+    def store_anneal(self, t, r01, done01, valid01, rid, rdf=None):
         f = lambda a: torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32)).to(self.dev, non_blocking=True)  # noqa: E731
-        self.r01[t], self.d01[t], self.m01[t] = f(won_now), f(done01), f(valid01)
+        self.r01[t], self.d01[t], self.m01[t] = f(r01), f(done01), f(valid01)
         if rdf is not None:
             self.rdf[t] = f(rdf)
         self.rid[t] = torch.from_numpy(np.asarray(rid, dtype=np.int64)).to(self.dev, non_blocking=True)
@@ -101,9 +102,10 @@ class AnnealBuffer(RolloutBuffer):
             nv = last_v if t == T - 1 else self.v[t + 1]
             nd = 1 - d[t]
             delta = r[t] + g_ * nv * nd - self.v[t]
-            g = delta + g_ * lam * nd * g
+            g = delta + g_ * lam * self.trace(t, nd) * g
             adv[t] = g
         ret = adv + self.v
+        self.cut = None
         valid = torch.stack([torch.ones_like(self.m01)] * ns + [self.m01], -1).reshape(T * E, H)
         share = valid.mean(0)
         vw = torch.where(share > 0, valid / share.clamp(min=1e-12), torch.zeros_like(valid))
@@ -243,6 +245,9 @@ class AnnealSteps:
     def after_step(self, t, buffer, o, term, trunc, info):
         """Returns the step's `term` with the stopped games ended (and marks them won in info)."""
         won_now = info["won_now"].astype(bool)
+        # (the 0/1 reward: 1 on the winning step; with boss_gauntlet each won fight's share of it, the last fight's on
+        # the winning step)
+        r01 = info["win01"] if "win01" in info else won_now
         done = term | trunc
         stop = self.ann.stop_cur
         forced = (stop > 0) & (info["ante"] > stop) & ~done
@@ -260,6 +265,6 @@ class AnnealSteps:
         # start-pool point already in Endless Mode)
         pre_win = ~self.won_before & (won_now | (info["ante"] <= 8))
         rdf = buffer.deckfix_w * info["deck_drop"] if getattr(buffer, "n_src", 1) == 2 else None
-        buffer.store_anneal(t, won_now, done | won_now, pre_win, self.ann.win_cur, rdf)
+        buffer.store_anneal(t, r01, done | won_now, pre_win, self.ann.win_cur, rdf)
         self.won_before = (self.won_before | won_now) & ~done
         return term

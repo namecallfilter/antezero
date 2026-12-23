@@ -103,6 +103,9 @@ pub(crate) enum ShopEvent {
 		area: Area,
 	},
 	VerdantDisable,
+	/// A joker sold under a stacked Verdant Leaf (see
+	/// [`Blind::stacked`](crate::round::Blind::stacked)).
+	StackedLeafLift,
 	ToggleShopRun,
 	UseFinishOuter {
 		prev: State,

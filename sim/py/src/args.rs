@@ -2,9 +2,9 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use sim::Stake;
 use sim::data::Back;
 use sim::obs::{self, OpOptions};
+use sim::{Challenge, Stake, UnknownChallenge};
 
 /// The back with the key `key`.
 ///
@@ -19,6 +19,22 @@ pub(crate) fn parse_back(key: &str) -> PyResult<Back> {
 			"{key} needs challenge rules, which are not simulated"
 		))),
 		None => Err(PyValueError::new_err(format!("unknown back {key:?}"))),
+	}
+}
+
+/// The challenge named `name` (`"jokerless"` or its id `"c_jokerless_1"`),
+/// `None` for `"none"` or `""`.
+///
+/// # Errors
+///
+/// Returns a `ValueError` for any other name.
+pub(crate) fn parse_challenge(name: &str) -> PyResult<Option<Challenge>> {
+	match name {
+		"" | "none" => Ok(None),
+		_ => name
+			.parse()
+			.map(Some)
+			.map_err(|e: UnknownChallenge| PyValueError::new_err(e.to_string())),
 	}
 }
 

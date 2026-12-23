@@ -1,9 +1,11 @@
 //! Bit sets of the game's enums: centers (`G.GAME.used_jokers`), poker
-//! hands, planets, vouchers, suits and tags.
+//! hands, planets, vouchers, suits, tags and blinds.
 
 use super::defs::{CENTER_COUNT, Center};
 use super::primitives::{HandType, Suit};
-use crate::data_gen::{ALL_PLANETS, ALL_TAGS, ALL_VOUCHERS, Planet, TagKind, Voucher};
+use crate::data_gen::{
+	ALL_BLINDS, ALL_PLANETS, ALL_TAGS, ALL_VOUCHERS, BlindKind, Planet, TagKind, Voucher,
+};
 
 /// A set of centers, one bit each (`G.GAME.used_jokers`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -27,6 +29,13 @@ impl CenterSet {
 	pub fn remove(&mut self, c: Center) {
 		let i = c.index();
 		self.0[i >> 6] &= !(1 << (i & 63));
+	}
+
+	/// Whether the set holds no center.
+	#[inline]
+	#[must_use]
+	pub fn is_empty(&self) -> bool {
+		self.0.iter().all(|&w| w == 0)
 	}
 }
 
@@ -87,4 +96,8 @@ variant_set!(
 variant_set!(
 	/// A set of skip tags.
 	TagSet(u32) of TagKind, ALL_TAGS
+);
+variant_set!(
+	/// A set of blinds.
+	BlindSet(u32) of BlindKind, ALL_BLINDS
 );

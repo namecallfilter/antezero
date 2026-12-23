@@ -10,13 +10,16 @@ use crate::lua::{LoadError, LuaError, State};
 /// The harness' entry point: it evaluates one Lua expression (see `lua/harness.lua`).
 const HARNESS_ENTRY: &CStr = c"oracle";
 
-/// The game's `lua51.dll`: `BALATRO_LUA51`, else the Steam install's.
+/// The `LuaJIT` library: `BALATRO_LUA51`, else (on Windows) the Steam
+/// install's `lua51.dll`. Elsewhere there is no default: point
+/// `BALATRO_LUA51` at a `libluajit-5.1.so`.
 #[must_use]
-pub fn default_dll() -> PathBuf {
+pub fn default_dll() -> Option<PathBuf> {
 	if let Some(p) = env::var_os("BALATRO_LUA51") {
-		return PathBuf::from(p);
+		return Some(PathBuf::from(p));
 	}
-	PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Balatro\lua51.dll")
+	cfg!(windows)
+		.then(|| PathBuf::from(r"C:\Program Files (x86)\Steam\steamapps\common\Balatro\lua51.dll"))
 }
 
 /// The extracted game scripts: `BALATRO_SRC`, else `reference/balatro` in the repository.
@@ -35,7 +38,7 @@ fn lua_dir() -> PathBuf {
 /// Whether the bare `LuaJIT` state can be created on this machine.
 #[must_use]
 pub fn dll_available() -> bool {
-	cfg!(windows) && default_dll().exists()
+	default_dll().is_some_and(|p| p.exists())
 }
 
 /// Whether the full game harness can run on this machine.
@@ -164,8 +167,9 @@ impl Oracle {
 	///
 	/// Returns why the DLL could not be loaded or the state not created.
 	pub fn new_bare() -> Result<Self, LoadError> {
+		let dll = default_dll().ok_or(LoadError::NoLibrary)?;
 		Ok(Oracle {
-			lua: State::new(&default_dll())?,
+			lua: State::new(&dll)?,
 		})
 	}
 

@@ -156,27 +156,36 @@ pub fn parse_target_jokers(spec: &str, legendary: bool) -> Result<Vec<Joker>, St
 	Ok(out)
 }
 
+/// A hash of `seed` under `salt`, for the env's own draws, which take
+/// nothing from the game's RNG streams.
+pub(super) fn seed_hash(seed: &str, salt: u64) -> u64 {
+	let mut h = salt;
+	for &b in seed.as_bytes() {
+		h = splitmix64(h ^ u64::from(b));
+	}
+	splitmix64(h)
+}
+
+/// The top 53 bits of `u` as a number in `[0, 1)`.
+pub(super) fn unit(u: u64) -> f64 {
+	#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
+	let x = (u >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
+	x
+}
+
 /// The target of the episode with seed `seed`, if it is targeted.
 pub(super) fn draw(seed: &str, cfg: &BalConfig) -> Option<Joker> {
 	if cfg.target_frac <= 0.0 || cfg.target_jokers.is_empty() {
 		return None;
 	}
-	let mut h: u64 = 0x7a72_6765_745f_6a6b; // "target" salt
-	for &b in seed.as_bytes() {
-		h = splitmix64(h ^ u64::from(b));
-	}
-	let u = splitmix64(h);
-	#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
-	let x = (u >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
-	if x >= f64::from(cfg.target_frac) {
+	let u = seed_hash(seed, 0x7a72_6765_745f_6a6b); // "target" salt
+	if unit(u) >= f64::from(cfg.target_frac) {
 		return None;
 	}
 	let i = if cfg.target_weights.is_empty() {
 		num::pick(splitmix64(u) >> 11, cfg.target_jokers.len())
 	} else {
-		#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
-		let y = (splitmix64(u) >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
-		weighted_pick(&cfg.target_weights, y)
+		weighted_pick(&cfg.target_weights, unit(splitmix64(u)))
 	};
 	Some(cfg.target_jokers[i])
 }
@@ -188,14 +197,7 @@ pub(super) fn draw_eternal(seed: &str, cfg: &BalConfig) -> bool {
 	if !cfg.target_eternal {
 		return false;
 	}
-	let mut h: u64 = 0x6574_6572_6e61_6c31; // "eternal1" salt
-	for &b in seed.as_bytes() {
-		h = splitmix64(h ^ u64::from(b));
-	}
-	let u = splitmix64(h);
-	#[expect(clippy::cast_precision_loss, reason = "53 bits fit an f64 exactly")]
-	let x = (u >> 11) as f64 * (1.0 / (1u64 << 53) as f64);
-	x < 0.3
+	unit(seed_hash(seed, 0x6574_6572_6e61_6c31)) < 0.3 // "eternal1" salt
 }
 
 /// The index `i` whose share of the cumulative weights holds `y` in

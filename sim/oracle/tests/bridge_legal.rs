@@ -104,6 +104,7 @@ fn bridge_legal_actions_match_the_sim() {
 			seed: &seed,
 			back: num::pick_of(&backs, n),
 			stake: num::pick_of(&Stake::ALL, n),
+			challenge: None,
 		};
 		let mut g = start.new_game();
 		let mut j = o.command_json(&start.to_lua()).unwrap();
@@ -155,6 +156,7 @@ impl BellRound {
 			seed: &seed,
 			back: Back::Red,
 			stake: Stake::White,
+			challenge: None,
 		};
 		let mut o = Oracle::require();
 		load_legal(&mut o);

@@ -9,7 +9,7 @@ import torch
 from antezero_agent import models
 from antezero_agent.algorithms.collector import obs_tensor, policy_inputs
 from antezero_agent.config import as_dict, parse
-from antezero_agent.env import BalatroVecEnv, env_kwargs
+from antezero_agent.env import ACTIONS, DECKS, BalatroVecEnv, env_kwargs
 from antezero_agent.evaluation import GreedyEval
 from antezero_agent.train import main
 from test_rl_train import TINY
@@ -121,20 +121,22 @@ def test_a_fixed_deck_run_evaluates_the_configured_combo_after_a_resume(tmp_path
 def test_eval_extra_logs_each_evaluation_apart_and_leaves_the_main_one(tmp_path):
     args = [f"out_dir={tmp_path}", *TINY, "eval_every=1", "eval_games=2", f"total_steps={2 * 8 * 16}"]
     main([*args, "name=plain"])
-    main([*args, "name=x", "eval_extra=s1"])
+    main([*args, "name=x", "eval_extra=s1,jokerless_s1"])
     plain, x = tmp_path / "plain", tmp_path / "x"
     assert rows(plain / "eval.csv") == rows(x / "eval.csv")
     off, on = (torch.load(d / "ckpt.pt", weights_only=False) for d in (plain, x))
     assert all(torch.equal(off["model"][k], on["model"][k]) for k in off["model"])
     assert [(r["update"], r["deck"], r["stake"]) for r in rows(x / "eval_s1.csv")] == [
         (u, d, "1") for u in ("1", "2") for d in ("b_red", "b_blue")]   # (2 games: the first 2 of the 15 decks)
+    assert [(r["update"], r["deck"], r["stake"]) for r in rows(x / "eval_jokerless_s1.csv")] == [
+        (u, "c_jokerless_1", "1") for u in ("1", "2")]
     # A resume drops their rows past the checkpoint too; a new run starts them over.
     path = x / "eval_s1.csv"
     path.write_text(path.read_text() + "3,384,b_red,1,1,0,1.000\n")
-    main([*args, "name=x", "eval_extra=s1", f"total_steps={3 * 8 * 16}"])
+    main([*args, "name=x", "eval_extra=s1,jokerless_s1", f"total_steps={3 * 8 * 16}"])
     assert [r["update"] for r in rows(path)] == ["1", "1", "2", "2", "3", "3"]
     main([*args, "name=x", "resume=0", f"total_steps={8 * 16}"])
-    assert not path.exists()
+    assert not path.exists() and not (x / "eval_jokerless_s1.csv").exists()
 
 
 def test_extra_evals_play_the_15_decks_at_their_stake():
@@ -145,7 +147,7 @@ def test_extra_evals_play_the_15_decks_at_their_stake():
     assert [(n, e is ev, c) for n, e, c in extra.evals] == [
         ("s8", True, [(d, 8) for d in DECKS]), ("s1", True, [(d, 1) for d in DECKS])]
     assert [(name, res["games"]) for name, res in extra.run(net, False)] == [("s8", 2), ("s1", 2)]
-    for bad in ("s9", "jokerless_s1", "s1,s1"):
+    for bad in ("s9", "s1,s1"):
         with pytest.raises(SystemExit, match="eval_extra"):
             parse([*TINY, "embed_from=", f"eval_extra={bad}"])
 
@@ -160,3 +162,20 @@ def test_stop_update_ends_the_run_with_its_checkpoint_and_eval_and_a_later_one_r
     assert sorted({r["update"] for r in rows(tmp_path / "s" / "eval.csv")}) == ["1", "2", "3"]
     with pytest.raises(SystemExit, match="stop_update"):
         parse([*TINY, "embed_from=", "stop_update=-1"])
+
+
+def test_a_jokerless_evaluation_plays_challenge_runs():
+    from antezero_agent.evaluation import ExtraEvals
+    cfg, ev, net = tiny("eval_games=2", "eval_extra=jokerless_s1,s8")
+    extra = ExtraEvals(cfg, CPU, ev)
+    (n1, jl, combos1), (n2, main_ev, combos2) = extra.evals
+    assert (n1, combos1, n2, main_ev) == ("jokerless_s1", [("b_red", 1)], "s8", ev)
+    assert combos2 == [(d, 8) for d in DECKS]
+    jl.env.set_deck(0, "b_red", 1)
+    _, info = jl.env.reset(seeds=[900_000_000, 900_000_001])
+    _, _, _, _, info = jl.env.step(np.full(2, ACTIONS.index("SELECT_BLIND"), np.int32))
+    assert not info["illegal"].any() and info["challenge"].all()
+    for name, res in extra.run(net, False):
+        assert res["games"] == 2
+        if name == "jokerless_s1":
+            assert set(res["combos"]) == {("c_jokerless_1", 1)}

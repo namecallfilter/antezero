@@ -4,7 +4,7 @@
 use std::ops::{Index, IndexMut};
 use std::slice;
 
-use crate::data::{ALL_BLINDS, BlindKind, TagKind};
+use crate::data::{ALL_BLINDS, BlindKind, BlindSet, TagKind};
 use crate::pools;
 use crate::rng::PseudoRandom;
 
@@ -190,6 +190,11 @@ pub struct BlindSelect {
 	/// The blind the select screen offers (`G.GAME.blind_on_deck`).
 	pub on_deck: Option<BlindSlot>,
 	pub bosses_used: BossesUsed,
+	/// Showdown bosses (of [`STACKABLE`](super::STACKABLE)) whose effects the
+	/// boss brings on top of its own when it is set (see
+	/// [`Blind::stacked`](super::Blind::stacked)): empty in the game, which
+	/// has one boss at a time. The next boss roll clears it.
+	pub stacked: BlindSet,
 }
 
 impl Default for BlindSelect {
@@ -206,6 +211,7 @@ impl Default for BlindSelect {
 			selected: None,
 			on_deck: None,
 			bosses_used: BossesUsed::default(),
+			stacked: BlindSet::default(),
 		}
 	}
 }
@@ -238,13 +244,16 @@ impl BlindSelect {
 	}
 
 	/// `reset_blinds()`: once the boss is defeated, the next ante's blinds
-	/// and a new boss.
-	pub(crate) fn reset(&mut self, win_ante: i32, ante: i32, rng: &mut PseudoRandom) {
+	/// and a new boss (not one of the `banned` ones).
+	pub(crate) fn reset(
+		&mut self, win_ante: i32, ante: i32, banned: BlindSet, rng: &mut PseudoRandom,
+	) {
 		if self.states[BlindSlot::Boss] == BlindStatus::Defeated {
 			self.states = PerBlind::all(BlindStatus::Upcoming);
 			self.on_deck = Some(BlindSlot::Small);
-			self.boss = pools::roll_boss(win_ante, ante, self, rng);
+			self.boss = pools::roll_boss(win_ante, ante, banned, self, rng);
 			self.boss_rerolled = false;
+			self.stacked = BlindSet::default();
 		}
 	}
 }

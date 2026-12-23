@@ -9,23 +9,25 @@ use sim::actions::{Action, ActionError};
 use sim::data::{Back, Edition};
 use sim::game::{Game, HandSort};
 use sim::inject::Inject;
-use sim::{CardMask, InvalidStake, Kind, MAX_SEED_LEN, ParseError, Stake};
+use sim::{CardMask, Challenge, InvalidStake, Kind, MAX_SEED_LEN, ParseError, Stake};
 
 use crate::lua_str;
 
 /// The command that starts a run; its code is `start <seed> <back> <stake>`,
-/// the first line of a recorded history.
+/// followed by the challenge's id for a challenge run (whose back is the
+/// challenge's), the first line of a recorded history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Start<'seed> {
 	pub seed: &'seed str,
 	pub back: Back,
 	pub stake: Stake,
+	pub challenge: Option<Challenge>,
 }
 
 /// Why a start code is malformed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParseStartError {
-	/// Not `start <seed> <back> <stake>`.
+	/// Not `start <seed> <back> <stake> [<challenge>]`.
 	Shape(String),
 	/// The seed is longer than [`MAX_SEED_LEN`] bytes.
 	SeedTooLong(String),
@@ -34,6 +36,13 @@ pub enum ParseStartError {
 	/// The stake is not a number.
 	BadStake(String),
 	Stake(InvalidStake),
+	/// No challenge the simulator plays has this id.
+	UnknownChallenge(String),
+	/// The back is not the challenge's.
+	ChallengeBack {
+		challenge: Challenge,
+		back: Back,
+	},
 }
 
 impl fmt::Display for ParseStartError {
@@ -42,7 +51,7 @@ impl fmt::Display for ParseStartError {
 			ParseStartError::Shape(code) => {
 				write!(
 					f,
-					"bad start {code:?} (expected `start <seed> <back> <stake>`)"
+					"bad start {code:?} (expected `start <seed> <back> <stake> [<challenge>]`)"
 				)
 			}
 			ParseStartError::SeedTooLong(seed) => {
@@ -51,6 +60,13 @@ impl fmt::Display for ParseStartError {
 			ParseStartError::UnknownBack(back) => write!(f, "unknown back {back:?}"),
 			ParseStartError::BadStake(stake) => write!(f, "bad stake {stake:?}"),
 			ParseStartError::Stake(e) => fmt::Display::fmt(e, f),
+			ParseStartError::UnknownChallenge(c) => write!(f, "unknown challenge {c:?}"),
+			ParseStartError::ChallengeBack { challenge, back } => write!(
+				f,
+				"{challenge} is played on {}, not {}",
+				challenge.back().key(),
+				back.key()
+			),
 		}
 	}
 }
@@ -63,7 +79,8 @@ impl<'seed> TryFrom<&'seed str> for Start<'seed> {
 	/// Parses a start code.
 	fn try_from(code: &'seed str) -> Result<Start<'seed>, ParseStartError> {
 		let mut words = code.split_whitespace();
-		let (Some("start"), Some(seed), Some(back), Some(stake), None) = (
+		let (Some("start"), Some(seed), Some(back), Some(stake), challenge, None) = (
+			words.next(),
 			words.next(),
 			words.next(),
 			words.next(),
@@ -81,7 +98,23 @@ impl<'seed> TryFrom<&'seed str> for Start<'seed> {
 			.parse()
 			.map_err(|_| ParseStartError::BadStake(stake.to_string()))?;
 		let stake = Stake::try_from(stake).map_err(ParseStartError::Stake)?;
-		Ok(Start { seed, back, stake })
+		let challenge = challenge
+			.map(|c| {
+				Challenge::from_key(c)
+					.ok_or_else(|| ParseStartError::UnknownChallenge(c.to_string()))
+			})
+			.transpose()?;
+		if let Some(challenge) = challenge
+			&& back != challenge.back()
+		{
+			return Err(ParseStartError::ChallengeBack { challenge, back });
+		}
+		Ok(Start {
+			seed,
+			back,
+			stake,
+			challenge,
+		})
 	}
 }
 
@@ -93,14 +126,20 @@ impl Start<'_> {
 	/// If the seed is longer than [`MAX_SEED_LEN`] bytes.
 	#[must_use]
 	pub fn new_game(&self) -> Game {
-		Game::new_run(self.seed, self.back, self.stake)
+		match self.challenge {
+			Some(c) => Game::new_challenge_run(self.seed, c, self.stake),
+			None => Game::new_run(self.seed, self.back, self.stake),
+		}
 	}
 
 	/// The run's start for the harness.
 	#[must_use]
 	pub fn to_lua(&self) -> String {
+		let challenge = self
+			.challenge
+			.map_or("nil".to_owned(), |c| lua_str(c.key()));
 		format!(
-			"H.start({},{},{})",
+			"H.start({},{},{},{challenge})",
 			lua_str(self.seed),
 			lua_str(self.back.key()),
 			u8::from(self.stake)
@@ -116,7 +155,11 @@ impl fmt::Display for Start<'_> {
 			self.seed,
 			self.back.key(),
 			u8::from(self.stake)
-		)
+		)?;
+		if let Some(c) = self.challenge {
+			write!(f, " {}", c.key())?;
+		}
+		Ok(())
 	}
 }
 

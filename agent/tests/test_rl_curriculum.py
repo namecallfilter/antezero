@@ -91,15 +91,13 @@ def test_sampling_frequencies_match_the_weights():
         assert counts[(d, 8)] / n == pytest.approx(want, abs=0.004), d
 
 
-def test_there_are_no_challenge_runs():
-    """This sim plays no challenge runs: no Jokerless combo, and challenge=jokerless is refused (it used to play a
-    plain Red deck at White stake under the Jokerless label)."""
+def test_challenges_are_no_combos():
+    """A challenge is no (deck, stake) combo: its games replace the drawn combo's deck (challenge=jokerless,
+    test_challenge.py), so no Jokerless combo exists and a weight table cannot name one."""
     assert len(combo_weight_table({"default": [1] * 8})) == len(DECKS) * 8
     for args in (["stake_only=0"], ["all_stakes=0", "stake_only=0", "all_white=1"]):
         c = Combos(parse(args), stub_env(), np.random.default_rng(0))
         assert all(d in DECKS for d, _ in c.all_combos + [(d, 1) for d in c.all_white])
-    with pytest.raises(SystemExit):
-        parse(["all_stakes=0", "stake_only=0", "challenge=jokerless"])
 
 
 @pytest.mark.parametrize("cw", [
@@ -110,7 +108,7 @@ def test_there_are_no_challenge_runs():
     {"default": [1, 1, 1, 1, 1, 1, 1, "x"]},      # not a number
     {"default": [1, 1, 1, 1, 1, 1, 1, float("inf")]},
     {"default": [0] * 8},                         # nothing positive
-    {"jokerless": [1, 0, 0, 0, 0, 0, 0, 0]},      # no challenge runs
+    {"jokerless": [1, 0, 0, 0, 0, 0, 0, 0]},      # a challenge is no combo
 ])
 def test_bad_weight_tables_are_rejected(cw):
     with pytest.raises(SystemExit):

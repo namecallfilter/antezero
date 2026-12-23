@@ -51,6 +51,12 @@ pub(super) fn write_privileged(g: &Game, peek: &mut PseudoRandom, out: &mut [f32
 	scalars[0] = f32::from(in_blind);
 	peek.clone_from(&g.rng);
 	let mut blinds = g.blind_select;
-	let next = pools::roll_boss(g.setup.win_ante, g.run.ante + 1, &mut blinds, peek);
+	let next = pools::roll_boss(
+		g.setup.win_ante,
+		g.run.ante + 1,
+		g.history.bans.bosses,
+		&mut blinds,
+		peek,
+	);
 	scalars[1] = f32::from(blind_id(next) + 1);
 }

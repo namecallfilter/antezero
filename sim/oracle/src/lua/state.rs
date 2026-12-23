@@ -1,21 +1,16 @@
-//! The Lua 5.1 C API of the game's `lua51.dll`, loaded at runtime.
+//! The Lua 5.1 C API of a `LuaJIT` shared library (the game's `lua51.dll`
+//! on Windows, `libluajit-5.1.so` elsewhere), loaded at runtime.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::os::windows::ffi::OsStrExt;
-use std::path::{self, Path};
-use std::{iter, mem, ptr, slice};
+use std::path::Path;
+use std::{mem, slice};
 
+use super::library::Library;
 use super::{LoadError, LuaError};
 
 /// A `lua_State`, only ever behind a pointer.
 #[repr(C)]
 struct LuaState {
-	_opaque: [u8; 0],
-}
-
-/// A loaded module (`HMODULE`), only ever behind a pointer.
-#[repr(C)]
-struct ModuleHandle {
 	_opaque: [u8; 0],
 }
 
@@ -25,15 +20,6 @@ const LUA_TNUMBER: c_int = 3;
 const LUA_TSTRING: c_int = 4;
 /// Name of the chunks passed to `luaL_loadbuffer` (shown in errors).
 const CHUNK: &CStr = c"=oracle";
-
-#[link(name = "kernel32")]
-unsafe extern "system" {
-	fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut ModuleHandle;
-	fn GetProcAddress(module: *mut ModuleHandle, name: *const c_char) -> *mut c_void;
-	fn FreeLibrary(module: *mut ModuleHandle) -> c_int;
-	safe fn GetLastError() -> u32;
-}
-const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
 
 #[derive(Debug)]
 struct Api {
@@ -50,68 +36,36 @@ struct Api {
 	close: unsafe extern "C-unwind" fn(*mut LuaState),
 }
 
-#[derive(Debug)]
-struct Module(*mut ModuleHandle);
-
-impl Drop for Module {
-	fn drop(&mut self) {
-		// SAFETY: `self.0` is the handle `LoadLibraryExW` returned, released only here.
-		unsafe { FreeLibrary(self.0) };
-	}
-}
-
 /// A Lua state of the game's `LuaJIT`. Fields drop in order: the state is
-/// closed before the DLL is released. A Lua error outside a protected call
-/// (out of memory) unwinds and ends the process.
+/// closed before the library is released. A Lua error outside a protected
+/// call (out of memory) unwinds and ends the process.
 #[derive(Debug)]
 pub struct State {
 	api: Api,
 	l: *mut LuaState,
-	_module: Module,
+	_library: Library,
 }
 
 impl Drop for State {
 	fn drop(&mut self) {
 		// SAFETY: `l` is the live state `new` created and is not used again;
-		// the DLL is still loaded (`_module` drops after this).
+		// the library is still loaded (`_library` drops after this).
 		unsafe { (self.api.close)(self.l) };
 	}
 }
 
 impl State {
 	pub fn new(dll: &Path) -> Result<State, LoadError> {
-		// `LOAD_WITH_ALTERED_SEARCH_PATH` is undefined for a relative path.
-		let dll = path::absolute(dll).map_err(|source| LoadError::Path {
-			dll: dll.to_path_buf(),
-			source,
-		})?;
-		let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(iter::once(0)).collect();
-		// SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the
-		// call, and the reserved file handle is null as required.
-		let handle = unsafe {
-			LoadLibraryExW(
-				wide.as_ptr(),
-				ptr::null_mut(),
-				LOAD_WITH_ALTERED_SEARCH_PATH,
-			)
-		};
-		if handle.is_null() {
-			return Err(LoadError::Library {
-				dll,
-				code: GetLastError(),
-			});
-		}
-		let module = Module(handle);
+		let library = Library::open(dll)?;
 		macro_rules! sym {
 			($name:literal : $ty:ty) => {{
-				// SAFETY: `module.0` is a loaded module and the name is a NUL-terminated literal.
-				let p = unsafe {
-					GetProcAddress(module.0, concat!($name, "\0").as_ptr().cast::<c_char>())
-				};
+				let name = CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes())
+					.expect("the name has one NUL, at its end");
+				let p = library.symbol(name);
 				if p.is_null() {
 					return Err(LoadError::MissingSymbol($name));
 				}
-				// SAFETY: `p` is non-null (checked above), and the game's `lua51.dll` (LuaJIT 2.x)
+				// SAFETY: `p` is non-null (checked above), and `LuaJIT` (2.x)
 				// exports `$name` with the Lua 5.1 C signature `$ty`.
 				unsafe { mem::transmute::<*mut c_void, $ty>(p) }
 			}};
@@ -139,7 +93,7 @@ impl State {
 		Ok(State {
 			api,
 			l,
-			_module: module,
+			_library: library,
 		})
 	}
 

@@ -139,6 +139,7 @@ fn red_white(seed: &str) -> Start<'_> {
 		seed,
 		back: Back::Red,
 		stake: Stake::White,
+		challenge: None,
 	}
 }
 

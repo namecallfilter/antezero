@@ -6,21 +6,24 @@ import json
 import numpy as np
 import torch
 
-from ..env import SEL_FEATURES, SplitBalatroVecEnv
+from ..env import SplitBalatroVecEnv, is_challenge, is_vanilla
 from ..logging.games import GameRecords
 
 
 def _make_pins(vec_env):
     """Bind a BalatroVecEnv's output arrays directly to C-contiguous pinned host tensors for async H2D."""
     obs_pin = torch.zeros(vec_env._obs.shape, dtype=torch.float32, pin_memory=True)
-    sel_pin = torch.zeros(vec_env._sel.shape, dtype=torch.float32, pin_memory=True)
+    sel_pin = torch.zeros(vec_env.sel_buffer.shape, dtype=torch.float32, pin_memory=True)
     mask_pin = torch.zeros(vec_env._masks.shape, dtype=torch.uint8, pin_memory=True)
     spec_pin = torch.zeros(vec_env._specs.shape, dtype=torch.int32, pin_memory=True)
     hctx_pin = torch.zeros(vec_env._hctx.shape, dtype=torch.int32, pin_memory=True)
     obs_np, sel_np = obs_pin.numpy(), sel_pin.numpy()
     mask_np, spec_np, hctx_np = mask_pin.numpy(), spec_pin.numpy(), hctx_pin.numpy()
     vec_env._obs = obs_np
-    vec_env._sel = sel_np
+    if vec_env.fight_obs:
+        vec_env._selx = sel_np
+    else:
+        vec_env._sel = sel_np
     vec_env._masks = mask_np
     vec_env._specs = spec_np
     vec_env._hctx = hctx_np
@@ -51,7 +54,7 @@ class Collector:
         self.cfg, self.env, self.net, self.dev, self.plan, self.tr, self.run = cfg, env, net, dev, plan, tally, run_dir
         self.amp = dev.type == "cuda" and cfg.bf16
         self._split = isinstance(env, SplitBalatroVecEnv)
-        obs_dim = env.obs_size + len(SEL_FEATURES)
+        obs_dim = env.obs_size + env.sel_size
         self._x_gpu = torch.empty((env.n, obs_dim), dtype=torch.float32, device=dev)
         self.obs_pin = None
         if self._split:
@@ -86,8 +89,9 @@ class Collector:
 
     def reset(self, state):
         """Start every env's first game; returns the first policy inputs."""
+        init_seeds = self.plan.init_seeds()
         if self._split:
-            res = self.env.reset_halves()
+            res = self.env.reset_halves(init_seeds)
             self.plan.after_reset()
             self.records = GameRecords(self.env, self.cfg.max_steps)
             self._o_h = [res[0][0], res[1][0]]
@@ -102,7 +106,7 @@ class Collector:
             i0, i1 = self._inputs_h
             return (self._x_gpu, torch.cat([i0[1], i1[1]], 0), torch.cat([i0[2], i1[2]], 0),
                     torch.cat([i0[3], i1[3]], 0), np.concatenate([i0[4], i1[4]], 0))
-        self.o, self.info = self.env.reset()
+        self.o, self.info = self.env.reset(init_seeds)
         self.plan.after_reset()
         self.records = GameRecords(self.env, self.cfg.max_steps)
         self.inputs, _ = self._inputs_from(self.env, self._pins, self._x_gpu, self.o, self.info, state, sync_check=True)
@@ -188,7 +192,8 @@ class Collector:
         for li in np.flatnonzero(done):
             gi = off + int(li)
             won, combo = bool(info["won"][li]), plan.combos.cur[gi]
-            start_ante = plan.game_over(gi, won, info["ante"][li])
+            start_ante = plan.game_over(gi, won, info["ante"][li], challenge=is_challenge(info, li),
+                                        vanilla=is_vanilla(info, li))
             tr.game_over(gi, won, info, combo, start_ante, records, state.update, steps=step_now, info_i=int(li))
             records.game_over(gi, env.reset_seeds[gi])
         roll["games"] += int(done.sum())
@@ -239,7 +244,7 @@ class Collector:
                     records.step(a_np, pk_np, sl=sl)
                     fresh = plan.fresh()[sl]
                     tr.before_step(self._o_h[h], a_np, fresh, sl=sl, slot=h)
-                    seeds = env.alloc_seeds(h)
+                    seeds = plan.next_reset_seeds(sl) if plan.loss_replay else env.alloc_seeds(h)
                     fut = self._pool.submit(env.halves[h].step, a_np, pk_np, seeds)
                     pending = (t, h, fut, fresh, step_now)
             if pending is not None:
@@ -284,7 +289,8 @@ class Collector:
             records.step(a_np, pk_np)
             fresh = plan.fresh()
             tr.before_step(o, a_np, fresh)
-            o, r, term, trunc, info = env.step(a_np, pk_np)
+            seeds = plan.next_reset_seeds() if plan.loss_replay else None
+            o, r, term, trunc, info = env.step(a_np, pk_np, reset_seeds=seeds)
             if self.anneal is not None:   # (games the trainer stops end here, as won)
                 term = self.anneal.after_step(t, buffer, o, term, trunc, info)
             done = term | trunc
@@ -301,11 +307,14 @@ class Collector:
             step_now = state.steps + (t + 1) * env.n
             for i in np.flatnonzero(done):
                 won, combo = bool(info["won"][i]), plan.combos.cur[i]
-                start_ante = plan.game_over(i, won, info["ante"][i])
+                start_ante = plan.game_over(i, won, info["ante"][i], challenge=is_challenge(info, i),
+                                            vanilla=is_vanilla(info, i))
                 tr.game_over(i, won, info, combo, start_ante, records, state.update, steps=step_now)
                 records.game_over(i, env.reset_seeds[i])
             roll["games"] += int(done.sum())
             buffer.store_outcome(t, r, done)
+            if "fight_end" in info:
+                buffer.store_cut(t, info["fight_end"])
             x, mask, spec_t, hctx_t, hctx_np = self.inputs = self._inputs(o, info, state)
         self.o, self.info = o, info
         return roll
