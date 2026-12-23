@@ -3,7 +3,10 @@ moves only with the policy (while the trained combos stay the same: a curriculum
 
 Game k plays the k-th of the combos the run trains on (cycling over Combos.played) from seed 900,000,000 + k, to the
 ante-8 win (final ante 9) or the loss. With the 15 decks at Gold stake and 8,010 games, these are the games of
-TODO.md's greedy numbers."""
+TODO.md's greedy numbers.
+
+eval_extra (config) adds more evaluations of the same games (seeds) on other combos, each logged apart: s<k>, the 15
+decks at stake k."""
 import time
 
 import numpy as np
@@ -11,7 +14,7 @@ import torch
 
 from .algorithms.collector import obs_tensor, policy_inputs
 from .config import as_dict
-from .env import BalatroVecEnv, env_kwargs
+from .env import DECKS, BalatroVecEnv, env_kwargs
 
 SEED0 = 900_000_000
 
@@ -67,3 +70,15 @@ class GreedyEval:
         return {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
                 "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
                 "seconds": time.time() - t0}
+
+
+class ExtraEvals:
+    """The extra greedy evaluations of eval_extra (config), on the main one's envs (`main`, a GreedyEval). `run` plays
+    them all; yields (name, results) as GreedyEval.run."""
+
+    def __init__(self, cfg, dev, main):
+        self.evals = [(name, main, [(d, int(name[-1])) for d in DECKS]) for name in cfg.eval_extra_names()]
+
+    def run(self, net, amp):
+        for name, ev, combos in self.evals:
+            yield name, ev.run(net, combos, amp)
