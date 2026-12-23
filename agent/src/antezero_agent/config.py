@@ -251,6 +251,16 @@ class Config:
     emb_std: float = 0.02             # emb_fix: the tables' std (the trunk's weights are ~0.03 RMS)
     emb_eps: float = 1e-8             # emb_fix: Adam eps of the embedding group (the rest keep 1e-5)
     emb_lr_mult: float = 1.0          # emb_fix: the embedding group's lr = lr x this
+    ent_enc: str = "none"             # linked entity embeddings (models/entity_rl.py): none | sum (A: sum of
+    #                                   role (*) concept) | rolemat (B: rho(sum W_role concept)) | deepsets (C) | xfmr
+    #                                   (D: clause-hierarchical attention + PMA); center rows = spec encoder + delta_id
+    ent_id_dropout: float = 0.1       # ent_enc: DropoutNet row dropout of delta_id (training passes only)
+    ent_delta_wd: float = 0.1         # ent_enc: delta_id shrinkage per step: lr x this x (mean usage / usage)
+    ent_shrink_max: float = 20.0      # ent_enc: cap on the 1 / usage factor
+    ent_rank: int = 16                # ent_enc=rolemat: rank of the per-role low-rank part
+    ent_layers: int = 1               # ent_enc=xfmr: attention layers per level
+    ent_heads: int = 4                # ent_enc=xfmr: heads
+    ent_role_fix: bool = False        # ent_enc: store multiplicative role_emb at +-out_std (0.02) and rescale by 1/out_std in forward so Adam moves it at the same relative rate as concept_emb
     # Card-pick loop extensions (models/pick_loop.py; off by default: bit-identical).
     pick_pair_rank: int = 0           # low-rank pairwise card compatibility matrix rank (0: off)
     pick_pair_exact: bool = False     # exact pair features (same rank/suit, straight diffs) weighted by q0
@@ -401,6 +411,8 @@ class Config:
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
+        if self.ent_enc not in ("none", "sum", "rolemat", "deepsets", "xfmr"):
+            bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.reward_mode not in ("blinds", "best_score", "money"):
