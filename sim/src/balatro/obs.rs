@@ -11,7 +11,7 @@ use super::ids::{
 };
 use crate::card::{AnyCard, Card, Kind, PlayingCard, SuitTest};
 use crate::data::{
-	ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement, HandType, Joker, Seal, Suit,
+	ALL_BLINDS, ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement, HandType, Joker, Seal, Suit,
 };
 use crate::game::{Areas, Blind, BlindSlot, Game, PackState, Round, Shop, State};
 use crate::num;
@@ -29,6 +29,11 @@ pub(super) const MAX_VOUCH: usize = 4;
 pub(super) const MAX_BOOST: usize = 4;
 pub(super) const MAX_PACK: usize = 8;
 const MAX_DECK: usize = 120;
+/// The boss id columns' value for a final boss not seen yet
+/// ([`BalConfig::hide_final_boss`](super::BalConfig::hide_final_boss)):
+/// past every blind's `blind_id + 1`.
+const UNKNOWN_BOSS: f32 = 31.0;
+const _: () = assert!(ALL_BLINDS.len() + 1 == 31);
 const MAX_TAGS: usize = 12;
 
 const SCALAR_F: usize = 48;
@@ -392,7 +397,17 @@ fn non_playing_card_features(c: &Card, f: &mut [f32; CARD_F], x: &ObsCtx) {
 	}
 }
 
-fn write_scalars(g: &Game, s: &mut [f32]) {
+/// The boss id column's value: `blind_id + 1`, or [`UNKNOWN_BOSS`] while it
+/// is hidden.
+fn boss_feature(g: &Game, hide_boss: bool) -> f32 {
+	if hide_boss {
+		UNKNOWN_BOSS
+	} else {
+		f32::from(blind_id(g.blind_select.boss) + 1)
+	}
+}
+
+fn write_scalars(g: &Game, hide_boss: bool, s: &mut [f32]) {
 	const STATES: [State; 10] = [
 		State::BlindSelect,
 		State::SelectingHand,
@@ -428,7 +443,7 @@ fn write_scalars(g: &Game, s: &mut [f32]) {
 		.blind_select
 		.on_deck
 		.map_or(0.0, |b| f32::from(num::byte(b.index()) + 1));
-	s[27] = f32::from(blind_id(g.blind_select.boss) + 1);
+	s[27] = boss_feature(g, hide_boss);
 	s[28] = num::feat(num::float(g.areas.deck.len()));
 	s[29] = num::feat(num::float(g.areas.playing_card_count()));
 	s[30] = g.pack.choices.map_or(0.0, f32::from);
@@ -474,7 +489,7 @@ fn finite(x: f64) -> f64 {
 	}
 }
 
-fn write_round_ctx(g: &Game, p: &mut [f32]) {
+fn write_round_ctx(g: &Game, hide_boss: bool, p: &mut [f32]) {
 	if let Some(lh) = g.history.last_hand_played {
 		// A score past f64 is infinite (the game's "naneinf"); it shows as the
 		// largest f64, so the log features stay finite (ln(f64::MAX) = 709.8).
@@ -510,7 +525,11 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 	for (t, slot) in BlindSlot::ALL.into_iter().enumerate() {
 		let bk = g.blind_select.kind(slot);
 		let bd = bk.def();
-		p[40 + t] = num::feat(finite(base * bd.mult * scale).ln_1p());
+		p[40 + t] = if hide_boss && slot == BlindSlot::Boss {
+			0.0
+		} else {
+			num::feat(finite(base * bd.mult * scale).ln_1p())
+		};
 		p[43 + t] = if g.setup.modifiers.no_blind_reward[slot] {
 			0.0
 		} else {
@@ -524,21 +543,35 @@ fn write_round_ctx(g: &Game, p: &mut [f32]) {
 	}
 }
 
-/// Writes the observation of `g` to the first [`OBS_SIZE`] floats of `out`.
-/// With `hide_face_down`, a card that lies face down in the hand or among the
-/// jokers shows only that it is there.
+/// What the observation leaves out.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hidden {
+	/// A card that lies face down in the hand or among the jokers shows only
+	/// that it is there.
+	pub(super) face_down: bool,
+	/// The ante's boss shows as an unknown one (see
+	/// [`BalConfig::hide_final_boss`](super::BalConfig::hide_final_boss)).
+	pub(super) boss: bool,
+}
+
+/// Writes the observation of `g`, without what `hidden` leaves out, to the
+/// first [`OBS_SIZE`] floats of `out`.
 /// `best_score` is the episode's best hand score, written as the last float
 /// of `round_ctx` with `reward_best_score` and left at 0 without. The
 /// `target` group is left at 0 for the caller to write.
 pub(super) fn write_obs(
-	g: &mut Game, hide_face_down: bool, best_score: Option<f64>, deck_rows: &mut DeckRows,
+	g: &mut Game, hidden: Hidden, best_score: Option<f64>, deck_rows: &mut DeckRows,
 	out: &mut [f32],
 ) {
+	let Hidden {
+		face_down: hide_face_down,
+		boss: hide_boss,
+	} = hidden;
 	g.update_derived();
 	let obs = &mut out[..OBS_SIZE];
 	obs.fill(0.0);
 	let mut rest = Unwritten(&mut *obs);
-	write_scalars(g, rest.take(SCALAR_F));
+	write_scalars(g, hide_boss, rest.take(SCALAR_F));
 
 	let live = JokerLive::new(&g.run, &g.history, &g.areas, &g.round);
 	let ox = obs_ctx(&g.areas.jokers, &g.round, live, hide_face_down);
@@ -567,7 +600,7 @@ pub(super) fn write_obs(
 		&mut rest,
 	);
 	counts[7] = write_deck(&g.areas, &ox, &ox_open, deck_rows, rest.rows(MAX_DECK));
-	write_tail(g, &mut counts, rest);
+	write_tail(g, hide_boss, &mut counts, rest);
 	if let Some(best) = best_score {
 		obs[OBS_SIZE - 2] = num::feat(finite(best).ln_1p());
 	}
@@ -690,7 +723,7 @@ fn write_deck(
 	order.len().min(MAX_DECK)
 }
 
-fn write_tail(g: &Game, counts: &mut [usize; 10], mut out: Unwritten<'_>) {
+fn write_tail(g: &Game, hide_boss: bool, counts: &mut [usize; 10], mut out: Unwritten<'_>) {
 	counts[8] = g.tags.held.len().min(MAX_TAGS);
 	let tags = out.take(MAX_TAGS * TAG_F).as_chunks_mut::<TAG_F>().0;
 	for (tg, t) in g.tags.held.iter().zip(tags) {
@@ -714,10 +747,10 @@ fn write_tail(g: &Game, counts: &mut [usize; 10], mut out: Unwritten<'_>) {
 		.skip_tags
 		.big
 		.map_or(0.0, |t| f32::from(tag_id(t) + 1));
-	blind_tags[2] = f32::from(blind_id(g.blind_select.boss) + 1);
+	blind_tags[2] = boss_feature(g, hide_boss);
 
 	out.take(N_JOKER_KEYS + HAND_TARGET_F + BOUNTY_F + TARGET_F);
-	write_round_ctx(g, out.take(ROUND_CTX_F));
+	write_round_ctx(g, hide_boss, out.take(ROUND_CTX_F));
 }
 
 /// Writes the selection observation of the blind and the round to the first

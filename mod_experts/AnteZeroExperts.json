@@ -1,0 +1,14 @@
+{
+  "id": "antezero_experts",
+  "name": "AnteZero Experts & Combo Boss",
+  "author": ["antezero"],
+  "description": "Playtest all 9 AnteZero v2 specialist ShopTilt modes (soft-banned Pairslop, boosted synergies, perishable tilt, optional first-pack anchor gift) plus the Ante-8 Combo Finisher showdown boss.",
+  "prefix": "aze",
+  "main_file": "main.lua",
+  "priority": 20,
+  "badge_colour": "0F766E",
+  "badge_text_colour": "FFFFFF",
+  "display_name": "AZ Experts",
+  "version": "0.2.0",
+  "dependencies": ["Steamodded (>=1.0.0~BETA-1221a)"]
+}

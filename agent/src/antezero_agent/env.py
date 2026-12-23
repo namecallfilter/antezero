@@ -62,6 +62,11 @@ SEL_FEATURES = (
     + [f"scoring_{i}" for i in range(N_HAND)]
 )
 PLAY_HAND_ACTIONS = ["PLAY_" + h.upper().replace(" ", "_") for h in HANDS if h != "High Card"]
+# The winning ante's bosses (step info `final_boss` indexes them): the five showdown bosses, then "combo" (Violet
+# Vessel with Cerulean Bell, Crimson Heart and Verdant Leaf stacked on it; see BalatroVecEnv.fork_boss).
+FINAL_BOSSES = list(antezero_sim.balatro_final_bosses())
+FIGHT_LEN = int(antezero_sim.FIGHT_LEN)   # the boss-fight features (fight_obs): FINAL_BOSSES one-hot, fights left / 5
+SHOWDOWN_BOSSES = FINAL_BOSSES[:-1]
 
 
 def _action_names():
@@ -148,11 +153,15 @@ class BalatroEnv(gym.Env if gym else object):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, *, max_free_actions=0, **options):
+    def __init__(self, *, max_free_actions=0, fight_obs=False, **options):
+        """fight_obs: the selection features end with the boss-fight features (FIGHT_LEN columns, see
+        BalatroVecEnv)."""
         self.groups, self.obs_size = _layout()
         self.actions = ACTIONS
         self.n_actions = len(self.actions)
         self.sel_verbs = SEL_VERBS
+        self.fight_obs = bool(fight_obs)
+        self.sel_size = len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
         self._core = antezero_sim.BalatroCoreEnv(**options)
         self._buf = np.zeros(self.obs_size, dtype=np.float32)
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
@@ -167,6 +176,9 @@ class BalatroEnv(gym.Env if gym else object):
 
     def set_deck(self, deck, stake):
         self._core.set_deck(deck, int(stake))
+
+    def set_expert_schedule(self, schedule):
+        self._core.set_expert_schedule(tuple(float(x) for x in schedule))
 
     def set_start(self, pool=None, i=-1, reseed=True):
         self._pool = pool
@@ -187,6 +199,10 @@ class BalatroEnv(gym.Env if gym else object):
     def _obs(self):
         d = _split(self._buf.copy(), self.groups)
         d["selection"] = self._selbuf.copy()
+        if self.fight_obs:
+            fight = np.zeros(FIGHT_LEN, dtype=np.float32)
+            self._core.fight_obs_into(fight)
+            d["selection"] = np.concatenate([d["selection"], fight])
         return d
 
     def reset(self, seed=None, options=None):
@@ -206,7 +222,7 @@ class BalatroEnv(gym.Env if gym else object):
         picks = [int(c) for c in cards if int(c) >= 0]
         info = dict(self._core.step_into(int(a), picks, self._buf, self._selbuf, self._mask, self._specs, self._hctx))
         info["action_mask"] = self.action_masks()
-        for k in ("illegal", "won", "dead_end"):
+        for k in ("illegal", "won", "dead_end", "challenge"):
             info[k] = bool(info[k])
         t = int(info["target"])
         info["targeted"] = t >= 0
@@ -243,7 +259,10 @@ class BalatroVecEnv:
     """N environments stepped in parallel in Rust with Rayon and auto-reset on episode end. `options` are
     antezero_sim.BalatroCoreEnv's; `max_free_actions` is ignored as in BalatroEnv."""
 
-    def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, **options):
+    def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, fight_obs=False, **options):
+        """fight_obs: obs["selection"] ends with the boss-fight features (FIGHT_LEN columns: in a round against the
+        winning ante's boss, that boss one-hot over FINAL_BOSSES, then the boss gauntlet's fights left after it / 5;
+        all 0 elsewhere), kept in step with the selection features by every call that writes them."""
         self.n = int(n)
         self.num_envs = self.n
         self.threads = int(threads or 16)
@@ -254,6 +273,10 @@ class BalatroVecEnv:
         self._core = antezero_sim.BalatroCoreVecEnv(self.n, self.threads, **options)
         self._obs = np.zeros((self.n, self.obs_size), dtype=np.float32)
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
+        self.fight_obs = bool(fight_obs)
+        self.sel_size = len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
+        self._fight = np.zeros((self.n, FIGHT_LEN), dtype=np.float32) if self.fight_obs else None
+        self._selx = np.zeros((self.n, self.sel_size), dtype=np.float32) if self.fight_obs else None
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
         self._specs = np.zeros((self.n, len(self.sel_verbs), 3), dtype=np.int32)
         self._hctx = np.zeros((self.n, self._core.hand_ctx_len), dtype=np.int32)
@@ -266,15 +289,31 @@ class BalatroVecEnv:
     def obs_buffer(self):
         return self._obs
 
+    @property
+    def sel_buffer(self):
+        """The selection features (n, sel_size) as obs["selection"] has them (with the boss-fight features under
+        fight_obs)."""
+        return self._selx if self.fight_obs else self._sel
+
     def set_deck(self, i, deck, stake):
         self._core.set_deck(int(i), deck, int(stake))
+
+    def set_expert_schedule(self, schedule):
+        self._core.set_expert_schedule(tuple(float(x) for x in schedule))
 
     def set_start(self, i, pool=None, k=-1, reseed=True):
         self._core.set_start(int(i), pool._p if pool is not None else None, int(k) if pool is not None else -1, bool(reseed))
 
+    def _fight_now(self):
+        """Refreshes the selection features with the boss-fight features (fight_obs) after a write."""
+        if self.fight_obs:
+            self._core.fight_obs_all(self._fight)
+            self._selx[:, :self._sel.shape[1]] = self._sel
+            self._selx[:, self._sel.shape[1]:] = self._fight
+
     def _obs_dict(self):
         obs = _split(self._obs, self.groups)
-        obs["selection"] = self._sel
+        obs["selection"] = self._selx if self.fight_obs else self._sel
         return obs
 
     def _infos_now(self, infos):
@@ -289,6 +328,7 @@ class BalatroVecEnv:
             self.next_seed += self.n
         seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
         self._core.reset_all(seeds, self._obs, self._sel, self._masks, self._specs, self._hctx)
+        self._fight_now()
         return self._obs_dict(), self._infos_now({})
 
     def step(self, actions, cards=None, reset_seeds=None):
@@ -306,6 +346,7 @@ class BalatroVecEnv:
                 a, c, self.reset_seeds, self._obs, self._sel, self._masks, self._specs, self._hctx
             )
         )
+        self._fight_now()
         infos = self._infos_now(infos)
         return (
             self._obs_dict(),
@@ -320,11 +361,40 @@ class BalatroVecEnv:
         its set_deck / set_start say), writing their rows of the arrays; the other envs are left as they are."""
         self._core.reset_some(np.ascontiguousarray(ids, dtype=np.int64), np.ascontiguousarray(seeds, dtype=np.uint64),
                               self._obs, self._sel, self._masks, self._specs, self._hctx)
+        self._fight_now()
 
     def take_joker_activation(self):
         """int64 (150, 2) in JOKER_KEYS order: the antes each joker was held / triggered in over the finished antes
         of new runs since the last call (option joker_activation_stats; all 0 without it)."""
         return self._core.take_joker_activation()
+
+    def step_some(self, ids, actions, cards):
+        """One step in the envs `ids` only (no new game when one ends), writing their rows of the arrays; returns
+        the step info with a row per listed env, in the order of `ids`."""
+        info = dict(self._core.step_some(np.ascontiguousarray(ids, dtype=np.int64),
+                                         np.ascontiguousarray(actions, dtype=np.int32),
+                                         np.ascontiguousarray(cards, dtype=np.int32),
+                                         self._obs, self._sel, self._masks, self._specs, self._hctx))
+        self._fight_now()
+        return info
+
+    def boss_forks(self):
+        """[(env, boss key)] of the envs holding a boss fork (option boss_forks: their game as it first reached the
+        winning ante's boss blind select, and the boss it had there)."""
+        return list(self._core.boss_forks())
+
+    def drop_boss_forks(self, ids):
+        self._core.drop_boss_forks([int(i) for i in ids])
+
+    def fork_boss(self, ids, src, src_ids, bosses):
+        """Start in each env of `ids` an episode on a copy of the boss fork of env src_ids[j] of `src` (another
+        BalatroVecEnv) with the boss bosses[j] (a FINAL_BOSSES key), boss rerolls masked; it ends with that blind
+        (won if beaten). Step such envs with step_some."""
+        if src is self:
+            raise ValueError("fork_boss: the forks come from another BalatroVecEnv")
+        self._core.fork_boss([int(i) for i in ids], src._core, [int(i) for i in src_ids], list(bosses),
+                             self._obs, self._sel, self._masks, self._specs, self._hctx)
+        self._fight_now()
 
     def close(self):
         self._core = None
@@ -349,6 +419,7 @@ class SplitBalatroVecEnv:
         self.threads = self.halves[0].threads
         self.groups = self.halves[0].groups
         self.obs_size = self.halves[0].obs_size
+        self.sel_size = self.halves[0].sel_size
         self.actions = self.halves[0].actions
         self.n_actions = self.halves[0].n_actions
         self.sel_verbs = self.halves[0].sel_verbs
@@ -361,6 +432,10 @@ class SplitBalatroVecEnv:
             self.halves[0].set_deck(i, deck, stake)
         else:
             self.halves[1].set_deck(i - h, deck, stake)
+
+    def set_expert_schedule(self, schedule):
+        for half in self.halves:
+            half.set_expert_schedule(schedule)
 
     def set_start(self, i, pool=None, k=-1, reseed=True):
         h = self.offsets[1]
@@ -432,16 +507,26 @@ def env_kwargs(cfg):
                    reward_skip_deferred=cfg["reward_skip_deferred"], reward_money=cfg["reward_mode"] == "money",
                    money_per_reward=cfg["money_per_reward"], reward_best_score=cfg["reward_mode"] == "best_score")
     options.update({k: cfg[k] for k in ("reward_blind", "reward_win", "reward_deckfix", "reorder_mask") if k in cfg})
+    options.update({k: cfg[k] for k in ("reward_best_score_scale", "reward_win_bonus", "reward_endless_bonus")
+                    if k in cfg})
+    if cfg.get("hide_final_boss"):   # (off: left out, the env is the one without)
+        options.update(hide_final_boss=True)
+    if cfg.get("boss_gauntlet"):   # the model's boss-fight inputs, in every env that plays it (not the gauntlet)
+        options.update(fight_obs=True)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options
 
 
 def filter_kwargs(model):
-    """The env options a model's joker-trigger filters need (none for a model without them)."""
-    if not getattr(model, "joker_filters", False):
-        return {}
-    return dict(joker_filters=True, joker_filter_sels=model.filter_sels)
+    """The env options a model's inputs need: its joker-trigger filters, its boss-fight features (fight_obs); none
+    for a model without them."""
+    out = {}
+    if getattr(model, "joker_filters", False):
+        out.update(joker_filters=True, joker_filter_sels=model.filter_sels)
+    if getattr(model, "n_fight", 0):
+        out.update(fight_obs=True)
+    return out
 
 
 def load_target_weights(path):
@@ -481,10 +566,70 @@ def target_kwargs(cfg):
     )
 
 
+def gauntlet_kwargs(cfg):
+    """The boss gauntlet settings of a run's training games (a config dict; off: none, the env is the one without).
+    Kept separate from `env_kwargs` like `target_kwargs`, so evaluation, replays and other tools play the game's own
+    boss only."""
+    if not cfg.get("boss_gauntlet"):
+        return {}
+    return dict(boss_gauntlet=True, gauntlet_each=float(cfg["gauntlet_each"]),
+                gauntlet_combo=float(cfg["gauntlet_combo"]))
+
+
+def is_challenge(info, i):
+    """Whether env i's game in a step's `info` is a challenge run (an env without the step info's flag plays none)."""
+    return "challenge" in info and bool(info["challenge"][i])
+
+
+def is_vanilla(info, i):
+    """Whether env i's game in a step's `info` is a vanilla game: no target joker (target_frac) and no shop tilt
+    (ban_jokers_frac: bans, boosts, perishable odds)."""
+    return int(info["target"][i]) < 0 and not bool(info["shop_tilt"][i])
+
+
+def challenge_kwargs(cfg):
+    """The challenge settings of a run's training games (a config dict): the challenge for a share challenge_frac
+    of the fresh runs (none: the options are left out, the env is the one without). Kept separate from `env_kwargs`
+    like `target_kwargs`, so the greedy evaluation, replays and other tools play normal games."""
+    ch = cfg.get("challenge", "none")
+    if ch == "none":
+        return {}
+    return dict(challenge=ch, challenge_frac=float(cfg.get("challenge_frac", 1.0)))
+
+
+def expert_kwargs(cfg):
+    """The specialist/expert training curriculum settings (joker soft-bans, boosts, perishable tilt, and build-aligned
+    deck-fixing reward). Kept separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other
+    tools play unbanned natural games."""
+    out = {}
+    ban = cfg.get("ban_jokers", "")
+    boost = cfg.get("boost_jokers", "")
+    other_pm = float(cfg.get("other_jokers_perishable_mult", 1.0))
+    if ban or boost or other_pm != 1.0:
+        out["ban_jokers_frac"] = float(cfg.get("ban_jokers_frac", 1.0))
+    if ban:
+        out["ban_jokers"] = str(ban)
+        out["ban_jokers_keep_prob"] = float(cfg.get("ban_jokers_keep_prob", 0.0))
+        out["ban_jokers_perishable_prob"] = float(cfg.get("ban_jokers_perishable_prob", 0.3))
+    if boost:
+        out["boost_jokers"] = str(boost)
+        out["boost_jokers_mult"] = float(cfg.get("boost_jokers_mult", 1.0))
+        out["boost_jokers_perishable_prob"] = float(cfg.get("boost_jokers_perishable_prob", 0.3))
+    if other_pm != 1.0:
+        out["other_jokers_perishable_mult"] = other_pm
+    dt = cfg.get("deck_target", "none")
+    rdt = float(cfg.get("reward_deck_target", 0.0))
+    if dt != "none" and rdt > 0.0:
+        out["deck_target"] = str(dt)
+        out["reward_deck_target"] = rdt
+    return out
+
+
 def make_vec_env(cfg):
     """The training envs of a run (a Config): cfg.num_envs games, game seeds from cfg.seed * 1e9 on."""
     cfgd = dataclasses.asdict(cfg)
     cls = SplitBalatroVecEnv if getattr(cfg, "double_buffer", False) and cfg.num_envs >= 2 else BalatroVecEnv
     return cls(cfg.num_envs, deck=cfg.deck, stake=cfg.stake, threads=cfg.env_threads,
                seed_start=cfg.seed * 1_000_000_000, joker_activation_stats=cfgd.get("joker_activation_stats", False),
-               **env_kwargs(cfgd), **target_kwargs(cfgd))
+               **env_kwargs(cfgd), **target_kwargs(cfgd), **challenge_kwargs(cfgd), **gauntlet_kwargs(cfgd),
+               **expert_kwargs(cfgd))

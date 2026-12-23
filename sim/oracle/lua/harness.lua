@@ -334,13 +334,23 @@ function Card:init(...)
   self.unique_val = 1 - (self.sort_id*50)/1603301
 end
 
-function H.start(seed, back_key, stake)
+-- challenge_id: a challenge's id (challenges.lua), started as
+-- G.FUNCS.start_challenge_run starts it, but at `stake` (its deck replaces
+-- back_key).
+function H.start(seed, back_key, stake, challenge_id)
+  local challenge = nil
+  if challenge_id then
+    for _, c in ipairs(G.CHALLENGES) do
+      if c.id == challenge_id then challenge = c end
+    end
+    if not challenge then error('unknown challenge '..challenge_id) end
+  end
   G.GAME.viewed_back = Back(G.P_CENTERS[back_key or 'b_red'])
   G:delete_run()
   H.rebase()
   G.sort_id = 0
   G.playing_card = 0
-  G:start_run({stake = stake or 1, seed = seed})
+  G:start_run({stake = stake or 1, seed = seed, challenge = challenge})
   G.GAME.viewed_back = Back(G.P_CENTERS[back_key or 'b_red'])
   H.settle()
   return H.state()

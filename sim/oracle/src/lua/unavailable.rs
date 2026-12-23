@@ -1,5 +1,5 @@
-//! Stands in for `state.rs` off Windows, where the game's `lua51.dll` cannot
-//! load: no Lua state can exist, so the oracle compiles but never runs.
+//! Stands in for `state.rs` on targets that are neither Windows nor Unix,
+//! where no `LuaJIT` library can load: the oracle compiles but never runs.
 
 use std::ffi::CStr;
 use std::path::Path;

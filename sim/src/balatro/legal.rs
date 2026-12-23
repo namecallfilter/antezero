@@ -41,6 +41,10 @@ pub(super) struct Legal<'a> {
 	pub(super) jokers_reordered: bool,
 	/// The episode's target joker (see the `target` module).
 	pub(super) target: &'a Target,
+	/// `REROLL_BOSS` is masked: the boss is hidden
+	/// ([`BalConfig::hide_final_boss`]) or the episode plays a set boss
+	/// ([`BalEnv::start_boss_fork`](super::BalEnv::start_boss_fork)).
+	pub(super) boss_reroll_blocked: bool,
 }
 
 fn needs_target(card: &Card) -> bool {
@@ -124,7 +128,8 @@ impl Legal<'_> {
 				.and_then(|s| self.g.blind_select.skip_tags.of(s))
 				.is_some();
 			m[ACT_SKIP_BLIND] = u8::from(can_skip);
-			m[ACT_REROLL_BOSS] = u8::from(self.g.check(Action::RerollBoss).is_ok());
+			m[ACT_REROLL_BOSS] =
+				u8::from(!self.boss_reroll_blocked && self.g.check(Action::RerollBoss).is_ok());
 		}
 		if st == State::RoundEval {
 			m[ACT_CASH_OUT] = u8::from(self.g.check(Action::CashOut).is_ok());

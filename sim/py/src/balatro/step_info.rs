@@ -5,6 +5,7 @@ use numpy::{PyArray1, PyArrayMethods};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use sim::balatro::BalStepInfo;
+use sim::game::FinalBoss;
 use sim::num;
 
 /// The width of a `deck_metrics` row.
@@ -23,6 +24,28 @@ fn hs_declared_id(s: &BalStepInfo) -> i32 {
 /// The episode's target joker's position in `balatro_joker_keys()`, or -1.
 fn target_id(s: &BalStepInfo) -> i32 {
 	s.target.map_or(-1, num::id)
+}
+
+/// The position of `boss` in `balatro_final_bosses()`, or -1.
+fn boss_id(boss: Option<FinalBoss>) -> i32 {
+	boss.map_or(-1, |b| {
+		num::id(
+			FinalBoss::ALL
+				.iter()
+				.position(|&x| x == b)
+				.expect("every final boss is in FinalBoss::ALL"),
+		)
+	})
+}
+
+/// The final boss the episode played, or -1.
+fn final_boss_id(s: &BalStepInfo) -> i32 {
+	boss_id(s.final_boss)
+}
+
+/// The boss of the gauntlet fight the step ended, or -1.
+fn fight_boss_id(s: &BalStepInfo) -> i32 {
+	boss_id(s.fight_boss)
 }
 
 /// The deck's rank, suit and card entropy, its unreachable cards and its
@@ -49,13 +72,20 @@ enum Field {
 }
 
 /// Every key but `deck_metrics`, in the order the dicts hold them.
-const FIELDS: [(&str, Field); 35] = [
+const FIELDS: [(&str, Field); 44] = [
 	("reward", Field::F32(|s| s.reward)),
 	("terminated", Field::Bool(|s| s.terminated)),
 	("truncated", Field::Bool(|s| s.truncated)),
 	("won", Field::Bool(|s| s.won)),
 	("won_now", Field::Bool(|s| s.won_now)),
+	("win01", Field::F32(|s| s.win01)),
+	("fight_end", Field::Bool(|s| s.fight_end)),
+	("fight_boss", Field::I32(fight_boss_id)),
+	("fight_won", Field::Bool(|s| s.fight_won)),
+	("gauntlet_score", Field::F32(|s| s.gauntlet_score)),
+	("gauntlet_steps", Field::I32(|s| s.gauntlet_steps)),
 	("illegal", Field::Bool(|s| s.illegal)),
+	("challenge", Field::Bool(|s| s.challenge)),
 	("ante", Field::I32(|s| s.ante)),
 	("round", Field::I32(|s| s.round)),
 	("dollars", Field::I32(|s| s.dollars)),
@@ -88,6 +118,8 @@ const FIELDS: [(&str, Field); 35] = [
 	),
 	("target_reset_antes", Field::I32(|s| s.target_reset_antes)),
 	("target_held_antes", Field::I32(|s| s.target_held_antes)),
+	("final_boss", Field::I32(final_boss_id)),
+	("shop_tilt", Field::Bool(|s| s.shop_tilt)),
 ];
 
 pub(super) fn step_info_to_dict<'py>(

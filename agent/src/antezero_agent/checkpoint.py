@@ -162,9 +162,12 @@ class Run:
         c, d = self.cfg, self.dir
         with open(d / "ckpt.tmp", "wb") as f:   # (written, synced to disk, then renamed: a hard reset leaves the
             # old or the new checkpoint whole; the previous one stays as ckpt.prev.pt for a fallback)
-            torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
-                        "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
-                        "completion": tally.completion.state()}, f)
+            payload = {"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
+                       "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
+                       "completion": tally.completion.state()}
+            if getattr(plan, "loss_replay", None) is not None:
+                payload["loss_replay"] = plan.loss_replay.state()
+            torch.save(payload, f)
             f.flush()
             os.fsync(f.fileno())
         if (d / "ckpt.pt").exists():

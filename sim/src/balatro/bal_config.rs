@@ -3,8 +3,9 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::Stake;
+use super::deck_metrics::DeckTarget;
 use crate::data::{Back, Joker};
+use crate::{Challenge, Stake};
 
 /// The options of a [`BalEnv`](super::BalEnv).
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +14,15 @@ pub struct BalConfig {
 	pub back: Back,
 	/// The stake of a new run.
 	pub stake: Stake,
+	/// The challenge of a new run, for a share
+	/// [`challenge_frac`](Self::challenge_frac) of them: its deck replaces
+	/// [`back`](Self::back), the stake stays. Such a run gets no target
+	/// joker.
+	pub challenge: Option<Challenge>,
+	/// The share of new runs that are [`challenge`](Self::challenge) runs,
+	/// in `[0, 1]`, drawn from each run's seed (independently of the target
+	/// draw).
+	pub challenge_frac: f32,
 	/// The number of steps after which an episode is truncated, at least 1.
 	pub max_steps: i32,
 	/// The reward for a blind beaten. Not paid with `reward_money`.
@@ -44,6 +54,20 @@ pub struct BalConfig {
 	/// episode's own start. Replaces the blind, win, loss partial credit and
 	/// money rewards. Exclusive with `reward_money`.
 	pub reward_best_score: bool,
+	/// Multiplies each `reward_best_score` payment, so that the episode's
+	/// return is this times `log10` of its best hand score (0.1: 1 per
+	/// factor `1e10`). Positive and finite.
+	pub reward_best_score_scale: f32,
+	/// Paid once, on top of the other rewards in every mode, at the step that
+	/// wins the run (beats the ante-8 boss), whether the episode then ends or
+	/// goes on in Endless Mode. An episode from a start point past the win
+	/// does not get it. Finite and never negative.
+	pub reward_win_bonus: f32,
+	/// Paid once, on top of the other rewards in every mode, at the step that
+	/// ends an Endless Mode episode by beating the boss of
+	/// [`endless_ante`](Self::endless_ante) (the second win); not when it
+	/// loses. Finite and never negative.
+	pub reward_endless_bonus: f32,
 	/// The deck-fixing reward per bit, on top of the other rewards: at each
 	/// round start (the first hand drawn), the fall of the deck's card
 	/// entropy ([`DeckMetrics::idol_entropy`](super::DeckMetrics::idol_entropy)) below its lowest this episode
@@ -106,6 +130,40 @@ pub struct BalConfig {
 	/// A face-down hand card still sorts into the hand by its rank or suit,
 	/// as in the game.
 	pub hide_face_down: bool,
+	/// Hide the winning ante's boss until its blind select: from the roll
+	/// that picks it (as the ante before is beaten) until the player reaches
+	/// its blind select (after the last shop, or by skipping the big blind),
+	/// the observation shows an unknown showdown boss in its place (boss id
+	/// columns 31, its chips in the round context 0) and `REROLL_BOSS` is
+	/// masked. From the blind select on, it shows and can be rerolled as
+	/// without the option. Only the policy's observation hides it: the
+	/// critic's privileged features still show the next ante's boss.
+	pub hide_final_boss: bool,
+	/// Keep a copy of the game each time an episode first reaches the
+	/// winning ante's boss blind select (before the blind is selected), for
+	/// [`BalEnv::start_boss_fork`](super::BalEnv::start_boss_fork) to play
+	/// against other bosses; see [`BalEnv::boss_fork`](super::BalEnv::boss_fork).
+	/// A fork episode's script cannot replay its game (the boss it plays is
+	/// set, not dealt), and a dump of a combo game loses the stacked bosses.
+	pub boss_forks: bool,
+	/// The boss gauntlet (see the `gauntlet` module): an episode that
+	/// reaches the winning ante's boss blind select plays, from the game
+	/// there, a fight against each of the four other showdown bosses and the
+	/// combo (in an order drawn from a hash of its seed), then against its own
+	/// boss, each to the end of its blind, rerolls blocked. A won fight pays
+	/// its share of the run's win (its weight over the weights' total, see
+	/// [`gauntlet_each`](Self::gauntlet_each)), the last fight's on the step
+	/// that wins the run; the step that ends one of the first five fights pays
+	/// nothing else, and the next fight starts there. After the last fight
+	/// the episode goes on as without the gauntlet. Challenge runs and start
+	/// points past the boss blind select play none.
+	pub boss_gauntlet: bool,
+	/// The weight of each showdown boss beaten in the gauntlet (finite, at
+	/// least 0).
+	pub gauntlet_each: f32,
+	/// The weight of the combo beaten in the gauntlet (finite, at least 0;
+	/// the weights' total is positive).
+	pub gauntlet_combo: f32,
 	/// Keep the script of the episode, see [`BalEnv::script`](super::BalEnv::script).
 	pub record: bool,
 	/// The share of new-run episodes that get a target joker (the
@@ -175,6 +233,49 @@ pub struct BalConfig {
 	/// With `joker_filters`, the most pick sets the filter lists for the pick
 	/// masks (see the `joker_filter` module), at least 1.
 	pub joker_filter_sels: usize,
+	/// Jokers banned or soft-banned from the shop/pack pools in new-run episodes
+	/// (for specialist training), applied to a share [`ban_jokers_frac`](Self::ban_jokers_frac)
+	/// of seeds. Empty by default.
+	pub ban_jokers: Vec<Joker>,
+	/// Share of new-run episodes in which shop tilt (`ban_jokers` / `boost_jokers` /
+	/// perishable tilt) is active, in `[0, 1]`.
+	pub ban_jokers_frac: f32,
+	/// Relative shop/pack pool weight of [`ban_jokers`](Self::ban_jokers): `0.0`
+	/// = hard ban (default), `(0, 1]` = soft-ban weight.
+	pub ban_jokers_keep_prob: f32,
+	/// Perishable probability for soft-banned jokers in shops/packs (`0.0..=1.0`,
+	/// default `0.30`). Suppresses Eternal on soft-banned jokers.
+	pub ban_jokers_perishable_prob: f32,
+	/// Favorite / synergy jokers to boost in shops/packs. Empty by default.
+	pub boost_jokers: Vec<Joker>,
+	/// Relative shop/pack pool weight of [`boost_jokers`](Self::boost_jokers)
+	/// (`>= 1.0`, default `1.0`).
+	pub boost_jokers_mult: f32,
+	/// Perishable probability for [`boost_jokers`](Self::boost_jokers) in
+	/// shops/packs (`0.0..=0.7`, default `0.30`; e.g. `0.15` = half).
+	pub boost_jokers_perishable_prob: f32,
+	/// Multiplier on vanilla perishable probability (`0.30`) for neutral jokers
+	/// (`>= 0.0`, default `1.0`; e.g. `1.5` -> `0.45`).
+	pub other_jokers_perishable_mult: f32,
+	/// Optional build-aligned deck-shaping target (see [`DeckTarget`]), paid on
+	/// new episode highs at round start times [`reward_deck_target`](Self::reward_deck_target).
+	pub deck_target: DeckTarget,
+	/// Reward multiplier for [`deck_target`](Self::deck_target) improvements
+	/// (finite, at least 0; 0 pays nothing).
+	pub reward_deck_target: f32,
+}
+
+/// Runtime-updatable specialist / expert schedule values (passed to
+/// [`BalEnv::set_expert_schedule`](super::BalEnv::set_expert_schedule)).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExpertSchedule {
+	pub ban_jokers_frac: f32,
+	pub target_frac: f32,
+	pub ban_keep_prob: f32,
+	pub ban_perishable_prob: f32,
+	pub boost_mult: f32,
+	pub boost_perishable_prob: f32,
+	pub other_perishable_mult: f32,
 }
 
 /// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
@@ -221,6 +322,9 @@ impl Default for BalConfig {
 			reward_money: false,
 			money_per_reward: 15.0,
 			reward_best_score: false,
+			reward_best_score_scale: 1.0,
+			reward_win_bonus: 0.0,
+			reward_endless_bonus: 0.0,
 			reward_deckfix: 0.0,
 			reward_chips: 0.0,
 			reward_blue_seal: 0.0,
@@ -230,7 +334,14 @@ impl Default for BalConfig {
 			reorder_mask: false,
 			disable_softlocks: false,
 			hide_face_down: false,
+			hide_final_boss: false,
+			boss_forks: false,
+			boss_gauntlet: false,
+			gauntlet_each: 0.2,
+			gauntlet_combo: 0.5,
 			record: false,
+			challenge: None,
+			challenge_frac: 1.0,
 			target_frac: 0.0,
 			target_jokers: super::default_target_jokers(),
 			target_legendary: false,
@@ -246,6 +357,16 @@ impl Default for BalConfig {
 			joker_activation_stats: false,
 			joker_filters: false,
 			joker_filter_sels: 512,
+			ban_jokers: Vec::new(),
+			ban_jokers_frac: 1.0,
+			ban_jokers_keep_prob: 0.0,
+			ban_jokers_perishable_prob: 0.3,
+			boost_jokers: Vec::new(),
+			boost_jokers_mult: 1.0,
+			boost_jokers_perishable_prob: 0.3,
+			other_jokers_perishable_mult: 1.0,
+			deck_target: DeckTarget::None,
+			reward_deck_target: 0.0,
 		}
 	}
 }
@@ -257,6 +378,32 @@ impl BalConfig {
 	/// [`endless_ante`]: Self::endless_ante
 	pub(super) fn endless(&self) -> bool {
 		self.endless_ante > 8
+	}
+
+	/// The challenge of the new run with seed `seed`:
+	/// [`challenge`](Self::challenge) for a share
+	/// [`challenge_frac`](Self::challenge_frac) of the seeds.
+	pub(super) fn challenge_for(&self, seed: &str) -> Option<Challenge> {
+		// "challnge" salt
+		self.challenge.filter(|_| {
+			super::target::unit(super::target::seed_hash(seed, 0x6368_616c_6c6e_6765))
+				< f64::from(self.challenge_frac)
+		})
+	}
+
+	/// Whether any shop tilt (bans, boosts, or perishable odds) is configured.
+	pub(super) fn has_shop_tilt(&self) -> bool {
+		!self.ban_jokers.is_empty()
+			|| !self.boost_jokers.is_empty()
+			|| (self.other_jokers_perishable_mult - 1.0).abs() > f32::EPSILON
+	}
+
+	/// Whether shop tilt applies to the new run with seed `seed`.
+	pub(super) fn shop_tilt_active(&self, seed: &str) -> bool {
+		// "banjoker" salt
+		self.has_shop_tilt()
+			&& super::target::unit(super::target::seed_hash(seed, 0x6261_6e6a_6f6b_6572))
+				< f64::from(self.ban_jokers_frac)
 	}
 
 	/// The length of the hand context: [`HS_CTX`](super::HS_CTX), and with
@@ -292,8 +439,36 @@ impl BalConfig {
 		if !(self.reward_deckfix.is_finite() && self.reward_deckfix >= 0.0) {
 			return Err(ConfigError::Deckfix(self.reward_deckfix));
 		}
+		if !(self.reward_best_score_scale.is_finite() && self.reward_best_score_scale > 0.0) {
+			return Err(ConfigError::BestScoreScale(self.reward_best_score_scale));
+		}
+		if !(self.reward_win_bonus.is_finite() && self.reward_win_bonus >= 0.0) {
+			return Err(ConfigError::WinBonus(self.reward_win_bonus));
+		}
+		if !(self.reward_endless_bonus.is_finite() && self.reward_endless_bonus >= 0.0) {
+			return Err(ConfigError::EndlessBonus(self.reward_endless_bonus));
+		}
+		if self.boss_gauntlet
+			&& !(self.gauntlet_each.is_finite()
+				&& self.gauntlet_combo.is_finite()
+				&& self.gauntlet_each >= 0.0
+				&& self.gauntlet_combo >= 0.0
+				&& self.gauntlet_each + self.gauntlet_combo > 0.0)
+		{
+			return Err(ConfigError::GauntletWeights(
+				self.gauntlet_each,
+				self.gauntlet_combo,
+			));
+		}
 		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
 			return Err(ConfigError::TargetFrac(self.target_frac));
+		}
+		if !(self.challenge_frac.is_finite() && (0.0..=1.0).contains(&self.challenge_frac)) {
+			return Err(ConfigError::ChallengeFrac(self.challenge_frac));
+		}
+		self.check_shop_tilt()?;
+		if !(self.reward_deck_target.is_finite() && self.reward_deck_target >= 0.0) {
+			return Err(ConfigError::DeckTargetReward(self.reward_deck_target));
 		}
 		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
 			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
@@ -333,6 +508,39 @@ impl BalConfig {
 		}
 		Ok(())
 	}
+
+	fn check_shop_tilt(&self) -> Result<(), ConfigError> {
+		if !(self.ban_jokers_frac.is_finite() && (0.0..=1.0).contains(&self.ban_jokers_frac)) {
+			return Err(ConfigError::BanJokersFrac(self.ban_jokers_frac));
+		}
+		for (name, val, lo, hi) in [
+			("ban_jokers_keep_prob", self.ban_jokers_keep_prob, 0.0, 1.0),
+			(
+				"ban_jokers_perishable_prob",
+				self.ban_jokers_perishable_prob,
+				0.0,
+				1.0,
+			),
+			("boost_jokers_mult", self.boost_jokers_mult, 1.0, f32::MAX),
+			(
+				"boost_jokers_perishable_prob",
+				self.boost_jokers_perishable_prob,
+				0.0,
+				0.7,
+			),
+			(
+				"other_jokers_perishable_mult",
+				self.other_jokers_perishable_mult,
+				0.0,
+				f32::MAX,
+			),
+		] {
+			if !(val.is_finite() && (lo..=hi).contains(&val)) {
+				return Err(ConfigError::ShopTilt(name, val));
+			}
+		}
+		Ok(())
+	}
 }
 
 /// Why a [`BalConfig`] was refused.
@@ -348,8 +556,16 @@ pub enum ConfigError {
 	BestScoreWithMoney,
 	/// [`BalConfig::reward_deckfix`] is negative or not finite.
 	Deckfix(f32),
+	/// [`BalConfig::reward_best_score_scale`] is not positive and finite.
+	BestScoreScale(f32),
+	/// [`BalConfig::reward_win_bonus`] is negative or not finite.
+	WinBonus(f32),
+	/// [`BalConfig::reward_endless_bonus`] is negative or not finite.
+	EndlessBonus(f32),
 	/// [`BalConfig::target_frac`] is outside `[0, 1]` or not finite.
 	TargetFrac(f32),
+	/// [`BalConfig::challenge_frac`] is outside `[0, 1]` or not finite.
+	ChallengeFrac(f32),
 	/// [`BalConfig::target_sold_penalty`] is negative or not finite.
 	TargetSoldPenalty(f32),
 	/// [`BalConfig::target_weights`] is not empty and not one finite,
@@ -363,6 +579,15 @@ pub enum ConfigError {
 	TargetReward(&'static str, f32),
 	/// A `joker_filters` list size out of `1..=65536`.
 	JokerFilterSels(usize),
+	/// With [`BalConfig::boss_gauntlet`], its weights (each, combo) are not
+	/// finite and at least 0 with a positive total.
+	GauntletWeights(f32, f32),
+	/// [`BalConfig::ban_jokers_frac`] is outside `[0, 1]` or not finite.
+	BanJokersFrac(f32),
+	/// A shop-tilt parameter is out of range or not finite.
+	ShopTilt(&'static str, f32),
+	/// [`BalConfig::reward_deck_target`] is negative or not finite.
+	DeckTargetReward(f32),
 }
 
 impl fmt::Display for ConfigError {
@@ -379,7 +604,19 @@ impl fmt::Display for ConfigError {
 			ConfigError::Deckfix(x) => {
 				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
 			}
+			ConfigError::BestScoreScale(x) => {
+				write!(f, "reward_best_score_scale must be finite and > 0, got {x}")
+			}
+			ConfigError::WinBonus(x) => {
+				write!(f, "reward_win_bonus must be finite and >= 0, got {x}")
+			}
+			ConfigError::EndlessBonus(x) => {
+				write!(f, "reward_endless_bonus must be finite and >= 0, got {x}")
+			}
 			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
+			ConfigError::ChallengeFrac(x) => {
+				write!(f, "challenge_frac must be in [0, 1], got {x}")
+			}
 			ConfigError::TargetSoldPenalty(x) => {
 				write!(f, "target_sold_penalty must be finite and >= 0, got {x}")
 			}
@@ -396,6 +633,19 @@ impl fmt::Display for ConfigError {
 			}
 			ConfigError::JokerFilterSels(n) => {
 				write!(f, "joker_filter_sels must be in 1..=65536, got {n}")
+			}
+			ConfigError::GauntletWeights(each, combo) => write!(
+				f,
+				"gauntlet_each and gauntlet_combo must be finite and >= 0 with a positive total, got {each} and {combo}"
+			),
+			ConfigError::BanJokersFrac(x) => {
+				write!(f, "ban_jokers_frac must be in [0, 1], got {x}")
+			}
+			ConfigError::ShopTilt(name, x) => {
+				write!(f, "{name} is out of range or not finite, got {x}")
+			}
+			ConfigError::DeckTargetReward(x) => {
+				write!(f, "reward_deck_target must be finite and >= 0, got {x}")
 			}
 		}
 	}

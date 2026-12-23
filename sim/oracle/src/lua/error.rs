@@ -4,18 +4,22 @@ use std::path::PathBuf;
 use std::string::FromUtf8Error;
 use std::{fmt, io};
 
-/// Why the game's `lua51.dll` gave no Lua state.
+/// Why the `LuaJIT` library gave no Lua state.
 #[derive(Debug)]
 pub enum LoadError {
 	/// The DLL's path could not be made absolute.
 	Path { dll: PathBuf, source: io::Error },
-	/// Windows could not load the DLL (the `GetLastError` code).
-	Library { dll: PathBuf, code: u32 },
-	/// The DLL lacks this Lua C API function.
+	/// The library could not be loaded (Windows' `GetLastError` code or
+	/// `dlerror`'s message).
+	Library { dll: PathBuf, reason: String },
+	/// The library lacks this Lua C API function.
 	MissingSymbol(&'static str),
+	/// No library to load: `BALATRO_LUA51` is not set and the platform has
+	/// no default.
+	NoLibrary,
 	/// `luaL_newstate` returned null.
 	NewState,
-	/// Not Windows: the DLL cannot load.
+	/// Neither Windows nor Unix: no library can load.
 	Unsupported,
 }
 
@@ -23,13 +27,16 @@ impl fmt::Display for LoadError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			LoadError::Path { dll, source } => write!(f, "{}: {source}", dll.display()),
-			LoadError::Library { dll, code } => {
-				write!(f, "could not load {} (error {code})", dll.display())
+			LoadError::Library { dll, reason } => {
+				write!(f, "could not load {} ({reason})", dll.display())
 			}
 			LoadError::MissingSymbol(name) => write!(f, "missing symbol {name}"),
+			LoadError::NoLibrary => {
+				f.write_str("no LuaJIT library: set BALATRO_LUA51 to libluajit-5.1.so")
+			}
 			LoadError::NewState => f.write_str("luaL_newstate failed"),
 			LoadError::Unsupported => {
-				f.write_str("the oracle needs Windows (it runs the game's lua51.dll)")
+				f.write_str("the oracle needs Windows or Unix to load LuaJIT")
 			}
 		}
 	}

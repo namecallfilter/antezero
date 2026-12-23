@@ -1,0 +1,1507 @@
+{
+ "source": "129c @ u20000",
+ "ranked_by": "end_wins",
+ "games": 21159,
+ "jokers": {
+  "j_supernova": {
+   "rank": 1,
+   "pickup_rank": 1,
+   "end_wins": 2728,
+   "runs": 6856,
+   "pct": 32.4,
+   "kept_win_pct": 39.8,
+   "end_win": 66.2,
+   "trig_rate": 92.5
+  },
+  "j_hologram": {
+   "rank": 2,
+   "pickup_rank": 29,
+   "end_wins": 2043,
+   "runs": 3419,
+   "pct": 16.16,
+   "kept_win_pct": 59.8,
+   "end_win": 76.0,
+   "trig_rate": 88.5
+  },
+  "j_constellation": {
+   "rank": 3,
+   "pickup_rank": 28,
+   "end_wins": 2023,
+   "runs": 3498,
+   "pct": 16.53,
+   "kept_win_pct": 57.8,
+   "end_win": 75.3,
+   "trig_rate": 92.3
+  },
+  "j_blackboard": {
+   "rank": 4,
+   "pickup_rank": 31,
+   "end_wins": 1883,
+   "runs": 3363,
+   "pct": 15.89,
+   "kept_win_pct": 56.0,
+   "end_win": 76.1,
+   "trig_rate": 93.4
+  },
+  "j_green_joker": {
+   "rank": 5,
+   "pickup_rank": 9,
+   "end_wins": 1857,
+   "runs": 5102,
+   "pct": 24.11,
+   "kept_win_pct": 36.4,
+   "end_win": 60.9,
+   "trig_rate": 92.2
+  },
+  "j_fortune_teller": {
+   "rank": 6,
+   "pickup_rank": 3,
+   "end_wins": 1718,
+   "runs": 5691,
+   "pct": 26.9,
+   "kept_win_pct": 30.2,
+   "end_win": 63.8,
+   "trig_rate": 87.0
+  },
+  "j_card_sharp": {
+   "rank": 7,
+   "pickup_rank": 36,
+   "end_wins": 1608,
+   "runs": 3242,
+   "pct": 15.32,
+   "kept_win_pct": 49.6,
+   "end_win": 75.3,
+   "trig_rate": 90.3
+  },
+  "j_burglar": {
+   "rank": 8,
+   "pickup_rank": 35,
+   "end_wins": 1341,
+   "runs": 3253,
+   "pct": 15.37,
+   "kept_win_pct": 41.2,
+   "end_win": 73.1,
+   "trig_rate": 94.3
+  },
+  "j_blueprint": {
+   "rank": 9,
+   "pickup_rank": 71,
+   "end_wins": 1071,
+   "runs": 2058,
+   "pct": 9.73,
+   "kept_win_pct": 52.0,
+   "end_win": 74.9,
+   "trig_rate": 92.8
+  },
+  "j_vampire": {
+   "rank": 10,
+   "pickup_rank": 70,
+   "end_wins": 1055,
+   "runs": 2090,
+   "pct": 9.88,
+   "kept_win_pct": 50.5,
+   "end_win": 73.4,
+   "trig_rate": 89.1
+  },
+  "j_ramen": {
+   "rank": 11,
+   "pickup_rank": 34,
+   "end_wins": 1054,
+   "runs": 3279,
+   "pct": 15.5,
+   "kept_win_pct": 32.1,
+   "end_win": 68.3,
+   "trig_rate": 90.2
+  },
+  "j_flash": {
+   "rank": 12,
+   "pickup_rank": 56,
+   "end_wins": 1033,
+   "runs": 2313,
+   "pct": 10.93,
+   "kept_win_pct": 44.7,
+   "end_win": 68.5,
+   "trig_rate": 91.3
+  },
+  "j_baseball": {
+   "rank": 13,
+   "pickup_rank": 73,
+   "end_wins": 1021,
+   "runs": 2004,
+   "pct": 9.47,
+   "kept_win_pct": 50.9,
+   "end_win": 74.6,
+   "trig_rate": 90.0
+  },
+  "j_mr_bones": {
+   "rank": 14,
+   "pickup_rank": 43,
+   "end_wins": 986,
+   "runs": 2885,
+   "pct": 13.63,
+   "kept_win_pct": 34.2,
+   "end_win": 96.2,
+   "trig_rate": 88.6
+  },
+  "j_campfire": {
+   "rank": 15,
+   "pickup_rank": 80,
+   "end_wins": 935,
+   "runs": 1786,
+   "pct": 8.44,
+   "kept_win_pct": 52.4,
+   "end_win": 75.4,
+   "trig_rate": 92.5
+  },
+  "j_duo": {
+   "rank": 16,
+   "pickup_rank": 72,
+   "end_wins": 929,
+   "runs": 2039,
+   "pct": 9.64,
+   "kept_win_pct": 45.6,
+   "end_win": 71.4,
+   "trig_rate": 93.1
+  },
+  "j_abstract": {
+   "rank": 17,
+   "pickup_rank": 8,
+   "end_wins": 847,
+   "runs": 5439,
+   "pct": 25.71,
+   "kept_win_pct": 15.6,
+   "end_win": 48.2,
+   "trig_rate": 86.7
+  },
+  "j_blue_joker": {
+   "rank": 18,
+   "pickup_rank": 6,
+   "end_wins": 828,
+   "runs": 5535,
+   "pct": 26.16,
+   "kept_win_pct": 15.0,
+   "end_win": 44.9,
+   "trig_rate": 86.3
+  },
+  "j_hanging_chad": {
+   "rank": 19,
+   "pickup_rank": 5,
+   "end_wins": 767,
+   "runs": 5595,
+   "pct": 26.44,
+   "kept_win_pct": 13.7,
+   "end_win": 39.7,
+   "trig_rate": 85.1
+  },
+  "j_drivers_license": {
+   "rank": 20,
+   "pickup_rank": 92,
+   "end_wins": 676,
+   "runs": 1349,
+   "pct": 6.38,
+   "kept_win_pct": 50.1,
+   "end_win": 79.7,
+   "trig_rate": 66.4
+  },
+  "j_acrobat": {
+   "rank": 21,
+   "pickup_rank": 54,
+   "end_wins": 669,
+   "runs": 2371,
+   "pct": 11.21,
+   "kept_win_pct": 28.2,
+   "end_win": 58.7,
+   "trig_rate": 61.7
+  },
+  "j_steel_joker": {
+   "rank": 22,
+   "pickup_rank": 97,
+   "end_wins": 580,
+   "runs": 1227,
+   "pct": 5.8,
+   "kept_win_pct": 47.3,
+   "end_win": 80.3,
+   "trig_rate": 91.8
+  },
+  "j_madness": {
+   "rank": 23,
+   "pickup_rank": 94,
+   "end_wins": 576,
+   "runs": 1296,
+   "pct": 6.13,
+   "kept_win_pct": 44.4,
+   "end_win": 63.3,
+   "trig_rate": 86.6
+  },
+  "j_swashbuckler": {
+   "rank": 24,
+   "pickup_rank": 14,
+   "end_wins": 524,
+   "runs": 4426,
+   "pct": 20.92,
+   "kept_win_pct": 11.8,
+   "end_win": 47.3,
+   "trig_rate": 82.4
+  },
+  "j_stuntman": {
+   "rank": 25,
+   "pickup_rank": 88,
+   "end_wins": 512,
+   "runs": 1425,
+   "pct": 6.73,
+   "kept_win_pct": 35.9,
+   "end_win": 64.6,
+   "trig_rate": 92.9
+  },
+  "j_raised_fist": {
+   "rank": 26,
+   "pickup_rank": 11,
+   "end_wins": 511,
+   "runs": 4847,
+   "pct": 22.91,
+   "kept_win_pct": 10.5,
+   "end_win": 40.5,
+   "trig_rate": 83.8
+  },
+  "j_trousers": {
+   "rank": 27,
+   "pickup_rank": 87,
+   "end_wins": 508,
+   "runs": 1465,
+   "pct": 6.92,
+   "kept_win_pct": 34.7,
+   "end_win": 58.2,
+   "trig_rate": 90.6
+  },
+  "j_stencil": {
+   "rank": 28,
+   "pickup_rank": 83,
+   "end_wins": 462,
+   "runs": 1674,
+   "pct": 7.91,
+   "kept_win_pct": 27.6,
+   "end_win": 55.7,
+   "trig_rate": 85.5
+  },
+  "j_bull": {
+   "rank": 29,
+   "pickup_rank": 76,
+   "end_wins": 431,
+   "runs": 1971,
+   "pct": 9.32,
+   "kept_win_pct": 21.9,
+   "end_win": 63.9,
+   "trig_rate": 85.4
+  },
+  "j_mail": {
+   "rank": 30,
+   "pickup_rank": 7,
+   "end_wins": 399,
+   "runs": 5503,
+   "pct": 26.01,
+   "kept_win_pct": 7.3,
+   "end_win": 33.4,
+   "trig_rate": 79.4
+  },
+  "j_mystic_summit": {
+   "rank": 31,
+   "pickup_rank": 21,
+   "end_wins": 364,
+   "runs": 3878,
+   "pct": 18.33,
+   "kept_win_pct": 9.4,
+   "end_win": 39.8,
+   "trig_rate": 77.8
+  },
+  "j_bootstraps": {
+   "rank": 32,
+   "pickup_rank": 84,
+   "end_wins": 345,
+   "runs": 1623,
+   "pct": 7.67,
+   "kept_win_pct": 21.3,
+   "end_win": 59.2,
+   "trig_rate": 85.3
+  },
+  "j_misprint": {
+   "rank": 33,
+   "pickup_rank": 17,
+   "end_wins": 324,
+   "runs": 4208,
+   "pct": 19.89,
+   "kept_win_pct": 7.7,
+   "end_win": 36.2,
+   "trig_rate": 80.9
+  },
+  "j_photograph": {
+   "rank": 34,
+   "pickup_rank": 42,
+   "end_wins": 323,
+   "runs": 2989,
+   "pct": 14.13,
+   "kept_win_pct": 10.8,
+   "end_win": 48.0,
+   "trig_rate": 65.1
+  },
+  "j_space": {
+   "rank": 35,
+   "pickup_rank": 52,
+   "end_wins": 305,
+   "runs": 2425,
+   "pct": 11.46,
+   "kept_win_pct": 12.6,
+   "end_win": 42.7,
+   "trig_rate": 72.7
+  },
+  "j_lucky_cat": {
+   "rank": 36,
+   "pickup_rank": 111,
+   "end_wins": 296,
+   "runs": 891,
+   "pct": 4.21,
+   "kept_win_pct": 33.2,
+   "end_win": 56.7,
+   "trig_rate": 67.5
+  },
+  "j_cavendish": {
+   "rank": 37,
+   "pickup_rank": 134,
+   "end_wins": 292,
+   "runs": 483,
+   "pct": 2.28,
+   "kept_win_pct": 60.5,
+   "end_win": 84.6,
+   "trig_rate": 95.5
+  },
+  "j_castle": {
+   "rank": 38,
+   "pickup_rank": 93,
+   "end_wins": 261,
+   "runs": 1337,
+   "pct": 6.32,
+   "kept_win_pct": 19.5,
+   "end_win": 50.6,
+   "trig_rate": 83.8
+  },
+  "j_riff_raff": {
+   "rank": 39,
+   "pickup_rank": 20,
+   "end_wins": 254,
+   "runs": 3960,
+   "pct": 18.72,
+   "kept_win_pct": 6.4,
+   "end_win": 41.3,
+   "trig_rate": 69.5
+  },
+  "j_certificate": {
+   "rank": 40,
+   "pickup_rank": 53,
+   "end_wins": 253,
+   "runs": 2416,
+   "pct": 11.42,
+   "kept_win_pct": 10.5,
+   "end_win": 45.0,
+   "trig_rate": 89.8
+  },
+  "j_throwback": {
+   "rank": 41,
+   "pickup_rank": 95,
+   "end_wins": 248,
+   "runs": 1289,
+   "pct": 6.09,
+   "kept_win_pct": 19.2,
+   "end_win": 58.4,
+   "trig_rate": 67.6
+  },
+  "j_mime": {
+   "rank": 42,
+   "pickup_rank": 78,
+   "end_wins": 246,
+   "runs": 1829,
+   "pct": 8.64,
+   "kept_win_pct": 13.4,
+   "end_win": 51.9,
+   "trig_rate": 67.8
+  },
+  "j_brainstorm": {
+   "rank": 43,
+   "pickup_rank": 102,
+   "end_wins": 246,
+   "runs": 1044,
+   "pct": 4.93,
+   "kept_win_pct": 23.6,
+   "end_win": 59.3,
+   "trig_rate": 79.2
+  },
+  "j_sly": {
+   "rank": 44,
+   "pickup_rank": 15,
+   "end_wins": 224,
+   "runs": 4236,
+   "pct": 20.02,
+   "kept_win_pct": 5.3,
+   "end_win": 28.7,
+   "trig_rate": 78.3
+  },
+  "j_chaos": {
+   "rank": 45,
+   "pickup_rank": 2,
+   "end_wins": 213,
+   "runs": 5917,
+   "pct": 27.96,
+   "kept_win_pct": 3.6,
+   "end_win": 27.1,
+   "trig_rate": 60.1
+  },
+  "j_half": {
+   "rank": 46,
+   "pickup_rank": 30,
+   "end_wins": 198,
+   "runs": 3407,
+   "pct": 16.1,
+   "kept_win_pct": 5.8,
+   "end_win": 33.3,
+   "trig_rate": 73.0
+  },
+  "j_golden": {
+   "rank": 47,
+   "pickup_rank": 16,
+   "end_wins": 197,
+   "runs": 4223,
+   "pct": 19.96,
+   "kept_win_pct": 4.7,
+   "end_win": 29.4,
+   "trig_rate": 79.9
+  },
+  "j_yorick": {
+   "rank": 48,
+   "pickup_rank": 148,
+   "end_wins": 177,
+   "runs": 304,
+   "pct": 1.44,
+   "kept_win_pct": 58.2,
+   "end_win": 80.5,
+   "trig_rate": 78.0
+  },
+  "j_egg": {
+   "rank": 49,
+   "pickup_rank": 18,
+   "end_wins": 172,
+   "runs": 4166,
+   "pct": 19.69,
+   "kept_win_pct": 4.1,
+   "end_win": 32.0,
+   "trig_rate": 77.5
+  },
+  "j_seeing_double": {
+   "rank": 50,
+   "pickup_rank": 91,
+   "end_wins": 167,
+   "runs": 1363,
+   "pct": 6.44,
+   "kept_win_pct": 12.3,
+   "end_win": 44.2,
+   "trig_rate": 71.1
+  },
+  "j_jolly": {
+   "rank": 51,
+   "pickup_rank": 25,
+   "end_wins": 159,
+   "runs": 3693,
+   "pct": 17.45,
+   "kept_win_pct": 4.3,
+   "end_win": 28.5,
+   "trig_rate": 75.9
+  },
+  "j_ice_cream": {
+   "rank": 52,
+   "pickup_rank": 4,
+   "end_wins": 158,
+   "runs": 5674,
+   "pct": 26.82,
+   "kept_win_pct": 2.8,
+   "end_win": 24.4,
+   "trig_rate": 73.9
+  },
+  "j_business": {
+   "rank": 53,
+   "pickup_rank": 19,
+   "end_wins": 158,
+   "runs": 4054,
+   "pct": 19.16,
+   "kept_win_pct": 3.9,
+   "end_win": 22.9,
+   "trig_rate": 72.5
+  },
+  "j_banner": {
+   "rank": 54,
+   "pickup_rank": 32,
+   "end_wins": 138,
+   "runs": 3315,
+   "pct": 15.67,
+   "kept_win_pct": 4.2,
+   "end_win": 30.5,
+   "trig_rate": 65.4
+  },
+  "j_rocket": {
+   "rank": 55,
+   "pickup_rank": 89,
+   "end_wins": 136,
+   "runs": 1424,
+   "pct": 6.73,
+   "kept_win_pct": 9.6,
+   "end_win": 37.6,
+   "trig_rate": 84.1
+  },
+  "j_joker": {
+   "rank": 56,
+   "pickup_rank": 27,
+   "end_wins": 123,
+   "runs": 3596,
+   "pct": 17.0,
+   "kept_win_pct": 3.4,
+   "end_win": 29.1,
+   "trig_rate": 72.2
+  },
+  "j_reserved_parking": {
+   "rank": 57,
+   "pickup_rank": 23,
+   "end_wins": 122,
+   "runs": 3812,
+   "pct": 18.02,
+   "kept_win_pct": 3.2,
+   "end_win": 24.0,
+   "trig_rate": 74.8
+  },
+  "j_shoot_the_moon": {
+   "rank": 58,
+   "pickup_rank": 38,
+   "end_wins": 122,
+   "runs": 3134,
+   "pct": 14.81,
+   "kept_win_pct": 3.9,
+   "end_win": 29.3,
+   "trig_rate": 58.7
+  },
+  "j_burnt": {
+   "rank": 59,
+   "pickup_rank": 90,
+   "end_wins": 120,
+   "runs": 1419,
+   "pct": 6.71,
+   "kept_win_pct": 8.5,
+   "end_win": 42.0,
+   "trig_rate": 87.4
+  },
+  "j_splash": {
+   "rank": 60,
+   "pickup_rank": 37,
+   "end_wins": 118,
+   "runs": 3174,
+   "pct": 15.0,
+   "kept_win_pct": 3.7,
+   "end_win": 32.3,
+   "trig_rate": 53.3
+  },
+  "j_cartomancer": {
+   "rank": 61,
+   "pickup_rank": 77,
+   "end_wins": 118,
+   "runs": 1906,
+   "pct": 9.01,
+   "kept_win_pct": 6.2,
+   "end_win": 32.6,
+   "trig_rate": 85.1
+  },
+  "j_smiley": {
+   "rank": 62,
+   "pickup_rank": 40,
+   "end_wins": 111,
+   "runs": 3066,
+   "pct": 14.49,
+   "kept_win_pct": 3.6,
+   "end_win": 26.2,
+   "trig_rate": 63.9
+  },
+  "j_cloud_9": {
+   "rank": 63,
+   "pickup_rank": 85,
+   "end_wins": 107,
+   "runs": 1566,
+   "pct": 7.4,
+   "kept_win_pct": 6.8,
+   "end_win": 36.9,
+   "trig_rate": 81.4
+  },
+  "j_hallucination": {
+   "rank": 64,
+   "pickup_rank": 13,
+   "end_wins": 106,
+   "runs": 4546,
+   "pct": 21.48,
+   "kept_win_pct": 2.3,
+   "end_win": 23.5,
+   "trig_rate": 66.7
+  },
+  "j_faceless": {
+   "rank": 65,
+   "pickup_rank": 26,
+   "end_wins": 101,
+   "runs": 3677,
+   "pct": 17.38,
+   "kept_win_pct": 2.7,
+   "end_win": 24.7,
+   "trig_rate": 59.0
+  },
+  "j_todo_list": {
+   "rank": 66,
+   "pickup_rank": 22,
+   "end_wins": 97,
+   "runs": 3837,
+   "pct": 18.13,
+   "kept_win_pct": 2.5,
+   "end_win": 20.4,
+   "trig_rate": 53.2
+  },
+  "j_popcorn": {
+   "rank": 67,
+   "pickup_rank": 10,
+   "end_wins": 92,
+   "runs": 4995,
+   "pct": 23.61,
+   "kept_win_pct": 1.8,
+   "end_win": 23.3,
+   "trig_rate": 72.8
+  },
+  "j_scary_face": {
+   "rank": 68,
+   "pickup_rank": 41,
+   "end_wins": 87,
+   "runs": 3042,
+   "pct": 14.38,
+   "kept_win_pct": 2.9,
+   "end_win": 20.8,
+   "trig_rate": 60.3
+  },
+  "j_gift": {
+   "rank": 69,
+   "pickup_rank": 82,
+   "end_wins": 85,
+   "runs": 1679,
+   "pct": 7.94,
+   "kept_win_pct": 5.1,
+   "end_win": 42.3,
+   "trig_rate": 80.0
+  },
+  "j_chicot": {
+   "rank": 70,
+   "pickup_rank": 150,
+   "end_wins": 79,
+   "runs": 275,
+   "pct": 1.3,
+   "kept_win_pct": 28.7,
+   "end_win": 85.9,
+   "trig_rate": 76.3
+  },
+  "j_juggler": {
+   "rank": 71,
+   "pickup_rank": 39,
+   "end_wins": 77,
+   "runs": 3095,
+   "pct": 14.63,
+   "kept_win_pct": 2.5,
+   "end_win": 28.6,
+   "trig_rate": 47.3
+  },
+  "j_sock_and_buskin": {
+   "rank": 72,
+   "pickup_rank": 100,
+   "end_wins": 77,
+   "runs": 1128,
+   "pct": 5.33,
+   "kept_win_pct": 6.8,
+   "end_win": 34.5,
+   "trig_rate": 65.9
+  },
+  "j_runner": {
+   "rank": 73,
+   "pickup_rank": 58,
+   "end_wins": 71,
+   "runs": 2285,
+   "pct": 10.8,
+   "kept_win_pct": 3.1,
+   "end_win": 23.4,
+   "trig_rate": 46.0
+  },
+  "j_midas_mask": {
+   "rank": 74,
+   "pickup_rank": 81,
+   "end_wins": 71,
+   "runs": 1733,
+   "pct": 8.19,
+   "kept_win_pct": 4.1,
+   "end_win": 37.2,
+   "trig_rate": 77.9
+  },
+  "j_gros_michel": {
+   "rank": 75,
+   "pickup_rank": 12,
+   "end_wins": 70,
+   "runs": 4674,
+   "pct": 22.09,
+   "kept_win_pct": 1.5,
+   "end_win": 19.0,
+   "trig_rate": 72.4
+  },
+  "j_drunkard": {
+   "rank": 76,
+   "pickup_rank": 45,
+   "end_wins": 65,
+   "runs": 2817,
+   "pct": 13.31,
+   "kept_win_pct": 2.3,
+   "end_win": 28.4,
+   "trig_rate": 43.7
+  },
+  "j_ride_the_bus": {
+   "rank": 77,
+   "pickup_rank": 61,
+   "end_wins": 64,
+   "runs": 2241,
+   "pct": 10.59,
+   "kept_win_pct": 2.9,
+   "end_win": 30.9,
+   "trig_rate": 51.4
+  },
+  "j_delayed_grat": {
+   "rank": 78,
+   "pickup_rank": 33,
+   "end_wins": 58,
+   "runs": 3290,
+   "pct": 15.55,
+   "kept_win_pct": 1.8,
+   "end_win": 26.1,
+   "trig_rate": 51.1
+  },
+  "j_satellite": {
+   "rank": 79,
+   "pickup_rank": 98,
+   "end_wins": 57,
+   "runs": 1166,
+   "pct": 5.51,
+   "kept_win_pct": 4.9,
+   "end_win": 48.7,
+   "trig_rate": 61.3
+  },
+  "j_loyalty_card": {
+   "rank": 80,
+   "pickup_rank": 114,
+   "end_wins": 57,
+   "runs": 843,
+   "pct": 3.98,
+   "kept_win_pct": 6.8,
+   "end_win": 46.0,
+   "trig_rate": 31.6
+  },
+  "j_credit_card": {
+   "rank": 81,
+   "pickup_rank": 24,
+   "end_wins": 55,
+   "runs": 3809,
+   "pct": 18.0,
+   "kept_win_pct": 1.4,
+   "end_win": 26.7,
+   "trig_rate": 28.0
+  },
+  "j_even_steven": {
+   "rank": 82,
+   "pickup_rank": 46,
+   "end_wins": 54,
+   "runs": 2728,
+   "pct": 12.89,
+   "kept_win_pct": 2.0,
+   "end_win": 23.6,
+   "trig_rate": 51.9
+  },
+  "j_square": {
+   "rank": 83,
+   "pickup_rank": 69,
+   "end_wins": 51,
+   "runs": 2107,
+   "pct": 9.96,
+   "kept_win_pct": 2.4,
+   "end_win": 38.9,
+   "trig_rate": 34.4
+  },
+  "j_glass": {
+   "rank": 84,
+   "pickup_rank": 146,
+   "end_wins": 51,
+   "runs": 324,
+   "pct": 1.53,
+   "kept_win_pct": 15.7,
+   "end_win": 58.0,
+   "trig_rate": 30.2
+  },
+  "j_marble": {
+   "rank": 85,
+   "pickup_rank": 109,
+   "end_wins": 50,
+   "runs": 914,
+   "pct": 4.32,
+   "kept_win_pct": 5.5,
+   "end_win": 47.6,
+   "trig_rate": 72.5
+  },
+  "j_erosion": {
+   "rank": 86,
+   "pickup_rank": 118,
+   "end_wins": 47,
+   "runs": 771,
+   "pct": 3.64,
+   "kept_win_pct": 6.1,
+   "end_win": 51.6,
+   "trig_rate": 38.2
+  },
+  "j_red_card": {
+   "rank": 87,
+   "pickup_rank": 75,
+   "end_wins": 45,
+   "runs": 1972,
+   "pct": 9.32,
+   "kept_win_pct": 2.3,
+   "end_win": 46.4,
+   "trig_rate": 6.9
+  },
+  "j_astronomer": {
+   "rank": 88,
+   "pickup_rank": 86,
+   "end_wins": 45,
+   "runs": 1550,
+   "pct": 7.33,
+   "kept_win_pct": 2.9,
+   "end_win": 30.0,
+   "trig_rate": 60.1
+  },
+  "j_to_the_moon": {
+   "rank": 89,
+   "pickup_rank": 96,
+   "end_wins": 42,
+   "runs": 1264,
+   "pct": 5.97,
+   "kept_win_pct": 3.3,
+   "end_win": 32.6,
+   "trig_rate": 60.8
+  },
+  "j_odd_todd": {
+   "rank": 90,
+   "pickup_rank": 44,
+   "end_wins": 40,
+   "runs": 2820,
+   "pct": 13.33,
+   "kept_win_pct": 1.4,
+   "end_win": 16.3,
+   "trig_rate": 51.1
+  },
+  "j_turtle_bean": {
+   "rank": 91,
+   "pickup_rank": 74,
+   "end_wins": 40,
+   "runs": 1988,
+   "pct": 9.4,
+   "kept_win_pct": 2.0,
+   "end_win": 26.5,
+   "trig_rate": 40.4
+  },
+  "j_selzer": {
+   "rank": 92,
+   "pickup_rank": 79,
+   "end_wins": 40,
+   "runs": 1796,
+   "pct": 8.49,
+   "kept_win_pct": 2.2,
+   "end_win": 25.3,
+   "trig_rate": 65.4
+  },
+  "j_walkie_talkie": {
+   "rank": 93,
+   "pickup_rank": 47,
+   "end_wins": 38,
+   "runs": 2668,
+   "pct": 12.61,
+   "kept_win_pct": 1.4,
+   "end_win": 19.3,
+   "trig_rate": 40.7
+  },
+  "j_matador": {
+   "rank": 94,
+   "pickup_rank": 108,
+   "end_wins": 38,
+   "runs": 967,
+   "pct": 4.57,
+   "kept_win_pct": 3.9,
+   "end_win": 29.7,
+   "trig_rate": 30.9
+  },
+  "j_stone": {
+   "rank": 95,
+   "pickup_rank": 149,
+   "end_wins": 38,
+   "runs": 285,
+   "pct": 1.35,
+   "kept_win_pct": 13.3,
+   "end_win": 56.7,
+   "trig_rate": 70.3
+  },
+  "j_wrathful_joker": {
+   "rank": 96,
+   "pickup_rank": 51,
+   "end_wins": 36,
+   "runs": 2483,
+   "pct": 11.73,
+   "kept_win_pct": 1.4,
+   "end_win": 21.2,
+   "trig_rate": 50.3
+  },
+  "j_greedy_joker": {
+   "rank": 97,
+   "pickup_rank": 55,
+   "end_wins": 34,
+   "runs": 2343,
+   "pct": 11.07,
+   "kept_win_pct": 1.5,
+   "end_win": 19.1,
+   "trig_rate": 48.8
+  },
+  "j_rough_gem": {
+   "rank": 98,
+   "pickup_rank": 105,
+   "end_wins": 34,
+   "runs": 1016,
+   "pct": 4.8,
+   "kept_win_pct": 3.3,
+   "end_win": 25.4,
+   "trig_rate": 68.4
+  },
+  "j_dusk": {
+   "rank": 99,
+   "pickup_rank": 110,
+   "end_wins": 33,
+   "runs": 891,
+   "pct": 4.21,
+   "kept_win_pct": 3.7,
+   "end_win": 40.7,
+   "trig_rate": 19.8
+  },
+  "j_arrowhead": {
+   "rank": 100,
+   "pickup_rank": 106,
+   "end_wins": 31,
+   "runs": 1002,
+   "pct": 4.74,
+   "kept_win_pct": 3.1,
+   "end_win": 25.2,
+   "trig_rate": 59.8
+  },
+  "j_mad": {
+   "rank": 101,
+   "pickup_rank": 48,
+   "end_wins": 29,
+   "runs": 2580,
+   "pct": 12.19,
+   "kept_win_pct": 1.1,
+   "end_win": 15.7,
+   "trig_rate": 44.4
+  },
+  "j_lusty_joker": {
+   "rank": 102,
+   "pickup_rank": 50,
+   "end_wins": 28,
+   "runs": 2490,
+   "pct": 11.77,
+   "kept_win_pct": 1.1,
+   "end_win": 16.9,
+   "trig_rate": 48.1
+  },
+  "j_gluttenous_joker": {
+   "rank": 103,
+   "pickup_rank": 57,
+   "end_wins": 28,
+   "runs": 2290,
+   "pct": 10.82,
+   "kept_win_pct": 1.2,
+   "end_win": 17.7,
+   "trig_rate": 47.1
+  },
+  "j_triboulet": {
+   "rank": 104,
+   "pickup_rank": 145,
+   "end_wins": 28,
+   "runs": 335,
+   "pct": 1.58,
+   "kept_win_pct": 8.4,
+   "end_win": 40.6,
+   "trig_rate": 66.3
+  },
+  "j_oops": {
+   "rank": 105,
+   "pickup_rank": 103,
+   "end_wins": 26,
+   "runs": 1041,
+   "pct": 4.92,
+   "kept_win_pct": 2.5,
+   "end_win": 31.0,
+   "trig_rate": 31.8
+  },
+  "j_hiker": {
+   "rank": 106,
+   "pickup_rank": 116,
+   "end_wins": 24,
+   "runs": 780,
+   "pct": 3.69,
+   "kept_win_pct": 3.1,
+   "end_win": 32.0,
+   "trig_rate": 55.8
+  },
+  "j_idol": {
+   "rank": 107,
+   "pickup_rank": 128,
+   "end_wins": 24,
+   "runs": 644,
+   "pct": 3.04,
+   "kept_win_pct": 3.7,
+   "end_win": 55.8,
+   "trig_rate": 11.1
+  },
+  "j_hit_the_road": {
+   "rank": 108,
+   "pickup_rank": 130,
+   "end_wins": 24,
+   "runs": 529,
+   "pct": 2.5,
+   "kept_win_pct": 4.5,
+   "end_win": 38.1,
+   "trig_rate": 33.0
+  },
+  "j_8_ball": {
+   "rank": 109,
+   "pickup_rank": 59,
+   "end_wins": 23,
+   "runs": 2282,
+   "pct": 10.79,
+   "kept_win_pct": 1.0,
+   "end_win": 25.6,
+   "trig_rate": 8.2
+  },
+  "j_clever": {
+   "rank": 110,
+   "pickup_rank": 49,
+   "end_wins": 22,
+   "runs": 2492,
+   "pct": 11.78,
+   "kept_win_pct": 0.9,
+   "end_win": 12.8,
+   "trig_rate": 38.8
+  },
+  "j_superposition": {
+   "rank": 111,
+   "pickup_rank": 64,
+   "end_wins": 22,
+   "runs": 2161,
+   "pct": 10.21,
+   "kept_win_pct": 1.0,
+   "end_win": 23.4,
+   "trig_rate": 4.5
+  },
+  "j_fibonacci": {
+   "rank": 112,
+   "pickup_rank": 112,
+   "end_wins": 22,
+   "runs": 865,
+   "pct": 4.09,
+   "kept_win_pct": 2.5,
+   "end_win": 21.4,
+   "trig_rate": 54.5
+  },
+  "j_devious": {
+   "rank": 113,
+   "pickup_rank": 67,
+   "end_wins": 21,
+   "runs": 2146,
+   "pct": 10.14,
+   "kept_win_pct": 1.0,
+   "end_win": 26.9,
+   "trig_rate": 9.1
+  },
+  "j_scholar": {
+   "rank": 114,
+   "pickup_rank": 60,
+   "end_wins": 20,
+   "runs": 2282,
+   "pct": 10.79,
+   "kept_win_pct": 0.9,
+   "end_win": 16.3,
+   "trig_rate": 26.7
+  },
+  "j_onyx_agate": {
+   "rank": 115,
+   "pickup_rank": 113,
+   "end_wins": 20,
+   "runs": 864,
+   "pct": 4.08,
+   "kept_win_pct": 2.3,
+   "end_win": 18.5,
+   "trig_rate": 58.9
+  },
+  "j_vagabond": {
+   "rank": 116,
+   "pickup_rank": 135,
+   "end_wins": 20,
+   "runs": 477,
+   "pct": 2.25,
+   "kept_win_pct": 4.2,
+   "end_win": 29.0,
+   "trig_rate": 27.8
+  },
+  "j_ticket": {
+   "rank": 117,
+   "pickup_rank": 99,
+   "end_wins": 19,
+   "runs": 1164,
+   "pct": 5.5,
+   "kept_win_pct": 1.6,
+   "end_win": 31.7,
+   "trig_rate": 22.7
+  },
+  "j_ancient": {
+   "rank": 118,
+   "pickup_rank": 131,
+   "end_wins": 18,
+   "runs": 517,
+   "pct": 2.44,
+   "kept_win_pct": 3.5,
+   "end_win": 36.7,
+   "trig_rate": 45.4
+  },
+  "j_droll": {
+   "rank": 119,
+   "pickup_rank": 66,
+   "end_wins": 17,
+   "runs": 2149,
+   "pct": 10.16,
+   "kept_win_pct": 0.8,
+   "end_win": 19.3,
+   "trig_rate": 7.6
+  },
+  "j_flower_pot": {
+   "rank": 120,
+   "pickup_rank": 120,
+   "end_wins": 17,
+   "runs": 740,
+   "pct": 3.5,
+   "kept_win_pct": 2.3,
+   "end_win": 32.1,
+   "trig_rate": 17.8
+  },
+  "j_zany": {
+   "rank": 121,
+   "pickup_rank": 62,
+   "end_wins": 15,
+   "runs": 2199,
+   "pct": 10.39,
+   "kept_win_pct": 0.7,
+   "end_win": 14.3,
+   "trig_rate": 17.5
+  },
+  "j_wily": {
+   "rank": 122,
+   "pickup_rank": 63,
+   "end_wins": 15,
+   "runs": 2195,
+   "pct": 10.37,
+   "kept_win_pct": 0.7,
+   "end_win": 14.6,
+   "trig_rate": 14.4
+  },
+  "j_crazy": {
+   "rank": 123,
+   "pickup_rank": 65,
+   "end_wins": 15,
+   "runs": 2157,
+   "pct": 10.19,
+   "kept_win_pct": 0.7,
+   "end_win": 16.9,
+   "trig_rate": 10.1
+  },
+  "j_sixth_sense": {
+   "rank": 124,
+   "pickup_rank": 104,
+   "end_wins": 15,
+   "runs": 1018,
+   "pct": 4.81,
+   "kept_win_pct": 1.5,
+   "end_win": 25.9,
+   "trig_rate": 39.6
+  },
+  "j_trading": {
+   "rank": 125,
+   "pickup_rank": 101,
+   "end_wins": 14,
+   "runs": 1078,
+   "pct": 5.09,
+   "kept_win_pct": 1.3,
+   "end_win": 16.1,
+   "trig_rate": 65.9
+  },
+  "j_hack": {
+   "rank": 126,
+   "pickup_rank": 119,
+   "end_wins": 14,
+   "runs": 749,
+   "pct": 3.54,
+   "kept_win_pct": 1.9,
+   "end_win": 29.2,
+   "trig_rate": 30.4
+  },
+  "j_wee": {
+   "rank": 127,
+   "pickup_rank": 138,
+   "end_wins": 14,
+   "runs": 468,
+   "pct": 2.21,
+   "kept_win_pct": 3.0,
+   "end_win": 31.1,
+   "trig_rate": 39.1
+  },
+  "j_crafty": {
+   "rank": 128,
+   "pickup_rank": 68,
+   "end_wins": 12,
+   "runs": 2110,
+   "pct": 9.97,
+   "kept_win_pct": 0.6,
+   "end_win": 13.5,
+   "trig_rate": 7.4
+  },
+  "j_four_fingers": {
+   "rank": 129,
+   "pickup_rank": 125,
+   "end_wins": 12,
+   "runs": 678,
+   "pct": 3.2,
+   "kept_win_pct": 1.8,
+   "end_win": 29.3,
+   "trig_rate": 33.5
+  },
+  "j_shortcut": {
+   "rank": 130,
+   "pickup_rank": 124,
+   "end_wins": 11,
+   "runs": 687,
+   "pct": 3.25,
+   "kept_win_pct": 1.6,
+   "end_win": 25.6,
+   "trig_rate": 31.3
+  },
+  "j_merry_andy": {
+   "rank": 131,
+   "pickup_rank": 121,
+   "end_wins": 9,
+   "runs": 725,
+   "pct": 3.43,
+   "kept_win_pct": 1.2,
+   "end_win": 22.5,
+   "trig_rate": 34.5
+  },
+  "j_smeared": {
+   "rank": 132,
+   "pickup_rank": 123,
+   "end_wins": 9,
+   "runs": 719,
+   "pct": 3.4,
+   "kept_win_pct": 1.3,
+   "end_win": 17.6,
+   "trig_rate": 36.3
+  },
+  "j_luchador": {
+   "rank": 133,
+   "pickup_rank": 115,
+   "end_wins": 8,
+   "runs": 837,
+   "pct": 3.96,
+   "kept_win_pct": 1.0,
+   "end_win": 80.0,
+   "trig_rate": 4.6
+  },
+  "j_ring_master": {
+   "rank": 134,
+   "pickup_rank": 122,
+   "end_wins": 8,
+   "runs": 719,
+   "pct": 3.4,
+   "kept_win_pct": 1.1,
+   "end_win": 47.1,
+   "trig_rate": 21.5
+  },
+  "j_obelisk": {
+   "rank": 135,
+   "pickup_rank": 137,
+   "end_wins": 8,
+   "runs": 468,
+   "pct": 2.21,
+   "kept_win_pct": 1.7,
+   "end_win": 21.1,
+   "trig_rate": 41.2
+  },
+  "j_pareidolia": {
+   "rank": 136,
+   "pickup_rank": 126,
+   "end_wins": 7,
+   "runs": 653,
+   "pct": 3.09,
+   "kept_win_pct": 1.1,
+   "end_win": 14.9,
+   "trig_rate": 35.5
+  },
+  "j_seance": {
+   "rank": 137,
+   "pickup_rank": 127,
+   "end_wins": 6,
+   "runs": 649,
+   "pct": 3.07,
+   "kept_win_pct": 0.9,
+   "end_win": 33.3,
+   "trig_rate": 0.3
+  },
+  "j_baron": {
+   "rank": 138,
+   "pickup_rank": 133,
+   "end_wins": 6,
+   "runs": 486,
+   "pct": 2.3,
+   "kept_win_pct": 1.2,
+   "end_win": 28.6,
+   "trig_rate": 21.8
+  },
+  "j_dna": {
+   "rank": 139,
+   "pickup_rank": 140,
+   "end_wins": 6,
+   "runs": 442,
+   "pct": 2.09,
+   "kept_win_pct": 1.4,
+   "end_win": 46.2,
+   "trig_rate": 11.4
+  },
+  "j_order": {
+   "rank": 140,
+   "pickup_rank": 142,
+   "end_wins": 6,
+   "runs": 428,
+   "pct": 2.02,
+   "kept_win_pct": 1.4,
+   "end_win": 25.0,
+   "trig_rate": 10.0
+  },
+  "j_bloodstone": {
+   "rank": 141,
+   "pickup_rank": 129,
+   "end_wins": 5,
+   "runs": 612,
+   "pct": 2.89,
+   "kept_win_pct": 0.8,
+   "end_win": 25.0,
+   "trig_rate": 24.6
+  },
+  "j_tribe": {
+   "rank": 142,
+   "pickup_rank": 132,
+   "end_wins": 5,
+   "runs": 495,
+   "pct": 2.34,
+   "kept_win_pct": 1.0,
+   "end_win": 21.7,
+   "trig_rate": 4.3
+  },
+  "j_invisible": {
+   "rank": 143,
+   "pickup_rank": 117,
+   "end_wins": 4,
+   "runs": 778,
+   "pct": 3.68,
+   "kept_win_pct": 0.5,
+   "end_win": 19.0,
+   "trig_rate": 24.0
+  },
+  "j_family": {
+   "rank": 144,
+   "pickup_rank": 141,
+   "end_wins": 4,
+   "runs": 434,
+   "pct": 2.05,
+   "kept_win_pct": 0.9,
+   "end_win": 30.8,
+   "trig_rate": 0.8
+  },
+  "j_trio": {
+   "rank": 145,
+   "pickup_rank": 143,
+   "end_wins": 4,
+   "runs": 426,
+   "pct": 2.01,
+   "kept_win_pct": 0.9,
+   "end_win": 15.4,
+   "trig_rate": 11.8
+  },
+  "j_perkeo": {
+   "rank": 146,
+   "pickup_rank": 144,
+   "end_wins": 4,
+   "runs": 342,
+   "pct": 1.62,
+   "kept_win_pct": 1.2,
+   "end_win": 14.3,
+   "trig_rate": 45.7
+  },
+  "j_troubadour": {
+   "rank": 147,
+   "pickup_rank": 136,
+   "end_wins": 1,
+   "runs": 474,
+   "pct": 2.24,
+   "kept_win_pct": 0.2,
+   "end_win": 33.3,
+   "trig_rate": 6.0
+  },
+  "j_ceremonial": {
+   "rank": 148,
+   "pickup_rank": 139,
+   "end_wins": 1,
+   "runs": 460,
+   "pct": 2.17,
+   "kept_win_pct": 0.2,
+   "end_win": 16.7,
+   "trig_rate": 7.3
+  },
+  "j_diet_cola": {
+   "rank": 149,
+   "pickup_rank": 107,
+   "end_wins": 0,
+   "runs": 983,
+   "pct": 4.65,
+   "kept_win_pct": 0.0,
+   "end_win": 0.0,
+   "trig_rate": 96.8
+  },
+  "j_caino": {
+   "rank": 150,
+   "pickup_rank": 147,
+   "end_wins": 0,
+   "runs": 321,
+   "pct": 1.52,
+   "kept_win_pct": 0.0,
+   "end_win": 0.0,
+   "trig_rate": 3.9
+  }
+ }
+}

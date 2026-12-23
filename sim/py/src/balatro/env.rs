@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use numpy::{PyArray1, PyArray2, PyArrayDyn, PyArrayMethods};
+use numpy::{
+	PyArray1, PyArray2, PyArrayDyn, PyArrayMethods, PyReadwriteArray1, PyUntypedArrayMethods,
+};
 use pyo3::conversion::FromPyObjectOwned;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -11,14 +13,16 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	ActivationCounts, BalConfig, BalEnv, ConfigError, N_JOKERS, TargetSellMode, is_script_seed,
-	jokers_by_key, parse_target_jokers, target_weights_for,
+	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule, FIGHT_F,
+	N_JOKERS, TargetSellMode, is_script_seed, jokers_by_key, parse_target_jokers,
+	target_weights_for,
 };
+use sim::data::Joker;
 
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, deck_stats_dict, start_point};
 use super::step_info::step_info_to_dict;
-use crate::args::{parse_back, parse_deck, parse_stake};
+use crate::args::{parse_back, parse_challenge, parse_deck, parse_stake};
 
 /// The options of a `BalatroCoreEnv` given as the keyword arguments
 /// `options`, [`BalConfig::default`]'s for the others.
@@ -39,6 +43,8 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 		match &*key {
 			"deck" => c.back = parse_back(&option::<PyBackedStr>(&key, v)?)?,
 			"stake" => c.stake = parse_stake(option(&key, v)?)?,
+			"challenge" => c.challenge = parse_challenge(&option::<PyBackedStr>(&key, v)?)?,
+			"challenge_frac" => c.challenge_frac = option(&key, v)?,
 			"max_steps" => c.max_steps = option(&key, v)?,
 			"reward_blind" => c.reward_blind = option(&key, v)?,
 			"reward_win" => c.reward_win = option(&key, v)?,
@@ -49,6 +55,9 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reward_money" => c.reward_money = option(&key, v)?,
 			"money_per_reward" => c.money_per_reward = option(&key, v)?,
 			"reward_best_score" => c.reward_best_score = option(&key, v)?,
+			"reward_best_score_scale" => c.reward_best_score_scale = option(&key, v)?,
+			"reward_win_bonus" => c.reward_win_bonus = option(&key, v)?,
+			"reward_endless_bonus" => c.reward_endless_bonus = option(&key, v)?,
 			"reward_deckfix" => c.reward_deckfix = option(&key, v)?,
 			"reward_chips" => c.reward_chips = option(&key, v)?,
 			"reward_blue_seal" => c.reward_blue_seal = option(&key, v)?,
@@ -58,6 +67,11 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"reorder_mask" => c.reorder_mask = option(&key, v)?,
 			"disable_softlocks" => c.disable_softlocks = option(&key, v)?,
 			"obs_hide_face_down" => c.hide_face_down = option(&key, v)?,
+			"hide_final_boss" => c.hide_final_boss = option(&key, v)?,
+			"boss_forks" => c.boss_forks = option(&key, v)?,
+			"boss_gauntlet" => c.boss_gauntlet = option(&key, v)?,
+			"gauntlet_each" => c.gauntlet_each = option(&key, v)?,
+			"gauntlet_combo" => c.gauntlet_combo = option(&key, v)?,
 			"record" => c.record = option(&key, v)?,
 			"target_frac" => c.target_frac = option(&key, v)?,
 			"target_jokers" => jokers = option(&key, v)?,
@@ -78,6 +92,27 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			"joker_activation_stats" => c.joker_activation_stats = option(&key, v)?,
 			"joker_filters" => c.joker_filters = option(&key, v)?,
 			"joker_filter_sels" => c.joker_filter_sels = option(&key, v)?,
+			"ban_jokers" => {
+				let raw: PyBackedStr = option(&key, v)?;
+				c.ban_jokers =
+					parse_joker_list("ban_jokers", &raw).map_err(PyValueError::new_err)?;
+			}
+			"ban_jokers_frac" => c.ban_jokers_frac = option(&key, v)?,
+			"ban_jokers_keep_prob" => c.ban_jokers_keep_prob = option(&key, v)?,
+			"ban_jokers_perishable_prob" => c.ban_jokers_perishable_prob = option(&key, v)?,
+			"boost_jokers" => {
+				let raw: PyBackedStr = option(&key, v)?;
+				c.boost_jokers =
+					parse_joker_list("boost_jokers", &raw).map_err(PyValueError::new_err)?;
+			}
+			"boost_jokers_mult" => c.boost_jokers_mult = option(&key, v)?,
+			"boost_jokers_perishable_prob" => c.boost_jokers_perishable_prob = option(&key, v)?,
+			"other_jokers_perishable_mult" => c.other_jokers_perishable_mult = option(&key, v)?,
+			"deck_target" => {
+				let mode: PyBackedStr = option(&key, v)?;
+				c.deck_target = DeckTarget::parse(&mode).map_err(PyValueError::new_err)?;
+			}
+			"reward_deck_target" => c.reward_deck_target = option(&key, v)?,
 			_ => {
 				return Err(PyTypeError::new_err(format!(
 					"unexpected keyword argument '{}'",
@@ -96,6 +131,29 @@ pub(super) fn config(options: Option<&Bound<'_, PyDict>>) -> PyResult<BalConfig>
 			target_weights_for(&c.target_jokers, &pairs).map_err(PyValueError::new_err)?;
 	}
 	Ok(c)
+}
+
+/// Parses a comma-separated list of joker keys (empty string = none).
+fn parse_joker_list(opt: &str, raw: &str) -> Result<Vec<Joker>, String> {
+	let trimmed = raw.trim();
+	if trimmed.is_empty() {
+		return Ok(Vec::new());
+	}
+	let all = jokers_by_key();
+	let mut out = Vec::new();
+	for part in trimmed.split(',') {
+		let key = part.trim();
+		if key.is_empty() {
+			continue;
+		}
+		let Some(&j) = all.iter().find(|j| j.key() == key) else {
+			return Err(format!("{opt}: unknown joker key {key:?}"));
+		};
+		if !out.contains(&j) {
+			out.push(j);
+		}
+	}
+	Ok(out)
 }
 
 /// The value of the option `key`. A `TypeError` names `key` and keeps the
@@ -174,7 +232,11 @@ enum Seed<'a> {
 ///   declared hands from.
 ///
 /// Options, all keywords: `deck` (a deck key such as `"b_red"`) and `stake`
-/// (1 to 8) of new runs; `max_steps`, the steps after which an episode is
+/// (1 to 8) of new runs; `challenge` (`"none"`, or `"jokerless"`: the
+/// game's Jokerless challenge on the Challenge Deck, at the run's stake)
+/// for a share `challenge_frac` (default 1) of the new runs, drawn from
+/// their seeds (such a run gets no target joker; the step info's
+/// `challenge` flags it); `max_steps`, the steps after which an episode is
 /// truncated; `reward_blind` for each blind beaten; `reward_win` for a won
 /// run, or with `reward_win_log` the log10 of the chips of its last round;
 /// `endless_ante` above 8 to play on after the win until that ante's boss is
@@ -183,16 +245,29 @@ enum Seed<'a> {
 /// dollars earned over `money_per_reward` in place of `reward_blind`;
 /// `reward_best_score` to pay the episode's return as `log10` of its best
 /// hand score (`floor(chips x mult)`) as it improves, in place of the blind,
-/// win, loss partial credit and money rewards; `reward_deckfix` per bit the
-/// deck's card entropy falls below its lowest this episode at a round start,
-/// on top of the other rewards; `reward_chips` times the share of the
+/// win, loss partial credit and money rewards, times
+/// `reward_best_score_scale` (default 1); `reward_win_bonus`, paid once at
+/// the step that wins the run (in every mode, Endless Mode or not; not in an
+/// episode that starts past the win), and `reward_endless_bonus`, paid when
+/// an Endless Mode episode beats the boss of `endless_ante`, both on top of
+/// the other rewards; `reward_deckfix` per bit the deck's card entropy falls
+/// below its lowest this episode at a round start, on top of the other
+/// rewards; `reward_chips` times the share of the
 /// blind's chips a played hand scores; `reward_blue_seal` for each Blue Seal
 /// the deck gains; `reward_skip_deferred` to pay a skipped blind when the
 /// next one is beaten; `step_cost` taken from every step and `toggle_cost`
 /// from a joker reorder; `reorder_mask` to mask joker reorders where the
 /// order cannot change what the next action does; `disable_softlocks` to
 /// allow skipping a pack the game would be stuck in; `obs_hide_face_down`
-/// to show nothing of face-down cards; `record` to keep the game's script;
+/// to show nothing of face-down cards; `hide_final_boss` to hide the
+/// winning ante's boss (an unknown showdown boss, `REROLL_BOSS` masked) until
+/// its blind select; `boss_forks` to keep a copy of the game at the winning
+/// ante's boss blind select for `BalatroCoreVecEnv.fork_boss`;
+/// `boss_gauntlet` to play, from the winning ante's boss blind select, a
+/// fight against each other final boss and then the game's own (each won
+/// fight paying its weight, `gauntlet_each` or `gauntlet_combo`, over their
+/// total, of the run's win); `record` to
+/// keep the game's script;
 /// `target_frac`, the share of new runs that get a target joker (the
 /// target-joker curriculum), drawn from `target_jokers` (comma-separated
 /// joker keys, or `None` or `""` for every non-legendary joker, and the five
@@ -213,11 +288,14 @@ enum Seed<'a> {
 /// target's trigger rule, metric only; see `take_joker_activation`).
 ///
 /// Raises `TypeError` for an unknown option or a value of the wrong type, and
-/// `ValueError` for an unknown deck or stake, a `max_steps` below 1,
+/// `ValueError` for an unknown deck, stake or challenge, a
+/// `challenge_frac` outside `[0, 1]`, a `max_steps` below 1,
 /// `reward_money` with a `money_per_reward` that is not positive and finite
-/// or with `reward_best_score`, a `reward_deckfix` that is negative or not
-/// finite, a `target_frac` outside `[0, 1]`, an unknown target joker key or
-/// a legendary one without `target_legendary`, or
+/// or with `reward_best_score`, a `reward_best_score_scale` that is not
+/// positive and finite, a `reward_win_bonus`, `reward_endless_bonus` or
+/// `reward_deckfix` that is negative or not finite, a `target_frac` outside
+/// `[0, 1]`, an unknown target joker key or a legendary one without
+/// `target_legendary`, or
 /// a `target_sold_penalty` that is negative or not finite, an unknown
 /// `target_sell_reward_mode`, a bad target weight, or a target reward that
 /// is not finite, or a negative `target_reset_penalty`.
@@ -312,7 +390,8 @@ impl PyBalatroEnv {
 	/// `target_sold_ante` (the ante of the first sale, 0 if unsold),
 	/// `target_trigger_antes` (the antes the target triggered in so far) and
 	/// `target_reset_antes` (the antes its built value was reset in) and
-	/// `target_held_antes` (the antes it was held or triggered in).
+	/// `target_held_antes` (the antes it was held or triggered in); and
+	/// `shop_tilt` (bool: the episode is a new run with the shop tilt on).
 	///
 	/// After a step that ends the game, call `reset_into`. Raises
 	/// `ValueError`, and takes no step, for an array of the wrong shape or
@@ -354,12 +433,44 @@ impl PyBalatroEnv {
 		self.env.hand_ctx_len()
 	}
 
+	/// Writes the env's boss-fight features (`BalEnv::write_fight_obs`) to
+	/// `out`, a float32 array of `FIGHT_LEN`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of another shape
+	/// or not C-contiguous.
+	fn fight_obs_into(&self, mut out: PyReadwriteArray1<'_, f32>) -> PyResult<()> {
+		if out.shape() != [FIGHT_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected [{FIGHT_F}]",
+				out.shape()
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		self.env.write_fight_obs(out);
+		Ok(())
+	}
+
 	/// Sets the deck and the stake of the new runs that later resets start.
 	/// Raises `ValueError`, and changes neither, if one of them is unknown.
 	fn set_deck(&mut self, deck: &str, stake: u8) -> PyResult<()> {
 		let (back, stake) = parse_deck(deck, stake)?;
 		self.env.set_deck(back, stake);
 		Ok(())
+	}
+
+	/// Updates the specialist / expert schedule values for subsequent fresh runs.
+	fn set_expert_schedule(&mut self, s: (f32, f32, f32, f32, f32, f32, f32)) {
+		self.env.set_expert_schedule(ExpertSchedule {
+			ban_jokers_frac: s.0,
+			target_frac: s.1,
+			ban_keep_prob: s.2,
+			ban_perishable_prob: s.3,
+			boost_mult: s.4,
+			boost_perishable_prob: s.5,
+			other_perishable_mult: s.6,
+		});
 	}
 
 	/// Makes later resets start from point `id` of `pool`, which keeps its

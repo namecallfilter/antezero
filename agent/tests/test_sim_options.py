@@ -162,7 +162,7 @@ def test_a_malformed_start_pool_index_is_refused(tmp_path, index, error):
         ("seed TEST deck b_red stake 1\nselect\n", [1, 3], "script has only 1 action lines"),
         ("seed TEST deck b_red stake garbage\nselect\n", [1], "invalid stake garbage"),
         ("seed TEST deck b_nope stake 1\nselect\n", [1], "unsupported deck b_nope"),
-        ("seed TEST\nselect\n", [1], "header 'seed TEST' is not 'seed S deck D stake N'"),
+        ("seed TEST\nselect\n", [1], "header 'seed TEST' is not 'seed S deck D stake N \\[challenge C\\]'"),
     ],
 )
 def test_a_recording_that_does_not_replay_is_refused_by_both_start_loaders(tmp_path, recording, steps, error):

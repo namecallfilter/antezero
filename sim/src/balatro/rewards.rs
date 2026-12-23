@@ -2,7 +2,7 @@
 
 use super::bal_config::BalConfig;
 use super::bal_step_info::BalStepInfo;
-use super::deck_metrics::deck_metrics;
+use super::deck_metrics::{DeckTarget, deck_metrics, deck_target_score};
 use super::script::Step;
 use crate::actions::Action;
 use crate::data::Seal;
@@ -19,16 +19,22 @@ pub(super) struct Tally {
 }
 
 /// What the rewards of an episode count across its steps.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Rewards {
 	/// The chips of the round that won the run, once it goes on in Endless
 	/// Mode.
 	win_score: f64,
 	/// The episode's best hand score so far (`reward_best_score`).
 	best_score: f64,
+	/// The episode started past the win (a start point), so a win it ends
+	/// with pays no [`BalConfig::reward_win_bonus`].
+	won_at_start: bool,
 	/// The deck's lowest card entropy at a round start this episode (from its
 	/// deck at reset), and the round it was last measured at.
 	deck_ent_min: f64,
+	/// The deck's highest alignment with [`BalConfig::deck_target`] at a round
+	/// start this episode.
+	deck_target_max: f64,
 	deck_round: i32,
 	skips_pending: i32,
 	blue_seals: i32,
@@ -40,7 +46,9 @@ impl Rewards {
 		Rewards {
 			win_score: 0.0,
 			best_score: 0.0,
+			won_at_start: false,
 			deck_ent_min: 0.0,
+			deck_target_max: 0.0,
 			deck_round: -1,
 			skips_pending: 0,
 			blue_seals: 0,
@@ -51,19 +59,21 @@ impl Rewards {
 		}
 	}
 
-	/// Starts the counts of an episode whose cards are `areas`, before the
-	/// environment takes the steps that need no decision.
-	pub(super) fn start(&mut self, areas: &Areas) {
+	/// Starts the counts of an episode at `g`, before the environment takes
+	/// the steps that need no decision.
+	pub(super) fn start(&mut self, g: &Game) {
 		self.win_score = 0.0;
 		self.best_score = 0.0;
-		self.blue_seals = count_blue_seals(areas);
+		self.won_at_start = g.run_won();
+		self.blue_seals = count_blue_seals(&g.areas);
 		self.skips_pending = 0;
 	}
 
 	/// Measures the deck the episode starts with, once the environment took
 	/// the steps that need no decision.
-	pub(super) fn start_deck(&mut self, g: &Game) {
+	pub(super) fn start_deck(&mut self, cfg: &BalConfig, g: &Game) {
 		self.deck_ent_min = deck_metrics(g).idol_entropy;
+		self.deck_target_max = deck_target_score(g, cfg.deck_target);
 		self.deck_round = if g.flow.state == State::SelectingHand {
 			g.run.round
 		} else {
@@ -111,7 +121,8 @@ impl Rewards {
 		ok
 	}
 
-	/// Pays [`BalConfig::reward_best_score`] for the hand the step played,
+	/// Pays [`BalConfig::reward_best_score`] (times
+	/// [`BalConfig::reward_best_score_scale`]) for the hand the step played,
 	/// whose score `info` holds.
 	pub(super) fn hand_scored(&mut self, cfg: &BalConfig, info: &mut BalStepInfo) {
 		if cfg.reward_best_score {
@@ -121,28 +132,68 @@ impl Rewards {
 				1e308
 			};
 			if sc > self.best_score {
-				info.reward += num::feat(sc.max(1.0).log10() - self.best_score.max(1.0).log10());
+				let gain = sc.max(1.0).log10() - self.best_score.max(1.0).log10();
+				info.reward += num::feat(gain * f64::from(cfg.reward_best_score_scale));
 				self.best_score = sc;
 			}
 		}
 	}
 
+	/// Puts back the counts of `base` (taken earlier in the episode); the
+	/// tally, which adds up across episodes, stays.
+	pub(super) fn restore(&mut self, base: &Rewards) {
+		let tally = self.tally;
+		*self = *base;
+		self.tally = tally;
+	}
+
 	/// Pays the win of a run that goes on in Endless Mode, which won with
-	/// `chips` in its last round.
-	pub(super) fn endless_started(&mut self, cfg: &BalConfig, chips: f64, info: &mut BalStepInfo) {
+	/// `chips` in its last round (see [`won`](Self::won)).
+	pub(super) fn endless_started(
+		&mut self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
+	) {
 		self.win_score = chips;
+		self.won(cfg, chips, share, info);
+	}
+
+	/// Pays the win of a run, with `chips` in its last round: [`win_reward`]
+	/// and, unless the episode started past the win,
+	/// [`BalConfig::reward_win_bonus`]; with a `share`, that share of them.
+	pub(super) fn won(
+		&self, cfg: &BalConfig, chips: f64, share: Option<f32>, info: &mut BalStepInfo,
+	) {
+		if let Some(share) = share {
+			info.reward += share * self.win_payment(cfg, chips);
+			return;
+		}
 		info.reward += win_reward(cfg, chips);
+		if !self.won_at_start {
+			pay_bonus(cfg.reward_win_bonus, info);
+		}
+	}
+
+	/// What [`won`](Self::won) pays in full for a win with `chips` in the
+	/// last round.
+	pub(super) fn win_payment(&self, cfg: &BalConfig, chips: f64) -> f32 {
+		let bonus = if self.won_at_start {
+			0.0
+		} else {
+			cfg.reward_win_bonus
+		};
+		win_reward(cfg, chips) + bonus
 	}
 
 	/// Scores the end of an Endless Mode episode whose last round is `round`
 	/// against `blind`: `beat` if it beat the boss of
-	/// [`BalConfig::endless_ante`], which pays the win again.
+	/// [`BalConfig::endless_ante`], which pays the win again and
+	/// [`BalConfig::reward_endless_bonus`].
 	pub(super) fn endless_over(
 		&self, cfg: &BalConfig, round: &Round, blind: &Blind, beat: bool, info: &mut BalStepInfo,
 	) {
 		info.score = if beat { round.chips } else { self.win_score };
 		if beat {
 			info.reward += win_reward(cfg, round.chips);
+			pay_bonus(cfg.reward_endless_bonus, info);
 		} else if cfg.reward_lose_partial && blind.chips > 0.0 {
 			info.reward += lose_partial(cfg, round, blind);
 		}
@@ -186,6 +237,14 @@ impl Rewards {
 			}
 			self.deck_ent_min = m.idol_entropy;
 		}
+		if cfg.deck_target != DeckTarget::None && cfg.reward_deck_target != 0.0 {
+			let score = deck_target_score(g, cfg.deck_target);
+			if score > self.deck_target_max + 1e-9 {
+				let gain = num::feat(score - self.deck_target_max);
+				info.reward += cfg.reward_deck_target * gain;
+				self.deck_target_max = score;
+			}
+		}
 	}
 
 	pub(super) fn blind_beaten(
@@ -215,8 +274,16 @@ fn count_blue_seals(areas: &Areas) -> i32 {
 	)
 }
 
+/// Adds the flat `bonus` to `info`'s reward; 0 leaves the reward's bits as
+/// they are (a `-0.0` reward stays `-0.0`).
+fn pay_bonus(bonus: f32, info: &mut BalStepInfo) {
+	if bonus != 0.0 {
+		info.reward += bonus;
+	}
+}
+
 /// The reward for winning a run with `chips` in its last round.
-pub(super) fn win_reward(cfg: &BalConfig, chips: f64) -> f32 {
+fn win_reward(cfg: &BalConfig, chips: f64) -> f32 {
 	if cfg.reward_best_score {
 		return 0.0;
 	}
