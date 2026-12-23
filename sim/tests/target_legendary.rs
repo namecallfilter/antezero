@@ -444,12 +444,10 @@ fn target_eternal_rolls_30_percent_on_black_plus_respecting_compat() {
 		if !step_to_shop(&mut probe) {
 			continue;
 		}
-		let Some(slot) = probe
-			.game()
-			.areas
-			.shop_boosters
-			.iter()
-			.position(|c| matches!(c.kind, Kind::Booster(b) if b.def().kind == PackKind::Buffoon))
+		let Some(slot) =
+			probe.game().areas.shop_boosters.iter().position(
+				|c| matches!(c.kind, Kind::Booster(b) if b.def().kind == PackKind::Buffoon),
+			)
 		else {
 			continue;
 		};

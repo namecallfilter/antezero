@@ -61,8 +61,8 @@ fn choose(env: &BalEnv, bufs: &Bufs, case: Case, rng: &mut Xorshift, picks: &mut
 	let mut n = 0;
 	let mut filters = [0usize; N_JOKER_SLOTS];
 	let mut nf = 0;
-	for a in 0..N_ACTIONS {
-		if bufs.mask[a] == 0 {
+	for (a, &m) in bufs.mask.iter().enumerate() {
+		if m == 0 {
 			continue;
 		}
 		if trigger_joker_slot(a).is_some() {
