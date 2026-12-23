@@ -13,6 +13,7 @@ The older flags still work (L2DM/train/cloud/startup.sh uses them): `--name N`, 
 run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `ppo.*` aliases below.
 """
 import ast
+import math
 import dataclasses
 import sys
 from dataclasses import dataclass, field, fields
@@ -180,9 +181,60 @@ class Config:
     # feed only the value head, the rest only the policy readers. readout_readonly: no non-readout token attends to a
     # readout token.
     readout_tokens: int = 1
-    readout_mode: str = "shared"      # shared | split
+    readout_mode: str = "shared"      # shared | split | value_token
     value_readouts: int = 0
     readout_readonly: bool = False
+    # readout_mode value_token (readout_tokens 2): the first readout token feeds the policy readers only, as in the
+    # single-readout model, and a second one the value head only; no other token attends to the value token, so the
+    # policy's outputs do not depend on it. Warm-started from a model without it, it starts as a copy of the readout.
+    value_feats: bool = False         # inject scalar features (models/value_feats.py: money, log money, interest step,
+    #                                   scaling counters, hand levels, ante, blind, state) into the value head (zero
+    #                                   weights at the start)
+    value_mono: bool = False          # value_feats: + a monotone path on the features a better state can only raise
+    # The critic expert (models/critic.py): a value token beside the encoder, attending to the game tokens with the
+    # shared attention weights (no game token attends to it: the policy is unchanged) through its own FFN per layer.
+    # critic_kv_stopgrad: no value gradient into the policy (game keys / values and shared attention weights detached).
+    # critic_privileged: + hidden-information tokens only the value token sees (the next critic_priv_draw draw-pile
+    # cards in draw order and the next ante's boss; the env's privileged_all columns appended to the input).
+    # critic_ffn_init: the critic FFNs of a model loaded from one without them: copy (each layer's) or fresh.
+    critic_expert: bool = False
+    critic_kv_stopgrad: bool = False
+    critic_privileged: bool = False
+    critic_priv_draw: int = 16
+    critic_ffn_init: str = "copy"
+    # critic_ffn: the value token's FFN is the critic expert alone (replace) or the actor's FFN + the expert (add,
+    # the expert's output starting at zero). critic_attn: the actor's Q/K/V/O (shared), its own Q and O over the
+    # actor's keys / values (own_qo), or its own Q/K/V/O (own: + K/V projections of every game token).
+    critic_ffn: str = "replace"
+    critic_attn: str = "shared"
+    # The critic stream (models/critic_stream.py): a second residual stream over every game token in the encoder's
+    # last critic_fork layers, initialised from the actor's stream at the fork, that only the value head reads (the
+    # policy is unchanged). critic_attn_map shared: it reuses the actor's attention probabilities with its own V / O
+    # projections (own: its own Q / K / V / O); its own MLP of hidden critic_ffn_dim (0: d_model) per layer and own
+    # norms. critic_stopgrad: no value gradient into any actor parameter. critic_stream_init copy | fresh and
+    # critic_ffn_add (auto: on iff critic_ffn_dim != 4 d_model: + the actor's FFN output of the layer): see the module.
+    # critic_sdpa fused | split | materialize: how the shared attention map is applied (fused: one SDPA call on
+    # [V_a, V_c]). critic_rollout: run the stream during the rollout too (default: a batched no-grad value pass of
+    # value_pass_batch rows before GAE gives the rollout's values).
+    critic_stream: bool = False
+    critic_fork: int = 8
+    critic_ffn_dim: int = 0
+    critic_attn_map: str = "shared"
+    critic_stopgrad: bool = True
+    critic_stream_init: str = "copy"
+    critic_ffn_add: str = "auto"
+    critic_sdpa: str = "materialize"   # (the fastest measured: one compiled softmax(Q K^T) + both P V products)
+    critic_rollout: bool = False
+    value_pass_batch: int = 8192
+    # critic_trunk_aux: with a critic stream, the critic gets its own copies of the value heads (cv.*), which give the
+    # values and advantages; the shared value readout heads (v, v_aux) stay on the actor's readout as an auxiliary
+    # value loss (same vf_coef, the same targets), so the trunk gets the value signal it gets without a critic stream.
+    critic_trunk_aux: bool = False
+    # critic_separate: the values (and advantages) come from a second complete network of the actor's architecture
+    # (sep.*: its own embeddings, encoder, heads; nothing shared, so the value loss sends no gradient to the actor),
+    # not run during the rollout (PPO's value pass runs it alone). The actor's own value heads stay an auxiliary trunk
+    # loss as with critic_trunk_aux.
+    critic_separate: bool = False
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -251,6 +303,69 @@ class Config:
                                       # vf_coef / ent_coef stay at the config values; the first move after it is
                                       # step-limited like any other (no jump)
 
+    # ---- warm start ---------------------------------------------------------------------------------------------------
+    # warm_start: a checkpoint (ckpt.pt / ckpts/ckpt_uN.pt) a run without its own ckpt.pt starts from as if resuming
+    # it: weights, optimizer (when the parameters match), update / step counters (so the lr schedule and the
+    # controllers go on from there) and the curriculum. The run directory and log are this run's own.
+    warm_start: str = ""
+    ckpt_backup_dir: str = ""         # each checkpoint save also copies ckpt.pt to <dir>/ckpt_uNNNNN.pt in a background
+    #                                   thread (e.g. a big HDD); a resume falls back to the newest readable one there
+    critic_init: str = ""             # value weights from a value-dominance critic file (A1 head / A2 frozen token)
+    reset_value_head: bool = False    # init_from: drop the source's value head and skip the value-spec check
+    freeze_policy: bool = False       # train only the value head (v.*, v_feat.*, mono_w, readout_x if value_token)
+
+    # ---- anneal from a source training distribution to a target one (algorithms/anneal.py; anneal=0: unchanged) ----
+    # The SOURCE is the run's ordinary settings: reward_mode and its keys (reward_blind, reward_win, win_log,
+    # endless_ante, ...), the fresh-game combos (all_stakes + stakes / stake_only / combo_weights) and the start pool
+    # (start_pool, start_frac / start_frac_end). The TARGET is the tgt_* keys below, and its reward is always the 0/1
+    # win (1 for winning the run, 0 otherwise, discount tgt_gamma; the win ends a 0/1 game). alpha(update) goes from 0
+    # (before anneal_start) to 1 (from anneal_end on), linearly or on a half cosine.
+    # Per game, drawn at its start: its environment is the target's with probability alpha (else the source's):
+    # that spec's start-pool share picks a pool start, else a fresh run on that spec's (deck, stake) distribution.
+    # The value function has one HL-Gauss readout per reward on the shared trunk: v (the source reward, value_bins /
+    # value_min / value_max) and v_aux.0 (the 0/1 win, win_bins over [win_min, win_max]); both are trained on every
+    # game (the 0/1 head on its steps up to the win). Policy advantages (anneal_adv):
+    #   blend: every step A = (1 - alpha) norm(A_src) + alpha norm(A_win), each head normalised per minibatch as PPO
+    #          does; a step past the win (Endless Mode) has no A_win and takes norm(A_src) at full weight.
+    #   per_game: each game also draws its reward at its start (the 0/1 win with probability alpha, independent of
+    #          its environment draw), and its steps use that head's normalised advantage only.
+    # A game whose reward ends at the win while the source plays on (Endless) is ended at the win by the trainer;
+    # the source head bootstraps there from its own value of the state after the win (a truncation, not a terminal).
+    anneal: bool = False
+    anneal_start: int = 0             # alpha = 0 before this update
+    anneal_end: int = 0               # alpha = 1 from this update on (anneal_start == anneal_end: a step)
+    anneal_shape: str = "linear"      # linear | cosine
+    anneal_adv: str = "blend"         # blend | per_game
+    # Endless Mode anneal (a source in Endless Mode, endless_ante > 8; the target ends at the win): anneal_endless
+    # prob: each game plays on past the win with probability 1 - alpha | cap: at most round((1 - alpha)
+    # anneal_endless_cap_max) endless antes after the win | off: past the win until alpha is 1 | "": prob with an
+    # Endless source, else off. A game stopped there is a truncation for the source head (it bootstraps from its value
+    # of the stop state), never a terminal; the 0/1 head always ends at the win.
+    anneal_endless: str = ""
+    anneal_endless_cap_max: int = 4
+    tgt_stakes: str = "8"             # target fresh games: these stakes (comma list), every deck uniformly
+    tgt_combo_weights: dict = field(default_factory=dict)   # or {deck: [8 weights]} as combo_weights (replaces tgt_stakes)
+    tgt_start_pool: str = ""          # target start pool ("": none)
+    tgt_start_frac: float = 0.0       # share of target games that start from tgt_start_pool
+    tgt_gamma: float = 1.0            # discount of the 0/1 win return
+    win_bins: int = 51                # the 0/1 win head's HL-Gauss bins over [win_min, win_max]
+    win_min: float = -0.01
+    win_max: float = 1.01
+    win_critic: str = ""              # an A1 critic file for the 0/1 head's first weights
+    win_critic_readout: bool = True   # win_critic: its first layer also into the shared value readout (v.0), so the
+    #                                   0/1 head starts as the critic exactly; 0: its output layer only
+    value_head_weights: dict = field(default_factory=dict)   # {src: w, deckfix: w, win: w} value-loss weight per head
+    #                                   (default 1)
+    # anneal_src_split deckfix: the source reward gets two heads, src (the reward minus the deck-fixing part) and
+    # deckfix (reward_deckfix x the step's deck_drop, deckfix_bins over [deckfix_min, deckfix_max]); the source
+    # advantage is the raw sum of their GAE advantages (so their relative scale stays), normalised, then blended with
+    # the normalised 0/1 advantage. "": one source head (the whole source reward).
+    anneal_src_split: str = ""
+    deckfix_bins: int = 51
+    deckfix_min: float = -0.25
+    deckfix_max: float = 12.25
+    tgt_start_filter: str = "inherit" # the target start pool's tag filter (inherit: start_filter)
+
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
@@ -298,8 +413,42 @@ class Config:
             bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
         if self.moe_impl not in ("dense", "routed"):
             bad("moe_impl: dense or routed")
-        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split") or self.value_readouts < 0:
-            bad("readout_tokens >= 1; readout_mode: shared or split; value_readouts >= 0")
+        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split", "value_token") \
+                or self.value_readouts < 0:
+            bad("readout_tokens >= 1; readout_mode: shared, split or value_token; value_readouts >= 0")
+        if self.readout_mode == "value_token" and (self.readout_tokens != 2 or self.readout_readonly):
+            bad("readout_mode value_token: readout_tokens=2 and readout_readonly=0")
+        if self.critic_expert and (self.readout_tokens != 1 or self.readout_readonly or self.value_feats):
+            bad("critic_expert: readout_tokens=1, readout_readonly=0 and value_feats=0")
+        if (self.critic_kv_stopgrad or self.critic_privileged) and not self.critic_expert:
+            bad("critic_kv_stopgrad / critic_privileged need critic_expert=1")
+        if self.critic_ffn_init not in ("copy", "fresh"):
+            bad(f"critic_ffn_init {self.critic_ffn_init!r}: copy or fresh")
+        if self.critic_ffn not in ("replace", "add") or self.critic_attn not in ("shared", "own_qo", "own"):
+            bad(f"critic_ffn {self.critic_ffn!r}: replace | add; critic_attn {self.critic_attn!r}: shared | own_qo | own")
+        if self.critic_stream:
+            ffn = self.critic_ffn_dim or self.d_model
+            add = ffn != 4 * self.d_model if self.critic_ffn_add == "auto" else self.critic_ffn_add == "1"
+            if self.critic_expert or self.fp8:
+                bad("critic_stream: not with critic_expert or fp8")
+            if self.critic_fork < 1 or self.critic_ffn_dim < 0 or self.value_pass_batch < 1:
+                bad("critic_fork >= 1 (>= layers: every layer); critic_ffn_dim >= 0; value_pass_batch >= 1")
+            if self.critic_attn_map not in ("shared", "own") or self.critic_stream_init not in ("copy", "fresh") \
+                    or self.critic_ffn_add not in ("auto", "0", "1") \
+                    or self.critic_sdpa not in ("fused", "split", "materialize"):
+                bad("critic_attn_map shared | own; critic_stream_init copy | fresh; critic_ffn_add auto | 0 | 1; "
+                    "critic_sdpa fused | split | materialize")
+            if not add and ffn != 4 * self.d_model and self.critic_stream_init == "copy":
+                bad("critic_ffn_add=0 with critic_stream_init=copy needs critic_ffn_dim = 4 d_model")
+            if self.critic_trunk_aux and not self.value_bins:
+                bad("critic_trunk_aux needs an HL-Gauss value head (value_bins)")
+            if self.critic_separate:
+                bad("critic_stream and critic_separate are exclusive")
+        if self.critic_separate and (self.critic_expert or self.fp8 or not self.value_bins
+                                     or self.value_feats):
+            bad("critic_separate: an HL-Gauss value head (value_bins), not with critic_expert / fp8 / value_feats")
+        if self.value_mono and not (self.value_feats and self.value_bins):
+            bad("value_mono needs value_feats=1 and value_bins > 1")
         if self.readout_mode == "split" and not 1 <= (self.value_readouts or self.readout_tokens // 2) < self.readout_tokens:
             bad("readout_mode split: 1 <= value_readouts (0: readout_tokens // 2) < readout_tokens")
         if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
@@ -383,7 +532,64 @@ class Config:
         for key, path in files:
             if not Path(path).exists():
                 bad(f"{key}: {path} does not exist (paths are relative to the working directory, {Path.cwd()})")
+        for p in (self.warm_start, self.critic_init):
+            if p and not Path(p).exists():
+                bad(f"{p} does not exist")
+        self._check_anneal(bad)
         return self
+
+    def _check_anneal(self, bad):
+        if not self.anneal:
+            return
+        if self.double_buffer:
+            bad("anneal: not with double_buffer=1")
+        if not self.all_stakes:
+            bad("anneal: needs all_stakes=1 (the source's combos)")
+        if not 0 <= self.anneal_start <= self.anneal_end:
+            bad("anneal: 0 <= anneal_start <= anneal_end")
+        if self.anneal_shape not in ("linear", "cosine") or self.anneal_adv not in ("blend", "per_game"):
+            bad("anneal_shape: linear or cosine; anneal_adv: blend or per_game")
+        if self.value_bins < 2 or self.win_bins < 2:
+            bad("anneal: HL-Gauss heads (value_bins > 1, win_bins > 1)")
+        from .models.policy import value_grid
+        if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
+            bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
+        if self.value_feats or self.value_mono:
+            bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
+        if self.tgt_combo_weights:
+            combo_weight_table(self.tgt_combo_weights)
+        elif not self.tgt_stakes or not all(p.strip().isdigit() and 1 <= int(p) <= 8 for p in self.tgt_stakes.split(",")):
+            bad("tgt_stakes: a comma list of 1..8")
+        if self.anneal_endless not in ("", "prob", "cap", "off") or self.anneal_endless_cap_max < 0:
+            bad("anneal_endless: prob, cap, off or \"\" (auto); anneal_endless_cap_max >= 0")
+        if self.anneal_src_split not in ("", "deckfix") or (self.anneal_src_split and not self.reward_deckfix > 0):
+            bad("anneal_src_split: \"\" or deckfix (needs reward_deckfix > 0)")
+        if self.anneal_src_split and value_grid(self.deckfix_min, self.deckfix_max, self.deckfix_bins) is None:
+            bad("deckfix_bins / deckfix_min / deckfix_max: a valid grid")
+        if set(self.value_head_weights) - {"src", "deckfix", "win"} or not all(
+                isinstance(w, (int, float)) and 0 <= w < float("inf") for w in self.value_head_weights.values()):
+            bad("value_head_weights: {src: w, deckfix: w, win: w} with finite weights >= 0")
+        if not 0 <= self.tgt_start_frac <= 1:
+            bad("tgt_start_frac: a share in [0, 1]")
+        if self.tgt_start_frac > 0 and not Path(self.tgt_start_pool).exists():
+            bad(f"tgt_start_pool {self.tgt_start_pool!r} does not exist")
+        if not 0 < self.tgt_gamma <= 1:
+            bad("tgt_gamma: in (0, 1]")
+        if self.win_critic and not Path(self.win_critic).exists():
+            bad(f"win_critic {self.win_critic} does not exist")
+
+    def anneal_endless_mode(self):
+        """anneal_endless with "" resolved: prob for a source in Endless Mode, else off."""
+        return self.anneal_endless or ("prob" if self.endless_ante > 8 else "off")
+
+    def alpha_at(self, update):
+        """The anneal's alpha at update `update` (0 when anneal is off)."""
+        if not self.anneal or update < self.anneal_start:
+            return 0.0
+        if update >= self.anneal_end:
+            return 1.0
+        t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
+        return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
 
     def start_frac_at(self, update):
         """The share of games that start from a pool state at update `update` (the anneal, if on)."""

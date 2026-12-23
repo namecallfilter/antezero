@@ -33,7 +33,7 @@ const MAX_TAGS: usize = 12;
 
 const SCALAR_F: usize = 48;
 const HAND_LEVEL_F: usize = 5;
-const CARD_F: usize = 39;
+pub(super) const CARD_F: usize = 39;
 const TAG_F: usize = 2;
 const HAND_TARGET_F: usize = 14;
 const BOUNTY_F: usize = 19;
@@ -201,14 +201,14 @@ pub const OBS_SIZE: usize = {
 const _: () = assert!(OBS_SIZE == 8283);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlayingZone {
+pub(super) enum PlayingZone {
 	HandOrShop,
 	Deck,
 	Pack,
 }
 
 #[derive(Clone, Copy)]
-struct ObsCtx {
+pub(super) struct ObsCtx {
 	hide: bool,
 	pareidolia: bool,
 	smeared: bool,
@@ -228,7 +228,7 @@ struct ObsCtx {
 /// face-down joker only counts if it is a Smeared Joker or a Pareidolia that
 /// is not debuffed: the game's deck view counts the cards of each suit and
 /// the face cards with them whichever side the joker lies on.
-fn obs_ctx(jokers: &[Card], round: &Round, live: JokerLive, hide: bool) -> ObsCtx {
+pub(super) fn obs_ctx(jokers: &[Card], round: &Round, live: JokerLive, hide: bool) -> ObsCtx {
 	let (mut pareidolia, mut smeared, mut idol, mut mail, mut ancient, mut castle) =
 		(false, false, false, false, false, false);
 	let shown = |c: &&Card| {
@@ -294,7 +294,9 @@ impl<'a> Unwritten<'a> {
 	}
 }
 
-fn playing_card_features(c: &PlayingCard, f: &mut [f32; CARD_F], x: &ObsCtx, zone: PlayingZone) {
+pub(super) fn playing_card_features(
+	c: &PlayingCard, f: &mut [f32; CARD_F], x: &ObsCtx, zone: PlayingZone,
+) {
 	let is_deck = zone == PlayingZone::Deck;
 	let pack_area = zone == PlayingZone::Pack;
 	if x.hide && c.core.face_down && !is_deck {

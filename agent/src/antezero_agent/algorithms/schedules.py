@@ -8,9 +8,15 @@ import numpy as np
 
 def compute_lr(cfg, update, steps, kl_ctl):
     """The learning rate of update `update`."""
-    if cfg.lr_schedule == "exp":
-        tau = -cfg.lr_decay_updates / math.log(max(1e-6, cfg.lr_floor / max(1e-6, cfg.lr - cfg.lr_floor)))
-        lr = cfg.lr_floor + (cfg.lr - cfg.lr_floor) * math.exp(-update / max(1.0, tau))
+    if cfg.lr_schedule == "const":
+        lr = cfg.lr
+    elif cfg.lr_schedule == "exp":
+        if cfg.lr_floor >= cfg.lr:
+            lr = cfg.lr
+        else:
+            denom = math.log(max(1e-6, cfg.lr_floor / max(1e-6, cfg.lr - cfg.lr_floor)))
+            tau = -cfg.lr_decay_updates / denom if denom < -1e-9 else float(cfg.lr_decay_updates)
+            lr = cfg.lr_floor + (cfg.lr - cfg.lr_floor) * math.exp(-update / max(1.0, tau))
     else:
         lr = cfg.lr * (1 - min(1.0, steps / cfg.total_steps)) + 1e-6
     return lr * kl_ctl["m"]

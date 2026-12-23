@@ -1,0 +1,4 @@
+{
+  "about": "The Gold Stake start pool of runs 114 on: doc_gold_v1 (114 recordings, 4,511 points) then human_gold_v2_ante6 (30 recordings, 1,341 points), 5,852 points. Each member's index and recordings are read in place.",
+  "pools": ["../doc_gold_v1", "../human_gold_v2_ante6"]
+}
