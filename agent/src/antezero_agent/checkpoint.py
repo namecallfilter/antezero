@@ -90,14 +90,55 @@ class Run:
         else (a fresh RunState, None). The curriculum and completion parts of the checkpoint are their owners'."""
         p = self.dir / "ckpt.pt"
         if not (self.cfg.resume and p.exists()):
+            if self.cfg.warm_start:
+                return self._warm_start(Path(self.cfg.warm_start), net, algo, env, dev)
             return RunState(), None
-        ck = torch.load(p, map_location=dev, weights_only=False)
+        # (after a hard reset the newest file may be unreadable: fall back to ckpt.prev.pt, then the kept ckpts)
+        cands = [p, self.dir / "ckpt.prev.pt"] + sorted((self.dir / "ckpts").glob("ckpt_u*.pt"), reverse=True)
+        if self.cfg.ckpt_backup_dir:
+            cands += sorted(Path(self.cfg.ckpt_backup_dir).glob("ckpt_u*.pt"), reverse=True)
+        ck = None
+        for c in cands:
+            if not c.exists():
+                continue
+            try:
+                ck = torch.load(c, map_location=dev, weights_only=False)
+                ck["state"], ck["model"]   # noqa: B018  (a complete checkpoint)
+            except Exception as ex:   # noqa: BLE001
+                print(f"resume: {c} unreadable ({type(ex).__name__}: {str(ex)[:120]}); trying an older one", flush=True)
+                ck = None
+                continue
+            p = c
+            break
+        if ck is None:
+            raise SystemExit(f"resume: no readable checkpoint in {self.dir}")
         check_value_spec(net.model, ck["config"], p)
         net.model.load_state_dict(ck["model"])
         algo.opt.load_state_dict(ck["opt"])
         state, algo_state, env.next_seed = RunState.from_dict(ck["state"])
         algo.load_state_dict(algo_state)
         print(f"resumed from {p} at update {state.update}", flush=True)
+        return state, ck
+
+    def _warm_start(self, p, net, algo, env, dev):
+        """warm_start: resume from another run's checkpoint `p` (see config). A model with parameters the checkpoint
+        lacks (value token, value features) gets them at their init and a fresh optimizer."""
+        ck = torch.load(p, map_location=dev, weights_only=False)
+        check_value_spec(net.model, ck["config"], p)
+        missing = net.load_weights(ck["model"])
+        stream_only = bool(missing) and all(k.startswith(("cstream.", "cv.", "sep.")) for k in missing)
+        if stream_only and not self.cfg.freeze_policy and hasattr(algo.opt, "load_state_dict_prefix") \
+                and algo.opt.load_state_dict_prefix(ck["opt"]):
+            print(f"warm start: {len(missing)} new critic parameters at their init; the optimizer state of the "
+                  f"others loaded", flush=True)
+        elif missing or self.cfg.freeze_policy:
+            why = f"{len(missing)} new parameters at their init ({', '.join(missing[:4])}...)" if missing else "freeze_policy"
+            print(f"warm start: {why}; fresh optimizer", flush=True)
+        else:
+            algo.opt.load_state_dict(ck["opt"])
+        state, algo_state, env.next_seed = RunState.from_dict(ck["state"])
+        algo.load_state_dict(algo_state)
+        print(f"warm start from {p} at update {state.update}", flush=True)
         return state, ck
 
     def init_source(self):
@@ -119,10 +160,38 @@ class Run:
 
     def save(self, state, net, algo, env, plan, tally):
         c, d = self.cfg, self.dir
-        torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
-                    "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
-                    "completion": tally.completion.state()}, d / "ckpt.tmp")
+        with open(d / "ckpt.tmp", "wb") as f:   # (written, synced to disk, then renamed: a hard reset leaves the
+            # old or the new checkpoint whole; the previous one stays as ckpt.prev.pt for a fallback)
+            torch.save({"model": net.model.state_dict(), "config": model_config(c), "opt": algo.opt.state_dict(),
+                        "state": state.to_dict(algo.state_dict(), env.next_seed), "combos": plan.combos.state(),
+                        "completion": tally.completion.state()}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        if (d / "ckpt.pt").exists():
+            (d / "ckpt.prev.pt").unlink(missing_ok=True)
+            os.link(d / "ckpt.pt", d / "ckpt.prev.pt")
         os.replace(d / "ckpt.tmp", d / "ckpt.pt")
+        dfd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+        if c.ckpt_backup_dir:   # (a background copy of this checkpoint's file: its own open handle, so a later
+            # save that replaces ckpt.pt does not change what is copied)
+            import shutil
+            import threading
+            src = open(d / "ckpt.pt", "rb")
+            dst = Path(c.ckpt_backup_dir) / f"ckpt_u{state.update:05d}.pt"
+
+            def copy():
+                try:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    with src, open(dst.with_suffix(".tmp"), "wb") as f:
+                        shutil.copyfileobj(src, f, 16 << 20)
+                    os.replace(dst.with_suffix(".tmp"), dst)
+                except OSError as ex:
+                    print(f"checkpoint backup to {dst} failed: {ex}", flush=True)
+            threading.Thread(target=copy, daemon=True).start()
         (d / "last.pt").unlink(missing_ok=True)
         os.link(d / "ckpt.pt", d / "last.pt")
         if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:

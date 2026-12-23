@@ -37,6 +37,19 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
     if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
         mc.update({k: getattr(cfg, k) for k in FILTER_KEYS})
+    if getattr(cfg, "value_feats", False):   # (absent: no injected value features)
+        mc.update({k: getattr(cfg, k) for k in VALUE_KEYS})
+    if getattr(cfg, "critic_expert", False):   # (absent: no critic expert)
+        mc.update({k: getattr(cfg, k) for k in CRITIC_KEYS})
+    if getattr(cfg, "critic_stream", False):   # (absent: no critic stream)
+        mc.update({k: getattr(cfg, k) for k in STREAM_KEYS})
+    if getattr(cfg, "anneal", False):   # (absent: one value head) the anneal's 0/1 win head
+        mc["value_aux"] = ([(cfg.deckfix_bins, cfg.deckfix_min, cfg.deckfix_max)] if cfg.anneal_src_split else []) \
+            + [(cfg.win_bins, cfg.win_min, cfg.win_max)]
+    if getattr(cfg, "critic_trunk_aux", False):
+        mc["critic_trunk_aux"] = True
+    if getattr(cfg, "critic_separate", False):
+        mc["critic_separate"] = True
     return mc
 
 
@@ -47,7 +60,25 @@ MOE_KEYS = ("moe_experts", "moe_top_k", "moe_d_ff", "moe_capacity_factor", "moe_
 HELD_KEYS = ("held_gate", "held_include_shop", "held_d_ff", "held_max", "held_capacity", "held_recompute")
 READOUT_KEYS = ("readout_tokens", "readout_mode", "value_readouts", "readout_readonly")
 FILTER_KEYS = ("joker_filters", "joker_filter_sels", "joker_filter_gate_bias")
-EXTRA_KEYS = JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS
+VALUE_KEYS = ("value_feats", "value_mono")
+CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "critic_priv_draw", "critic_ffn_init",
+               "critic_ffn", "critic_attn")
+STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
+               "critic_stream_init", "critic_ffn_add", "critic_sdpa")
+EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
+# parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
+# the value token (copied from the readout token), the injected value features (zero weights), the monotone path
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.")
+# parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
+VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
+
+
+def is_value_param(name, model):
+    """Whether parameter `name` belongs to the value head (kept trainable under freeze_policy=1)."""
+    if name.startswith(("v.", "v_feat.", "critic.", "cstream.", "v_aux.", "cv.", "sep.")) or name == "mono_w":
+        return True
+    return name == "readout_x" and getattr(model, "value_token", False)
 
 
 def value_spec(mc):
@@ -66,9 +97,14 @@ def check_value_spec(model, mc, src):
 
 def _make(mc, groups):
     bins, rng = value_spec(mc)
-    return MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
-                                            value_bins=bins, value_range=rng,
-                                            **{k: mc[k] for k in EXTRA_KEYS if k in mc})
+    m = MODELS[mc.get("arch", "policy")](groups, mc["d_model"], mc["layers"], mc["heads"], deck_emb=mc["deck_emb"],
+                                         value_bins=bins, value_range=rng,
+                                         **{k: mc[k] for k in EXTRA_KEYS if k in mc})
+    if mc.get("critic_separate"):   # (the separate critic: the same architecture, no critic of its own; created last)
+        m.sep = _make({k: v for k, v in mc.items() if k not in ("critic_separate", "critic_trunk_aux")
+                       and k not in STREAM_KEYS and k not in CRITIC_KEYS}, groups)
+        m.copy_separate_from_actor()
+    return m
 
 
 def load(path, groups, dev="cpu"):
@@ -105,17 +141,112 @@ class Net:
     pick_train: object
     emb_params: list = field(default_factory=list)
 
-    def init_from(self, src, groups, dev):
+    def init_from(self, src, groups, dev, keep_value=True):
         """Weights from another run or model file (deck / stake embeddings zeroed if that one had none; joker
-        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero)."""
+        conditioning parameters it had none of keep their init: target vectors random, adapters' B zero).
+        With keep_value=False, skip the value-spec check and strip the source's value head so a fresh init or
+        critic_init provides it (cross-grid init)."""
         init, mc = load(src, groups, dev)
-        check_value_spec(self.model, mc, src)
-        missing = self.model.load_state_dict(init.state_dict(), strict=False).missing_keys
-        assert all(k.startswith(("deck_emb", "stake_emb", "target_", "jexp.")) for k in missing), missing
+        sd = init.state_dict()
+        if keep_value:
+            check_value_spec(self.model, mc, src)
+        else:
+            sd = {k: v for k, v in sd.items() if not k.startswith(VALUE_HEAD_PREFIXES)}
+        missing = self.load_weights(sd, keep_value=keep_value)
         with torch.no_grad():
             for m in (self.model.deck_emb, self.model.stake_emb) if any(k.startswith("deck_emb") for k in missing) else ():
                 m.weight.zero_()
-        print(f"initialized from {src}", flush=True)
+        print(f"initialized from {src}" + (" (value head reset)" if not keep_value else ""), flush=True)
+
+    def load_weights(self, sd, keep_value=True):
+        """Load a state dict that may lack the joker-conditioning or new value parameters (they keep their init; a
+        value token missing from it starts as a copy of the readout token). Returns the missing keys."""
+        m = self.model
+        missing = m.load_state_dict(sd, strict=False).missing_keys
+        allowed = ("deck_emb", "stake_emb", "target_", "jexp.") + NEW_VALUE_PARAMS
+        if not keep_value:
+            allowed = allowed + VALUE_HEAD_PREFIXES
+        assert all(k.startswith(allowed) for k in missing), missing
+        if "readout_x" in missing and getattr(m, "value_token", False):
+            with torch.no_grad():
+                m.readout_x[0].copy_(m.readout)
+        if "critic.token" in missing and getattr(m, "critic", None) is not None:   # (a critic expert made from a
+            # checkpoint without one: copies of the actor's layers, its FFNs fresh with critic_ffn_init=fresh)
+            m.critic.copy_from_actor(m, ffn=m.critic.ffn_init == "copy")
+        if getattr(m, "cstream", None) is not None and any(k.startswith("cstream.") for k in missing):
+            # (a critic stream added to a checkpoint without one: critic_stream_init from the loaded actor)
+            m.cstream.copy_from_actor(m)
+        if getattr(m, "sep", None) is not None and any(k.startswith("sep.") for k in missing):
+            m.copy_separate_from_actor()   # (a separate critic added to a checkpoint without one: the actor's weights)
+        if getattr(m, "cv", None) is not None and any(k.startswith("cv.") for k in missing):
+            m.copy_critic_heads()   # (the critic's value heads <- the shared ones, as loaded)
+        return missing
+
+    def init_critic(self, path):
+        """Value weights from a value-dominance critic file (scratch/vdom/vcritic.py save_critic): kind A1, a
+        fine-tuned value head (into model.v); kind A2 with paths=frozen, a value readout token and a head on [its
+        state, the injected features] (needs readout_mode=value_token and value_feats, + value_mono if it has a
+        monotone path). A2 with paths=copy (per-layer copies of the trunk for the token) does not fit this model."""
+        m = self.model
+        ck = torch.load(path, map_location="cpu", weights_only=False)
+        sd = ck["state_dict"]
+        with torch.no_grad():
+            if ck["kind"] == "A1":
+                meta = ck.get("meta") or {}
+                if "bins" in meta and "vmin" in meta and "vmax" in meta:
+                    spec = (int(meta["bins"]), (float(meta["vmin"]), float(meta["vmax"])))
+                    if spec != m.value_spec:
+                        raise SystemExit(f"critic_init {path}: value head {spec} (bins, range), this run's is "
+                                         f"{m.value_spec}")
+                m.v.load_state_dict({k[2:]: t for k, t in sd.items() if k.startswith("v.")})
+            elif ck["kind"] == "A2":
+                meta = ck["meta"]
+                if meta.get("paths") != "frozen":
+                    raise SystemExit(f"critic_init {path}: an A2 critic with paths={meta.get('paths')!r}; only "
+                                     f"paths=frozen fits (the value token uses the trunk's own layers)")
+                if not (getattr(m, "value_token", False) and m.vfeat is not None):
+                    raise SystemExit(f"critic_init {path}: an A2 critic needs readout_mode=value_token and value_feats=1")
+                if bool(meta.get("mono")) != m.v_mono:
+                    raise SystemExit(f"critic_init {path}: mono={meta.get('mono')} but value_mono={m.v_mono}")
+                d = m.d
+                h1w = sd["h1.weight"]
+                if h1w.shape[1] != d + m.vfeat.dim:
+                    raise SystemExit(f"critic_init {path}: {h1w.shape[1] - d} features, this model has {m.vfeat.dim}")
+                dev = m.readout.device
+                m.readout_x[0].copy_(sd["token"].to(dev))
+                m.v[0].weight.copy_(h1w[:, :d].to(dev))
+                m.v[0].bias.copy_(sd["h1.bias"].to(dev))
+                m.v_feat.weight.copy_(h1w[:, d:].to(dev))
+                m.v[2].weight.copy_(sd["h2.weight"].to(dev))
+                m.v[2].bias.copy_(sd["h2.bias"].to(dev))
+                m.feat_mu.copy_(sd["feat_mu"].to(dev))
+                m.feat_sd.copy_(sd["feat_sd"].to(dev))
+                if m.v_mono:
+                    m.mono_w.copy_(sd["mono_w"].to(dev))
+            else:
+                raise SystemExit(f"critic_init {path}: unknown critic kind {ck['kind']!r}")
+        print(f"critic from {path} ({ck['kind']})", flush=True)
+
+    def init_win_head(self, path, readout=True):
+        """The 0/1 win head's (value_aux head 1) output layer from an A1 critic file (a
+        2-layer head v.0 / v.2 on the readout state), whose bins and range must be the head's. readout: also its
+        first layer (v.0) into the shared value readout, so the win head is exactly the critic's (the source head's
+        output layer then reads that readout); without, only the output layer (v.2), on the readout as it is."""
+        m = self.model
+        ck = torch.load(path, map_location="cpu", weights_only=False)
+        if ck.get("kind") != "A1":
+            raise SystemExit(f"win_critic {path}: an A1 critic file, got kind {ck.get('kind')!r}")
+        meta = ck.get("meta") or {}
+        bins, lo, hi = m.value_aux[-1]
+        if "bins" in meta and (int(meta["bins"]), float(meta["vmin"]), float(meta["vmax"])) != (bins, lo, hi):
+            raise SystemExit(f"win_critic {path}: head ({meta['bins']}, {meta['vmin']}, {meta['vmax']}), this run's "
+                             f"0/1 head is ({bins}, {lo}, {hi})")
+        sd = ck["state_dict"]
+        with torch.no_grad():
+            m.v_aux[-1].load_state_dict({"weight": sd["v.2.weight"], "bias": sd["v.2.bias"]})
+            if readout:
+                m.v[0].load_state_dict({"weight": sd["v.0.weight"], "bias": sd["v.0.bias"]})
+        print(f"0/1 win head from {path}" + (" (with the shared value readout)" if readout else ""), flush=True)
 
     def probe(self, inputs, amp, opt, greedy):
         """Run every compiled site once on the first observations (the RNG state is kept); greedy: also the greedy
@@ -147,6 +278,9 @@ def _compile(model, cfg, dev):
     """compile=1: torch.compile'd forward / card picker sites (each falls back to eager if compiling fails)."""
     model.len_buckets = cfg.len_buckets
     model.len_round = cfg.len_round or (8 if cfg.len_buckets > 1 or cfg.compile else 1)
+    sep = getattr(model, "sep", None)
+    if sep is not None:   # (the separate critic's own forward, for the value pass)
+        sep.len_buckets, sep.len_round = model.len_buckets, model.len_round
     if not cfg.compile:
         return model.pick_cards, model.pick_cards
     if SP.toolchain_problem():
@@ -155,6 +289,8 @@ def _compile(model, cfg, dev):
     SP.configure()
     _hand_tables(dev), HS._const(dev), HS._spec(dev)
     model.rows_fn = {False: SP.CompiledSite("fwd_roll", model._rows), True: SP.CompiledSite("fwd_train", model._rows)}
+    if sep is not None:
+        sep.rows_fn = {False: SP.CompiledSite("fwd_value_sep", sep._rows), True: sep._rows}
     pick_train = SP.CompiledSite("pick_train", model.pick_cards)
     if cfg.compile_act_post:   # (act's pick_fn=None selects the fused act_post graph)
         model.act_post_fn = SP.CompiledSite("act_post", model._act_post)
@@ -188,6 +324,8 @@ def build(cfg, groups, dev):
     if cfg.model not in MODELS:
         raise SystemExit(f"config: model {cfg.model!r} is not one of {', '.join(MODELS)}")
     model = _make(model_config(cfg), groups).to(dev)
+    if getattr(model, "cstream", None) is not None:
+        model.critic_rollout = bool(cfg.critic_rollout)
     if cfg.fp8:
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)

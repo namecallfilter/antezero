@@ -36,8 +36,27 @@ def parse_filter(spec):
     return ok
 
 
+POOLS_FILE = "pools.json"   # a combined pool: {"pools": [member dirs, relative to it]} in place of index.jsonl
+
+
+def index_entries(pool_dir):
+    """[(directory, entry)] of the pool's index, where `directory` holds the entry's recordings/. A pool directory has
+    an index.jsonl and recordings/, or a pools.json that lists member pools: their entries, in the listed order, each
+    read from its own directory (so a combined pool needs no copies). A recording name in two members is an error."""
+    pool_dir = Path(pool_dir)
+    if not (pool_dir / POOLS_FILE).exists():
+        return [(pool_dir, json.loads(l)) for l in open(pool_dir / "index.jsonl") if l.strip()]
+    out, seen = [], {}
+    for member in json.loads((pool_dir / POOLS_FILE).read_text())["pools"]:
+        for d, e in index_entries(pool_dir / member):
+            if seen.setdefault(e["rec"], d) != d:
+                raise ValueError(f"start pool {pool_dir}: recording {e['rec']} is in both {seen[e['rec']]} and {d}")
+            out.append((d, e))
+    return out
+
+
 def read_index(pool_dir):
-    return [json.loads(l) for l in open(Path(pool_dir) / "index.jsonl") if l.strip()]
+    return [e for _, e in index_entries(pool_dir)]
 
 
 def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True):
@@ -45,14 +64,16 @@ def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True):
     from ..env import StartPool
     pool_dir = Path(pool_dir)
     pred = parse_filter(spec)
-    pts = [p for p in read_index(pool_dir) if ante_min <= p["tags"]["ante"] <= ante_max and pred(p["tags"])]
+    entries = index_entries(pool_dir)
+    rec_dir = {p["rec"]: d for d, p in entries}
+    pts = [p for _, p in entries if ante_min <= p["tags"]["ante"] <= ante_max and pred(p["tags"])]
     pool = StartPool()
     by_rec = {}
     for p in pts:
         by_rec.setdefault(p["rec"], []).append(p)
     out = []
     for rec, ps in sorted(by_rec.items()):
-        script = (pool_dir / "recordings" / rec).read_text()
+        script = (rec_dir[rec] / "recordings" / rec).read_text()
         ids = pool.add(script, [p["k"] for p in ps])
         for p, sid in zip(ps, ids):
             if sid < 0:
@@ -61,7 +82,7 @@ def load_pool(pool_dir, spec="", ante_min=0, ante_max=99, verbose=True):
                 continue
             out.append({**p, "sid": int(sid)})
     if verbose:
-        print(f"start pool {pool_dir}: {len(out)} of {len(read_index(pool_dir))} points pass "
+        print(f"start pool {pool_dir}: {len(out)} of {len(entries)} points pass "
               f"(ante {ante_min}..{ante_max}{', ' + spec if spec else ''}), "
               f"from {len(by_rec)} recordings", flush=True)
     return pool, out

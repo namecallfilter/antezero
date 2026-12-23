@@ -18,6 +18,11 @@ pub struct BalStepInfo {
 	pub truncated: bool,
 	/// The run was won (on a terminal step).
 	pub won: bool,
+	/// This step won the run: the terminal step that sets `won` without
+	/// Endless Mode, or the step that beat the ante-8 boss and went on into
+	/// Endless Mode (whose terminal step does not set it). At most one step
+	/// of an episode sets it.
+	pub won_now: bool,
 	/// The action or its cards were not allowed, and the game did not
 	/// change.
 	pub illegal: bool,

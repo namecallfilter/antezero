@@ -24,7 +24,7 @@ class Trackers:
         if saved:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
-        self.plays, self.games, self.acts = PlayStats(), GameStats(E), ActionShares(env.actions)
+        self.plays, self.games, self.acts = PlayStats(), GameStats(E, gold=cfg.anneal), ActionShares(env.actions)
         cfgd = as_dict(cfg)
         self.best = BestGames(run_dir, cfgd, cfg.resume)
         self.target_replays = TargetReplays(run_dir, cfgd, cfg.resume)
@@ -67,7 +67,7 @@ class Trackers:
             self.hands.game_over(i, won, int(info["hand_played"][j]))
         else:
             self.jok.forget(i)
-        self.games.game_over(i, info, start_ante, self.endless_ante, info_i=j)
+        self.games.game_over(i, info, start_ante, self.endless_ante, info_i=j, stake=combo[1])
 
 
 def new_completion():
@@ -85,6 +85,7 @@ class Logger:
     def __init__(self, cfg, run_dir, opt, plan, tally, state, meta):
         """meta: what W&B keeps with the config besides it (code version, parameter count, device)."""
         self.cfg, self.tr, self.combos, self.starts = cfg, tally, plan.combos, plan.starts
+        self.anneal = getattr(plan, "anneal", None)
         self.out = RunLogger(run_dir, {**as_dict(cfg), **meta}, opt, cfg.resume, state.update)
         self.last_time, self.last_steps = time.time(), state.steps
         c, combos = cfg, plan.combos
@@ -119,9 +120,13 @@ class Logger:
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,
                "jokers_won1": comp.coverage(self.stake, 1), "jokers_won100": comp.coverage(self.stake, 100),
                **tr.plays.row(), "start_frac": self.starts.frac}
+        ann_wb = {}
+        if self.anneal is not None:
+            ann_row, ann_wb = self.anneal.flush()
+            row.update(ann_row)
         self.out.write(
             row,
-            {**tr.plays.wandb(), **tr.acts.wandb(), **tr.games.target_wandb()} if self.out.wb else None,
+            {**tr.plays.wandb(), **tr.acts.wandb(), **tr.games.target_wandb(), **ann_wb} if self.out.wb else None,
         )
         tr.plays.reset()
         tr.acts.reset()
@@ -133,7 +138,10 @@ class Logger:
               f"{f('blinds', '.2f')}  money ${f('money', '.2f')}  best hand 10^{f('best_hand', '.3f')}  "
               f"deck fixed {f('deck_bits', '.2f')} bits  "
               f"ent {m['ent']:.2f}  ent_coef {m['ent_coef']:.4f}  kl {m['kl']:.4f}"
-              + (f"  starts: win {f('start_win', '.2%')} ante +{f('start_ante_gain', '.2f')}" if self.starts.on else ""),
+              + (f"  starts: win {f('start_win', '.2%')} ante +{f('start_ante_gain', '.2f')}" if self.starts.on else "")
+              + (f"  alpha {row['alpha']:.3f}  gold: win {f('gold_win', '.2%')} ante {f('gold_ante', '.2f')}"
+                 f"  vl src/win {m['vl_src']:.4f}/{m['vl_win']:.4f}  ev src/win {m['ev_src']:.3f}/{m['ev_win']:.3f}"
+                 if self.anneal is not None else ""),
               flush=True)
 
     def eval(self, state, res):

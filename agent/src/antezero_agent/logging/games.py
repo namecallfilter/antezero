@@ -31,7 +31,10 @@ class GameStats:
     pays for them), and the deck's rank / suit / card ("idol") entropy, unreachable cards and size (deck_cards) at
     the game's last round start (NaN for a game that reached none)."""
 
-    def __init__(self, E):
+    def __init__(self, E, gold=False):
+        """gold (anneal): also the last 2000 new runs at Gold stake (gold_win, gold_ante with the ante capped at 9,
+        the ante-8 win, so Endless games compare with games that end at the win)."""
+        self.gold = deque(maxlen=2000) if gold else None
         self.ret, self.blinds, self.money, self.best, self.deck_bits = (np.zeros(E) for _ in range(5))
         self.deck = np.full((E, len(DECK_METRICS)), np.nan)
         self.recent, self.last = deque(maxlen=2000), deque(maxlen=2000)
@@ -49,9 +52,11 @@ class GameStats:
             deck = self.deck[sl]
             deck[rs] = info["deck_metrics"][rs]
 
-    def game_over(self, i, info, start_ante, endless_ante, info_i=None):
+    def game_over(self, i, info, start_ante, endless_ante, info_i=None, stake=None):
         j = i if info_i is None else info_i
         won, ante, score = bool(info["won"][j]), int(info["ante"][j]), float(info["score"][j])
+        if self.gold is not None and start_ante is None and stake == 8:
+            self.gold.append({"win": won, "ante": min(ante, 9)})
         if start_ante is not None:
             self.last.append({"win": won, "blinds": self.blinds[i], "ante": ante, "ante_gain": ante - start_ante,
                               "return": self.ret[i], "deck_bits": self.deck_bits[i], **self._deck(i)})
@@ -125,6 +130,10 @@ class GameStats:
         starts = [g for g in self.last if g is not None]
         out["start_share"] = len(starts) / len(self.last) if self.last else float("nan")
         out.update({"start_" + k: _mean([g[k] for g in starts]) for k in START_KEYS})
+        if self.gold is not None:
+            out["gold_win"] = _mean([g["win"] for g in self.gold])
+            out["gold_ante"] = _mean([g["ante"] for g in self.gold])
+            out["gold_games"] = len(self.gold)
         ts = self.target_summary()
         out["target_take_rate"] = ts["take_rate"]
         out["target_sell_rate"] = ts["sell_rate"]
