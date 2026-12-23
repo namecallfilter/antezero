@@ -379,6 +379,8 @@ impl BalEnv {
 		}
 		let total = gauntlet::total_weight(&self.cfg);
 		let full_pay = self.rewards.win_payment(&self.cfg, self.g.round.chips);
+		let full_hand_hit = self.rewards.win_hand_hit(&self.cfg);
+		let full_hand_pay = self.rewards.win_hand_pay(&self.cfg);
 		let gt = self.gauntlet.as_deref_mut().expect("checked above");
 		let boss = gt.boss().expect("a trial fight is in play");
 		info.fight_end = true;
@@ -387,8 +389,11 @@ impl BalEnv {
 		if won {
 			let w = gauntlet::weight(&self.cfg, boss);
 			gt.score += w;
-			info.win01 = w / total;
-			gt.trial_pay = w / total * full_pay;
+			let share = w / total;
+			info.win01 = share;
+			info.win_hand_hit = full_hand_hit;
+			info.win_hand_bonus = share * full_hand_pay;
+			gt.trial_pay = share * (full_pay + full_hand_pay);
 		}
 		self.enter_next_fight(info);
 		while self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
@@ -493,6 +498,7 @@ impl BalEnv {
 				self.g.history.shop_tilt.boost.insert(Center::Joker(j));
 			}
 			self.g.history.shop_tilt.boost_mult = self.cfg.boost_jokers_mult;
+			self.g.history.shop_tilt.boost_rare_mult = self.cfg.boost_jokers_rare_mult;
 			self.g.history.shop_tilt.boost_perishable_prob = self.cfg.boost_jokers_perishable_prob;
 			self.g.history.shop_tilt.other_perishable_mult = self.cfg.other_jokers_perishable_mult;
 		}
@@ -1252,6 +1258,7 @@ impl BalEnv {
 			gt.trial_steps += 1;
 			info.reward = mem::take(&mut gt.trial_pay);
 			info.deck_drop = 0.0;
+			info.deck_shaping = 0.0;
 			// (A trial fight's blind is not one more blind of the run.)
 			info.blinds = 0;
 		}
@@ -1310,7 +1317,7 @@ impl BalEnv {
 			let hand = self.g.history.last_hand_played;
 			info.hand_played = Some(hand.expect("the game names a played hand"));
 			info.hand_score = self.g.run.last_hand_score.floor();
-			self.rewards.hand_scored(&self.cfg, info);
+			self.rewards.hand_scored(&self.cfg, self.g.run.round, info);
 		}
 		if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 			self.rewards

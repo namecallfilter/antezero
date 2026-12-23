@@ -599,8 +599,8 @@ def challenge_kwargs(cfg):
 
 def expert_kwargs(cfg):
     """The specialist/expert training curriculum settings (joker soft-bans, boosts, perishable tilt, and build-aligned
-    deck-fixing reward). Kept separate from `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other
-    tools play unbanned natural games."""
+    deck-fixing rewards: reward_deck_target's new highs and reward_deck_beta's win-kept shaping). Kept separate from
+    `env_kwargs` like `target_kwargs`, so greedy evaluation, replays and other tools play unbanned natural games."""
     out = {}
     ban = cfg.get("ban_jokers", "")
     boost = cfg.get("boost_jokers", "")
@@ -614,14 +614,28 @@ def expert_kwargs(cfg):
     if boost:
         out["boost_jokers"] = str(boost)
         out["boost_jokers_mult"] = float(cfg.get("boost_jokers_mult", 1.0))
+        rare_mult = float(cfg.get("boost_jokers_rare_mult", 0.0))
+        if rare_mult > 0.0:
+            out["boost_jokers_rare_mult"] = rare_mult
         out["boost_jokers_perishable_prob"] = float(cfg.get("boost_jokers_perishable_prob", 0.3))
     if other_pm != 1.0:
         out["other_jokers_perishable_mult"] = other_pm
     dt = cfg.get("deck_target", "none")
     rdt = float(cfg.get("reward_deck_target", 0.0))
-    if dt != "none" and rdt > 0.0:
+    beta = float(cfg.get("reward_deck_beta", 0.0))
+    if dt != "none" and (rdt > 0.0 or beta > 0.0):
         out["deck_target"] = str(dt)
-        out["reward_deck_target"] = rdt
+        if rdt > 0.0:
+            out["reward_deck_target"] = rdt
+        if beta > 0.0:
+            out["reward_deck_beta"] = beta
+            out["deck_phi_good"] = float(cfg["deck_phi_good"])
+    wht = cfg.get("win_hand_target", "none")
+    rwh = float(cfg.get("reward_win_hand", 0.0))
+    if wht != "none":
+        out["win_hand_target"] = str(wht)
+        if rwh > 0.0:
+            out["reward_win_hand"] = rwh
     return out
 
 
