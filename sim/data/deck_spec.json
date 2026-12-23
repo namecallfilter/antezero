@@ -1,0 +1,975 @@
+{
+ "_doc": "Decks (BACK_DEFS order).",
+ "entries": {
+  "b_red": {
+   "key": "b_red",
+   "name": "Red Deck",
+   "text": "+#1# discard every round",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "plus_discards",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Red Deck\",         stake = 1, unlocked = true,order = 1, pos =   {x=0,y=0}, set = \"Back\", config = {discards = 1}, discovered = true},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_blue": {
+   "key": "b_blue",
+   "name": "Blue Deck",
+   "text": "+#1# hand every round",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "plus_hands",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Blue Deck\",        stake = 1, unlocked = false,order = 2, pos =  {x=0,y=2}, set = \"Back\", config = {hands = 1}, unlock_condition = {type = 'discover_amount', amount = 20}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_yellow": {
+   "key": "b_yellow",
+   "name": "Yellow Deck",
+   "text": "Start with extra $#1#",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "money",
+     "magnitude": 10,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Yellow Deck\",      stake = 1, unlocked = false,order = 3, pos =  {x=1,y=2}, set = \"Back\", config = {dollars = 10}, unlock_condition = {type = 'discover_amount', amount = 50}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_green": {
+   "key": "b_green",
+   "name": "Green Deck",
+   "text": "At end of each Round: $#1# per remaining Hand $#2# per remaining Discard Earn no Interest",
+   "clauses": [
+    {
+     "timing": "on_round_end",
+     "effect": "money",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "hand_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_round_end",
+     "effect": "money",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": {
+      "count": "discard_left",
+      "zone": "round",
+      "filter": [],
+      "step": 1
+     },
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_round_end",
+     "effect": "no_interest",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "$2 per remaining hand and $1 per remaining discard at end of round; no interest",
+   "game_config": "name = \"Green Deck\",       stake = 1, unlocked = false,order = 4, pos =  {x=2,y=2}, set = \"Back\", config = {extra_hand_bonus = 2, extra_discard_bonus = 1, no_interest = true}, unlock_condition = {type",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "hand",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "hand",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "clauses[2].cond_kind": "default",
+    "clauses[2].cond_value": "default",
+    "clauses[2].effect": "hand",
+    "clauses[2].first_only": "default",
+    "clauses[2].magnitude": "default",
+    "clauses[2].oops_scaled": "auto:rule",
+    "clauses[2].per": "default",
+    "clauses[2].probability": "default",
+    "clauses[2].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_black": {
+   "key": "b_black",
+   "name": "Black Deck",
+   "text": "+#1# Joker slot  -#2# hand every round",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "joker_slots",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "plus_hands",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Black Deck\",       stake = 1, unlocked = false,order = 5, pos =  {x=3,y=2}, set = \"Back\", config = {hands = -1, joker_slot = 1}, unlock_condition = {type = 'discover_amount', amount = 100}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_magic": {
+   "key": "b_magic",
+   "name": "Magic Deck",
+   "text": "Start run with the #1# voucher and 2 copies of #2#",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "create_voucher",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "create_tarot",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Magic Deck\",       stake = 1, unlocked = false,order = 6, pos =  {x=0,y=3}, set = \"Back\", config = {voucher = 'v_crystal_ball', consumables = {'c_fool', 'c_fool'}}, unlock_condition = {type = ",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "v_crystal_ball",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "c_fool",
+     "weight": 2.0,
+     "role": "creates",
+     "rule": "2 copies",
+     "source": "hand"
+    }
+   ]
+  },
+  "b_nebula": {
+   "key": "b_nebula",
+   "name": "Nebula Deck",
+   "text": "Start run with the #1# voucher  #2# consumable slot",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "create_voucher",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "consumable_slots",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Nebula Deck\",      stake = 1, unlocked = false,order = 7, pos =  {x=3,y=0}, set = \"Back\", config = {voucher = 'v_telescope', consumable_slot = -1}, unlock_condition = {type = 'win_deck', deck ",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "v_telescope",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "b_ghost": {
+   "key": "b_ghost",
+   "name": "Ghost Deck",
+   "text": "Spectral cards may appear in the shop, start with a Hex card",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "create_spectral",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "rule_change",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [
+      "spectral_in_shop"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Ghost Deck\",       stake = 1, unlocked = false,order = 8, pos =  {x=6,y=2}, set = \"Back\", config = {spectral_rate = 2, consumables = {'c_hex'}}, unlock_condition = {type = 'win_deck', deck = '",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "default",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "c_hex",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "b_abandoned": {
+   "key": "b_abandoned",
+   "name": "Abandoned Deck",
+   "text": "Start run with no Face Cards in your deck",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "remove_cards",
+     "magnitude": 12,
+     "cond_kind": "card_rankclass",
+     "cond_value": [
+      "face"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Abandoned Deck\",   stake = 1, unlocked = false,order = 9, pos =  {x=3,y=3}, set = \"Back\", config = {remove_faces = true}, unlock_condition = {type = 'win_deck', deck = 'b_green'}},",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_checkered": {
+   "key": "b_checkered",
+   "name": "Checkered Deck",
+   "text": "Start run with 26 Spades and 26 Hearts in deck",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "set_suit",
+     "magnitude": 52,
+     "cond_kind": "all_cards",
+     "cond_value": [
+      "Spades",
+      "Hearts"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "26 Spades and 26 Hearts",
+   "game_config": "name = \"Checkered Deck\",   stake = 1, unlocked = false,order = 10,pos =  {x=1,y=3}, set = \"Back\", config = {}, unlock_condition = {type = 'win_deck', deck = 'b_black'}},",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "suit:Spades",
+     "weight": 0.5,
+     "role": "converts_to",
+     "rule": "uniform over 2 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Hearts",
+     "weight": 0.5,
+     "role": "converts_to",
+     "rule": "uniform over 2 suits",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "b_zodiac": {
+   "key": "b_zodiac",
+   "name": "Zodiac Deck",
+   "text": "Start run with #1#, #2#, and #3#",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "create_voucher",
+     "magnitude": 3,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Zodiac Deck\",      stake = 1, unlocked = false,order = 11, pos = {x=3,y=4}, set = \"Back\", config = {vouchers = {'v_tarot_merchant','v_planet_merchant', 'v_overstock_norm'}}, unlock_condition =",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "v_tarot_merchant",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "v_planet_merchant",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    },
+    {
+     "target": "v_overstock_norm",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "b_painted": {
+   "key": "b_painted",
+   "name": "Painted Deck",
+   "text": "+#1# hand size, #2# Joker slot",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "hand_size",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "joker_slots",
+     "magnitude": -1,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Painted Deck\",     stake = 1, unlocked = false,order = 12, pos = {x=4,y=3}, set = \"Back\", config = {hand_size = 2, joker_slot = -1}, unlock_condition = {type = 'win_stake', stake=3}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_anaglyph": {
+   "key": "b_anaglyph",
+   "name": "Anaglyph Deck",
+   "text": "After defeating each Boss Blind, gain a #1#",
+   "clauses": [
+    {
+     "timing": "on_boss_defeated",
+     "effect": "create_tag",
+     "magnitude": 1,
+     "cond_kind": "none",
+     "cond_value": [
+      "double"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Anaglyph Deck\",    stake = 1, unlocked = false,order = 13, pos = {x=2,y=4}, set = \"Back\", config = {}, unlock_condition = {type = 'win_stake', stake = 4}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "tag_double",
+     "weight": 1.0,
+     "role": "creates",
+     "rule": "named in the game data",
+     "source": "hand"
+    }
+   ]
+  },
+  "b_plasma": {
+   "key": "b_plasma",
+   "name": "Plasma Deck",
+   "text": "Balance Chips and Mult when calculating score for played hand X#1# base Blind size",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "balance_chips_mult",
+     "magnitude": null,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "blind_size",
+     "magnitude": 2,
+     "cond_kind": "none",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Plasma Deck\",      stake = 1, unlocked = false,order = 14, pos = {x=4,y=2}, set = \"Back\", config = {ante_scaling = 2}, unlock_condition = {type = 'win_stake', stake=5}},",
+   "source": {
+    "clauses[0].cond_kind": "default",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "default",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "b_erratic": {
+   "key": "b_erratic",
+   "name": "Erratic Deck",
+   "text": "All Ranks and Suits in deck are randomized",
+   "clauses": [
+    {
+     "timing": "on_run_start",
+     "effect": "set_rank",
+     "magnitude": 52,
+     "cond_kind": "all_cards",
+     "cond_value": [
+      "random"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_run_start",
+     "effect": "set_suit",
+     "magnitude": 52,
+     "cond_kind": "all_cards",
+     "cond_value": [
+      "random"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "",
+   "game_config": "name = \"Erratic Deck\",     stake = 1, unlocked = false,order = 15, pos = {x=2,y=3}, set = \"Back\", config = {randomize_rank_suit = true}, unlock_condition = {type = 'win_stake', stake=7}},",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "rank:2",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:3",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:4",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:5",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:6",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:7",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:8",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:9",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:10",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:J",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:Q",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:K",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "rank:A",
+     "weight": 0.076923,
+     "role": "converts_to",
+     "rule": "uniform over 13 ranks",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Spades",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Hearts",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Clubs",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "suit:Diamonds",
+     "weight": 0.25,
+     "role": "converts_to",
+     "rule": "uniform over 4 suits",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "b_challenge": {
+   "key": "b_challenge",
+   "name": "Challenge Deck",
+   "text": "",
+   "clauses": [],
+   "notes": "challenge runs only",
+   "game_config": "name = \"Challenge Deck\",   stake = 1, unlocked = true,order = 16, pos = {x=0,y=4}, set = \"Back\", config = {}, omit = true}, ",
+   "source": {
+    "game_config": "auto:game_lua",
+    "name": "auto:BACK_DEFS",
+    "notes": "hand",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  }
+ }
+}
