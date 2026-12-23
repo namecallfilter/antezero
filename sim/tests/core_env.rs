@@ -441,6 +441,29 @@ fn an_infinite_last_hand_shows_finite_round_features() {
 }
 
 #[test]
+fn e80_and_infinite_round_and_blind_chips_stay_finite_in_obs_and_sel() {
+	for val in [1e80_f64, f64::INFINITY] {
+		let mut game = first_round("HUGECHIPS");
+		game.round.chips = val;
+		game.blind.chips = val;
+		game.history.last_hand_played = Some(HandType::Pair);
+		game.run.last_hand_score = val;
+		game.run.last_hand_chips = val;
+		game.run.last_hand_mult = val;
+		let mut env = env_at(game, BalConfig::default());
+		let v = see(&mut env);
+		assert!(
+			v.obs.iter().all(|x| x.is_finite()),
+			"non-finite obs for {val}"
+		);
+		assert!(
+			v.sel.iter().all(|x| x.is_finite()),
+			"non-finite sel for {val}"
+		);
+	}
+}
+
+#[test]
 fn a_hand_below_the_blind_shows_a_negative_log_share() {
 	let (seen, chips) = blind_share_seen(10.0);
 	assert!(seen < 0.0, "{seen}");

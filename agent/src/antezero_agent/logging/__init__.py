@@ -144,12 +144,12 @@ class Logger:
                  if self.anneal is not None else ""),
               flush=True)
 
-    def eval(self, state, res):
-        """A greedy evaluation's results (evaluation.GreedyEval.run): eval.csv, W&B and the console. Its seconds are
-        left out of the next row's sps."""
-        self.out.eval_table(state.update, state.steps, res)
+    def eval(self, state, res, name=""):
+        """A greedy evaluation's results (evaluation.GreedyEval.run): eval.csv (eval_<name>.csv for an eval_extra
+        one), W&B and the console. Its seconds are left out of the next row's sps."""
+        self.out.eval_table(state.update, state.steps, res, name)
         self.last_time += res["seconds"]
-        print(f"eval at update {state.update}: greedy win {res['wins'] / res['games']:.2%} of {res['games']:,} games, "
+        print(f"eval{' ' + name if name else ''} at update {state.update}: greedy win {res['wins'] / res['games']:.2%} of {res['games']:,} games, "
               f"ante {res['ante']:.2f}, {res['steps_per_game']:.0f} steps/game, {res['timeouts']} timeouts, "
               f"{res['illegal']} refused actions, "
               f"{res['seconds']:.0f} s", flush=True)
