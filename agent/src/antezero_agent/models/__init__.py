@@ -50,6 +50,8 @@ def model_config(cfg):
         mc["critic_trunk_aux"] = True
     if getattr(cfg, "critic_separate", False):
         mc["critic_separate"] = True
+    if any(getattr(cfg, k, False) for k in PICK_KEYS if k not in ("pick_attn_dim", "pick_init_fix")):
+        mc.update({k: getattr(cfg, k) for k in PICK_KEYS})
     return mc
 
 
@@ -65,11 +67,13 @@ CRITIC_KEYS = ("critic_expert", "critic_kv_stopgrad", "critic_privileged", "crit
                "critic_ffn", "critic_attn")
 STREAM_KEYS = ("critic_stream", "critic_fork", "critic_ffn_dim", "critic_attn_map", "critic_stopgrad",
                "critic_stream_init", "critic_ffn_add", "critic_sdpa")
+PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_lookahead", "pick_attn_dim",
+             "pick_set_attn", "pick_gru", "pick_step_key", "pick_init_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
-              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate"))
+              + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate") + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.")
+NEW_VALUE_PARAMS = ("readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
@@ -130,6 +134,21 @@ def copy_text_embeddings(model, path, dev):
                 params.append(m.weight)
     print(f"embeddings from {path}: {len(params)} tables", flush=True)
     return params
+
+
+def rescale_embeddings(model, std):
+    """Every nn.Embedding table scaled to element std `std` (its geometry kept; all-zero tables stay zero). Returns the
+    number of tables scaled."""
+    n, seen = 0, set()
+    with torch.no_grad():
+        for m in model.modules():
+            if isinstance(m, nn.Embedding) and id(m.weight) not in seen:
+                seen.add(id(m.weight))
+                s = m.weight.float().std()
+                if s > 0:
+                    m.weight.mul_(std / s)
+                    n += 1
+    return n
 
 
 @dataclass
@@ -330,4 +349,7 @@ def build(cfg, groups, dev):
         _fp8_encoder(model)
     pick_roll, pick_train = _compile(model, cfg, dev)
     emb = copy_text_embeddings(model, cfg.embed_from, dev) if cfg.embed_from else []
+    if getattr(cfg, "emb_fix", False):
+        print(f"emb_fix: {rescale_embeddings(model, cfg.emb_std)} embedding tables scaled to std {cfg.emb_std}",
+              flush=True)
     return Net(model, pick_roll, pick_train, emb)

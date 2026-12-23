@@ -239,12 +239,28 @@ class Config:
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
     lr: float = 6e-4                  # peak learning rate
-    lr_schedule: str = "exp"          # exp: decays toward lr_floor over ~lr_decay_updates | linear: to 0 over the budget
+    lr_schedule: str = "exp"          # exp | log_rational (smooth log-space rational to lr_floor at budget, half-drop at lr_decay_updates) | const | linear
     lr_floor: float = 5e-5            # exp: the floor
     lr_decay_updates: int = 800       # exp: within lr_floor of the floor after this many updates
     optimizer: str = "muon"           # muon: Muon for the hidden matrices + Adam for the rest | adam
     muon_wd: float = 0.05             # Muon weight decay
     embed_adam: bool = True           # embedding tables in Adam, not Muon
+    emb_fix: bool = False             # every nn.Embedding table (text init included) rescaled to std emb_std at
+                                      # build, and all of them in their own Adam group (eps emb_eps, lr x
+                                      # emb_lr_mult). Off: the old tables (std ~1) and groups, bit for bit
+    emb_std: float = 0.02             # emb_fix: the tables' std (the trunk's weights are ~0.03 RMS)
+    emb_eps: float = 1e-8             # emb_fix: Adam eps of the embedding group (the rest keep 1e-5)
+    emb_lr_mult: float = 1.0          # emb_fix: the embedding group's lr = lr x this
+    # Card-pick loop extensions (models/pick_loop.py; off by default: bit-identical).
+    pick_pair_rank: int = 0           # low-rank pairwise card compatibility matrix rank (0: off)
+    pick_pair_exact: bool = False     # exact pair features (same rank/suit, straight diffs) weighted by q0
+    pick_chosen_emb: bool = False     # query-to-cards attention with chosen/not-chosen embeddings
+    pick_set_attn: bool = False       # candidate-to-chosen order-aware attention + q_step
+    pick_gru: bool = False            # GRU over chosen cards in pick order
+    pick_lookahead: bool = False      # 1-card poker-hand lookahead
+    pick_step_key: bool = False       # zero-init per-step low-rank candidate key offset (active at k=0 too for Chad/Photograph)
+    pick_init_fix: bool = False       # scale pick_loop embeddings (ae, s_step, s_pos) to 0.02 instead of 0.5
+    pick_attn_dim: int = 32           # hidden width of pick_chosen_emb / pick_set_attn / pick_gru / pick_step_key
     target_kl: float = 0.0012         # KL controller target (0: off): scales the lr to keep the policy's step size
     kl_start: int = 2000              # the controller acts from this update on
     kl_high: float = 1.25             # lower the lr factor while KL > kl_high * target
@@ -385,6 +401,8 @@ class Config:
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
+        if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
+            bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.reward_mode not in ("blinds", "best_score", "money"):
             bad("reward_mode: one of blinds, best_score, money")
         if not (0 <= self.reward_deckfix < float("inf")):
