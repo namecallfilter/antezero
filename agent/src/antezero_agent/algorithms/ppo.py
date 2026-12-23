@@ -74,7 +74,7 @@ class PPO:
         lr = compute_lr(c, state.update, state.steps, self.state["kl_ctl"])
         frozen = bool(self.net.emb_params) and (c.embed_freeze_updates < 0 or state.update < c.embed_freeze_updates)
         for gp in self.opt.param_groups:
-            gp["lr"] = 0.0 if frozen and any(id(p) in self.emb_ids for p in gp["params"]) else lr
+            gp["lr"] = 0.0 if frozen and any(id(p) in self.emb_ids for p in gp["params"]) else lr * gp.get("lr_mult", 1.0)
         self.lr = lr
         return lr
 

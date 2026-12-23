@@ -126,7 +126,7 @@ class Run:
         ck = torch.load(p, map_location=dev, weights_only=False)
         check_value_spec(net.model, ck["config"], p)
         missing = net.load_weights(ck["model"])
-        stream_only = bool(missing) and all(k.startswith(("cstream.", "cv.", "sep.")) for k in missing)
+        stream_only = bool(missing) and all(k.startswith(("cstream.", "cv.", "sep.", "pick_loop.")) for k in missing)
         if stream_only and not self.cfg.freeze_policy and hasattr(algo.opt, "load_state_dict_prefix") \
                 and algo.opt.load_state_dict_prefix(ck["opt"]):
             print(f"warm start: {len(missing)} new critic parameters at their init; the optimizer state of the "
