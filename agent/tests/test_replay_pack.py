@@ -268,3 +268,14 @@ def test_rans_roundtrip_and_damage_detection():
             RansReader(rans, data).verify_end()
     with pytest.raises(ValueError, match="sum"):
         rans.table([1, 2])
+
+
+def test_the_benchmark_archive_reads():
+    """The committed games, played on the earlier seeds with the digit 0."""
+    path = Path(__file__).resolve().parents[1] / "benchmarks" / "test10k_129l_136i.replay"
+    pack = ReplayPack(path.read_bytes())
+    assert len(pack) == 10_000
+    for k in (0, 42, 9999):
+        game = pack[k]
+        assert (game.seed, game.deck, game.stake) == (f"TEST{k:04d}", DECKS[k % 15], 8)
+        assert len(game.actions) > 50
