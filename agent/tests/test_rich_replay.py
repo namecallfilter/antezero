@@ -115,3 +115,11 @@ def test_open_archive_reads_both_formats(tmp_path: Path, monkeypatch: pytest.Mon
     (tmp_path / "x").write_bytes(b"neither")
     with pytest.raises(ValueError, match="BALR"):
         R.open_archive(tmp_path / "x")
+
+
+def test_the_benchmark_archives_hold_the_same_games() -> None:
+    a, b = (R.open_archive(ROOT / f"agent/benchmarks/test10k_129l_136i.{ext}") for ext in ("replay", "rich"))
+    assert len(a) == len(b) == 10_000
+    assert (b.meta["seed_scheme"], b.meta["stake"]) == ("TEST{k:04d}", 8)
+    for k in (0, 42, 9999):
+        assert a.action_lines(k) == b.action_lines(k)
