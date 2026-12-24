@@ -2,7 +2,7 @@
 //! while a hand was scored, in the order the game shows it.
 //!
 //! The steps are recorded only in builds with the `score-trace` feature and
-//! only while [`Game::record_scoring`](crate::Game::record_scoring) is on.
+//! only while `Game::record_scoring` is on.
 //! Without the feature the recorder is an empty type whose methods do
 //! nothing, so scoring runs exactly as without it.
 
