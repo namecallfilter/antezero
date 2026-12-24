@@ -1,6 +1,6 @@
-"""Standardized Gold-stake benchmark runner with real-Balatro string seeds (`TEST0000..TEST9999`, `VAL00000..VAL09999`).
+"""Standardized Gold-stake benchmark runner with real-Balatro string seeds (`TESTOOOO..TEST9999`, `VALOOOOO..VALO9999`).
 
-Game `k` (0-indexed) plays seed `TEST{k:04d}` (or `VAL{k:05d}`) on `DECKS[k % 15]` at Gold stake (8), matching
+Game `k` (0-indexed) plays seed `TEST{k:04d}` (or `VAL{k:05d}`), with the letter O for every 0, on `DECKS[k % 15]` at Gold stake (8), matching
 Balatro's canonical 15-deck UI order.
 
 Single checkpoint:
@@ -144,7 +144,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checkpoints", nargs="+", help="1 checkpoint (single model) or 2+ checkpoints (vmix_logp ensemble)")
     ap.add_argument("--suite", choices=sorted(BENCH_SUITES), default="test",
-                    help="test (TEST0000..TEST9999), val (VAL00000..VAL09999), or dev (900M..)")
+                    help="test (TESTOOOO..TEST9999), val (VALOOOOO..VALO9999), or dev (900M..)")
     ap.add_argument("--seed-prefix", default=None, help="override seed prefix (e.g. TEST, VAL)")
     ap.add_argument("--seed-width", type=int, default=4, help="zero-pad width when using --seed-prefix")
     ap.add_argument("--games", type=int, default=None, help="number of games (default: suite default, 10000 for test/val)")

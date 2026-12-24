@@ -14,23 +14,23 @@ from test_rl_train import TINY
 
 def test_bench_suites_seed_formatting():
     fn_test = make_seed_fn("test")
-    assert fn_test(0) == "TEST0000"
-    assert fn_test(42) == "TEST0042"
+    assert fn_test(0) == "TESTOOOO"
+    assert fn_test(42) == "TESTOO42"
     assert fn_test(9999) == "TEST9999"
     assert BENCH_SUITES["test"]["games"] == 10_000
     assert BENCH_SUITES["test"]["stake"] == 8
 
     fn_val = make_seed_fn("val")
-    assert fn_val(0) == "VAL00000"
-    assert fn_val(1234) == "VAL01234"
-    assert fn_val(9999) == "VAL09999"
+    assert fn_val(0) == "VALOOOOO"
+    assert fn_val(1234) == "VALO1234"
+    assert fn_val(9999) == "VALO9999"
 
     fn_dev = make_seed_fn("dev")
     assert fn_dev(0) == SEED0
     assert fn_dev(7) == SEED0 + 7
 
     fn_custom = make_seed_fn(prefix="EVAL", width=3)
-    assert fn_custom(5) == "EVAL005"
+    assert fn_custom(5) == "EVALOO5"
 
     with pytest.raises(ValueError, match="unknown suite"):
         make_seed_fn("bogus")

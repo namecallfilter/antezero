@@ -15,9 +15,10 @@ from .env import BalatroVecEnv, env_kwargs
 
 SEED0 = 900_000_000
 
-# Standard 8-char real-Balatro string-seed benchmark suites (deck = DECKS[k % 15], Gold stake 8):
-# - "test": TEST0000..TEST9999 (10,000 held-out final test games)
-# - "val":  VAL00000..VAL09999 (10,000 validation / hyperparam-tuning games)
+# Standard 8-char real-Balatro string-seed benchmark suites (deck = DECKS[k % 15], Gold stake 8). The game's seed box
+# turns every 0 into the letter O, so the seeds are written with O (game 1203 of "test" is TEST12O3):
+# - "test": TESTOOOO..TEST9999 (10,000 held-out final test games)
+# - "val":  VALOOOOO..VALO9999 (10,000 validation / hyperparam-tuning games)
 # - "dev":  legacy u64 seeds 900,000,000..900,008,009 (8,010 in-loop dev games)
 BENCH_SUITES = {
     "test": {"prefix": "TEST", "width": 4, "games": 10_000, "stake": 8},
@@ -27,8 +28,8 @@ BENCH_SUITES = {
 
 
 def _str_seed(prefix, width, k):
-    """Seed `k` of a string suite."""
-    return f"{prefix}{int(k):0{int(width)}d}"
+    """Seed `k` of a string suite, as the game's seed box holds it: with the letter O for every 0."""
+    return f"{prefix}{int(k):0{int(width)}d}".replace("0", "O")
 
 
 def make_seed_fn(suite="test", prefix=None, width=4):
