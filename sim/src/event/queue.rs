@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use super::kind::{Draw, Event};
 use crate::data::Edition;
 use crate::game::State;
+use crate::score_trace::ScoreTrace;
 
 /// Game speed (`G.SETTINGS.GAMESPEED`) the timing model assumes (the
 /// game's default).
@@ -264,6 +265,8 @@ pub(crate) struct EventQueue {
 	/// `G.ACC` / `G.ACC_state`.
 	pub(super) acc: f64,
 	pub(super) acc_state: State,
+	/// The scoring trace (records only in `score-trace` builds).
+	pub(crate) score: ScoreTrace,
 }
 
 impl EventQueue {
@@ -276,6 +279,7 @@ impl EventQueue {
 			on_table: true,
 			acc: 0.0,
 			acc_state: State::BlindSelect,
+			score: ScoreTrace::default(),
 		}
 	}
 
@@ -470,7 +474,13 @@ impl Clone for EventQueue {
 	fn clone(&self) -> EventQueue {
 		EventQueue {
 			queue: self.queue.clone(),
-			..*self
+			unblockable: self.unblockable,
+			total: self.total,
+			frames: self.frames,
+			on_table: self.on_table,
+			acc: self.acc,
+			acc_state: self.acc_state,
+			score: self.score.clone(),
 		}
 	}
 
@@ -483,8 +493,10 @@ impl Clone for EventQueue {
 			on_table,
 			acc,
 			acc_state,
+			score,
 		} = self;
 		queue.clone_from(&source.queue);
+		score.clone_from(&source.score);
 		*unblockable = source.unblockable;
 		*total = source.total;
 		*frames = source.frames;
