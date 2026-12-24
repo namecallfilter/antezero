@@ -223,12 +223,17 @@ class BalatroEnv(gym.Env if gym else object):
 
 
 def _is_str_seeds(seeds):
-    """True when `seeds` is a non-empty sequence/array of string seeds (e.g. ['TEST0000', ...])."""
+    """True when `seeds` is a non-empty sequence/array of string seeds (e.g. ['TESTOOOO', ...])."""
     if seeds is None or isinstance(seeds, (str, bytes)):
         return False
     if isinstance(seeds, np.ndarray):
         return seeds.dtype.kind in ("U", "S") or (seeds.dtype == object and seeds.size > 0 and isinstance(seeds.flat[0], str))
     return len(seeds) > 0 and isinstance(seeds[0], str)
+
+
+def _as_strs(seeds):
+    """String seeds as a list of str (numpy byte strings decoded)."""
+    return [s.decode() if isinstance(s, bytes) else str(s) for s in seeds]
 
 
 class BalatroVecEnv:
@@ -280,7 +285,7 @@ class BalatroVecEnv:
             seeds = np.arange(self.next_seed, self.next_seed + self.n, dtype=np.uint64)
             self.next_seed += self.n
         if _is_str_seeds(seeds):
-            self._core.reset_all_str([str(s) for s in seeds], self._obs, self._sel, self._masks, self._specs,
+            self._core.reset_all_str(_as_strs(seeds), self._obs, self._sel, self._masks, self._specs,
                                      self._hctx)
         else:
             seeds = np.ascontiguousarray(seeds, dtype=np.uint64)
@@ -295,7 +300,7 @@ class BalatroVecEnv:
         if _is_str_seeds(reset_seeds):
             infos = dict(
                 self._core.step_all_str(
-                    a, c, [str(s) for s in reset_seeds], self._obs, self._sel, self._masks, self._specs, self._hctx
+                    a, c, _as_strs(reset_seeds), self._obs, self._sel, self._masks, self._specs, self._hctx
                 )
             )
         else:

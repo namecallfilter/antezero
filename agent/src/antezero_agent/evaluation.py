@@ -26,17 +26,21 @@ BENCH_SUITES = {
 }
 
 
+def _str_seed(prefix, width, k):
+    """Seed `k` of a string suite."""
+    return f"{prefix}{int(k):0{int(width)}d}"
+
+
 def make_seed_fn(suite="test", prefix=None, width=4):
     """Return `k -> seed` for a benchmark suite ('test', 'val', 'dev') or a custom string prefix."""
     if prefix is not None:
-        return lambda k: f"{prefix}{int(k):0{int(width)}d}"
+        return lambda k: _str_seed(prefix, width, k)
     if suite not in BENCH_SUITES:
         raise ValueError(f"unknown suite {suite!r}: choose from {sorted(BENCH_SUITES)}")
     s = BENCH_SUITES[suite]
     if s["prefix"] is None:
         return lambda k: SEED0 + int(k)
-    p, w = s["prefix"], s["width"]
-    return lambda k: f"{p}{int(k):0{w}d}"
+    return lambda k: _str_seed(s["prefix"], s["width"], k)
 
 
 class GreedyEval:
@@ -70,7 +74,8 @@ class GreedyEval:
             ok = np.isfinite(env.obs_buffer).all(1) & np.isfinite(o["selection"]).all(1)
             if not ok.all():
                 raise RuntimeError(f"non-finite observation features in the greedy evaluation: games "
-                                   f"{cur[~ok][:8].tolist()} (combo {combos} [k % {len(combos)}])")
+                                   f"{cur[~ok][:8].tolist()} (seeds {list(seeds_of(cur[~ok][:8]))}, combo {combos} [k % "
+                                   f"{len(combos)}])")
             x, mask, spec_t, hctx_t, hctx_np = policy_inputs(self.obs, o, info, self.dev)
             a, _, _, pk, _, _ = net.model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=net.pick_roll,
                                               greedy=True)

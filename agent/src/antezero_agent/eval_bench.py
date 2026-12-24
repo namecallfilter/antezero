@@ -13,6 +13,7 @@ import argparse
 import csv
 import json
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,21 @@ from .models import Net
 from .models import hand_select as HS
 
 
+# The env settings that change what a model sees or may do (the reward settings do not matter to an evaluation).
+PLAY_KEYS = ("max_steps", "disable_softlocks", "obs_hide_face_down", "reorder_mask")
+
+
+def _warn_env_mismatch(paths, cfgs):
+    """Warn if the checkpoints were trained under different env settings: an ensemble plays under the first's."""
+    first = env_kwargs(as_dict(cfgs[0]))
+    for path, cfg in zip(paths[1:], cfgs[1:]):
+        kw = env_kwargs(as_dict(cfg))
+        diff = {k: (first.get(k), kw.get(k)) for k in PLAY_KEYS if first.get(k) != kw.get(k)}
+        if diff:
+            warnings.warn(f"{path} was trained with other env settings than {paths[0]}, whose settings are used "
+                          f"(used, trained with): {diff}", stacklevel=2)
+
+
 def _load_ckpt(path, groups, dev):
     model, _ = models.load(path, groups, dev)
     p = Path(path)
@@ -37,6 +53,8 @@ def _load_ckpt(path, groups, dev):
         for k, v in raw.items():
             if hasattr(cfg, k):
                 setattr(cfg, k, v)
+    else:
+        warnings.warn(f"{cfg_path} does not exist: {path} is evaluated with the default env settings", stacklevel=2)
     return model, cfg
 
 
@@ -49,7 +67,7 @@ def _pick_for(m, out, a, spec_t, hctx_t, hctx_np, amp):
     msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
     with torch.autocast("cuda", torch.bfloat16, enabled=amp):
         pk, _, _, _ = m.pick_cards(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
-                                   masker=msk, record=True, greedy=True)
+                                   masker=msk, record=True, joker_h=out[5].float(), greedy=True)
     return pk
 
 
@@ -81,7 +99,7 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             for m in loaded_models:
                 out = m(x, extra=True)
-                lp, _ = m.action_dist(out[0], out[6], mask)
+                lp, _ = m.action_dist(out[0], out[3], mask)
                 outs.append(out)
                 lps.append(lp)
                 v_all = m.value(out[1])
@@ -150,6 +168,7 @@ def main(argv=None):
     loaded = [_load_ckpt(p, groups, dev) for p in a.checkpoints]
     loaded_models = [m for m, _ in loaded]
     cfg = loaded[0][1]
+    _warn_env_mismatch(a.checkpoints, [c for _, c in loaded])
 
     if len(loaded_models) == 1:
         cfg.eval_games, cfg.num_envs, cfg.env_threads = games, a.envs, a.threads
