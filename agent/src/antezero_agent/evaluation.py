@@ -53,11 +53,12 @@ class GreedyEval:
                                  **env_kwargs({**as_dict(cfg), "endless_ante": 8}))
         self.obs = obs_tensor(self.env, dev)
 
-    def run(self, net, combos, amp, seed_fn=None):
+    def run(self, net, combos, amp, seed_fn=None, record_actions=False):
         """Play every game with the network (a models.Net) over `combos` (Combos.played). `seed_fn`: optional
         callable `k -> int | str` giving game k's seed (default: integer `SEED0 + k`). Returns {"combos": {combo:
         (games, wins, mean final ante)}, "games", "wins", "ante", "steps_per_game", "timeouts", "illegal" (refused
-        actions), "seconds", "per_game": {"won", "ante", "steps"}}."""
+        actions), "seconds", "per_game": {"won", "ante", "steps"}}. With `record_actions=True`, also includes
+        `"recorded_actions": list[np.ndarray]` of `(T, 1+P)` action+pick arrays."""
         env, G, E = self.env, self.games, self.env.n
         t0 = time.time()
         combo = lambda k: combos[k % len(combos)]   # noqa: E731
@@ -70,6 +71,8 @@ class GreedyEval:
             env.set_deck(i, *combo(nxt[i]))
         won, ante, steps = np.zeros(G, bool), np.zeros(G, np.int64), np.zeros(G, np.int64)
         left, queue, timeouts, illegal = G, 2 * E, 0, 0
+        rec_bufs = [[] for _ in range(E)] if record_actions else None
+        recorded = [None] * G if record_actions else None
         net.model.eval()
         while left:
             ok = np.isfinite(env.obs_buffer).all(1) & np.isfinite(o["selection"]).all(1)
@@ -81,19 +84,31 @@ class GreedyEval:
             a, _, _, pk, _, _ = net.model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=net.pick_roll,
                                               greedy=True)
             apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
+            if rec_bufs is not None:
+                for i in range(E):
+                    if cur[i] < G:
+                        rec_bufs[i].append(apk[i].copy())
             o, _, term, trunc, info = env.step(apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32),
                                                reset_seeds=seeds_of(nxt))
             illegal += int(info["illegal"][cur < G].sum())
             for i in np.flatnonzero(term | trunc):
                 if cur[i] < G:
                     won[cur[i]], ante[cur[i]], steps[cur[i]] = info["won"][i], info["ante"][i], info["steps"][i]
+                    if recorded is not None:
+                        recorded[cur[i]] = np.asarray(rec_bufs[i], dtype=np.int32)
+                        rec_bufs[i] = []
                     timeouts += int(trunc[i])
                     left -= 1
+                elif rec_bufs is not None:
+                    rec_bufs[i] = []
                 cur[i], nxt[i], queue = nxt[i], queue, queue + 1
                 env.set_deck(i, *combo(nxt[i]))
         k = np.arange(G) % len(combos)
         per = {c: (int((k == j).sum()), int(won[k == j].sum()), float(ante[k == j].mean()))
                for j, c in enumerate(combos[:G])}
-        return {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
-                "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
-                "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps}}
+        res = {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
+               "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
+               "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps}}
+        if recorded is not None:
+            res["recorded_actions"] = recorded
+        return res

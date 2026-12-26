@@ -14,6 +14,7 @@ import csv
 import json
 import time
 import warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,50 @@ from .env import DECKS, BalatroEnv, BalatroVecEnv, env_kwargs
 from .evaluation import BENCH_SUITES, GreedyEval, make_seed_fn
 from .models import Net
 from .models import hand_select as HS
+from .replay_pack import Replay, pack_replays
+
+
+def _replay_chunk_to_bal(args):
+    """Worker: replay a slice of `(seed, deck, stake, apk_array)` into canonical `Replay` objects."""
+    items, kwargs = args
+    out = []
+    envs: dict[tuple[str, int], BalatroEnv] = {}
+    for seed, deck, stake, apks in items:
+        key = (deck, stake)
+        e = envs.get(key)
+        if e is None:
+            e = BalatroEnv(deck=deck, stake=stake, record=True, **kwargs)
+            envs[key] = e
+        e.reset(seed=seed)
+        for row in apks:
+            e.step((int(row[0]), row[1:]))
+        out.append(Replay.from_bal(e.script()))
+    return out
+
+
+def save_replays_balp(path, recorded_actions, combos, seed_fn, cfg, threads=8):
+    """Replay recorded `(action, picks)` arrays into `.bal` scripts and pack them into a `.replay` archive."""
+    kwargs = env_kwargs({**as_dict(cfg), "endless_ante": 8})
+    items = [
+        (seed_fn(k), combos[k % len(combos)][0], combos[k % len(combos)][1], apks)
+        for k, apks in enumerate(recorded_actions)
+    ]
+    n_workers = min(max(1, threads), max(1, len(items) // 32))
+    if n_workers <= 1:
+        replays = _replay_chunk_to_bal((items, kwargs))
+    else:
+        chunks = [items[i::n_workers] for i in range(n_workers)]
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            chunk_results = list(pool.map(_replay_chunk_to_bal, [(c, kwargs) for c in chunks]))
+        replays = [None] * len(items)
+        for w_idx, res in enumerate(chunk_results):
+            for j, rep in enumerate(res):
+                replays[w_idx + j * n_workers] = rep
+    blob = pack_replays(replays)
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(blob)
+    return len(blob), sum(len(r.actions) for r in replays)
 
 
 # The env settings that change what a model sees or may do (the reward settings do not matter to an evaluation).
@@ -72,7 +117,7 @@ def _pick_for(m, out, a, spec_t, hctx_t, hctx_np, amp):
 
 
 @torch.no_grad()
-def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, seed_fn, tau=0.05):
+def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, seed_fn, tau=0.05, record_actions=False):
     """Run K-model value-weighted log-prob ensemble (w_m = softmax(V_m / tau), score = sum_m w_m * logp_m)."""
     E = min(envs, games)
     kwargs = env_kwargs({**as_dict(cfg), "endless_ante": 8})
@@ -88,6 +133,8 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
         env.set_deck(i, *combo(nxt[i]))
     won, ante, steps = np.zeros(games, bool), np.zeros(games, np.int64), np.zeros(games, np.int64)
     left, queue, timeouts, illegal = games, 2 * E, 0, 0
+    rec_bufs = [[] for _ in range(E)] if record_actions else None
+    recorded = [None] * games if record_actions else None
     K = len(loaded_models)
     owner_steps = np.zeros(K, dtype=np.int64)
     for m in loaded_models:
@@ -99,7 +146,8 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             for m in loaded_models:
                 out = m(x, extra=True)
-                lp, _ = m.action_dist(out[0], out[3], mask)
+                ro = out[6] if len(out) > 6 else out[3]   # models with a separate reorder query return it seventh
+                lp, _ = m.action_dist(out[0], ro, mask)
                 outs.append(out)
                 lps.append(lp)
                 v_all = m.value(out[1])
@@ -118,26 +166,38 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
                           dim=1)
         pk = pks.gather(1, owner[:, None, None].expand(-1, 1, pks.shape[2])).squeeze(1)
         apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
+        if rec_bufs is not None:
+            for i in range(E):
+                if cur[i] < games:
+                    rec_bufs[i].append(apk[i].copy())
         o, _, term, trunc, info = env.step(apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32),
                                            reset_seeds=seeds_of(nxt))
         illegal += int(info["illegal"][cur < games].sum())
         for i in np.flatnonzero(term | trunc):
             if cur[i] < games:
                 won[cur[i]], ante[cur[i]], steps[cur[i]] = info["won"][i], info["ante"][i], info["steps"][i]
+                if recorded is not None:
+                    recorded[cur[i]] = np.asarray(rec_bufs[i], dtype=np.int32)
+                    rec_bufs[i] = []
                 timeouts += int(trunc[i])
                 left -= 1
+            elif rec_bufs is not None:
+                rec_bufs[i] = []
             cur[i], nxt[i], queue = nxt[i], queue, queue + 1
             env.set_deck(i, *combo(nxt[i]))
     k_idx = np.arange(games) % len(combos)
     per = {c: (int((k_idx == j).sum()), int(won[k_idx == j].sum()), float(ante[k_idx == j].mean()))
            for j, c in enumerate(combos[:games])}
     tot_s = max(1, int(owner_steps.sum()))
-    return {
+    res = {
         "combos": per, "games": games, "wins": int(won.sum()), "ante": float(ante.mean()),
         "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
         "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps},
         "owner_step_share": [float(c / tot_s) for c in owner_steps],
     }
+    if recorded is not None:
+        res["recorded_actions"] = recorded
+    return res
 
 
 def main(argv=None):
@@ -155,6 +215,7 @@ def main(argv=None):
     ap.add_argument("--amp", action="store_true", help="bf16 autocast (CUDA / ROCm)")
     ap.add_argument("--tau", type=float, default=0.05, help="vmix_logp softmax temperature for 2+ checkpoints")
     ap.add_argument("--out", default=None, help="optional output directory for summary.json and games.csv")
+    ap.add_argument("--save-replays", default=None, help="optional output .replay file packing all evaluated replays")
     a = ap.parse_args(argv)
 
     suite_info = BENCH_SUITES[a.suite]
@@ -170,12 +231,14 @@ def main(argv=None):
     cfg = loaded[0][1]
     _warn_env_mismatch(a.checkpoints, [c for _, c in loaded])
 
+    rec = a.save_replays is not None
     if len(loaded_models) == 1:
         cfg.eval_games, cfg.num_envs, cfg.env_threads = games, a.envs, a.threads
         net = Net(loaded_models[0], loaded_models[0].pick_cards, loaded_models[0].pick_cards)
-        res = GreedyEval(cfg, dev).run(net, combos, a.amp, seed_fn=seed_fn)
+        res = GreedyEval(cfg, dev).run(net, combos, a.amp, seed_fn=seed_fn, record_actions=rec)
     else:
-        res = run_vmix_logp(loaded_models, cfg, combos, games, a.envs, a.threads, dev, a.amp, seed_fn, tau=a.tau)
+        res = run_vmix_logp(loaded_models, cfg, combos, games, a.envs, a.threads, dev, a.amp, seed_fn,
+                            tau=a.tau, record_actions=rec)
 
     deck_wrs = [w / n for (n, w, _) in res["combos"].values() if n > 0]
     unweighted_wr = float(np.mean(deck_wrs)) if deck_wrs else float("nan")
@@ -212,6 +275,17 @@ def main(argv=None):
             for k in range(games):
                 w.writerow([k, str(seed_fn(k)), combos[k % len(combos)][0], stake,
                             int(pg["won"][k]), int(pg["ante"][k]), int(pg["steps"][k])])
+
+    if a.save_replays:
+        t_pack = time.time()
+        n_bytes, n_acts = save_replays_balp(
+            a.save_replays, res["recorded_actions"], combos, seed_fn, cfg, threads=a.threads
+        )
+        print(
+            f"Saved {games} replays ({n_acts:,} actions) -> {a.save_replays} "
+            f"({n_bytes:,} B, {n_bytes * 8 / max(n_acts, 1):.2f} bits/action) in {time.time() - t_pack:.1f}s",
+            flush=True,
+        )
 
     print(f"{summary['suite']} ({summary['first_seed']}..{summary['last_seed']}, N={games}): "
           f"WR={100*summary['win_rate']:.2f}% (unweighted={100*unweighted_wr:.2f}%, {res['wins']}/{games}), "
