@@ -80,8 +80,11 @@ def test_a_non_finite_observation_stops_the_evaluation():
 
 def test_training_is_the_same_with_the_evaluation_on(tmp_path):
     args = [f"out_dir={tmp_path}", *TINY, f"total_steps={2 * 8 * 16}"]
-    main([*args, "name=off", "eval_every=0"])
-    main([*args, "name=on", "eval_every=1", "eval_games=4"])
+    # A oneDNN matmul that fails (some CI machines) turns oneDNN off for the rest of the process, so the second run
+    # would use other kernels than the first: both runs go without it.
+    with torch.backends.mkldnn.flags(enabled=False):
+        main([*args, "name=off", "eval_every=0"])
+        main([*args, "name=on", "eval_every=1", "eval_games=4"])
     off, on = (torch.load(tmp_path / n / "ckpt.pt", weights_only=False) for n in ("off", "on"))
     assert all(torch.equal(off["model"][k], on["model"][k]) for k in off["model"])
     assert off["state"] == on["state"] and off["combos"] == on["combos"]
