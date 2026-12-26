@@ -1,6 +1,7 @@
 //! `RLBalatro`'s fast poker-hand classifier (`sel_eval`) and its hand-first
 //! `core-then-free` per-pick rule (`CoreCtx`, `core_rule`).
 
+use std::array;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -293,7 +294,7 @@ pub(super) fn sel_eval(ctx: &SelCtx, bits: u32, count: usize) -> u32 {
 }
 
 /// What the per-pick rule reads of the hand being selected.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct CoreCtx {
 	pub(super) nh: usize,
 	/// A card's rank id less 2, or -1 for a card without a rank.
@@ -310,6 +311,7 @@ pub(super) struct CoreCtx {
 	rank_counts: [[u8; 13]; 5],
 	/// The hand's cards of each suit, `q` for `Suit::ALL[q]`.
 	suit_counts: [u8; 4],
+	root_picks: [OnceLock<Picks>; N_HANDS + 1],
 }
 
 /// The context of the hand being selected in `g`, or `None` if no hand is
@@ -329,6 +331,7 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 		hi: 5,
 		rank_counts: [[0; 13]; 5],
 		suit_counts: [0; 4],
+		root_picks: array::from_fn(|_| OnceLock::new()),
 	};
 	let smeared = g.areas.smeared();
 	for (i, cd) in hc.iter().take(x.nh).enumerate() {
@@ -538,6 +541,16 @@ pub struct Picks {
 /// The rule for declared hand `hand` (a position in `HandType::ALL`, or
 /// [`HS_ANY`] for any cards) after the picks `prefix`, forced cards included.
 pub(super) fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
+	// The context is refreshed after each game action. All root masks are exact.
+	if prefix == ctx.forced
+		&& let Some(cache) = ctx.root_picks.get(hand)
+	{
+		return *cache.get_or_init(|| core_rule_uncached(ctx, hand, prefix));
+	}
+	core_rule_uncached(ctx, hand, prefix)
+}
+
+fn core_rule_uncached(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
 	let hand = HandType::ALL.get(hand).copied();
 	let budget = num::id(ctx.hi);
 	let lo = num::id(ctx.lo);
@@ -625,4 +638,44 @@ pub(super) fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
 		}
 	}
 	Picks { cards, can_stop }
+}
+
+#[cfg(test)]
+mod cache_tests {
+	use super::*;
+	use crate::card::Forced;
+	use crate::data::Back;
+	use crate::inject::Inject;
+	use crate::{Action, Stake};
+
+	#[test]
+	fn cached_root_rules_match_uncached_rules_after_context_changes() {
+		for jokers in [false, true] {
+			let mut game = Game::new_run("RULECACHE", Back::Red, Stake::White);
+			if jokers {
+				for joker in [Joker::FourFingers, Joker::Shortcut, Joker::Smeared] {
+					game.inject(Inject::joker(joker));
+				}
+			}
+			game.step(Action::SelectBlind).expect("first blind");
+			for hidden in [false, true] {
+				game.areas.hand.cards[0].core.face_down = hidden;
+				for forced in [Forced::No, Forced::Locked { place: 0 }] {
+					game.areas.hand.cards[0].forced = forced;
+					let ctx = core_ctx(&game, true).expect("round context");
+					for hand in 0..=N_HANDS {
+						let expected = core_rule_uncached(&ctx, hand, ctx.forced);
+						assert_eq!(core_rule(&ctx, hand, ctx.forced), expected);
+						assert_eq!(core_rule(&ctx, hand, ctx.forced), expected);
+						for prefix in [ctx.forced | 1, ctx.forced | 2, ctx.forced | 3] {
+							assert_eq!(
+								core_rule(&ctx, hand, prefix),
+								core_rule_uncached(&ctx, hand, prefix)
+							);
+						}
+					}
+				}
+			}
+		}
+	}
 }
