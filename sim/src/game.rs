@@ -23,6 +23,8 @@ pub use crate::round::{
 pub use crate::run::{
 	History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag, Tags,
 };
+#[cfg(feature = "score-trace")]
+use crate::score_trace::ScoreEvent;
 pub use crate::shop::{BOOSTER_SLOTS, OpenPack, PackSlot, PackState, Shop};
 use crate::{joker, run};
 
@@ -361,6 +363,21 @@ impl Game {
 	#[must_use]
 	pub fn event_log(&self) -> &[String] {
 		self.rng.trace.event_log()
+	}
+
+	/// Starts or stops recording the scoring trace of the hands played
+	/// (see [`Game::take_scoring`]); stopping drops what was recorded.
+	#[cfg(feature = "score-trace")]
+	pub fn record_scoring(&mut self, on: bool) {
+		self.events.score.set_enabled(on);
+	}
+
+	/// The scoring steps recorded since the last call, in the order the game
+	/// shows them.
+	#[cfg(feature = "score-trace")]
+	#[must_use]
+	pub fn take_scoring(&mut self) -> Vec<ScoreEvent> {
+		self.events.score.take()
 	}
 
 	/// The current action's timeline (empty without `trace-keys`).

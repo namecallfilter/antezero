@@ -10,6 +10,7 @@ use crate::joker::{CardArea, Effect, LifecycleCtx, Scoring, ScoringCtx};
 use crate::pools::{NewCard, OwnedArea};
 use crate::rng::{Key, PseudoRandom};
 use crate::run::{History, Run};
+use crate::score_trace::{ScoreEffect as Fx, ScoreSource as Src};
 use crate::{flow, hand_eval, joker};
 
 /// The played hand's chips and mult while `evaluate_play` scores it.
@@ -95,28 +96,33 @@ fn eval_play_card(
 	eval
 }
 
-/// Applies one joker effect table in `evaluate_play`'s fixed field order
-/// (with its juice / hand text / status text events).
-fn apply_play_effect(events: &mut EventQueue, hand: &mut HandScore, e: &Effect) {
+/// Applies one joker effect table of joker `src` in `evaluate_play`'s fixed
+/// field order (with its juice / hand text / status text events).
+fn apply_play_effect(events: &mut EventQueue, hand: &mut HandScore, src: usize, e: &Effect) {
+	let src = Src::Joker(src);
 	// Every field queues the juice of the effect's card first.
 	if let Some(c) = e.chips {
+		events.score.push(src, Fx::Chips(c));
 		events.push(Event::Wait);
 		hand.chips += c;
 		events.hand_text(0.0);
 		events.status_text(0.6);
 	}
 	if let Some(m) = e.mult {
+		events.score.push(src, Fx::Mult(m));
 		events.push(Event::Wait);
 		hand.mult += m;
 		events.hand_text(0.0);
 		events.status_text(0.65);
 	}
 	if let Some(d) = e.dollars {
+		events.score.push(src, Fx::Dollars(d));
 		events.push(Event::Wait);
 		events.push(Event::EaseDollars(d));
 		events.status_text(0.65);
 	}
 	if e.extra {
+		events.score.push(src, Fx::Message);
 		events.push(Event::Wait);
 		if e.eight_ball {
 			events.push_before(
@@ -128,10 +134,25 @@ fn apply_play_effect(events: &mut EventQueue, hand: &mut HandScore, e: &Effect) 
 		joker::effect_status(events, e);
 	}
 	if let Some(x) = e.x_mult {
+		events.score.push(src, Fx::XMult(x));
 		events.push(Event::Wait);
 		hand.x_mult(x);
 		events.hand_text(0.0);
 		events.status_text(0.65);
+	}
+}
+
+/// Traces a scored card's edition bonuses: chips, mult and ×mult, each only
+/// if the edition has it.
+fn edition_trace(events: &mut EventQueue, src: Src, edition: Edition) {
+	if let Some(c) = edition.chips() {
+		events.score.push(src, Fx::Chips(c));
+	}
+	if let Some(m) = edition.mult() {
+		events.score.push(src, Fx::Mult(m));
+	}
+	if let Some(x) = edition.x_mult() {
+		events.score.push(src, Fx::XMult(x));
 	}
 }
 
@@ -207,11 +228,13 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 		n_play,
 		sc.name,
 	) {
+		g.events.score.push(Src::Hand(sc.name), Fx::NotAllowed);
 		g.events.push(Event::Wait);
 		// play_area_status_text("Not Allowed!")
 		g.events.wait(Trigger::Before(0.6));
 		for i in 0..g.areas.jokers.len() {
 			if let Some(e) = joker::calc_scoring(g, i, ScoringCtx::DebuffedHand, &sc) {
+				g.events.score.push(Src::Joker(i), Fx::Message);
 				joker::effect_status(&mut g.events, &e);
 			}
 		}
@@ -224,6 +247,7 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 		score_hand(g, &sc, n_play)
 	};
 	let score = (hand_chips * mult).floor();
+	g.events.score.push(Src::Hand(sc.name), Fx::Score(score));
 	g.run.last_hand_score = score;
 	g.run.last_hand_chips = hand_chips;
 	g.run.last_hand_mult = mult;
@@ -245,6 +269,7 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 	g.events.delay(0.3);
 	for i in 0..g.areas.jokers.len() {
 		if let Some(e) = joker::calc_scoring(g, i, ScoringCtx::After, &sc) {
+			g.events.score.push(Src::Joker(i), Fx::Message);
 			joker::effect_status(&mut g.events, &e);
 		}
 	}
@@ -268,6 +293,8 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> HandScore {
 	// before
 	for i in 0..g.areas.jokers.len() {
 		if let Some(e) = joker::calc_scoring(g, i, ScoringCtx::Before, sc) {
+			let fx = if e.level_up { Fx::LevelUp } else { Fx::Message };
+			g.events.score.push(Src::Joker(i), fx);
 			joker::effect_status(&mut g.events, &e);
 			if e.playing_cards_created {
 				joker::calc_jokers(g, LifecycleCtx::PlayingCardAdded { n: 1 });
@@ -285,12 +312,15 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> HandScore {
 		mult,
 		steamodded: g.setup.steamodded,
 	};
+	g.events.score.push(Src::Hand(text), Fx::Chips(chips));
+	g.events.score.push(Src::Hand(text), Fx::Mult(mult));
 	if flint {
 		g.events.hand_text(0.8);
 	}
 
-	// The joker effects on one card, collected before any is applied.
-	let mut effects: Vec<Effect> = Vec::new();
+	// The joker effects on one card (with the joker's slot), collected
+	// before any is applied.
+	let mut effects: Vec<(usize, Effect)> = Vec::new();
 	score_played_cards(g, sc, &mut effects, &mut hand);
 	score_held_cards(g, sc, &mut effects, &mut hand);
 	score_joker_area(g, sc, &mut hand);
@@ -300,6 +330,7 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> HandScore {
 		let tot = hand.chips + hand.mult;
 		hand.chips = (tot / 2.0).floor();
 		hand.mult = (tot / 2.0).floor();
+		g.events.score.push(Src::Deck, Fx::Balance(hand.chips));
 		g.events.hand_text(0.0);
 		g.events.push(Event::Wait);
 		g.events.delay(0.6);
@@ -326,9 +357,13 @@ pub(super) fn repetitions(
 
 /// The scoring cards of the played hand (with repetitions): their own
 /// chips / mult / money / editions, then the joker effects on each.
-fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand: &mut HandScore) {
+fn score_played_cards(
+	g: &mut Game, sc: &Scoring, effects: &mut Vec<(usize, Effect)>, hand: &mut HandScore,
+) {
 	for pi in sc.scoring() {
+		let src = Src::Played(pi);
 		if g.areas.play[pi].core.debuff {
+			g.events.score.push(src, Fx::Debuffed);
 			g.blind.triggered = true;
 			g.events.push(Event::Wait);
 			g.events.status_text(0.65);
@@ -344,6 +379,9 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 			joker::calc_scoring(g, j, ctx, sc)
 		});
 		for r in 0..reps {
+			g.events
+				.score
+				.push(src, if r > 0 { Fx::Retrigger } else { Fx::Scoring });
 			if r > 0 {
 				g.events.status_text(0.75);
 			}
@@ -359,31 +397,36 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 					},
 					sc,
 				) {
-					effects.push(e);
+					effects.push((k, e));
 				}
 			}
 			g.areas.play[pi].lucky_trigger = false;
 			// effects[1]: the card itself
 			if let Some(c) = own.chips {
+				g.events.score.push(src, Fx::Chips(c));
 				hand.chips += c;
 				g.events.hand_text(0.0);
 				g.events.status_text(0.6);
 			}
 			if let Some(m) = own.mult {
+				g.events.score.push(src, Fx::Mult(m));
 				hand.mult += m;
 				g.events.hand_text(0.0);
 				g.events.status_text(0.65);
 			}
 			if let Some(d) = own.p_dollars {
+				g.events.score.push(src, Fx::Dollars(d));
 				g.events.push(Event::EaseDollars(d));
 				g.events.status_text(0.65);
 			}
 			if let Some(x) = own.x_mult {
+				g.events.score.push(src, Fx::XMult(x));
 				hand.x_mult(x);
 				g.events.hand_text(0.0);
 				g.events.status_text(0.65);
 			}
 			if let Some(edition) = own.edition {
+				edition_trace(&mut g.events, src, edition);
 				// `or 0` / `or 1` for the values the edition does not have.
 				hand.chips += edition.chips().unwrap_or(0.0);
 				hand.mult += edition.mult().unwrap_or(0.0);
@@ -391,15 +434,17 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 				g.events.hand_text(0.0);
 				g.events.status_text(0.75);
 			}
-			for e in effects.iter() {
-				apply_play_effect(&mut g.events, hand, e);
+			for (k, e) in effects.iter() {
+				apply_play_effect(&mut g.events, hand, *k, e);
 			}
 		}
 	}
 }
 
 /// The cards held in hand (with repetitions): Steel, Baron, Shoot the Moon, ...
-fn score_held_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand: &mut HandScore) {
+fn score_held_cards(
+	g: &mut Game, sc: &Scoring, effects: &mut Vec<(usize, Effect)>, hand: &mut HandScore,
+) {
 	g.events.delay(0.3);
 	for hi in 0..g.areas.hand.cards.len() {
 		let mut reps = 1;
@@ -425,7 +470,7 @@ fn score_held_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand:
 					},
 					sc,
 				) {
-					effects.push(e);
+					effects.push((k, e));
 				}
 			}
 			if j == 0 {
@@ -441,28 +486,38 @@ fn score_held_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand:
 					joker::calc_scoring(g, k, ctx, sc)
 				});
 			}
+			if own_x.is_some() || !effects.is_empty() {
+				let fx = if j > 0 { Fx::Retrigger } else { Fx::Scoring };
+				g.events.score.push(Src::Held(hi), fx);
+			}
 			if let Some(x) = own_x {
+				g.events.score.push(Src::Held(hi), Fx::XMult(x));
 				hand.x_mult(x);
 				g.events.hand_text(0.0);
 				g.events.status_text(0.65);
 			}
-			for e in effects.iter() {
+			for (k, e) in effects.iter() {
+				let src = Src::Joker(*k);
 				g.events.push(Event::Wait);
 				if let Some(d) = e.dollars {
+					g.events.score.push(src, Fx::Dollars(d));
 					g.events.push(Event::EaseDollars(d));
 					g.events.status_text(0.65);
 				}
 				if let Some(h) = e.h_mult {
+					g.events.score.push(src, Fx::Mult(h));
 					hand.mult += h;
 					g.events.hand_text(0.0);
 					g.events.status_text(0.65);
 				}
 				if let Some(x) = e.x_mult {
+					g.events.score.push(src, Fx::XMult(x));
 					hand.x_mult(x);
 					g.events.hand_text(0.0);
 					g.events.status_text(0.65);
 				}
 				if e.extra {
+					g.events.score.push(src, Fx::Message);
 					// `message` (debuffed)
 					g.events.hand_text(0.0);
 					joker::effect_status(&mut g.events, e);
@@ -489,17 +544,23 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 	let consumables = (0..g.areas.consumables.len()).map(JokerAreaSlot::Consumable);
 	let slots = jokers.chain(consumables);
 	for slot in slots {
+		let src = match slot {
+			JokerAreaSlot::Joker(i) => Src::Joker(i),
+			JokerAreaSlot::Consumable(i) => Src::Consumable(i),
+		};
 		let c = match slot {
 			JokerAreaSlot::Joker(i) => &g.areas.jokers[i],
 			JokerAreaSlot::Consumable(i) => &g.areas.consumables[i],
 		};
 		let edition = if c.core.debuff { None } else { c.core.edition };
 		if let Some(c) = edition.and_then(Edition::chips) {
+			g.events.score.push(src, Fx::Chips(c));
 			hand.chips += c;
 			g.events.hand_text(0.0);
 			g.events.status_text(0.75);
 		}
 		if let Some(m) = edition.and_then(Edition::mult) {
+			g.events.score.push(src, Fx::Mult(m));
 			hand.mult += m;
 			g.events.hand_text(0.0);
 			g.events.status_text(0.75);
@@ -518,13 +579,19 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 		};
 		if let Some(e) = eff {
 			if let Some(m) = e.mult_mod {
+				g.events.score.push(src, Fx::Mult(m));
 				hand.mult += m;
 			}
 			if let Some(c) = e.chip_mod {
+				g.events.score.push(src, Fx::Chips(c));
 				hand.chips += c;
 			}
 			if let Some(x) = e.xmult_mod {
+				g.events.score.push(src, Fx::XMult(x));
 				hand.x_mult(x);
+			}
+			if e.mult_mod.is_none() && e.chip_mod.is_none() && e.xmult_mod.is_none() {
+				g.events.score.push(src, Fx::Message);
 			}
 			g.events.hand_text(0.0);
 			joker::effect_status(&mut g.events, &e);
@@ -537,15 +604,19 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 			let ctx = ScoringCtx::OtherJoker { other };
 			if let Some(e) = joker::calc_scoring(g, v, ctx, sc) {
 				let mut any = false;
+				let src = Src::Joker(v);
 				if let Some(m) = e.mult_mod {
+					g.events.score.push(src, Fx::Mult(m));
 					hand.mult += m;
 					any = true;
 				}
 				if let Some(c) = e.chip_mod {
+					g.events.score.push(src, Fx::Chips(c));
 					hand.chips += c;
 					any = true;
 				}
 				if let Some(x) = e.xmult_mod {
+					g.events.score.push(src, Fx::XMult(x));
 					hand.x_mult(x);
 					any = true;
 				}
@@ -556,6 +627,7 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 			}
 		}
 		if let Some(x) = edition.and_then(Edition::x_mult) {
+			g.events.score.push(src, Fx::XMult(x));
 			hand.x_mult(x);
 			g.events.hand_text(0.0);
 			g.events.status_text(0.75);

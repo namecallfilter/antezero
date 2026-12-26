@@ -15,6 +15,13 @@ mimalloc = { version = "0.1", default-features = false }
 # Record the per-action timeline of RNG calls, card draws and removals (and
 # optionally completed events) for the oracle differential tests.
 trace-keys = []
+# Record the scoring trace of each played hand (which card or joker added
+# chips, mult, xmult or money), for replay viewers; see `sim::score_trace`.
+score-trace = []
 
 [lints]
 workspace = true
+
+[[example]]
+name = "rich_steps"
+required-features = ["score-trace"]
