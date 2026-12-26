@@ -26,4 +26,6 @@ pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
-pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
+pub use self::script::{
+	Refusal, ScriptError, StartPoint, is_script_seed, load_starts, replay_steps,
+};
