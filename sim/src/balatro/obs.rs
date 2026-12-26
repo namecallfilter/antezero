@@ -215,8 +215,8 @@ fn obs_ctx(jokers: &[Card], round: &Round, live: JokerLive, hide: bool) -> ObsCt
 	};
 	for c in jokers.iter().filter(shown) {
 		match c.kind {
-			Kind::Joker(Joker::Pareidolia) => pareidolia = true,
-			Kind::Joker(Joker::Smeared) => smeared = true,
+			Kind::Joker(Joker::Pareidolia) if !c.core.debuff => pareidolia = true,
+			Kind::Joker(Joker::Smeared) if !c.core.debuff => smeared = true,
 			Kind::Joker(Joker::Idol) => idol = true,
 			Kind::Joker(Joker::Mail) => mail = true,
 			Kind::Joker(Joker::Ancient) => ancient = true,

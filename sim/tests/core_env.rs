@@ -298,6 +298,31 @@ fn a_face_down_joker_the_deck_view_counts_with_shows_unless_it_is_debuffed() {
 }
 
 #[test]
+fn a_visible_debuffed_face_or_suit_joker_does_not_change_card_features() {
+	let (start, rows, columns) = hand_rows();
+	let hand = start..start + rows * columns;
+	for joker in [Joker::Smeared, Joker::Pareidolia] {
+		let mut game = round_with(&[joker], &[(Rank::Two, Suit::Hearts); 3]);
+		let plain = round_with(&[], &[(Rank::Two, Suit::Hearts); 3]);
+		for hide in [true, false] {
+			assert_ne!(
+				shown(&game, hide).obs[hand.clone()],
+				shown(&plain, hide).obs[hand.clone()],
+				"an active {joker:?} changes card features"
+			);
+		}
+		game.areas.jokers[0].core.debuff = true;
+		for hide in [true, false] {
+			assert_eq!(
+				shown(&game, hide).obs[hand.clone()],
+				shown(&plain, hide).obs[hand.clone()],
+				"a visible but debuffed {joker:?} cannot change card features"
+			);
+		}
+	}
+}
+
+#[test]
 fn a_forced_card_past_the_observed_hand_is_part_of_every_selection() {
 	let (_, rows, _) = hand_rows();
 	let mut game = first_round("FORCED");
