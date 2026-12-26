@@ -101,7 +101,7 @@ from typing import Any, Iterable, Iterator
 
 from .replay_common import DECKS, MASK_VERBS, SLOTS, Rans, RansReader, RansTable, format_action, parse_action
 from .replay_pack import MAGIC as REPLAY_MAGIC
-from .replay_pack import ReplayPack
+from .replay_pack import Replay, ReplayPack, detect_implicit_seq
 
 MAGIC = b"BALR"
 VERSION = 1
@@ -914,6 +914,17 @@ def open_archive(path: Path | str) -> ReplayPack | RichReplay:
     return RichReplay(data)
 
 
+def _cohort_meta(pack: ReplayPack, replays: list[Replay]) -> dict:
+    """The rule of the seeds and decks of `replays`, the first games of `pack`, which may hold a header per game."""
+    spec = pack.implicit_spec or detect_implicit_seq(replays)
+    return {"games": len(replays), "seed_scheme": f"{spec.prefix}{{k:0{spec.width}d}}" if spec else None,
+            "seed_start": spec.start_index if spec else None,
+            "seed_letter_o": spec.letter_o if spec else None,
+            "decks": None if spec is None else "DECKS[k % 15]" if spec.deck_cycle else spec.fixed_deck,
+            "deck_list": list(DECKS),
+            "stake": spec.stake if spec else None}
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -931,19 +942,13 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "build":
         pack = ReplayPack(Path(a.replay).read_bytes())
         n = a.games or len(pack)
-        spec = pack.implicit_spec
-        meta = {"games": n, "seed_scheme": f"{spec.prefix}{{k:0{spec.width}d}}" if spec else None,
-                "seed_start": spec.start_index if spec else None,
-                "seed_letter_o": spec.letter_o if spec else None,
-                "decks": None if spec is None else "DECKS[k % 15]" if spec.deck_cycle else spec.fixed_deck,
-                "deck_list": list(DECKS),
-                "stake": spec.stake if spec else None, "source": Path(a.replay).name}
-        meta.update(json.loads(a.meta))
+        replays = [pack.decode_game(k) for k in range(n)]
+        meta = {**_cohort_meta(pack, replays), "source": Path(a.replay).name, **json.loads(a.meta)}
         with tempfile.TemporaryDirectory(prefix="richbal_") as tmp:
             paths = []
-            for k in range(n):
+            for k, replay in enumerate(replays):
                 p = Path(tmp) / f"{k:05d}.bal"
-                p.write_text(pack.decode_game(k).to_bal())
+                p.write_text(replay.to_bal())
                 paths.append(str(p))
             st = build(paths, a.sim, Path(a.out), meta, a.workers)
         info = st.pop("info")

@@ -97,10 +97,11 @@ def test_the_metadata_names_the_seeds_and_decks(tmp_path: Path, monkeypatch: pyt
     short = [dataclasses.replace(first, seed=f"VALO{i}", actions=first.actions[:2]) for i in range(1, 5)]
     for replays, want in ((short, ("VALO{k:01d}", 1, False, first.deck)), (short[::-1], (None, None, None, None))):
         replay, rich = tmp_path / "g.replay", tmp_path / "g.rich"
-        replay.write_bytes(pack_replays(replays))
-        R.main(["build", str(replay), str(rich), "--sim", "", "--workers", "1"])
-        meta = R.open_archive(rich).meta
-        assert tuple(meta[k] for k in ("seed_scheme", "seed_start", "seed_letter_o", "decks")) == want
+        for rule in ("auto", None):   # with the seeds as a rule if they follow one, and with a header per game
+            replay.write_bytes(pack_replays(replays, implicit_seq=rule))
+            R.main(["build", str(replay), str(rich), "--sim", "", "--workers", "1"])
+            meta = R.open_archive(rich).meta
+            assert tuple(meta[k] for k in ("seed_scheme", "seed_start", "seed_letter_o", "decks")) == want
 
 
 def test_open_archive_reads_both_formats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,8 +119,9 @@ def test_open_archive_reads_both_formats(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_the_benchmark_archives_hold_the_same_games() -> None:
-    a, b = (R.open_archive(ROOT / f"agent/benchmarks/test10k_129l_136i.{ext}") for ext in ("replay", "rich"))
+    a, b = (R.open_archive(ROOT / f"agent/benchmarks/test10k_129l_136i_136k.{ext}") for ext in ("replay", "rich"))
     assert len(a) == len(b) == 10_000
-    assert (b.meta["seed_scheme"], b.meta["stake"]) == ("TEST{k:04d}", 8)
+    want = ("TEST{k:04d}", True, "DECKS[k % 15]", 8)
+    assert tuple(b.meta[k] for k in ("seed_scheme", "seed_letter_o", "decks", "stake")) == want
     for k in (0, 42, 9999):
         assert a.action_lines(k) == b.action_lines(k)
