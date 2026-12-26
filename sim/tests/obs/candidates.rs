@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use sim::card::Sticker;
 use sim::data::{Back, BlindKind, Joker, Rank, Suit};
 use sim::game::{Game, Hand, Phase, Scratch};
 use sim::inject::Inject;
@@ -237,4 +240,65 @@ fn candidates_follow_psychic_and_splash() {
 	let best = best_legal_play(&g, Hand::HIGHLIGHT_LIMIT);
 	assert_eq!(best_candidate(&g), best, "Splash candidates");
 	assert_eq!(obs::best_play(&g), best, "Splash build preview");
+}
+
+/// Observable Joker slots and sellability are constraints on hidden worlds.
+#[test]
+fn joker_preview_preserves_visible_slots_and_sellability() {
+	let mut g = Game::new_run("ACORNCLASSES", Back::Red, Stake::White);
+	for j in [
+		Joker::Joker,
+		Joker::Jolly,
+		Joker::Misprint,
+		Joker::Banner,
+		Joker::Cavendish,
+	] {
+		g.inject(Inject::joker(j));
+	}
+	g.step(Action::SelectBlind)
+		.expect("the first blind can be played");
+	for (i, c) in g.areas.jokers.iter_mut().enumerate() {
+		c.core.face_down = i != 2;
+		if i == 0 || i == 3 {
+			c.ability.sticker = Some(Sticker::Eternal);
+		}
+	}
+	let scenarios = obs::Scenarios::new(&g, 32);
+	let mut orders = HashSet::new();
+	let mut redeals = HashSet::new();
+	for i in 0..32 {
+		let mut redeal = g.clone();
+		redeal.resample_hidden(&format!("HIDDEN{i}"));
+		for cards in [&scenarios.view(i).areas.jokers, &redeal.areas.jokers] {
+			assert_eq!(cards[2], g.areas.jokers[2]);
+			for (original, observed) in g.areas.jokers.iter().zip(cards) {
+				assert_eq!(original.core.face_down, observed.core.face_down);
+				assert_eq!(original.ability.eternal(), observed.ability.eternal());
+			}
+		}
+		orders.insert(
+			scenarios
+				.view(i)
+				.areas
+				.jokers
+				.iter()
+				.map(|c| c.core.id)
+				.collect::<Vec<_>>(),
+		);
+		redeals.insert(
+			redeal
+				.areas
+				.jokers
+				.iter()
+				.map(|c| c.core.id)
+				.collect::<Vec<_>>(),
+		);
+	}
+	assert!(orders.len() > 1);
+	assert!(redeals.len() > 1);
+	let top = obs::top_plays(&g, 12);
+	let mut equivalent = g.clone();
+	equivalent.areas.jokers.swap(0, 3);
+	equivalent.areas.jokers.swap(1, 4);
+	assert_eq!(top, obs::top_plays(&equivalent, 12));
 }

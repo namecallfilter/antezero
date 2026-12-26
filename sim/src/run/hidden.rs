@@ -23,7 +23,9 @@ pub(crate) fn resample(
 	areas.deck.sort_by_key(order);
 	let s = rng.seed_for(&Key::new_with("resample"));
 	shuffle(&mut areas.deck, s);
-	permute_face_down_jokers(&mut areas.jokers, rng);
+	permute_face_down_jokers(&mut areas.jokers, |down| {
+		shuffle(down, rng.seed_for(&Key::new_with("resample_jokers")));
+	});
 	if !shop.voucher_seen && shop.voucher.is_some() && !shop.open {
 		shop.voucher = Some(pools::roll_voucher(
 			areas,
@@ -36,7 +38,9 @@ pub(crate) fn resample(
 }
 
 /// Shuffles the face-down jokers among their slots (in id order first).
-fn permute_face_down_jokers(jokers: &mut [Card], rng: &mut PseudoRandom) {
+pub(crate) fn permute_face_down_jokers(
+	jokers: &mut [Card], shuffle_down: impl FnOnce(&mut [Card]),
+) {
 	let n_down = jokers.iter().filter(|c| c.core.face_down).count();
 	if n_down < 2 {
 		return;
@@ -47,9 +51,18 @@ fn permute_face_down_jokers(jokers: &mut [Card], rng: &mut PseudoRandom) {
 		.copied()
 		.collect();
 	down.sort_by_key(|c| c.core.id);
-	shuffle(&mut down, rng.seed_for(&Key::new_with("resample_jokers")));
-	let slots = jokers.iter_mut().filter(|c| c.core.face_down);
-	for (slot, c) in slots.zip(down) {
-		*slot = c;
+	shuffle_down(&mut down);
+	// A face-down slot's sell legality is observable even when its Joker
+	// identity is not. Shuffle within the two sellability classes, preserving
+	// the uniform conditional distribution and the old random stream.
+	let mut eternal = down.iter().filter(|c| c.ability.eternal()).copied();
+	let mut sellable = down.iter().filter(|c| !c.ability.eternal()).copied();
+	for slot in jokers.iter_mut().filter(|c| c.core.face_down) {
+		*slot = if slot.ability.eternal() {
+			eternal.next()
+		} else {
+			sellable.next()
+		}
+		.expect("each face-down slot retains its sellability class");
 	}
 }
