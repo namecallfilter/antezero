@@ -1,10 +1,13 @@
+use std::collections::HashMap;
+
 use numpy::{PyArray1, PyArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use rayon::prelude::*;
 use serde_json::Value;
 use sim::data::{Back, Center};
-use sim::game::Game as SimGame;
+use sim::game::{Game as SimGame, Scratch};
 use sim::inject::Inject;
 use sim::obs::{self, BuildPreview, Layout, Op, OpOptions};
 use sim::rng::Xorshift;
@@ -346,6 +349,96 @@ impl Game {
 			.map_err(|e: sim::ParseError| PyValueError::new_err(e.to_string()))?;
 		py.detach(|| self.g.inject(i));
 		Ok(())
+	}
+
+	/// Exact full-step outcomes of explicit Joker/hand move sequences and a play.
+	/// Output shape: (joker plans, hand plans, 4); columns are chip delta,
+	/// blind cleared (0/1), cash delta and immediate loss (0/1).
+	/// Use an empty move list to include the unchanged order. Hand pick masks
+	/// index the resulting hand order, not the original hand.
+	/// Every candidate shares this world's RNG at the root; nothing is reseeded
+	/// or approximated here. Any illegal move or selection raises as `Game.step`.
+	/// The original game is not mutated. This is a full-state simulation oracle,
+	/// not an observation or evidence available to a player. In fair lookahead,
+	/// first clone and `resample_hidden` with independent seeds, then evaluate
+	/// the same candidates within each sampled world. Do not query the live
+	/// hidden state or its future RNG as policy input.
+	#[expect(
+		clippy::needless_pass_by_value,
+		reason = "PyO3 extracts Python sequences as owned vectors"
+	)]
+	#[pyo3(signature = (joker_moves, hand_plans, parallel = true))]
+	fn exact_ordered_play_outcomes<'py>(
+		&self, py: Python<'py>, joker_moves: Vec<Vec<(u8, u8)>>,
+		hand_plans: Vec<(Vec<(u8, u8)>, u32)>, parallel: bool,
+	) -> PyResult<Bound<'py, numpy::PyArray3<f64>>> {
+		let nj = joker_moves.len();
+		let nh = hand_plans.len();
+		let cells = nj
+			.checked_mul(nh)
+			.and_then(|n| n.checked_mul(4))
+			.ok_or_else(|| PyValueError::new_err("too many ordered play candidates"))?;
+		if cells == 0 {
+			return PyArray1::from_vec(py, Vec::<f64>::new()).reshape([nj, nh, 4]);
+		}
+		let values = py.detach(|| -> PyResult<Vec<f64>> {
+			// Group identical hand-move sequences (different masks often require
+			// exactly the same reorder). Output remains in the caller's order.
+			type HandGroup = (Vec<(u8, u8)>, Vec<(usize, u32)>);
+			let mut index = HashMap::new();
+			let mut groups: Vec<HandGroup> = Vec::new();
+			for (k, (moves, mask)) in hand_plans.iter().enumerate() {
+				let group = *index.entry(moves).or_insert_with(|| {
+					let i = groups.len();
+					groups.push((moves.clone(), Vec::new()));
+					i
+				});
+				groups[group].1.push((k, *mask));
+			}
+			let before = (
+				self.g.round.chips,
+				self.g.run.blinds_cleared,
+				self.g.run.dollars,
+			);
+			let mut values = vec![0.0; cells];
+			let evaluate = |jm: &Vec<(u8, u8)>, row: &mut [f64]| -> PyResult<()> {
+				let mut joker_scratch = Scratch::default();
+				let mut hand_scratch = Scratch::default();
+				let mut play_scratch = Scratch::default();
+				let q = joker_scratch.copy(&self.g, &self.g.rng);
+				for &(from, to) in jm {
+					apply(q, Action::MoveJoker { from, to })?;
+				}
+				for (moves, masks) in &groups {
+					let h = hand_scratch.copy(q, &q.rng);
+					for &(from, to) in moves {
+						apply(h, Action::MoveHand { from, to })?;
+					}
+					for &(k, mask) in masks {
+						let g = play_scratch.copy(h, &h.rng);
+						apply(g, Action::Play(CardMask::from_bits(mask)))?;
+						let i = 4 * k;
+						row[i] = g.round.chips - before.0;
+						row[i + 1] = f64::from(u8::from(g.run.blinds_cleared > before.1));
+						row[i + 2] = g.run.dollars - before.2;
+						row[i + 3] = f64::from(u8::from(g.is_terminal() && !g.run_won()));
+					}
+				}
+				Ok(())
+			};
+			if parallel && nj > 1 {
+				joker_moves
+					.par_iter()
+					.zip(values.par_chunks_mut(nh * 4))
+					.try_for_each(|(jm, row)| evaluate(jm, row))?;
+			} else {
+				for (jm, row) in joker_moves.iter().zip(values.chunks_mut(nh * 4)) {
+					evaluate(jm, row)?;
+				}
+			}
+			Ok(values)
+		})?;
+		PyArray1::from_vec(py, values).reshape([nj, nh, 4])
 	}
 
 	/// Codes of all legal actions, in a stable order.
