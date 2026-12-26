@@ -88,9 +88,11 @@ def replay(head, items, env):
     n = len(items)
     full = script(head, items)
     pool = StartPool()
-    if pool.add(full, [n])[0] >= 0:
+    restored_end = pool.add(full, n) >= 0
+    terminal_end = not restored_end and pool.error() == f"the run is over after line {n}"
+    if restored_end:
         r = n
-    else:  # the last action may end the run (no state after it): accept the rest
+    else:  # a terminal action is accepted, but no start point exists after it
         lo, hi = 0, n
         while hi - lo > 1:
             m = (lo + hi) // 2
@@ -101,11 +103,11 @@ def replay(head, items, env):
     states = [json.loads(pool._p.state_json(int(i))) if i >= 0 else None for i in ids]
     best_round = best_hand = 0.0
     won, ante = False, 0
-    for k in range(min(r + 1, n)):
+    for k in range(min(r + int(terminal_end), n)):
         st = states[k]
         if st is None:
             continue
-        won |= bool(st["won"])
+        won |= bool(st["win_notified"])
         ante = max(ante, st["ante"])
         if not items[k][0].startswith("play"):
             continue
@@ -116,19 +118,22 @@ def replay(head, items, env):
             env.set_start(pool, int(ids[k + 1]), reseed=False)
             env.reset(seed=0)
             hand = math.expm1(float(env._buf[RC]))
-        else:  # the run's last play: step it here
-            _, _, _, _, info = env.step((PLAY, [int(x) for x in items[k][0].split()[1:]]))
-            if info["illegal"]:
+        else:  # use a non-endless env for the actual native terminal outcome
+            terminal_env = BalatroEnv()
+            terminal_env.set_start(pool, int(ids[k]), reseed=False)
+            terminal_env.reset(seed=0)
+            _, _, terminated, _, info = terminal_env.step((PLAY, [int(x) for x in items[k][0].split()[1:]]))
+            if info["illegal"] or not terminated:
+                terminal_end = False
                 continue
             hand = float(info["hand_score"])
-            if (st["ante"] == 8 and st["blind"]["name"] not in ("Small Blind", "Big Blind")
-                    and before + hand >= st["blind"]["chips"]):
-                won, ante = True, 9  # it beat the ante-8 boss
+            won |= info["won"]
+            ante = max(ante, info["ante"])
         best_round, best_hand = max(best_round, before + hand), max(best_hand, hand)
     if r < len(states) and states[r] is not None:  # the state after the last action restored
-        won |= bool(states[r]["won"])
+        won |= bool(states[r]["win_notified"])
         ante = max(ante, states[r]["ante"])
-    complete = r == n or (r == n - 1 and items[-1][0].startswith("play"))
+    complete = restored_end or (terminal_end and r == n - 1)
     return states, r, complete, {"won": won, "ante": ante, "best_round": best_round, "best_hand": best_hand}
 
 
