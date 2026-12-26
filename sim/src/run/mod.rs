@@ -4,7 +4,7 @@ mod hidden;
 mod setup;
 mod tags;
 
-pub(crate) use hidden::resample;
+pub(crate) use hidden::{permute_face_down_jokers, resample};
 pub use setup::{
 	History, InvalidStake, MAX_SEED_LEN, Modifiers, Run, SEED_CHARS, STAKES, Setup, Stake,
 	StartingParams,

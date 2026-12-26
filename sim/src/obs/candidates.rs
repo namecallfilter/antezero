@@ -10,7 +10,7 @@ use crate::data::{HandType, Joker};
 use crate::game::{Areas, Blind, Game, Hand, HandLevels, Phase, Scratch};
 use crate::hand_eval::EvalFlags;
 use crate::rng::{self, PseudoRandom};
-use crate::{areas, hand_eval, num, round};
+use crate::{areas, hand_eval, num, round, run};
 
 /// Plays a build preview simulates per hand (the best by a cheap joker-free
 /// estimate).
@@ -70,12 +70,13 @@ pub(super) fn preview_in(copy: &mut Game, mask: CardMask) -> Option<PlayPreview>
 	})
 }
 
-/// A copy of `g` whose jokers are in a pseudo-random order derived from
-/// `seed` and their ids only (not from their current, possibly hidden order).
+/// A copy of `g` with its face-down jokers shuffled only between slots with
+/// the same observable sellability, without moving visible jokers.
 fn shuffled_jokers(g: &Game, seed: u64) -> Game {
 	let mut c = g.clone();
-	c.areas.jokers.sort_by_key(|j| j.core.id);
-	rng::splitmix_shuffle(&mut c.areas.jokers, seed);
+	run::permute_face_down_jokers(&mut c.areas.jokers, |down| {
+		rng::splitmix_shuffle(down, seed);
+	});
 	c
 }
 
