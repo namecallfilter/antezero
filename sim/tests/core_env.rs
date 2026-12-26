@@ -278,6 +278,65 @@ fn hiding_face_down_cards_shows_the_same_whichever_joker_lies_face_down() {
 	}
 }
 
+/// Concealed hand-rule jokers cannot reveal their identity before playing,
+/// yet generic Play still scores using the actual joker.
+#[test]
+fn concealed_hand_rule_jokers_do_not_change_public_hand_declarations() {
+	let gap_straight = [
+		(Rank::Two, Suit::Hearts),
+		(Rank::Four, Suit::Clubs),
+		(Rank::Six, Suit::Spades),
+		(Rank::Eight, Suit::Diamonds),
+		(Rank::Ten, Suit::Hearts),
+	];
+	for (joker, cards, hand_type, flag) in [
+		(
+			Joker::FourFingers,
+			SPLIT_STRAIGHT_FLUSHES[0],
+			HandType::StraightFlush,
+			1,
+		),
+		(Joker::Shortcut, gap_straight, HandType::Straight, 2),
+	] {
+		let mut game = round_with(&[joker], &cards);
+		let declare = ACT_PLAY_HAND + hand_type.index();
+		let visible = shown(&game, true);
+		assert_eq!(visible.hctx[25], flag);
+		assert_eq!(
+			visible.mask[declare], 1,
+			"the visible joker enables its hand"
+		);
+		game.areas.jokers[0].core.face_down = true;
+		let mut plain = game.clone();
+		plain.areas.jokers[0].kind = Kind::Joker(Joker::Joker);
+
+		let hidden = shown(&game, true);
+		assert!(
+			hidden == shown(&plain, true),
+			"all actor buffers must hide the concealed {joker:?}"
+		);
+		assert_eq!(hidden.hctx[25], 0);
+		assert_eq!(hidden.mask[declare], 0);
+		assert_eq!(hidden.mask[ACT_PLAY], 1, "generic Play remains legal");
+		let open = shown(&game, false);
+		assert_eq!(open.hctx[25], flag);
+		assert_eq!(open.mask[declare], 1);
+
+		let cfg = BalConfig {
+			hide_face_down: true,
+			..BalConfig::default()
+		};
+		let mut env = env_at(game, cfg);
+		let info = env.step_select(num::id(ACT_PLAY), &[0, 1, 2, 3, 4]);
+		assert!(!info.illegal, "generic Play must not reject the true hand");
+		assert_eq!(
+			info.hand_played,
+			Some(hand_type),
+			"actual scoring is unchanged"
+		);
+	}
+}
+
 #[test]
 fn a_face_down_joker_the_deck_view_counts_with_shows_unless_it_is_debuffed() {
 	let (start, rows, columns) = hand_rows();

@@ -135,10 +135,16 @@ pub(super) struct HandJokers {
 }
 
 impl HandJokers {
-	fn of(areas: &Areas) -> HandJokers {
+	fn of(areas: &Areas, hide: bool) -> HandJokers {
+		let has = |joker| {
+			areas
+				.jokers
+				.iter()
+				.any(|c| (!hide || !c.core.face_down) && c.is_active_joker(joker))
+		};
 		HandJokers {
-			four_fingers: areas.has_joker(Joker::FourFingers),
-			shortcut: areas.has_joker(Joker::Shortcut),
+			four_fingers: has(Joker::FourFingers),
+			shortcut: has(Joker::Shortcut),
 		}
 	}
 
@@ -169,7 +175,7 @@ pub(super) fn sel_ctx(areas: &Areas) -> SelCtx {
 		nominal: [0.0; MAX_HAND],
 		suit: [0; 4],
 		stone: 0,
-		jokers: HandJokers::of(areas),
+		jokers: HandJokers::of(areas, false),
 		splash: areas.has_joker(Joker::Splash),
 	};
 	for (i, cd) in hc.iter().take(nh).enumerate() {
@@ -313,7 +319,9 @@ pub(super) struct CoreCtx {
 }
 
 /// The context of the hand being selected in `g`, or `None` if no hand is
-/// being selected. With `hide`, a face-down card has no rank and no suit.
+/// being selected. With `hide`, a face-down card has no rank and no suit,
+/// and a face-down Four Fingers or Shortcut cannot expand declared hands.
+/// The generic Play action still allows the cards the actual scorer accepts.
 pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 	if g.flow.state != State::SelectingHand || g.is_terminal() {
 		return None;
@@ -324,7 +332,7 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 		rank: [-1; MAX_HAND],
 		suit: [0; MAX_HAND],
 		forced: 0,
-		jokers: HandJokers::of(&g.areas),
+		jokers: HandJokers::of(&g.areas, hide),
 		lo: 1,
 		hi: 5,
 		rank_counts: [[0; 13]; 5],
