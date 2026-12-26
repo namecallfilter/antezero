@@ -5,7 +5,7 @@
 
 --clean takes recordings written by clean_recording (they replay in this sim to the end, so every state along the
 replay is used, not just the checkpointed ones; won runs' endless states included); --wins-only skips the runs
-their #azclean line records as lost.
+the current simulator replays as lost.
 
 Each recording is replayed in the Rust StartPool. It is used up to its first problem: an action the sim rejects, or a
 `#@` checkpoint whose ante, round or dollars differ from the sim's state at that point. Start points are taken from
@@ -82,15 +82,18 @@ def check(text, env):
 
 def add_clean(p, text, hdr, kinds, wins_only, pool_dir, index, env):
     from .clean_recording import parse, replay, script
-    info = next((json.loads(l[len("#azclean "):]) for l in text.splitlines() if l.startswith("#azclean ")), None)
+    info = next((json.loads(line[len("#azclean "):]) for line in text.splitlines() if line.startswith("#azclean ")), None)
     if info is None:
         print(f"{p.name}: no #azclean line (not clean_recording output): skipped")
         return 0
-    if wins_only and not info["won"]:
-        print(f"{p.name}: lost at ante {info['ante']}: skipped (--wins-only)")
-        return 0
     head, items = parse(text)
-    states, r, complete, _ = replay(head, items, env)
+    states, r, complete, outcome = replay(head, items, env)
+    if not complete:
+        print(f"{p.name}: replay stops at action {r + 1}: skipped")
+        return 0
+    if wins_only and not outcome["won"]:
+        print(f"{p.name}: lost at ante {outcome['ante']}: skipped (--wins-only)")
+        return 0
     pts = []
     for k in range(1, min(r, len(items)) + 1):
         st = states[k] if k < len(states) else None
@@ -105,9 +108,9 @@ def add_clean(p, text, hdr, kinds, wins_only, pool_dir, index, env):
         index.append({"id": 0, "k": k, "rec": p.name, "tags": {
             "ante": st["ante"], "round": st["round"], "state": st["state"], "dollars": st["dollars"],
             "stake": int(hdr.get("stake", 1)), "deck_name": hdr.get("deck", "b_red"), "challenge": "",
-            "won": bool(st["won"]), "n_jokers": len(st["jokers"]), "jokers": [c["key"] for c in st["jokers"]],
+            "won": bool(st["win_notified"]), "n_jokers": len(st["jokers"]), "jokers": [c["key"] for c in st["jokers"]],
             "cons": [c["key"] for c in st["consumables"]], "rec": p.name, "k": k}})
-    print(f"{p.name}: {len(items)} actions ({'won' if info['won'] else 'lost'}, best round {info['best_round']:.3g}), "
+    print(f"{p.name}: {len(items)} actions ({'won' if outcome['won'] else 'lost'}, best round {outcome['best_round']:.3g}), "
           f"{len(pts)} start points", flush=True)
     return len(pts)
 
@@ -125,7 +128,7 @@ def main(argv=None):
     (pool_dir / "recordings").mkdir(parents=True, exist_ok=True)
     idx_path = pool_dir / "index.jsonl"
     names = {Path(f).name for f in a.files}
-    old = [json.loads(l) for l in open(idx_path)] if idx_path.exists() else []
+    old = [json.loads(line) for line in open(idx_path)] if idx_path.exists() else []
     index = [p for p in old if p["rec"] not in names]
     env = BalatroEnv()
     total = 0
