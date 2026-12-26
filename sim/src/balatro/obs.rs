@@ -422,6 +422,7 @@ fn write_scalars(g: &Game, s: &mut [f32]) {
 	s[43] = g
 		.shop
 		.voucher
+		.filter(|_| g.shop.voucher_seen)
 		.map_or(0.0, |v| f32::from(center_id(Center::Voucher(v)) + 1));
 	s[44] = num::feat(g.run.hands_played);
 	s[45] = f32::from(g.run.won);
@@ -715,4 +716,77 @@ pub(super) fn write_hand_ctx(core: Option<&CoreCtx>, out: &mut [i32]) {
 	out[25] = i32::from(core.jokers.four_fingers) | (i32::from(core.jokers.shortcut) << 1);
 	out[28] = num::id(core.lo);
 	out[29] = num::id(core.hi);
+}
+
+#[cfg(test)]
+mod voucher_visibility {
+	use super::{Game, SCALAR_F, write_scalars};
+	use crate::data::Back;
+	use crate::game::Phase;
+	use crate::obs::top_plays;
+	use crate::{Action, Stake};
+
+	fn voucher_scalar(g: &Game) -> f32 {
+		let mut out = [0.0; SCALAR_F];
+		write_scalars(g, &mut out);
+		out[43]
+	}
+
+	fn unseen(g: &Game) {
+		assert!(g.shop.voucher.is_some());
+		assert!(!g.shop.voucher_seen);
+		assert_eq!(voucher_scalar(g), 0.0);
+		let mut vouchers = Vec::new();
+		for i in 0..8 {
+			let mut world = g.clone();
+			world.resample_hidden(&format!("VOCH{i}"));
+			assert_eq!(voucher_scalar(&world), 0.0);
+			vouchers.push(world.shop.voucher);
+		}
+		assert!(vouchers.iter().any(|v| *v != vouchers[0]));
+	}
+
+	#[test]
+	fn voucher_scalar_tracks_reveal_and_ante_rollover() {
+		let mut g = Game::new_run("VOUCHER1", Back::Checkered, Stake::White);
+		unseen(&g);
+		for round in 0..3 {
+			g.step(Action::SelectBlind)
+				.expect("the next blind is legal");
+			if round == 0 {
+				unseen(&g);
+			} else {
+				assert!(g.shop.voucher_seen);
+				assert!(voucher_scalar(&g) > 0.0);
+			}
+			while g.flow.phase == Phase::Round {
+				let play = top_plays(&g, 1)[0].mask;
+				g.step(Action::Play(play))
+					.expect("the scored play is legal");
+			}
+			assert_eq!(g.flow.phase, Phase::RoundEval);
+			if round == 1 {
+				assert!(g.shop.voucher_seen);
+				assert!(voucher_scalar(&g) > 0.0);
+			} else {
+				unseen(&g);
+			}
+			g.step(Action::CashOut)
+				.expect("the cleared blind can cash out");
+			assert_eq!(g.flow.phase, Phase::Shop);
+			assert!(g.shop.voucher_seen);
+			let shown = g.shop.voucher;
+			let scalar = voucher_scalar(&g);
+			assert!(scalar > 0.0);
+			for i in 0..8 {
+				let mut world = g.clone();
+				world.resample_hidden(&format!("VOCH{i}"));
+				assert_eq!(world.shop.voucher, shown);
+				assert_eq!(voucher_scalar(&world), scalar);
+			}
+			g.step(Action::EndShop)
+				.expect("the player can leave the shop");
+			assert_eq!(voucher_scalar(&g), scalar);
+		}
+	}
 }
