@@ -16,6 +16,7 @@ use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, start_point};
 use super::step_info::infos_vec_to_dict;
 use crate::args::{at, at_mut, parse_deck};
+use crate::rows::{borrow, slice};
 
 /// The values of the input array `a`, named `name` in errors.
 ///
@@ -176,6 +177,147 @@ impl PyBalatroVecEnv {
 			})
 		});
 		infos_vec_to_dict(py, &infos)
+	}
+
+	/// Reset selected slots without changing the other games or output rows.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes seed/active inputs and five output arrays"
+	)]
+	fn reset_active<'py>(
+		&mut self, py: Python<'py>, seeds: PyReadonlyArray1<'py, u64>,
+		active: PyReadonlyArray1<'py, u8>, obs: &Bound<'py, PyArrayDyn<f32>>,
+		sel: &Bound<'py, PyArrayDyn<f32>>, masks: &Bound<'py, PyArrayDyn<u8>>,
+		specs: &Bound<'py, PyArrayDyn<i32>>, hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		let seeds = input(&seeds, "seeds", &[n])?;
+		let active = input(&active, "active", &[n])?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(seeds)
+					.zip(active)
+					.zip(rows)
+					.for_each(|(((env, &seed), &on), row)| {
+						if on != 0 {
+							env.reset_index(seed);
+							row.write(env);
+						}
+					});
+			});
+		});
+		Ok(())
+	}
+
+	/// Step selected slots, without resetting terminal games. Terminal and
+	/// inactive output rows are unchanged. Inactive info columns are defaults.
+	/// A caller must reset terminal lanes before activating them again.
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one Python call passes actions/picks/active inputs and five output arrays"
+	)]
+	fn step_active<'py>(
+		&mut self, py: Python<'py>, actions: PyReadonlyArray1<'py, i32>,
+		picks: PyReadonlyArray2<'py, i32>, active: PyReadonlyArray1<'py, u8>,
+		obs: &Bound<'py, PyArrayDyn<f32>>, sel: &Bound<'py, PyArrayDyn<f32>>,
+		masks: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
+		hctx: &Bound<'py, PyArrayDyn<i32>>,
+	) -> PyResult<Bound<'py, PyDict>> {
+		let n = self.envs.len();
+		let actions = input(&actions, "actions", &[n])?;
+		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
+		let active = input(&active, "active", &[n])?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		let infos: Vec<BalStepInfo> = py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(actions)
+					.zip(picks.par_chunks(MAX_PICKS))
+					.zip(active)
+					.zip(rows)
+					.map(|((((env, &action), picks), &on), row)| {
+						if on == 0 {
+							return BalStepInfo::default();
+						}
+						let k = picks.iter().take_while(|&&c| c >= 0).count();
+						let info = env.step_select(action, &picks[..k]);
+						if !info.terminated && !info.truncated {
+							row.write(env);
+						}
+						info
+					})
+					.collect()
+			})
+		});
+		infos_vec_to_dict(py, &infos)
+	}
+
+	/// Active rollout step, writing [illegal, terminated, truncated, won] into a caller-owned uint8 array (n,4).
+	#[expect(
+		clippy::too_many_arguments,
+		clippy::needless_pass_by_value,
+		reason = "one call passes actions, picks, active and preallocated output buffers"
+	)]
+	fn step_active_flags<'py>(
+		&mut self, py: Python<'py>, actions: PyReadonlyArray1<'py, i32>,
+		picks: PyReadonlyArray2<'py, i32>, active: PyReadonlyArray1<'py, u8>,
+		obs: &Bound<'py, PyArrayDyn<f32>>, sel: &Bound<'py, PyArrayDyn<f32>>,
+		masks: &Bound<'py, PyArrayDyn<u8>>, specs: &Bound<'py, PyArrayDyn<i32>>,
+		hctx: &Bound<'py, PyArrayDyn<i32>>, flags: &Bound<'py, PyArrayDyn<u8>>,
+	) -> PyResult<()> {
+		let n = self.envs.len();
+		let actions = input(&actions, "actions", &[n])?;
+		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
+		let active = input(&active, "active", &[n])?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let mut flag_guard = borrow(flags.as_unbound(), py, &[n, 4])?;
+		let flags = slice(&mut flag_guard)?;
+		let rows = out.buffers()?.rows();
+		let (pool, envs) = (&self.pool, &mut self.envs);
+		py.detach(|| {
+			pool.install(|| {
+				envs.par_iter_mut()
+					.zip(actions)
+					.zip(picks.par_chunks(MAX_PICKS))
+					.zip(active)
+					.zip(rows)
+					.zip(flags.par_chunks_mut(4))
+					.for_each(|(((((env, &action), picks), &on), row), flags)| {
+						if on == 0 {
+							flags.fill(0);
+							return;
+						}
+						let k = picks.iter().take_while(|&&c| c >= 0).count();
+						let info = env.step_select(action, &picks[..k]);
+						if !info.terminated && !info.truncated {
+							row.write(env);
+						}
+						flags.copy_from_slice(&[
+							u8::from(info.illegal),
+							u8::from(info.terminated),
+							u8::from(info.truncated),
+							u8::from(info.won),
+						]);
+					});
+			});
+		});
+		Ok(())
+	}
+
+	/// Scripts of selected slots in requested order (empty when not recording).
+	fn recorded_scripts(&self, slots: Vec<usize>) -> PyResult<Vec<String>> {
+		slots
+			.into_iter()
+			.map(|i| at(&self.envs, i).map(|env| env.script().to_owned()))
+			.collect()
 	}
 
 	/// Sets the deck and the stake of the new runs env `i` starts from its

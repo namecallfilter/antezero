@@ -293,3 +293,78 @@ def test_a_batch_of_no_envs_or_no_threads_is_refused():
         az.BalatroCoreVecEnv(0)
     with pytest.raises(ValueError, match="threads"):
         az.BalatroCoreVecEnv(1, threads=0)
+
+
+def test_active_steps_match_scalar_games_and_compact_flags():
+    n = 4
+    scalar = [az.BalatroCoreEnv(record=True, max_steps=2) for _ in range(n)]
+    vec = az.BalatroCoreVecEnv(n, threads=2, record=True, max_steps=2)
+    compact = az.BalatroCoreVecEnv(n, threads=2, record=True, max_steps=2)
+    one = [core_env_arrays() for _ in range(n)]
+    arrays, packed = vec_env_arrays(n), vec_env_arrays(n)
+    seeds = np.arange(n, dtype=np.uint64)
+    active = np.ones(n, dtype=np.uint8)
+    for i in range(n):
+        scalar[i].reset_into(int(seeds[i]), None, *one[i])
+    vec.reset_active(seeds, active, *arrays)
+    compact.reset_active(seeds, active, *packed)
+    flags = np.zeros((n, 4), dtype=np.uint8)
+
+    # Pause lanes, resume them, and verify terminal rows stay unchanged.
+    for tick in range(4):
+        active[:] = [1, tick % 2, int(tick >= 2), 0]
+        if tick == 2:
+            active[0] = 0  # lane zero has reached max_steps.
+        if tick == 3:
+            active[0] = 0
+        actions = np.full(n, DISCARD if tick else SELECT_BLIND, dtype=np.int32)
+        picks = np.full((n, 5), -1, dtype=np.int32)
+        if tick:
+            picks[:, 0] = 0
+        for i in range(n):
+            if arrays[2][i, SELECT_BLIND]:
+                actions[i] = SELECT_BLIND
+                picks[i] = -1
+        before = tuple(a.copy() for a in arrays)
+        batch = vec.step_active(actions, picks, active, *arrays)
+        compact.step_active_flags(actions, picks, active, *packed, flags)
+        assert np.array_equal(flags, np.column_stack([batch[k] for k in ("illegal", "terminated", "truncated", "won")]))
+        for i in range(n):
+            if active[i]:
+                cards = [int(x) for x in picks[i] if x >= 0]
+                info = scalar[i].step_into(int(actions[i]), cards, *one[i])
+                assert all(np.array_equal(batch[k][i], info[k]) for k in info)
+                if not (info["terminated"] or info["truncated"]):
+                    assert all(np.array_equal(a[i], b) for a, b in zip(arrays, one[i], strict=True))
+                else:
+                    assert all(np.array_equal(a[i], b[i]) for a, b in zip(arrays, before, strict=True))
+            else:
+                assert all(np.array_equal(a[i], b[i]) for a, b in zip(arrays, before, strict=True))
+        assert all(np.array_equal(a, b) for a, b in zip(arrays, packed, strict=True))
+        assert vec.recorded_scripts([3, 0, 2, 1]) == [scalar[i].script() for i in (3, 0, 2, 1)]
+        assert vec.recorded_scripts([3, 0, 2, 1]) == compact.recorded_scripts([3, 0, 2, 1])
+    # Reset only lane 0; all other observations and scripts survive.
+    before, scripts = tuple(a.copy() for a in arrays), vec.recorded_scripts(list(range(n)))
+    vec.reset_active(seeds + 10, np.array([1, 0, 0, 0], np.uint8), *arrays)
+    assert all(np.array_equal(a[1:], b[1:]) for a, b in zip(arrays, before, strict=True))
+    assert vec.recorded_scripts(list(range(n)))[1:] == scripts[1:]
+
+
+def test_active_calls_validate_before_writing():
+    n = 2
+    env = az.BalatroCoreVecEnv(n, threads=2, record=True)
+    arrays = vec_env_arrays(n)
+    seeds = np.arange(n, dtype=np.uint64)
+    active = np.ones(n, dtype=np.uint8)
+    env.reset_active(seeds, active, *arrays)
+    before, scripts = [a.copy() for a in arrays], env.recorded_scripts([0, 1])
+    actions = np.full(n, SELECT_BLIND, dtype=np.int32)
+    picks = np.full((n, 5), -1, dtype=np.int32)
+    with pytest.raises(ValueError):
+        env.reset_active(seeds, active[:1], *arrays)
+    with pytest.raises(ValueError):
+        env.step_active(actions, picks, active[:1], *arrays)
+    with pytest.raises(ValueError):
+        env.step_active_flags(actions, picks, active, *arrays, np.zeros((n, 3), np.uint8))
+    assert env.recorded_scripts([0, 1]) == scripts
+    assert all(np.array_equal(a, b) for a, b in zip(arrays, before, strict=True))
