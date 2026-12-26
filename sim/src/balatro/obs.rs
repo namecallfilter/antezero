@@ -246,12 +246,83 @@ fn suit_id(suit: Suit) -> u8 {
 	num::byte(suit.index()) + 1
 }
 
+/// Exact observable features and sort key inputs for one deck row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DeckInput {
+	rank: u8,
+	suit: Suit,
+	enhancement: Enhancement,
+	edition: Option<Edition>,
+	seal: Option<Seal>,
+	debuff: bool,
+	vampired: bool,
+	locked: bool,
+	perma_bonus: u64,
+	times_played: u32,
+}
+
+impl From<&PlayingCard> for DeckInput {
+	fn from(c: &PlayingCard) -> Self {
+		Self {
+			rank: c.rank.id(),
+			suit: c.suit,
+			enhancement: c.enhancement,
+			edition: c.core.edition,
+			seal: c.seal,
+			debuff: c.core.debuff,
+			vampired: c.vampired,
+			locked: c.forced.is_locked(),
+			perma_bonus: c.perma_bonus.to_bits(),
+			times_played: c.times_played,
+		}
+	}
+}
+
+/// All context used by `playing_card_features` for Deck rows and their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DeckContext {
+	hide: bool,
+	pareidolia: bool,
+	smeared: bool,
+	idol: bool,
+	mail: bool,
+	ancient: bool,
+	castle: bool,
+	idol_id: u8,
+	idol_suit: Suit,
+	mail_id: u8,
+	ancient_suit: Suit,
+	castle_suit: Suit,
+}
+
+impl DeckContext {
+	fn new(hide: bool, x: &ObsCtx) -> Self {
+		Self {
+			hide,
+			pareidolia: x.pareidolia,
+			smeared: x.smeared,
+			idol: x.idol,
+			mail: x.mail,
+			ancient: x.ancient,
+			castle: x.castle,
+			idol_id: x.idol_id,
+			idol_suit: x.idol_suit,
+			mail_id: x.mail_id,
+			ancient_suit: x.ancient_suit,
+			castle_suit: x.castle_suit,
+		}
+	}
+}
+
 /// Space for [`write_deck`] to sort the deck in: every card's row, and the
 /// cards' sort keys with the positions of their rows.
 #[derive(Debug, Default)]
 pub(super) struct DeckRows {
 	rows: Vec<[f32; CARD_F]>,
 	order: Vec<(u32, usize)>,
+	inputs: Vec<DeckInput>,
+	current: Vec<DeckInput>,
+	ctx: Option<DeckContext>,
 }
 
 /// The floats of the observation after the groups written so far.
@@ -614,7 +685,26 @@ fn write_deck(
 	areas: &Areas, ox: &ObsCtx, ox_open: &ObsCtx, deck_rows: &mut DeckRows,
 	out: &mut [[f32; CARD_F]],
 ) -> usize {
-	let DeckRows { rows, order } = deck_rows;
+	let ctx = DeckContext::new(ox.hide, ox_open);
+	deck_rows.current.clear();
+	if ox.hide {
+		deck_rows
+			.current
+			.extend(unseen_pool(areas).map(DeckInput::from));
+	} else {
+		deck_rows
+			.current
+			.extend(areas.deck.iter().map(DeckInput::from));
+	}
+	if deck_rows.ctx == Some(ctx) && deck_rows.current == deck_rows.inputs {
+		for (&(_, i), f) in deck_rows.order.iter().zip(out) {
+			*f = deck_rows.rows[i];
+		}
+		return deck_rows.order.len().min(MAX_DECK);
+	}
+	mem::swap(&mut deck_rows.inputs, &mut deck_rows.current);
+	deck_rows.ctx = Some(ctx);
+	let DeckRows { rows, order, .. } = deck_rows;
 	rows.clear();
 	order.clear();
 	let mut push = |c: &PlayingCard| {
@@ -715,4 +805,80 @@ pub(super) fn write_hand_ctx(core: Option<&CoreCtx>, out: &mut [i32]) {
 	out[25] = i32::from(core.jokers.four_fingers) | (i32::from(core.jokers.shortcut) << 1);
 	out[28] = num::id(core.lo);
 	out[29] = num::id(core.hi);
+}
+
+#[cfg(test)]
+mod cache_tests {
+	use super::*;
+	use crate::card::Forced;
+	use crate::data::{Back, Rank};
+	use crate::inject::Inject;
+	use crate::{Action, Stake};
+
+	fn assert_same(game: &mut Game, hide: bool, cache: &mut DeckRows) {
+		let mut cached = vec![0.0; OBS_SIZE];
+		let mut fresh = vec![0.0; OBS_SIZE];
+		write_obs(game, hide, None, cache, &mut cached);
+		write_obs(game, hide, None, &mut DeckRows::default(), &mut fresh);
+		assert!(
+			cached
+				.iter()
+				.zip(fresh)
+				.all(|(a, b)| a.to_bits() == b.to_bits())
+		);
+	}
+
+	#[test]
+	fn deck_rows_cache_invalidates_for_card_and_context_changes() {
+		let mut game = Game::new_run("CACHE", Back::Red, Stake::White);
+		game.step(Action::SelectBlind).expect("first blind");
+		let mut cache = DeckRows::default();
+		for hide in [true, false, true] {
+			assert_same(&mut game, hide, &mut cache);
+			assert_same(&mut game, hide, &mut cache);
+		}
+		// Mutate each card feature read by the cache key, one at a time.
+		game.areas.deck[0].rank = Rank::King;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].suit = Suit::Clubs;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].enhancement = Enhancement::Stone;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].core.edition = Some(Edition::Foil);
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].seal = Some(Seal::Red);
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].core.debuff = true;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].vampired = true;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].forced = Forced::Locked { place: 0 };
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].perma_bonus += 7.0;
+		assert_same(&mut game, true, &mut cache);
+		game.areas.deck[0].times_played += 1;
+		assert_same(&mut game, true, &mut cache);
+		for joker in [
+			Joker::Smeared,
+			Joker::Pareidolia,
+			Joker::Idol,
+			Joker::Mail,
+			Joker::Ancient,
+			Joker::Castle,
+		] {
+			game.inject(Inject::joker(joker));
+			assert_same(&mut game, true, &mut cache);
+		}
+		// A hidden hand card enters the unseen pool; an unseen discard remains there.
+		game.areas.hand.cards[0].core.face_down = true;
+		assert_same(&mut game, true, &mut cache);
+		let card = game.areas.hand.cards.remove(0);
+		game.areas.discard.push(card);
+		assert_same(&mut game, true, &mut cache);
+		assert_same(&mut game, false, &mut cache);
+		game.areas.deck.reverse();
+		assert_same(&mut game, false, &mut cache);
+		game.areas.deck.clear();
+		assert_same(&mut game, false, &mut cache);
+	}
 }
