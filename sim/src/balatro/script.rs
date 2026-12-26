@@ -456,14 +456,9 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 	if steps.is_empty() {
 		return Ok(Vec::new());
 	}
-	let mut lines = script
-		.lines()
-		.map(|raw| raw.split_once('#').map_or(raw, |(code, _)| code).trim())
-		.filter(|line| !line.is_empty());
+	let mut lines = code_lines(script);
 	let header_line = lines.next().ok_or(ScriptError::Empty)?;
-	let header = Header::parse(header_line)?;
-	let mut game = Game::new_run(header.seed, header.back, header.stake);
-	game.set_tracing(false);
+	let mut game = new_game(header_line)?;
 	let mut text = format!("{header_line}\n");
 
 	let mut wanted: Vec<usize> = (0..steps.len()).collect();
@@ -488,21 +483,69 @@ pub fn load_starts(script: &str, steps: &[usize]) -> Result<Vec<StartPoint>, Scr
 		}
 		let code = lines.next().ok_or(ScriptError::TooShort { lines: line })?;
 		line += 1;
-		let step = Step::parse(code).ok_or_else(|| ScriptError::Unparseable {
-			line,
-			text: code.to_string(),
-		})?;
-		step.apply(&mut game)
-			.map_err(|cause| ScriptError::Illegal {
-				line,
-				text: code.to_string(),
-				cause,
-			})?;
+		apply_line(&mut game, line, code)?;
 		text.push_str(code);
 		text.push('\n');
 	}
 	points.sort_unstable_by_key(|&(i, _)| i);
 	Ok(points.into_iter().map(|(_, point)| point).collect())
+}
+
+/// Replays all of `script`, calling `visit(line, text, game)` with the new
+/// run of the header (line 0, text `""`) and then after every action line
+/// (counted from 1) with the game that line leads to.
+///
+/// The visitor gets the game mutably so that it can take what the game
+/// recorded during the line (such as the scoring trace); anything else it
+/// changes changes the replay.
+///
+/// # Errors
+///
+/// Returns the first reason the script does not replay: the header or a
+/// line is not of the format, or a line is not legal in the game. The
+/// visitor has seen every line before it then.
+pub fn replay_steps(
+	script: &str, mut visit: impl FnMut(usize, &str, &mut Game),
+) -> Result<(), ScriptError> {
+	let mut lines = code_lines(script);
+	let header_line = lines.next().ok_or(ScriptError::Empty)?;
+	let mut game = new_game(header_line)?;
+	visit(0, "", &mut game);
+	for (i, code) in lines.enumerate() {
+		let line = i + 1;
+		apply_line(&mut game, line, code)?;
+		visit(line, code, &mut game);
+	}
+	Ok(())
+}
+
+/// The lines of `script` that hold code: without comments and blank lines.
+fn code_lines(script: &str) -> impl Iterator<Item = &str> {
+	script
+		.lines()
+		.map(|raw| raw.split_once('#').map_or(raw, |(code, _)| code).trim())
+		.filter(|line| !line.is_empty())
+}
+
+/// The new run of the header line `header_line`, without timeline recording.
+fn new_game(header_line: &str) -> Result<Game, ScriptError> {
+	let header = Header::parse(header_line)?;
+	let mut game = Game::new_run(header.seed, header.back, header.stake);
+	game.set_tracing(false);
+	Ok(game)
+}
+
+/// Applies action line `line` (text `code`) to `game`.
+fn apply_line(game: &mut Game, line: usize, code: &str) -> Result<(), ScriptError> {
+	let step = Step::parse(code).ok_or_else(|| ScriptError::Unparseable {
+		line,
+		text: code.to_string(),
+	})?;
+	step.apply(game).map_err(|cause| ScriptError::Illegal {
+		line,
+		text: code.to_string(),
+		cause,
+	})
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ mod pools;
 pub mod rng;
 mod round;
 mod run;
+pub mod score_trace;
 mod shop;
 
 pub use actions::{Action, ActionError, ParseError};
