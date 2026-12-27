@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# Start pool recordings are hashed byte for byte.
+agent/pools/**/*.bal -text
