@@ -337,7 +337,7 @@ class RuleTokenEncoder(nn.Module):
         """rule_feat (B, 13, 5) where [..., 0] is present and [..., 1:5] are live rule values."""
         v = symlog(rule_feat[..., 1:]).float()
         w = self.val_emb.weight.float().view(self.n_rules, self.n_vals, -1)
-        val_e = torch.einsum("brv,rvd->brd", v, w)
+        val_e = (v[..., None] * w[None]).sum(2)
         return self.norm(self.rule_emb.weight.float()[None] + val_e + self.zone.float())
 
 
