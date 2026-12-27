@@ -1,0 +1,66 @@
+# Experiments (`deck-rank-tokens`)
+
+Compact log of experiments on this branch. Format: **What**, **Why**, **Result**.
+
+---
+
+## 1. Deck Rank Tokens (`139` vs `140`) — Done
+
+- **What:** `deck_mode=default` (`139`) vs `deck_mode=self_13` (`140`) on 4 decks (`b_blue`, `b_erratic`, `b_abandoned`, `b_checkered`), White->Gold anneal (`u=0..2,000`), run to `u=9,500`.
+- **Why:** Expose per-rank deck composition as 13 self-attention tokens so the policy can read draw odds and deck-fixing state directly instead of inferring them from summary scalars.
+- **Result:** `self_13` won by **+5.55pp** at `u=9,500` (2,000g Gold Stake eval):
+
+  | Run | Total | `b_blue` | `b_erratic` | `b_abandoned` | `b_checkered` |
+  |---|---:|---:|---:|---:|---:|
+  | `139` (`default`) | `35.25%` | `40.6%` | `23.6%` | `31.0%` | `45.8%` |
+  | `140` (`self_13`) | **`40.80%`** | **`51.4%`** | **`30.4%`** | **`33.8%`** | **`47.6%`** |
+
+  Behaviourally, `140` isolated Flushes to Checkered (`71%` of wins) and dropped Flush wins on Blue/Erratic/Abandoned from `20–43%` down to `0–2%`, shifting them to Pair / Two Pair and `4–7%` 4oaK+. Kept as default for subsequent runs.
+
+---
+
+## 2. Live Rule Tokens + Dedicated Deck Token (`141c` vs `141d`) — In Progress
+
+- **What:** `rule_tokens=0` (`141c`, control) vs `rule_tokens=1` (`141d`, treatment) on 4 rule-distinct decks (`b_plasma`, `b_green`, `b_ghost`, `b_blue`). Both use `deck_mode=self_13`, `boss_mode=default`, and `big_hands.yaml` shaping.
+  - `rule_tokens=1` adds 7 always-on numeric rule tokens (`round_budget`, `slots`, `interest_econ`, `round_end_money`, `shop_pricing`, `shop_rates`, `blind_scaling`), up to 6 active-only rule tokens (`plasma_scoring`, `omen_globe`, `planet_vouchers`, `illusion`, `boss_reroll`, `stake_stickers`), 1 dedicated `rolemat` + learned deck token, and 1 shared skip/tag/Anaglyph token (10–11 tokens on Gold Stake).
+- **Why:** Put deck rules and voucher effects into one live-rule representation (effects first, e.g. hands/discards, slots, Plasma scoring, 2x blind scaling) instead of scattering them across flat scalars and overloaded blind tokens.
+- **Result (in progress, 2,000g Gold Stake evals — 500g/deck):**
+
+  | Update | Run | Total | Avg Ante | `b_blue` | `b_green` | `b_ghost` | `b_plasma` |
+  |---:|---|---:|---:|---:|---:|---:|---:|
+  | `1,500` | `141c` (`rule_tokens=0`) | `2.55%` | `4.40` | `4.2%` | `1.6%` | `3.6%` | `0.8%` |
+  | `1,500` | `141d` (`rule_tokens=1`) | **`4.65%`** | `4.63` | **`9.8%`** | **`3.6%`** | **`4.8%`** | `0.4%` |
+  | `2,000` | `141c` (`rule_tokens=0`) | `5.00%` | `3.31` | `9.4%` | `4.6%` | `5.8%` | `0.2%` (`2.56`) |
+  | `2,000` | `141d` (`rule_tokens=1`) | **`8.20%`** | `3.90` | **`16.4%`** | **`5.6%`** | **`10.8%`** | `0.0%` (`2.88`) |
+  | `2,500` | `141c` (`rule_tokens=0`) | `9.80%` | `3.67` | `19.4%` | `7.4%` | `12.0%` | `0.4%` (`2.13`) |
+  | `3,000` | `141c` (`rule_tokens=0`) | `15.25%` | `4.57` | `23.4%` | `15.8%` | `15.6%` | `6.2%` (`3.72`) |
+
+  At matched `u=2,000`, `141d` leads by **+3.20pp** (`+64%` relative) and `+0.59` avg ante. Both runs still climbing.
+
+  *(Earlier `141` / `141b` attempts collapsed on Gold because `start_pool` was empty and `ban_jokers_frac=1.0`; restarted as `141c` / `141d` with `human_gold_v2_ante6` on `src` and no joker bans.)*
+
+---
+
+## 3. General Big-Hand Shaping (`big_hands.yaml`) — In Progress
+
+- **What:** `WinHandTarget::BigHand` (all 4/5-card hands except Two Pair) + `DeckTarget::BigHand` (`max` of normalized Flush, 4oaK-dig, and Straight deck metrics), annealed to pure Gold Stake win rate (`reward_deck_beta: 0.4 -> 0.0`, `win_other_scale: 0.25 -> 1.0`) over `u=2,000..5,000`, with no joker bans.
+- **Why:** Generalize the Flush/4oaK/Straights specialist shaping into a single non-restrictive prior that encourages early deck-fixing and 4/5-card hands without locking out Pair/Two Pair late.
+- **Result:** Produced an ante dip at `u=2,000` (hardest on `b_plasma`: `0.2%`, ante `2.56`), similar to `136m`, followed by a rebound once the `u=2k..5k` anneal started (`141c` at `u=3,000`: `15.25%` total, `b_plasma` up to `6.2%`). Final effect on hand distribution and peak win rate TBD at `u=10,000`.
+
+---
+
+## 4. Per-Deck Gradient Cosine Logging (`deck_grad_cos=1`) — Active on `141c`
+
+- **What:** Rotating pairwise deck policy-gradient cosine (`deck_cos/<d1>_vs_<d2>`) + within-deck split-half SNR (`deck_cos/same_<deck>`) logged every 10 updates (~0.7% wall-clock overhead).
+- **Why:** Distinguish cross-deck gradient conflict (where PCGrad or per-deck heads would help) from low within-deck signal-to-noise.
+- **Result:**
+  - Retrospective `u=9,500` probe on `139` vs `140`: on `139`, Checkered conflicted with all other decks (`-0.10` to `-0.37`); on `140`, within-deck SNR improved and Blue conflicted with the other three (`-0.35` to `-0.56`).
+  - Live on `141c` (`u=2,000–2,590`): cross-deck cosines vs. Plasma were near zero / slightly positive (`-0.03` to `+0.19`), while `same_plasma` SNR was `0.133` vs `0.415–0.503` on the other three decks — showing Plasma's `u=2,000` stall was win-signal starvation rather than gradient conflict.
+
+---
+
+## 5. Boss Cycle Tokens (`boss_mode=xattn | self`) — Queued
+
+- **What:** 28-boss cycle-status tokens (seen / remaining / current boss) via cross-attention or self-attention.
+- **Why:** Let the policy track which bosses have already been cleared in the current cycle and plan around remaining threats without relying on a flat bitmask.
+- **Result:** Implemented and unit-tested; held out of `141c`/`141d` to keep the `rule_tokens` A/B unconfounded. Next independent A/B after `141c`/`141d`.
