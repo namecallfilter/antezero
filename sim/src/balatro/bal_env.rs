@@ -22,6 +22,7 @@ use super::obs::{
 	write_hand_ctx, write_obs, write_obs_selection,
 };
 use super::order_mask::order_may_matter;
+use super::privileged::write_privileged;
 use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
 use super::target::{
@@ -31,6 +32,7 @@ use crate::actions::Action;
 use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
 use crate::data::{Back, Joker, Tarot};
 use crate::game::{Game, Phase, State, Watch};
+use crate::rng::PseudoRandom;
 use crate::{SEED_CHARS, Stake, num};
 
 fn seed_from_index(i: u64) -> String {
@@ -63,6 +65,8 @@ pub struct BalEnv {
 	/// over).
 	legal: [u8; N_ACTIONS],
 	deck_rows: DeckRows,
+	/// Scratch generator for [`write_privileged`](Self::write_privileged).
+	peek_rng: PseudoRandom,
 	rewards: Rewards,
 	recorder: Recorder,
 	/// The episode's target joker (see the `target` module).
@@ -136,6 +140,7 @@ impl BalEnv {
 			core_cache: None,
 			legal: [0; N_ACTIONS],
 			deck_rows: DeckRows::default(),
+			peek_rng: PseudoRandom::new_untraced("11111111"),
 			rewards: Rewards::new(),
 			recorder,
 			target: Target::default(),
@@ -504,6 +509,17 @@ impl BalEnv {
 		if self.cfg.joker_filters {
 			self.write_filter_obs(obs_out, specs_out, hctx_out);
 		}
+	}
+
+	/// Writes the critic's privileged observation of the game as it is now
+	/// (see [`PRIV_SIZE`](super::PRIV_SIZE)) to the first `PRIV_SIZE` floats
+	/// of `out`.
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is shorter than that.
+	pub fn write_privileged(&mut self, out: &mut [f32]) {
+		write_privileged(&self.g, &mut self.peek_rng, out);
 	}
 
 	/// The joker-trigger filter's part of the arrays of
@@ -956,6 +972,7 @@ impl BalEnv {
 			&& self.g.flow.state == State::RoundEval
 		{
 			self.endless = true;
+			info.won_now = true;
 			self.rewards
 				.endless_started(&self.cfg, self.g.round.chips, info);
 			self.recorder.push(Step::Endless);
@@ -982,6 +999,7 @@ impl BalEnv {
 			info.terminated = true;
 			let won = self.g.run_won() && self.g.flow.state != State::GameOver;
 			info.won = won;
+			info.won_now = won;
 			info.score = self.g.round.chips;
 			if won {
 				info.reward += win_reward(&self.cfg, self.g.round.chips);

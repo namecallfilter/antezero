@@ -38,9 +38,15 @@ def main(argv=None):
     env = make_vec_env(cfg)
     net = models.build(cfg, env.groups, dev)
     algo = algorithms.make(cfg, net, dev)
+    resumed = cfg.resume and (run.dir / "ckpt.pt").exists()
     state, saved = run.resume(net, algo, env, dev)
     if saved is None and cfg.init_from:
-        net.init_from(run.init_source(), env.groups, dev)
+        net.init_from(run.init_source(), env.groups, dev,
+                      keep_value=not (cfg.reset_value_head or bool(cfg.critic_init)))
+    if not resumed and cfg.critic_init:
+        net.init_critic(cfg.critic_init)
+    if not resumed and cfg.anneal and cfg.win_critic:
+        net.init_win_head(cfg.win_critic, readout=cfg.win_critic_readout)
     run.save_config()
     params = sum(p.numel() for p in net.model.parameters())
     print(f"{cfg.name}: {params / 1e6:.2f}M params on {dev}, {cfg.num_envs} envs x {cfg.num_steps} steps, reward "
@@ -66,15 +72,17 @@ def main(argv=None):
         t0 = time.perf_counter()
         roll = collector.collect(algo.buffer, state)
         t1 = time.perf_counter()
-        state.advance(cfg.num_steps * cfg.num_envs, roll)
+        state.advance(roll.get("steps", cfg.num_steps * cfg.num_envs), roll)
         metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         last = run.should_stop() or state.steps >= cfg.total_steps
         if run.save_due(state.update, last):
+            ts = time.perf_counter()
             run.save(state, net, algo, env, plan, tally)
+            print(f"checkpoint at update {state.update}: {time.perf_counter() - ts:.2f} s", flush=True)
             log.tables(state)
         if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
-            log.eval(state, evaluator.run(net, plan.combos.played(), collector.amp))
+            log.eval(state, evaluator.run(net, plan.eval_combos(), collector.amp))
     log.finish(stopped=run.stopped)
     run.finish(net)
 

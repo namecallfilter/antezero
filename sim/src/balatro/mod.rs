@@ -16,8 +16,10 @@ mod joker_filter;
 mod legal;
 mod obs;
 mod order_mask;
+mod privileged;
 mod rewards;
 mod script;
+pub mod state_edit;
 mod target;
 
 pub use self::action_ids::*;
@@ -30,6 +32,7 @@ pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
+pub use self::privileged::{PRIV_DRAW, PRIV_SCALAR_F, PRIV_SIZE};
 pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
 pub use self::target::{
 	default_target_jokers, is_legendary, parse_target_jokers, target_pool, target_weights_for,

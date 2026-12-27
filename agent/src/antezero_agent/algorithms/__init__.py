@@ -7,8 +7,12 @@ ALGORITHMS = {"ppo": PPO}
 
 
 def make(cfg, net, dev):
+    """The run's algorithm (anneal=1: AnnealPPO, algorithms/anneal.py)."""
     if cfg.algo not in ALGORITHMS:
         raise SystemExit(f"config: algo {cfg.algo!r} is not one of {', '.join(ALGORITHMS)}")
+    if getattr(cfg, "anneal", False):
+        from .anneal import AnnealPPO
+        return AnnealPPO(cfg, net, dev)
     return ALGORITHMS[cfg.algo](cfg, net, dev)
 
 

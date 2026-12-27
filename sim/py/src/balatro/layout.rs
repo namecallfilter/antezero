@@ -3,7 +3,7 @@
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
 use pyo3::prelude::*;
-use sim::balatro::{self, OBS_GROUPS};
+use sim::balatro::{self, OBS_GROUPS, state_edit};
 use sim::data::HandType;
 
 /// Which sets of ranks hold a straight, as an int32 array `(4, 8192)`. The
@@ -69,4 +69,17 @@ pub(crate) fn balatro_voucher_keys() -> Vec<&'static str> {
 #[pyfunction]
 pub(crate) fn balatro_hands() -> Vec<&'static str> {
 	HandType::ALL.iter().map(|h| h.name()).collect()
+}
+
+/// The jokers with a better direction for their counter, as `(key, ability
+/// field, step, cap or None)` (see `sim::balatro::state_edit`).
+#[pyfunction]
+pub(crate) fn scaling_jokers() -> Vec<(&'static str, &'static str, f64, Option<f64>)> {
+	state_edit::SCALING_JOKERS
+		.into_iter()
+		.map(|j| {
+			let s = state_edit::scaling(j).expect("every SCALING_JOKERS entry has a scaling");
+			(j.key(), s.field.name(), s.step, s.cap)
+		})
+		.collect()
 }
