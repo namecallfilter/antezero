@@ -149,6 +149,9 @@ def _compile(model, cfg, dev):
     model.len_round = cfg.len_round or (8 if cfg.len_buckets > 1 or cfg.compile else 1)
     if not cfg.compile:
         return model.pick_cards, model.pick_cards
+    if SP.inductor_crash():
+        print(f"WARNING: compile=1: {SP.inductor_crash()}; running eager (identical results, slower)", flush=True)
+        return model.pick_cards, model.pick_cards
     if SP.toolchain_problem():
         print(f"WARNING: compile=1: {SP.toolchain_problem()}; trying anyway", flush=True)
     SP.COMPILE_MODE["mode"] = cfg.compile_mode

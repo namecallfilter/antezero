@@ -61,8 +61,18 @@ _STATE = {"off": None}
 SITES = []
 
 
+def inductor_crash():
+    """None, or why torch.compile with inductor would kill the process here (no exception to fall back on)."""
+    if sys.platform == "win32" and torch.version.cuda and not torch.cuda.is_available():
+        return ("no GPU for this CUDA build of torch: on Windows, inductor's cache key initialises CUDA anyway, which "
+                "ends the process with an access violation")
+    return None
+
+
 def toolchain_problem():
     """None, or why torch.compile (inductor / Triton) can't build its kernels here."""
+    if inductor_crash():
+        return inductor_crash()
     inc = sysconfig.get_paths().get("include") or ""
     dirs = [inc] + [d for v in ("CPATH", "CPLUS_INCLUDE_PATH", "C_INCLUDE_PATH") for d in os.environ.get(v, "").split(os.pathsep) if d]
     ver = f"{sys.version_info.major}.{sys.version_info.minor}"
