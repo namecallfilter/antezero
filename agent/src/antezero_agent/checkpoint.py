@@ -77,6 +77,7 @@ class Run:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.code = code_version()
         self._sigterm = []
+        self._backup = None   # the thread copying the last checkpoint to ckpt_backup_dir
         signal.signal(signal.SIGTERM, lambda *_: self._sigterm.append(1))
         self.stopped = False
 
@@ -170,15 +171,18 @@ class Run:
             torch.save(payload, f)
             f.flush()
             os.fsync(f.fileno())
+        if os.name == "nt" and self._backup is not None:   # (Windows can't replace a file the backup still reads)
+            self._backup.join()
         if (d / "ckpt.pt").exists():
             (d / "ckpt.prev.pt").unlink(missing_ok=True)
             os.link(d / "ckpt.pt", d / "ckpt.prev.pt")
         os.replace(d / "ckpt.tmp", d / "ckpt.pt")
-        dfd = os.open(d, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        if os.name != "nt":   # (sync the rename itself; Windows can't open a directory to sync it)
+            dfd = os.open(d, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
         if c.ckpt_backup_dir:   # (a background copy of this checkpoint's file: its own open handle, so a later
             # save that replaces ckpt.pt does not change what is copied)
             import shutil
@@ -194,7 +198,8 @@ class Run:
                     os.replace(dst.with_suffix(".tmp"), dst)
                 except OSError as ex:
                     print(f"checkpoint backup to {dst} failed: {ex}", flush=True)
-            threading.Thread(target=copy, daemon=True).start()
+            self._backup = threading.Thread(target=copy, daemon=True)
+            self._backup.start()
         (d / "last.pt").unlink(missing_ok=True)
         os.link(d / "ckpt.pt", d / "last.pt")
         if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:
