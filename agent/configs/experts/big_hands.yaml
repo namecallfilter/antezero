@@ -1,20 +1,15 @@
-# General Big-Hand preset: extends the 136i Flush recipe to all 4/5-card hands except Two Pair
-# (Straight, Flush, Full House, 4oaK, Straight Flush, 5oaK, Flush House, Flush Five).
-# Soft-bans Pair/spam crutches early and anneals the ban completely off by u=5,000.
+# General Big-Hand preset (no joker bans, uses baseline's human_gold_v2_ante6 start pool):
+# Extends the 136i Flush win/deck targets to all 4/5-card hands except Two Pair
+# (Straight, Flush, Full House, 4oaK, Straight Flush, 5oaK, Flush House, Flush Five),
+# annealing all shaping to pure Gold Stake win rate by u=5,000.
 
 all_stakes: true
 stakes: ""
 stake_only: 8
 
-ban_jokers: j_supernova,j_hologram,j_green_joker,j_fortune_teller,j_card_sharp,j_vampire,j_ramen,j_flash,j_blue_joker,j_acrobat,j_trousers,j_half
-ban_jokers_frac: 1.0
-ban_jokers_keep_prob: 0.2
-ban_jokers_perishable_prob: 0.85
-
-# Anneal Pair-crutch soft-ban off by u=5,000 so the policy gets u=5k..20k of full unmodified shop exposure:
+# Cosine anneal window for reward_deck_beta and win_other_scale:
 expert_anneal_start: 2000
 expert_anneal_end: 5000
-ban_jokers_frac_end: 0.0
 expert_anneal_shape: cosine
 
 # Win-kept general Big-Hand deck shaping: max(Phi^_flush_count, Phi^_four_kind_dig, Phi^_straight) in [0, 1].
