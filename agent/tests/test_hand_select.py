@@ -132,6 +132,25 @@ def test_hand_masker_straight_tab_and_act_post_match_eager():
     assert called == [True]
 
 
+def test_no_inductor_on_windows_without_a_gpu(monkeypatch):
+    """A CUDA build of torch on Windows without a GPU: inductor would end the process, so compile=1 runs eager."""
+    from types import SimpleNamespace
+
+    from antezero_agent import models
+    from antezero_agent import speed as SP
+
+    monkeypatch.setattr(SP.sys, "platform", "win32")
+    monkeypatch.setattr(torch.version, "cuda", "13.0")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert "access violation" in SP.toolchain_problem()
+    model = SimpleNamespace(pick_cards=object(), rows_fn=None)
+    cfg = SimpleNamespace(compile=True, len_buckets=1, len_round=0)
+    assert models._compile(model, cfg, torch.device("cpu")) == (model.pick_cards, model.pick_cards)
+    assert model.rows_fn is None
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert SP.inductor_crash() is None
+
+
 def test_compiled_act_post_matches_eager_on_a_fixed_batch():
     """compile_act_post: Policy.act through the torch.compile'd _act_post (one full graph, dynamic shapes) samples the
     same actions / picks as the eager path under the same seed (compile=1 sets inductor's fallback_random, so both

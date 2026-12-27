@@ -44,8 +44,11 @@ def evaluate(ante8, boss, games=16):
 
 def test_the_final_boss_eval_leaves_the_eval_as_it_is(ante8):
     off, on = evaluate(ante8, False), evaluate(ante8, True)
-    drop = ("seconds", "boss", "boss_games")
+    drop = ("seconds", "boss", "boss_games", "per_game")   # (per_game: arrays, compared below)
     assert {k: v for k, v in off.items() if k not in drop} == {k: v for k, v in on.items() if k not in drop}
+    assert off["per_game"].keys() == on["per_game"].keys()
+    for k, v in off["per_game"].items():
+        np.testing.assert_array_equal(v, on["per_game"][k])
     assert "boss" not in off
 
 

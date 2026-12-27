@@ -22,6 +22,34 @@ from .env import DECKS, FINAL_BOSSES, SHOWDOWN_BOSSES, BalatroVecEnv, env_kwargs
 
 SEED0 = 900_000_000
 
+# Standard 8-char real-Balatro string-seed benchmark suites (deck = DECKS[k % 15], Gold stake 8). The game's seed box
+# turns every 0 into the letter O, so the seeds are written with O (game 1203 of "test" is TEST12O3):
+# - "test": TESTOOOO..TEST9999 (10,000 held-out final test games)
+# - "val":  VALOOOOO..VALO9999 (10,000 validation / hyperparam-tuning games)
+# - "dev":  legacy u64 seeds 900,000,000..900,008,009 (8,010 in-loop dev games)
+BENCH_SUITES = {
+    "test": {"prefix": "TEST", "width": 4, "games": 10_000, "stake": 8},
+    "val":  {"prefix": "VAL",  "width": 5, "games": 10_000, "stake": 8},
+    "dev":  {"prefix": None,   "width": 0, "games": 8_010,  "stake": 8},
+}
+
+
+def _str_seed(prefix, width, k):
+    """Seed `k` of a string suite, as the game's seed box holds it: with the letter O for every 0."""
+    return f"{prefix}{int(k):0{int(width)}d}".replace("0", "O")
+
+
+def make_seed_fn(suite="test", prefix=None, width=4):
+    """Return `k -> seed` for a benchmark suite ('test', 'val', 'dev') or a custom string prefix."""
+    if prefix is not None:
+        return lambda k: _str_seed(prefix, width, k)
+    if suite not in BENCH_SUITES:
+        raise ValueError(f"unknown suite {suite!r}: choose from {sorted(BENCH_SUITES)}")
+    s = BENCH_SUITES[suite]
+    if s["prefix"] is None:
+        return lambda k: SEED0 + int(k)
+    return lambda k: _str_seed(s["prefix"], s["width"], k)
+
 
 JOKERLESS_DECK = "c_jokerless_1"   # (the deck column of a Jokerless evaluation's rows: the challenge's own deck)
 
@@ -173,12 +201,13 @@ class GreedyEval:
         self.boss = BossForks(self.env, dev, cfg.env_threads, kwargs) if boss else None
         self.boss_weights = (cfg.eval_boss_each, cfg.eval_boss_combo)
 
-    def run(self, net, combos, amp, forks=True):
-        """Play every game with the network (a models.Net) over `combos` (Combos.played). Returns {"combos": {combo:
+    def run(self, net, combos, amp, forks=True, seed_fn=None):
+        """Play every game with the network (a models.Net) over `combos` (Combos.played). `seed_fn`: optional
+        callable `k -> int | str` giving game k's seed (default: integer `SEED0 + k`). Returns {"combos": {combo:
         (games, wins, mean final ante)}, "games", "wins", "ante", "steps_per_game", "timeouts", "illegal" (refused
-        actions), "seconds"}; with the final-boss eval (and `forks`), also "boss" (boss_summary's dict, with the
-        copies' "fork_seconds", "fork_steps", "fork_illegal" and "fork_truncated") and "boss_games" (per game:
-        won, first, faced, clone_won, build_score)."""
+        actions), "seconds", "per_game": {"won", "ante", "steps"}}; with the final-boss eval (and `forks`), also
+        "boss" (boss_summary's dict, with the copies' "fork_seconds", "fork_steps", "fork_illegal" and
+        "fork_truncated") and "boss_games" (per game: won, first, faced, clone_won, build_score)."""
         env, G, E = self.env, self.games, self.env.n
         t0 = time.time()
         boss = self.boss if forks else None
@@ -187,11 +216,12 @@ class GreedyEval:
         if boss is not None:
             boss.start(G)
         faced = np.full(G, -1)
-        combo = lambda k: combos[k % len(combos)]
+        combo = lambda k: combos[k % len(combos)]   # noqa: E731
+        seeds_of = (lambda arr: SEED0 + arr) if seed_fn is None else (lambda arr: [seed_fn(int(k)) for k in arr])
         cur, nxt = np.arange(E), np.arange(E, 2 * E)   # each env's game and the one after (k >= G: not counted)
         for i in range(E):
             env.set_deck(i, *combo(cur[i]))
-        o, info = env.reset(seeds=SEED0 + cur)
+        o, info = env.reset(seeds=seeds_of(cur))
         for i in range(E):
             env.set_deck(i, *combo(nxt[i]))
         won, ante, steps = np.zeros(G, bool), np.zeros(G, np.int64), np.zeros(G, np.int64)
@@ -201,14 +231,14 @@ class GreedyEval:
             ok = np.isfinite(env.obs_buffer).all(1) & np.isfinite(o["selection"]).all(1)
             if not ok.all():
                 raise RuntimeError(f"non-finite observation features in the greedy evaluation: games "
-                                   f"{cur[~ok][:8].tolist()} (game k: seed {SEED0} + k, combo {combos} [k % "
+                                   f"{cur[~ok][:8].tolist()} (seeds {list(seeds_of(cur[~ok][:8]))}, combo {combos} [k % "
                                    f"{len(combos)}])")
             x, mask, spec_t, hctx_t, hctx_np = policy_inputs(self.obs, o, info, self.dev)
             a, _, _, pk, _, _ = net.model.act(x, mask, spec_t, hctx_t, hctx_np, amp=amp, pick_fn=net.pick_roll,
                                               greedy=True)
             apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
             o, _, term, trunc, info = env.step(apk[:, 0], np.ascontiguousarray(apk[:, 1:], dtype=np.int32),
-                                               reset_seeds=SEED0 + nxt)
+                                               reset_seeds=seeds_of(nxt))
             illegal += int(info["illegal"][cur < G].sum())
             if boss is not None:   # (before the games that ended hand their envs on)
                 boss.take(env, cur, G)
@@ -229,7 +259,7 @@ class GreedyEval:
                for j, c in enumerate(combos[:G])}
         res = {"combos": per, "games": G, "wins": int(won.sum()), "ante": float(ante.mean()),
                "steps_per_game": float(steps.mean()), "timeouts": timeouts, "illegal": illegal,
-               "seconds": time.time() - t0}
+               "seconds": time.time() - t0, "per_game": {"won": won, "ante": ante, "steps": steps}}
         if boss is not None:
             summary, score = boss_summary(won, boss.first, faced, boss.clone_won, *self.boss_weights)
             res["boss"] = {**summary, "fork_seconds": boss.seconds, "fork_steps": boss.steps,
