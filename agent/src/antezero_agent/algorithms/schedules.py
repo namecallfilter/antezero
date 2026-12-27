@@ -17,6 +17,16 @@ def compute_lr(cfg, update, steps, kl_ctl):
             denom = math.log(max(1e-6, cfg.lr_floor / max(1e-6, cfg.lr - cfg.lr_floor)))
             tau = -cfg.lr_decay_updates / denom if denom < -1e-9 else float(cfg.lr_decay_updates)
             lr = cfg.lr_floor + (cfg.lr - cfg.lr_floor) * math.exp(-update / max(1.0, tau))
+    elif cfg.lr_schedule == "log_rational":
+        if cfg.lr_floor >= cfg.lr or cfg.lr_floor <= 0:
+            lr = cfg.lr
+        else:
+            u_max = max(1.0, float(cfg.total_steps) / max(1, cfg.num_envs * cfg.num_steps))
+            u_half = max(1.0, float(cfg.lr_decay_updates))
+            uu = min(float(update), u_max)
+            f = (uu / (uu + u_half)) / (u_max / (u_max + u_half))
+            log_s, log_e = math.log10(cfg.lr), math.log10(cfg.lr_floor)
+            lr = 10.0 ** (log_s + (log_e - log_s) * f)
     else:
         lr = cfg.lr * (1 - min(1.0, steps / cfg.total_steps)) + 1e-6
     return lr * kl_ctl["m"]

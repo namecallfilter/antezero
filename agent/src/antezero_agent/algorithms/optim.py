@@ -75,14 +75,27 @@ def muon_params(model, cfg, emb_params=()):
     """The parameters Muon optimizes: the 2-D hidden matrices."""
     emb_ids = {id(q) for q in emb_params}
     table_ids = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
-    heads = ("verb_head.", "glob_head.", "v.", "v_aux.", "readout")   # (readout_x: the extra readout tokens, (K - 1, d))
+    heads = ("verb_head.", "glob_head.", "v.", "v_aux.", "readout", "pick_loop.")   # (readout_x: the extra readout tokens, (K - 1, d))
     return [p for n, p in model.named_parameters()
             if p.requires_grad and p.ndim == 2 and not n.removeprefix("sep.").startswith(heads) and "emb" not in n and id(p) not in emb_ids
             and not (cfg.embed_adam and id(p) in table_ids)]
 
 
+def embedding_tables(model):
+    """The trainable nn.Embedding weights (each once)."""
+    out, seen = [], set()
+    for m in model.modules():
+        if isinstance(m, nn.Embedding) and m.weight.requires_grad and id(m.weight) not in seen:
+            seen.add(id(m.weight))
+            out.append(m.weight)
+    return out
+
+
 def build_optimizer(model, cfg, dev, emb_params=()):
-    """Muon for the hidden matrices + Adam for the rest (optimizer=muon), or Adam alone."""
+    """Muon for the hidden matrices + Adam for the rest (optimizer=muon), or Adam alone. emb_fix: every embedding
+    table in its own Adam group (eps emb_eps, lr_mult emb_lr_mult, read by PPO.begin_update)."""
+    if getattr(cfg, "emb_fix", False):
+        return _build_optimizer_emb_fix(model, cfg, dev, emb_params)
     emb_ids = {id(q) for q in emb_params}
     fast = {"fused": True} if cfg.fast_opt and dev.type == "cuda" else {"foreach": True} if cfg.fast_opt else {}
     hidden = muon_params(model, cfg, emb_params) if cfg.optimizer == "muon" else []
@@ -92,6 +105,23 @@ def build_optimizer(model, cfg, dev, emb_params=()):
                           if p.requires_grad and id(p) not in emb_ids and id(p) not in h_ids]}]
     if trainable_emb:
         groups.append({"params": trainable_emb})
+    adam = torch.optim.Adam(groups, lr=cfg.lr, eps=1e-5, **fast)
+    if not hidden:
+        return Optimizers(adam), emb_ids
+    muon = (SP.BatchedMuon if cfg.fast_opt else torch.optim.Muon)(
+        hidden, lr=cfg.lr, weight_decay=cfg.muon_wd, adjust_lr_fn="match_rms_adamw")
+    return Optimizers(muon, adam), emb_ids
+
+
+def _build_optimizer_emb_fix(model, cfg, dev, emb_params):
+    emb_ids = {id(q) for q in emb_params}                # (the text tables: embed_freeze_updates still applies)
+    tables = embedding_tables(model)
+    t_ids = {id(p) for p in tables}
+    fast = {"fused": True} if cfg.fast_opt and dev.type == "cuda" else {"foreach": True} if cfg.fast_opt else {}
+    hidden = muon_params(model, cfg, tables) if cfg.optimizer == "muon" else []
+    h_ids = {id(p) for p in hidden}
+    groups = [{"params": [p for p in model.parameters() if p.requires_grad and id(p) not in t_ids and id(p) not in h_ids]},
+              {"params": tables, "eps": cfg.emb_eps, "lr_mult": cfg.emb_lr_mult}]
     adam = torch.optim.Adam(groups, lr=cfg.lr, eps=1e-5, **fast)
     if not hidden:
         return Optimizers(adam), emb_ids
