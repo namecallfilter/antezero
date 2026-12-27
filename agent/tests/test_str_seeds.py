@@ -88,12 +88,18 @@ def _checkpoint(path, *args):
     return str(path)
 
 
-def test_an_ensemble_of_one_model_twice_plays_as_the_model(tmp_path):
-    ckpt = _checkpoint(tmp_path / "a")
+@pytest.mark.parametrize("args", [
+    (),
+    ("joker_filters=1", "joker_filter_gate_bias=4.0"),
+    ("readout_tokens=4", "readout_mode=split"),
+], ids=["plain", "joker_filters", "readouts"])
+def test_an_ensemble_of_one_model_twice_plays_as_the_model(tmp_path, args):
+    ckpt = _checkpoint(tmp_path / "a", *args)
     opts = ["--games", "60", "--envs", "20", "--threads", "2"]
     eval_bench.main([ckpt, *opts, "--out", str(tmp_path / "one")])
     eval_bench.main([ckpt, ckpt, *opts, "--out", str(tmp_path / "two")])
     assert (tmp_path / "one/games.csv").read_text() == (tmp_path / "two/games.csv").read_text()
+    assert json.loads((tmp_path / "two/summary.json").read_text())["illegal"] == 0
 
 
 def test_missing_and_differing_env_settings_warn(tmp_path):
