@@ -13,6 +13,7 @@ from antezero_agent.env import BalatroVecEnv
 from antezero_agent.models import Net
 from antezero_agent.models.critic_stream import CriticStream
 from antezero_agent.models.policy import Policy
+from antezero_agent.speed import toolchain_problem
 
 D, LAYERS, HEADS = 32, 3, 4
 POLICY_OUTS = (0, 2, 3, 5, 6)   # forward(extra=True): logits, hand_h, sel_h, joker_h, ro (1: value, 4: hand info)
@@ -284,9 +285,9 @@ def test_config_checks():
             parse(bad)
 
 
-# (inductor on CUDA in training; on a CPU-only machine without a working C++ toolchain, AZ_COMPILE_BACKEND=aot_eager
-# still checks dynamo tracing and the AOT autograd graph)
-BACKEND = os.environ.get("AZ_COMPILE_BACKEND", "inductor")
+# (inductor on CUDA in training; where inductor can't build its kernels, aot_eager still checks dynamo tracing and the
+# AOT autograd graph. AZ_COMPILE_BACKEND overrides the choice)
+BACKEND = os.environ.get("AZ_COMPILE_BACKEND") or ("aot_eager" if toolchain_problem() else "inductor")
 
 
 def test_compiled_rows_match_eager():
