@@ -22,7 +22,7 @@ from .checkpoint import Run
 from .config import parse
 from .curriculum import Curriculum
 from .env import make_vec_env
-from .evaluation import GreedyEval
+from .evaluation import ExtraEvals, GreedyEval
 from .logging import Logger, Trackers
 
 
@@ -64,9 +64,11 @@ def main(argv=None):
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
     evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
+    extra_evals = ExtraEvals(cfg, dev, evaluator) if evaluator else None
 
     # ---- updates ----------------------------------------------------------------------------------------------------
-    while state.steps < cfg.total_steps and not run.stopped:
+    at_stop = 0 < cfg.stop_update <= state.update   # (stop_update: a planned end, as a finish)
+    while state.steps < cfg.total_steps and not run.stopped and not at_stop:
         plan.set_update(state.update)
         algo.begin_update(state)
         t0 = time.perf_counter()
@@ -75,7 +77,8 @@ def main(argv=None):
         state.advance(roll.get("steps", cfg.num_steps * cfg.num_envs), roll)
         metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
-        last = run.should_stop() or state.steps >= cfg.total_steps
+        at_stop = 0 < cfg.stop_update <= state.update
+        last = run.should_stop() or state.steps >= cfg.total_steps or at_stop
         if run.save_due(state.update, last):
             ts = time.perf_counter()
             run.save(state, net, algo, env, plan, tally)
@@ -83,6 +86,10 @@ def main(argv=None):
             log.tables(state)
         if evaluator and state.update % cfg.eval_every == 0 and not run.stopped:
             log.eval(state, evaluator.run(net, plan.eval_combos(), collector.amp))
+            for name, res in extra_evals.run(net, collector.amp):
+                log.eval(state, res, name)
+        if at_stop and not run.stopped:
+            print(f"stop_update {cfg.stop_update}: stopping after update {state.update}", flush=True)
     log.finish(stopped=run.stopped)
     run.finish(net)
 

@@ -14,6 +14,7 @@ run95 / 0098 recipe), `--set k=v ...`, `--resume [path]`, and the `model.*` / `p
 """
 import ast
 import math
+import re
 import dataclasses
 import sys
 from dataclasses import dataclass, field, fields
@@ -32,7 +33,13 @@ class Config:
     keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
     eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
     eval_games: int = 8010            # games per greedy evaluation
+    eval_extra: str = ""              # more greedy evaluations at each eval, each logged apart (eval_<name>.csv, W&B
+                                      # eval_<name>/*): a comma list of s<k> (the 15 decks at stake k); eval_games
+                                      # games each, the same seeds as the main one ("": none)
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
+    stop_update: int = 0              # end the run after this update (0: off), with its checkpoint and its eval, as a
+                                      # finish; schedule-neutral (the lr / entropy / anneal schedules still read
+                                      # total_steps), so a run can stop early and later resume on the same schedules
     wandb: str = ""                   # Weights & Biases project ("" = off)
     wandb_entity: str = ""            # W&B entity ("" = your default)
     wandb_id: str = ""                # W&B run id ("" = balatro-<name>); set it to reuse a name whose run was deleted
@@ -408,6 +415,10 @@ class Config:
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
     double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
 
+    def eval_extra_names(self):
+        """The names of the extra greedy evaluations (eval_extra)."""
+        return [n.strip() for n in self.eval_extra.split(",") if n.strip()]
+
     def check(self):
         def bad(msg):
             raise SystemExit(f"config: {msg}")
@@ -415,6 +426,8 @@ class Config:
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
+        if self.stop_update < 0:
+            bad("stop_update >= 0")
         if self.reward_mode not in ("blinds", "best_score", "money"):
             bad("reward_mode: one of blinds, best_score, money")
         if not (0 <= self.reward_deckfix < float("inf")):
@@ -493,6 +506,10 @@ class Config:
                 bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
         if self.eval_every < 0 or self.eval_games < 1:
             bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
+        if not all(re.fullmatch(r"s[1-8]", n) for n in self.eval_extra_names()):
+            bad("eval_extra: a comma list of s<k>, k a stake 1-8")
+        if len(set(self.eval_extra_names())) < len(self.eval_extra_names()):
+            bad("eval_extra: each evaluation once")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:

@@ -121,10 +121,11 @@ class RunLogger:
         if not self.new:
             self.cols = open(run_dir / "log.csv").readline().strip().split(",")
             _drop_rows_after(run_dir / "log.csv", update)
-            if (run_dir / "eval.csv").exists():
-                _drop_rows_after(run_dir / "eval.csv", update)
+            for path in sorted(run_dir.glob("eval*.csv")):   # (eval.csv and the eval_extra ones)
+                _drop_rows_after(path, update)
         else:
-            (run_dir / "eval.csv").unlink(missing_ok=True)
+            for path in run_dir.glob("eval*.csv"):
+                path.unlink()
         self.logf = open(run_dir / "log.csv", "w" if self.new else "a", newline="")
         self.log = csv.writer(self.logf)
         self.wb = None
@@ -244,16 +245,18 @@ class RunLogger:
                     per[f"completion/stake{st}_ge{k}"] = completion.coverage(st, k)
             self.wb.log(per, step=update)
 
-    def eval_table(self, update, steps, res):
+    def eval_table(self, update, steps, res, name=""):
         """A greedy evaluation (evaluation.GreedyEval.run): eval.csv rows per combo, W&B eval/* and
-        eval_combo/<deck>_<stake> (its win rate)."""
-        self._append("eval.csv", ["update", "steps", "deck", "stake", "games", "wins", "ante"],
+        eval_combo/<deck>_<stake> (its win rate); an eval_extra one named `name`: eval_<name>.csv, eval_<name>/* and
+        eval_<name>_combo/*."""
+        e = f"eval_{name}" if name else "eval"
+        self._append(f"{e}.csv", ["update", "steps", "deck", "stake", "games", "wins", "ante"],
                      [[update, steps, d, s, n, w, f"{a:.3f}"] for (d, s), (n, w, a) in res["combos"].items()])
         if self.wb:
-            self.wb.log({"eval/greedy_win": res["wins"] / res["games"], "eval/greedy_ante": res["ante"],
-                         "eval/steps_per_game": res["steps_per_game"], "eval/timeouts": res["timeouts"],
-                         "eval/illegal": res["illegal"], "eval/seconds": res["seconds"],
-                         **{f"eval_combo/{_deck(d)}_{s}": w / n for (d, s), (n, w, _) in res["combos"].items()}},
+            self.wb.log({f"{e}/greedy_win": res["wins"] / res["games"], f"{e}/greedy_ante": res["ante"],
+                         f"{e}/steps_per_game": res["steps_per_game"], f"{e}/timeouts": res["timeouts"],
+                         f"{e}/illegal": res["illegal"], f"{e}/seconds": res["seconds"],
+                         **{f"{e}_combo/{_deck(d)}_{s}": w / n for (d, s), (n, w, _) in res["combos"].items()}},
                         step=update)
 
     def finish(self, stopped=False):
