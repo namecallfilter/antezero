@@ -409,7 +409,15 @@ fn use_consumable(
 		g.events.wait(Trigger::Before(0.1));
 	}
 	g.events.delay(0.2);
-	consumables::use_consumable(g, consumable, card.core.debuff, highlighted);
+	// The target-joker curriculum's Soul makes its forced legendary.
+	let soul = match g.watch.soul {
+		Some((id, j)) if id == card.core.id => {
+			g.watch.soul = None;
+			Some(j)
+		}
+		_ => None,
+	};
+	consumables::use_consumable(g, consumable, card.core.debuff, highlighted, soul);
 	g.areas.consumed.push(card);
 	joker::calc_jokers(g, LifecycleCtx::UsingConsumeable {
 		kind: consumable.into(),

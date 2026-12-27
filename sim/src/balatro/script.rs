@@ -11,7 +11,7 @@ use std::str::SplitWhitespace;
 
 use crate::actions::{self, Action, ActionError};
 use crate::card::{AnyCard, CardLike, CardMask, HandSort};
-use crate::data::Back;
+use crate::data::{Back, Joker};
 use crate::game::{Areas, Game, State};
 use crate::{MAX_SEED_LEN, Stake, consumables};
 
@@ -93,6 +93,11 @@ pub enum Refusal {
 	NoWinScreen,
 	/// `dbg_skip_pack` where no open pack refuses its skip.
 	NoStuckPack,
+	/// `dbg_pack_joker` where no Buffoon pack is open with a card in the
+	/// slot.
+	NoPackSlot,
+	/// `dbg_pack_card` where no Arcana pack is open with a card in the slot.
+	NoArcanaSlot,
 }
 
 impl fmt::Display for Refusal {
@@ -103,6 +108,8 @@ impl fmt::Display for Refusal {
 				f.write_str("not on the win screen of a run that is not endless yet")
 			}
 			Refusal::NoStuckPack => f.write_str("no open pack refuses its skip"),
+			Refusal::NoPackSlot => f.write_str("no open Buffoon pack has a card in that slot"),
+			Refusal::NoArcanaSlot => f.write_str("no open Arcana pack has a card in that slot"),
 		}
 	}
 }
@@ -170,6 +177,21 @@ pub(super) enum Step<'a> {
 	/// Skip a pack that the game does not let the player skip, see
 	/// [`skip_refused`]; legal only there.
 	ForcedSkip,
+	/// Put a plain `joker` in card `slot` of the open Buffoon pack, as the
+	/// target-joker curriculum does (see the `target` module); legal only
+	/// in a Buffoon pack that has a card `slot`.
+	PackJoker {
+		slot: usize,
+		joker: Joker,
+	},
+	/// Put The Soul in card `slot` of the open Arcana pack, making the
+	/// plain legendary `joker` when it is used, as the target-joker
+	/// curriculum does for a legendary target; written `dbg_pack_card SLOT
+	/// c_soul KEY`, legal only in an Arcana pack that has a card `slot`.
+	PackSoul {
+		slot: usize,
+		joker: Joker,
+	},
 }
 
 /// Hand positions as a script lists them: each one after a space.
@@ -189,6 +211,12 @@ impl fmt::Display for Step<'_> {
 			Step::Endless => return f.write_str("endless"),
 			Step::Reseed(seed) => return write!(f, "dbg_reseed {seed}"),
 			Step::ForcedSkip => return f.write_str("dbg_skip_pack"),
+			Step::PackJoker { slot, joker } => {
+				return write!(f, "dbg_pack_joker {slot} {}", joker.key());
+			}
+			Step::PackSoul { slot, joker } => {
+				return write!(f, "dbg_pack_card {slot} c_soul {}", joker.key());
+			}
 		};
 		match act {
 			A::Play(cards) => write!(f, "play{}", Positions(cards)),
@@ -310,6 +338,20 @@ impl<'a> Step<'a> {
 			"endless" => return ops.end(Step::Endless),
 			"dbg_skip_pack" => return ops.end(Step::ForcedSkip),
 			"dbg_reseed" => return ops.seed().map(Step::Reseed),
+			"dbg_pack_joker" => {
+				let slot = usize::from(ops.slot()?);
+				let joker = Joker::from_key(ops.0.next()?)?;
+				return ops.end(Step::PackJoker { slot, joker });
+			}
+			"dbg_pack_card" => {
+				let slot = usize::from(ops.slot()?);
+				if ops.0.next()? != "c_soul" {
+					return None;
+				}
+				let joker =
+					Joker::from_key(ops.0.next()?).filter(|&j| super::target::is_legendary(j))?;
+				return ops.end(Step::PackSoul { slot, joker });
+			}
 			_ => return None,
 		};
 		Some(Step::Act(act))
@@ -345,6 +387,20 @@ impl<'a> Step<'a> {
 				actions::run(g, Action::SkipPack);
 				Ok(())
 			}
+			Step::PackJoker { slot, joker } => {
+				if super::target::put_pack_joker(g, slot, joker) {
+					Ok(())
+				} else {
+					Err(Refusal::NoPackSlot)
+				}
+			}
+			Step::PackSoul { slot, joker } => {
+				if super::target::put_pack_soul(g, slot, joker) {
+					Ok(())
+				} else {
+					Err(Refusal::NoArcanaSlot)
+				}
+			}
 		}
 	}
 }
@@ -378,6 +434,14 @@ impl Recorder {
 		self.text.clear();
 		if self.on {
 			self.text.push_str(script);
+		}
+	}
+
+	/// Notes the episode's target joker as a comment line, which a replay
+	/// skips.
+	pub(super) fn note_target(&mut self, joker: Joker) {
+		if self.on {
+			writeln!(self.text, "# target {}", joker.key()).expect("a String takes every write");
 		}
 	}
 

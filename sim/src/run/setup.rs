@@ -14,6 +14,7 @@ use crate::game::{
 	Areas, Blind, BlindSelect, BlindSlot, Flow, Game, HandLevel, HandLevels, Limit, PackState,
 	PerBlind, Round, Shop, State, Tags,
 };
+use crate::joker::Watch;
 use crate::pools::{NewCard, OwnedArea, VoucherRoll};
 use crate::rng::{Key, PseudoRandom};
 use crate::round::{BlindScaling, CardDebuff, JokerTargets};
@@ -372,6 +373,7 @@ fn blank(seed: &str, back: Back, stake: Stake) -> Game {
 		pack: PackState::default(),
 		hands: starting_hands(),
 		tags: Tags::default(),
+		watch: Watch::default(),
 	}
 }
 

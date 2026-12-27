@@ -1,0 +1,142 @@
+{
+ "black_suits": [
+  "j_blackboard",
+  "j_arrowhead",
+  "j_onyx_agate",
+  "j_wrathful_joker",
+  "j_gluttenous_joker"
+ ],
+ "red_suits": [
+  "j_lusty_joker",
+  "j_greedy_joker",
+  "j_bloodstone",
+  "j_rough_gem"
+ ],
+ "one_suit_flush": [
+  "j_droll",
+  "j_crafty",
+  "j_tribe",
+  "j_four_fingers",
+  "j_castle"
+ ],
+ "wild_multi_suit": [
+  "j_flower_pot",
+  "j_ancient",
+  "j_seeing_double",
+  "j_smeared"
+ ],
+ "face_cards": [
+  "j_scary_face",
+  "j_smiley",
+  "j_photograph",
+  "j_sock_and_buskin",
+  "j_business",
+  "j_reserved_parking",
+  "j_midas_mask",
+  "j_pareidolia",
+  "j_triboulet",
+  "j_baron",
+  "j_shoot_the_moon",
+  "j_hit_the_road",
+  "j_faceless"
+ ],
+ "low_specific_ranks": [
+  "j_hack",
+  "j_wee",
+  "j_walkie_talkie",
+  "j_fibonacci",
+  "j_odd_todd",
+  "j_even_steven",
+  "j_scholar",
+  "j_8_ball",
+  "j_cloud_9",
+  "j_idol"
+ ],
+ "heavy_deck_fixing": [
+  "j_erosion",
+  "j_trading",
+  "j_sixth_sense",
+  "j_caino",
+  "j_ride_the_bus",
+  "j_dna",
+  "j_trio",
+  "j_family",
+  "j_mad",
+  "j_wily"
+ ],
+ "straights": [
+  "j_crazy",
+  "j_devious",
+  "j_order",
+  "j_runner",
+  "j_shortcut",
+  "j_superposition",
+  "j_seance"
+ ],
+ "retriggers": [
+  "j_hanging_chad",
+  "j_sock_and_buskin",
+  "j_hack",
+  "j_dusk",
+  "j_selzer",
+  "j_mime",
+  "j_photograph",
+  "j_lucky_cat",
+  "j_oops",
+  "j_ticket",
+  "j_idol",
+  "j_baron",
+  "j_ancient",
+  "j_bloodstone",
+  "j_wee",
+  "j_triboulet",
+  "j_hiker",
+  "j_shoot_the_moon"
+ ],
+ "steel_held_in_hand": [
+  "j_steel_joker",
+  "j_mime",
+  "j_baron",
+  "j_raised_fist",
+  "j_shoot_the_moon"
+ ],
+ "grow_enhance_deck": [
+  "j_hologram",
+  "j_certificate",
+  "j_drivers_license",
+  "j_vampire",
+  "j_midas_mask",
+  "j_glass",
+  "j_stone",
+  "j_marble"
+ ],
+ "sell_timing_joker_economy": [
+  "j_luchador",
+  "j_invisible",
+  "j_diet_cola",
+  "j_swashbuckler",
+  "j_ceremonial",
+  "j_madness",
+  "j_campfire"
+ ],
+ "consumables_planets": [
+  "j_constellation",
+  "j_fortune_teller",
+  "j_cartomancer",
+  "j_astronomer",
+  "j_hallucination",
+  "j_vagabond",
+  "j_space",
+  "j_satellite",
+  "j_perkeo"
+ ],
+ "card_count_discards": [
+  "j_half",
+  "j_square",
+  "j_banner",
+  "j_mystic_summit",
+  "j_delayed_grat",
+  "j_green_joker",
+  "j_yorick"
+ ]
+}

@@ -13,6 +13,7 @@ use super::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, Picks, core_rule};
 use super::obs::{MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH};
 use super::order_mask::order_may_matter;
 use super::script::skip_refused;
+use super::target::{Target, spawn_pack};
 use crate::actions::Action;
 use crate::card::{AnyCard, Card, CardMask, Kind, PlayingCard};
 use crate::data::{Edition, Spectral};
@@ -38,6 +39,8 @@ pub(super) struct Legal<'a> {
 	pub(super) cfg: &'a BalConfig,
 	/// The jokers were reordered since the last other action.
 	pub(super) jokers_reordered: bool,
+	/// The episode's target joker (see the `target` module).
+	pub(super) target: &'a Target,
 }
 
 fn needs_target(card: &Card) -> bool {
@@ -66,6 +69,18 @@ impl Legal<'_> {
 			}
 		}
 		av
+	}
+
+	/// The hand cards (of the first [`MAX_HAND`]) that every selection
+	/// includes, as a bit set.
+	pub(super) fn forced_bits(&self) -> u32 {
+		let mut forced = 0u32;
+		for (i, c) in self.g.areas.hand.cards.iter().take(MAX_HAND).enumerate() {
+			if c.forced.is_locked() {
+				forced |= 1 << i;
+			}
+		}
+		forced
 	}
 
 	/// [`core_rule`] for the hand being selected; nothing to pick if none is.
@@ -122,7 +137,13 @@ impl Legal<'_> {
 		}
 		let nj = self.g.areas.jokers.len().min(MAX_JOKERS);
 		for i in 0..nj {
-			m[ACT_SELL_JOKER + i] = u8::from(self.g.check(Action::SellJoker(num::byte(i))).is_ok());
+			let blocked = self.g.run.ante <= 4
+				&& self
+					.target
+					.joker
+					.is_some_and(|j| self.g.areas.jokers[i].kind == Kind::Joker(j));
+			m[ACT_SELL_JOKER + i] =
+				u8::from(!blocked && self.g.check(Action::SellJoker(num::byte(i))).is_ok());
 		}
 		let can_reorder_state =
 			matches!(st, State::SelectingHand | State::Shop | State::BlindSelect) || st.is_pack();
@@ -147,7 +168,47 @@ impl Legal<'_> {
 			};
 			m[ACT_USE_CONS + i] = u8::from(usable);
 		}
+		if self.target.joker.is_some() {
+			self.force_target(st, &mut m);
+		}
 		m
+	}
+
+	/// The target-joker curriculum's forced moves: while the target waits
+	/// for its pack (Buffoon, or Arcana for a legendary) and a joker slot is
+	/// free, the shop allows only opening its first pack of that kind that
+	/// can be opened; in the pack that offers the target (or The Soul),
+	/// only picking it.
+	fn force_target(&self, st: State, m: &mut [u8; N_ACTIONS]) {
+		let Some(j) = self.target.joker else {
+			return;
+		};
+		let kind = spawn_pack(j);
+		if self.target.pending
+			&& st == State::Shop
+			&& self.g.areas.joker_room()
+			&& let Some(i) = self
+				.g
+				.areas
+				.shop_boosters
+				.iter()
+				.take(MAX_BOOST)
+				.enumerate()
+				.find_map(|(i, c)| {
+					matches!(c.kind, Kind::Booster(b) if b.def().kind == kind)
+						.then_some(i)
+						.filter(|&i| m[ACT_OPEN + i] != 0)
+				}) {
+			m.fill(0);
+			m[ACT_OPEN + i] = 1;
+		}
+		if let Some(slot) = self.target.force
+			&& st == State::of_pack(kind)
+			&& m[ACT_PICK + slot] != 0
+		{
+			m.fill(0);
+			m[ACT_PICK + slot] = 1;
+		}
 	}
 
 	fn mask_shop(&self, m: &mut [u8]) {

@@ -1,5 +1,6 @@
 """PPO, RLBalatro's recipe: the clipped-surrogate update of each rollout, Muon + Adam, an exp-decay learning rate
-scaled by the KL controller, and an entropy bonus that the entropy controller can adapt.
+scaled by the KL controller, and an entropy bonus that the entropy controller can adapt. With share_ctl the
+gradient-share controller sets the value and entropy coefficients instead (schedules.update_share_controller).
 
 An algorithm (algorithms.ALGORITHMS) gives the training loop:
 - `opt`, its optimizer, and `state_dict()` / `load_state_dict(d)`, the rest of its state (both are checkpointed),
@@ -8,13 +9,15 @@ An algorithm (algorithms.ALGORITHMS) gives the training loop:
 - `begin_update(state) -> lr`, before the rollout (state: the RunState, read only),
 - `update(last_x, state) -> metrics`, after it (state.update already counts this update).
 """
+import math
+
 import torch
 import torch.nn as nn
 
 from .. import speed as SP
-from .optim import build_optimizer
+from .optim import build_optimizer, muon_params
 from .rollout import RolloutBuffer
-from .schedules import compute_lr, update_ent_controller, update_kl_controller
+from .schedules import compute_lr, update_ent_controller, update_kl_controller, update_share_controller
 
 GRAD_SPLIT_EVERY = 10   # updates between measurements of the policy / value gradient split (two extra passes each)
 
@@ -29,17 +32,27 @@ class PPO:
         else:
             self.opt, self.emb_ids = opt, set()
         self.pick_train = net.pick_train or net.model.pick_cards
+        self.moe = getattr(net.model, "moe", None) is not None
         self.state = {"kl_ctl": {"m": 1.0, "ema": None}, "ent_ctl": {"coef": cfg.ent_coef, "ema": None}}
+        self.share = bool(getattr(cfg, "share_ctl", False))
+        self._share_active = True   # step() sets it each update (False before share_start)
+        if self.share:
+            # the trunk (Muon's matrices, whether or not Muon is the optimizer), where the shares are measured
+            self.trunk = muon_params(net.model, cfg, net.emb_params)
+            self.state["share_ctl"] = new_share_ctl(cfg)
         self.buffer = self.buf_dev = self.pgather = None
         self.amp, self.lr = False, float("nan")
 
     def state_dict(self):
-        """The controllers' state (the KL controller's lr factor, the entropy coefficient, their EMAs)."""
+        """The controllers' state (the KL controller's lr factor, the entropy coefficient, their EMAs; with
+        share_ctl the gradient-share controller's coefficients and log-norm EMAs)."""
         return self.state
 
     def load_state_dict(self, d):
         ent_ctl = d.get("ent_ctl") if self.cfg.ent_target > 0 else None   # controller off: the config's ent_coef
         self.state = {"kl_ctl": d["kl_ctl"], "ent_ctl": ent_ctl or {"coef": self.cfg.ent_coef, "ema": None}}
+        if self.share:   # (a checkpoint without it, e.g. from a run without the controller: a fresh controller)
+            self.state["share_ctl"] = d.get("share_ctl") or new_share_ctl(self.cfg)
 
     def setup(self, obs_dim, n_actions, amp):
         c = self.cfg
@@ -60,13 +73,19 @@ class PPO:
 
     def update(self, last_x, state):
         """PPO on the rollout in the buffer, then the controllers. Returns this update's metrics."""
+        split = state.update % GRAD_SPLIT_EVERY == 1
+        if self.share:   # the gradient-share controller sets both coefficients (the entropy controller is bypassed)
+            self._share_active = state.update >= self.cfg.share_start
+            m = self.optimize(last_x, None, split=split, share=(state.update - 1) % self.cfg.share_every == 0)
+            update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
+            return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"]}
         ent_coef = self.state["ent_ctl"]["coef"]   # the coefficient this update uses
-        m = self.optimize(last_x, ent_coef, split=state.update % GRAD_SPLIT_EVERY == 1)
+        m = self.optimize(last_x, ent_coef, split=split)
         update_kl_controller(self.cfg, state.update, m["kl"], self.state["kl_ctl"])
         update_ent_controller(self.cfg, state.update, m["ent"], self.state["ent_ctl"])
         return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
 
-    def optimize(self, last_x, ent_coef, split=False):
+    def optimize(self, last_x, ent_coef, split=False, share=False):
         """One PPO update on the full buffer. Returns the means over its minibatches of the policy loss (pg), value
         loss (vl), entropy (ent) and approx KL before each step (kl, the KL controller's input), and:
         - kl_last: the approx KL of the last minibatch before its step, after all the update's other steps;
@@ -75,8 +94,16 @@ class PPO:
         - ev: the explained variance of the returns by the rollout's values (NaN if the returns do not vary);
         - ret_out_of_range: value_bins > 0, the share of returns outside [value_min, value_max] (NaN otherwise);
         - grad_pg / grad_v / grad_cos: with `split`, the gradient norms of the policy part (with the entropy bonus)
-          and the value part of the first microbatch's loss before the first step, and their cosine; NaN without."""
+          and the value part of the first microbatch's loss before the first step, and their cosine; NaN without.
+        With share_ctl (ent_coef is then None: both coefficients are the controller's) also vf_coef / ent_coef, the
+        coefficients this update used, and share_*: with `share`, the trunk gradient norms of the first minibatch
+        (_share_measure), measured before the first step, which then move the coefficients; NaN without."""
         c = self.cfg
+        vf_coef = c.vf_coef
+        if self.share:
+            ctl = self.state["share_ctl"]
+            share_m = dict.fromkeys(("share_pg", "share_ent", "share_vl", "share_vf_ratio", "share_ent_ratio"),
+                                    float("nan"))
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
             _, last_out = self.model(last_x)
         b = self.buffer.gae(self.model.value(last_out), c.gamma, c.gae_lambda)
@@ -96,9 +123,13 @@ class PPO:
                     # the update is the same.
                     cs = c.microbatch_size or len(jb)
                     try:
+                        if self.share:
+                            if share and not stats and math.isnan(share_m["share_pg"]):   # (once, not on a redo)
+                                share_m = self._share_measure(b, jb, a_mb)
+                            vf_coef, ent_coef = ctl["vf"], ctl["ent"]
                         if split and not stats:
-                            split_m = self._grad_split(b, jb[:cs], a_mb[:cs], ent_coef)
-                        acc = self._minibatch(jb, a_mb, b, ent_coef)
+                            split_m = self._grad_split(b, jb[:cs], a_mb[:cs], ent_coef, vf_coef)
+                        acc = self._minibatch(jb, a_mb, b, ent_coef, vf_coef)
                         break
                     except torch.OutOfMemoryError:
                         if cs <= 1:
@@ -111,15 +142,20 @@ class PPO:
                     b = b._replace(x=self.buffer.x.reshape(n, *self.buffer.x.shape[2:]))   # (it may have moved)
                 norms.append(nn.utils.clip_grad_norm_(self.model.parameters(), c.max_grad_norm))
                 self.opt.step()
+                if self.moe:
+                    self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
         ret_var = float(b.ret.var())
         out_of_range = float(((b.ret < c.value_min) | (b.ret > c.value_max)).float().mean()) if c.value_bins else nan
+        if self.share:
+            split_m = {**split_m, **share_m, "vf_coef": vf_coef, "ent_coef": ent_coef}
+        joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
                 "ev": 1 - float(b.adv.var()) / ret_var if ret_var > 0 else nan, "ret_out_of_range": out_of_range,
-                **split_m}
+                **split_m, **joker_m}
 
     def out_of_memory(self, cs):
         """Use less GPU memory after an out-of-memory error at microbatch cs, as RLBalatro's train/gold_scale.py does:
@@ -158,25 +194,29 @@ class PPO:
         vl = self.model.value_loss(vout, b.ret[j]).sum() / nb
         return pg, vl, ent_sum / nb, d
 
-    def _minibatch(self, jb, a_mb, b, ent_coef):
+    def _minibatch(self, jb, a_mb, b, ent_coef, vf_coef):
         """Gradients of one minibatch (rows jb of the batch b), accumulated over microbatches; returns the summed
         (pg, vl, ent, kl, clipped rows)."""
         c = self.cfg
         nb, cs = len(jb), c.microbatch_size or len(jb)
         self.opt.zero_grad()
+        if self.moe:   # (the MoE aux loss's gradient, balance=aux: moe_aux_coef times its row-weighted mean)
+            self.model.moe_aux_weight(getattr(c, "moe_aux_coef", 0.0) / nb)
         acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
             pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
-            loss = pg + c.vf_coef * vl - ent_coef * ent
+            loss = pg + vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():
                 ratio = d.exp()
                 kl = (ratio - 1 - d).sum() / nb
                 clipped = (ratio != ratio.clamp(1 - c.clip, 1 + c.clip)).sum()
                 acc += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, clipped])
+        if self.moe:
+            self.model.moe_aux_weight(0.0)
         return acc
 
-    def _grad_split(self, b, j, a_, ent_coef):
+    def _grad_split(self, b, j, a_, ent_coef, vf_coef):
         """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss (a_: their
         normalised advantages), and their cosine. Each part has its own forward and backward, since a compiled
         graph's backward runs once."""
@@ -184,7 +224,36 @@ class PPO:
         for value in (False, True):
             self.opt.zero_grad()
             pg, vl, ent, _ = self._losses(b, j, a_, len(j))
-            (self.cfg.vf_coef * vl if value else pg - ent_coef * ent).backward()
+            (vf_coef * vl if value else pg - ent_coef * ent).backward()
             gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
         n_pg, n_v = gs[0].norm(), gs[1].norm()
         return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v))}
+
+    def _share_measure(self, b, jb, a_mb):
+        """The gradient-share controller's measurement on minibatch jb (a_mb: its normalised advantages): the trunk
+        gradient norms of the policy loss, the entropy and the value loss (both unscaled), each accumulated over the
+        microbatches as _minibatch does, with its own forwards and backwards (a compiled graph's backward runs once).
+        Moves the controller's coefficients, and returns the norms and the shares at the coefficients they had."""
+        c, ctl = self.cfg, self.state["share_ctl"]
+        nb, cs = len(jb), c.microbatch_size or len(jb)
+        norms = []
+        for term in range(3):   # pg, ent, vl
+            self.opt.zero_grad(set_to_none=True)
+            for c0 in range(0, nb, cs):
+                losses = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
+                (losses[0] if term == 0 else losses[2] if term == 1 else losses[1]).backward()
+            gs = [q.grad.float().norm() for q in self.trunk if q.grad is not None]
+            norms.append(float(torch.stack(gs).norm()) if gs else 0.0)
+        self.opt.zero_grad(set_to_none=True)
+        n_pg, n_ent, n_vl = norms
+        vf, ent = ctl["vf"], ctl["ent"]
+        update_share_controller(c, ctl, n_pg, n_ent, n_vl, active=self._share_active)
+        return {"share_pg": n_pg, "share_ent": n_ent, "share_vl": n_vl,
+                "share_vf_ratio": vf * n_vl / n_pg if n_pg > 0 else float("nan"),
+                "share_ent_ratio": ent * n_ent / n_pg if n_pg > 0 else float("nan")}
+
+
+def new_share_ctl(cfg):
+    """The gradient-share controller before its first measurement: the config's coefficients, no EMAs."""
+    return {"vf": float(cfg.vf_coef), "ent": float(cfg.ent_coef), "ema_pg": None, "ema_ent": None, "ema_vl": None,
+            "ema_ent_r": None, "ema_vf_r": None, "n": 0}

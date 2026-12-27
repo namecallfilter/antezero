@@ -1,9 +1,11 @@
 //! The steps of a consumable's effect: the [`ConsumableEvent`]s that
 //! `Card:use_consumeable` (card.lua) queues, and what each does when it runs.
 
+use std::mem;
+
 use crate::areas::{self, position_of};
 use crate::card::{Forced, Kind, PlayingCard};
-use crate::data::{Edition, Enhancement, Rank, Seal, Suit};
+use crate::data::{Edition, Enhancement, Joker, Rank, Seal, Suit};
 use crate::event::{EditionTiming, Event, EventQueue};
 use crate::flow::Pricing;
 use crate::game::{Area, Areas, Blind, CardSet, Game};
@@ -109,7 +111,11 @@ pub(crate) enum ConsumableMaker {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JokerMaker {
 	Judgement,
-	Soul,
+	/// `forced`: the legendary the target-joker curriculum's Soul makes,
+	/// plain and with nothing drawn from the game's streams.
+	Soul {
+		forced: Option<Joker>,
+	},
 }
 
 /// The spectrals that destroy a hand card and make enhanced ones.
@@ -265,7 +271,8 @@ fn make_consumable(g: &mut Game, which: ConsumableMaker) {
 fn make_joker(g: &mut Game, which: JokerMaker) {
 	let (rarity, append) = match which {
 		JokerMaker::Judgement => (RarityRoll::Seeded, "jud"),
-		JokerMaker::Soul => (
+		JokerMaker::Soul { forced: Some(j) } => return make_plain_joker(g, j),
+		JokerMaker::Soul { forced: None } => (
 			RarityRoll::Legendary {
 				rolled: !g.setup.steamodded,
 			},
@@ -273,6 +280,17 @@ fn make_joker(g: &mut Game, which: JokerMaker) {
 		),
 	};
 	pools::create_owned(g, NewCard::joker(rarity, OwnedArea::Jokers, append));
+}
+
+/// A plain `j` (no edition, no stickers) into the jokers, with nothing
+/// drawn from the game's streams: a forced Soul's legendary.
+fn make_plain_joker(g: &mut Game, j: Joker) {
+	let scratch = PseudoRandom::new_untraced(g.rng.seed());
+	let game_rng = mem::replace(&mut g.rng, scratch);
+	let mut c = flow::make_card(g, Kind::Joker(j));
+	flow::add_to_deck(g, &mut c);
+	g.rng = game_rng;
+	g.areas.jokers.push(c);
 }
 
 /// Wraith: a rare joker, and the money goes.

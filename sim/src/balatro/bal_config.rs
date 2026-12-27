@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::Stake;
-use crate::data::Back;
+use crate::data::{Back, Joker};
 
 /// The options of a [`BalEnv`](super::BalEnv).
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +108,102 @@ pub struct BalConfig {
 	pub hide_face_down: bool,
 	/// Keep the script of the episode, see [`BalEnv::script`](super::BalEnv::script).
 	pub record: bool,
+	/// The share of new-run episodes that get a target joker (the
+	/// target-joker curriculum, see the `target` module), in `[0, 1]`. 0
+	/// turns it off.
+	pub target_frac: f32,
+	/// The jokers a target is drawn from: uniformly, or by
+	/// [`target_weights`](Self::target_weights). A legendary needs
+	/// [`target_legendary`](Self::target_legendary). The default is
+	/// [`default_target_jokers`](super::default_target_jokers), without
+	/// legendaries: with `target_legendary`, give
+	/// [`target_pool`](super::target_pool)`(true)` (or parse the list with
+	/// [`parse_target_jokers`](super::parse_target_jokers), as the Python
+	/// options do) for the default pool with the legendaries.
+	pub target_jokers: Vec<Joker>,
+	/// Legendary jokers can be targets: spawned through The Soul in the
+	/// first Arcana pack (see the `target` module). Off by default, and off
+	/// a legendary in [`target_jokers`](Self::target_jokers) is refused.
+	pub target_legendary: bool,
+	/// The weight of each of [`target_jokers`](Self::target_jokers) in the
+	/// target draw, in its order; empty (the default) draws uniformly.
+	/// Finite, never negative, not all 0.
+	pub target_weights: Vec<f64>,
+	/// With [`TargetSellMode::Flat`], taken from the reward the first time
+	/// the target is sold; finite and never negative.
+	pub target_sold_penalty: f32,
+	/// How the first sale of the target is rewarded.
+	pub target_sell_reward_mode: TargetSellMode,
+	/// With [`TargetSellMode::Trigger`], taken from the reward when the
+	/// first sale of the target does not fire its sell ability; finite and
+	/// never negative.
+	pub target_sold_penalty_notrigger: f32,
+	/// With [`TargetSellMode::Trigger`], paid when the first sale of the
+	/// target fires its sell ability (Luchador disabling a boss blind, Diet
+	/// Cola's tag, Invisible Joker's copy); finite.
+	pub target_sold_trigger_reward: f32,
+	/// Paid once for each ante in which the target triggered (had a real
+	/// effect, see the `target` module); 0, the default, pays nothing.
+	/// Finite.
+	pub target_trigger_reward: f32,
+	/// Taken once for each ante in which the target's built value was reset
+	/// by the player's choice (see the `target` module); 0, the default,
+	/// takes nothing. Finite and never negative.
+	pub target_reset_penalty: f32,
+	/// Forced target jokers (from a Buffoon pack or forced Soul) get a $1
+	/// sell value (`base_cost = 1`, `cost = 1`, `sell_cost = 1`), so the
+	/// agent cannot profit from immediately selling a high-value target.
+	pub target_sell_value_one: bool,
+	/// Forced target jokers spawned into a Buffoon pack roll the regular
+	/// 30% Eternal sticker chance on stakes with Eternal enabled (Black+),
+	/// respecting each joker's `eternal_compat` flag.
+	pub target_eternal: bool,
+	/// Count every held joker's activation (antes held, antes triggered by
+	/// the target's trigger rule) in new-run episodes, for
+	/// [`BalEnv::take_joker_activation`](super::BalEnv::take_joker_activation);
+	/// metric only, see the `activation` module.
+	pub joker_activation_stats: bool,
+	/// The joker-trigger filters (see the `joker_filter` module):
+	/// [`ACT_TRIGGER_JOKER`](super::ACT_TRIGGER_JOKER) `+ i` adds joker `i`
+	/// to a filter that the next other action must trigger all of; joker card
+	/// rows show whether each joker is triggerable (column 20) and in the
+	/// filter (column 21); the hand context grows by
+	/// [`hand_ctx_len`](Self::hand_ctx_len) for the filter's pick sets. Off,
+	/// the environment is the one without them. With `hide_face_down`, the
+	/// filters read only what the player sees of the face-down cards.
+	pub joker_filters: bool,
+	/// With `joker_filters`, the most pick sets the filter lists for the pick
+	/// masks (see the `joker_filter` module), at least 1.
+	pub joker_filter_sels: usize,
+}
+
+/// How [`BalEnv`](super::BalEnv) rewards the first sale of the target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TargetSellMode {
+	/// Take [`BalConfig::target_sold_penalty`].
+	#[default]
+	Flat,
+	/// Pay [`BalConfig::target_sold_trigger_reward`] if the sale fired the
+	/// target's sell ability, else take
+	/// [`BalConfig::target_sold_penalty_notrigger`].
+	Trigger,
+}
+
+impl TargetSellMode {
+	/// The mode named `s`: `"flat"` or `"trigger"`.
+	///
+	/// # Errors
+	///
+	/// Returns an error naming `s` if it is neither.
+	pub fn parse(s: &str) -> Result<TargetSellMode, String> {
+		match s {
+			"flat" => Ok(TargetSellMode::Flat),
+			"trigger" => Ok(TargetSellMode::Trigger),
+			_ => Err(format!(
+				"target_sell_reward_mode must be \"flat\" or \"trigger\", got {s:?}"
+			)),
+		}
+	}
 }
 
 impl Default for BalConfig {
@@ -135,6 +231,21 @@ impl Default for BalConfig {
 			disable_softlocks: false,
 			hide_face_down: false,
 			record: false,
+			target_frac: 0.0,
+			target_jokers: super::default_target_jokers(),
+			target_legendary: false,
+			target_weights: Vec::new(),
+			target_sold_penalty: 1.0,
+			target_sell_reward_mode: TargetSellMode::Flat,
+			target_sold_penalty_notrigger: 2.0,
+			target_sold_trigger_reward: 1.0,
+			target_trigger_reward: 0.0,
+			target_reset_penalty: 0.0,
+			target_sell_value_one: false,
+			target_eternal: false,
+			joker_activation_stats: false,
+			joker_filters: false,
+			joker_filter_sels: 512,
 		}
 	}
 }
@@ -148,11 +259,28 @@ impl BalConfig {
 		self.endless_ante > 8
 	}
 
+	/// The length of the hand context: [`HS_CTX`](super::HS_CTX), and with
+	/// `joker_filters` the filter's part after it (the filter, the
+	/// triggerable jokers, then `joker_filter_sels` pick sets and as many verb
+	/// sets).
+	#[must_use]
+	pub fn hand_ctx_len(&self) -> usize {
+		super::HS_CTX
+			+ if self.joker_filters {
+				super::joker_filter::FILTER_HDR + 2 * self.joker_filter_sels
+			} else {
+				0
+			}
+	}
+
 	/// The first option, in [`ConfigError`]'s order, that breaks the
 	/// episode or its rewards.
 	pub(super) fn check(&self) -> Result<(), ConfigError> {
 		if self.max_steps <= 0 {
 			return Err(ConfigError::MaxSteps(self.max_steps));
+		}
+		if self.joker_filters && !(1..=1 << 16).contains(&self.joker_filter_sels) {
+			return Err(ConfigError::JokerFilterSels(self.joker_filter_sels));
 		}
 		if self.reward_money && !(self.money_per_reward.is_finite() && self.money_per_reward > 0.0)
 		{
@@ -163,6 +291,45 @@ impl BalConfig {
 		}
 		if !(self.reward_deckfix.is_finite() && self.reward_deckfix >= 0.0) {
 			return Err(ConfigError::Deckfix(self.reward_deckfix));
+		}
+		if !(self.target_frac.is_finite() && (0.0..=1.0).contains(&self.target_frac)) {
+			return Err(ConfigError::TargetFrac(self.target_frac));
+		}
+		if !(self.target_sold_penalty.is_finite() && self.target_sold_penalty >= 0.0) {
+			return Err(ConfigError::TargetSoldPenalty(self.target_sold_penalty));
+		}
+		if !self.target_legendary
+			&& let Some(&j) = self.target_jokers.iter().find(|&&j| super::is_legendary(j))
+		{
+			return Err(ConfigError::TargetLegendary(j));
+		}
+		if !self.target_weights.is_empty()
+			&& (self.target_weights.len() != self.target_jokers.len()
+				|| !self
+					.target_weights
+					.iter()
+					.all(|w| w.is_finite() && *w >= 0.0)
+				|| self.target_weights.iter().sum::<f64>() <= 0.0)
+		{
+			return Err(ConfigError::TargetWeights);
+		}
+		for (name, x, signed) in [
+			(
+				"target_sold_penalty_notrigger",
+				self.target_sold_penalty_notrigger,
+				false,
+			),
+			(
+				"target_sold_trigger_reward",
+				self.target_sold_trigger_reward,
+				true,
+			),
+			("target_trigger_reward", self.target_trigger_reward, true),
+			("target_reset_penalty", self.target_reset_penalty, false),
+		] {
+			if !(x.is_finite() && (signed || x >= 0.0)) {
+				return Err(ConfigError::TargetReward(name, x));
+			}
 		}
 		Ok(())
 	}
@@ -181,6 +348,21 @@ pub enum ConfigError {
 	BestScoreWithMoney,
 	/// [`BalConfig::reward_deckfix`] is negative or not finite.
 	Deckfix(f32),
+	/// [`BalConfig::target_frac`] is outside `[0, 1]` or not finite.
+	TargetFrac(f32),
+	/// [`BalConfig::target_sold_penalty`] is negative or not finite.
+	TargetSoldPenalty(f32),
+	/// [`BalConfig::target_weights`] is not empty and not one finite,
+	/// non-negative weight per target joker with a positive sum.
+	TargetWeights,
+	/// [`BalConfig::target_jokers`] holds this legendary without
+	/// [`BalConfig::target_legendary`].
+	TargetLegendary(Joker),
+	/// A target reward option (named) is not finite, or a penalty is
+	/// negative.
+	TargetReward(&'static str, f32),
+	/// A `joker_filters` list size out of `1..=65536`.
+	JokerFilterSels(usize),
 }
 
 impl fmt::Display for ConfigError {
@@ -196,6 +378,24 @@ impl fmt::Display for ConfigError {
 			}
 			ConfigError::Deckfix(x) => {
 				write!(f, "reward_deckfix must be finite and >= 0, got {x}")
+			}
+			ConfigError::TargetFrac(x) => write!(f, "target_frac must be in [0, 1], got {x}"),
+			ConfigError::TargetSoldPenalty(x) => {
+				write!(f, "target_sold_penalty must be finite and >= 0, got {x}")
+			}
+			ConfigError::TargetWeights => f.write_str(
+				"target_weights must be empty or one finite weight >= 0 per target joker, not all 0",
+			),
+			ConfigError::TargetLegendary(j) => write!(
+				f,
+				"target joker {} is legendary: it needs target_legendary",
+				j.key()
+			),
+			ConfigError::TargetReward(name, x) => {
+				write!(f, "{name} must be finite (and >= 0 for a penalty), got {x}")
+			}
+			ConfigError::JokerFilterSels(n) => {
+				write!(f, "joker_filter_sels must be in 1..=65536, got {n}")
 			}
 		}
 	}

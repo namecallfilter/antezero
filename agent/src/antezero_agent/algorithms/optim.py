@@ -44,7 +44,7 @@ def muon_params(model, cfg, emb_params=()):
     """The parameters Muon optimizes: the 2-D hidden matrices."""
     emb_ids = {id(q) for q in emb_params}
     table_ids = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
-    heads = ("verb_head.", "glob_head.", "v.")
+    heads = ("verb_head.", "glob_head.", "v.", "readout")   # (readout_x: the extra readout tokens, (K - 1, d))
     return [p for n, p in model.named_parameters()
             if p.ndim == 2 and not n.startswith(heads) and "emb" not in n and id(p) not in emb_ids
             and not (cfg.embed_adam and id(p) in table_ids)]

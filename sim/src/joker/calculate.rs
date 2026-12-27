@@ -5,7 +5,7 @@
 //! the order of RNG draws and of state mutations is observable.
 
 use super::effect::{Effect, LifecycleCtx, Scoring, ScoringCtx};
-use super::{lifecycle, scoring};
+use super::{lifecycle, scoring, trigger};
 use crate::card::Kind;
 use crate::data::Joker;
 use crate::game::Game;
@@ -21,7 +21,13 @@ enum Ctx<'sc> {
 /// scoring.
 #[inline]
 pub(crate) fn calc_joker(g: &mut Game, ji: usize, ctx: LifecycleCtx) -> Option<Effect> {
-	calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None)
+	if !g.watch.active() {
+		return calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None);
+	}
+	let b = trigger::before_call(g, ji);
+	let r = calc_joker_copy(g, ji, Ctx::Lifecycle(ctx), 0, None);
+	trigger::after_call(g, ji, b, r.as_ref());
+	r
 }
 
 /// Every joker's `calculate_joker(context)`, in order, for a context whose
@@ -38,7 +44,13 @@ pub(crate) fn calc_jokers(g: &mut Game, ctx: LifecycleCtx) {
 pub(crate) fn calc_scoring(
 	g: &mut Game, ji: usize, ctx: ScoringCtx, sc: &Scoring,
 ) -> Option<Effect> {
-	calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None)
+	if !g.watch.active() {
+		return calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None);
+	}
+	let b = trigger::before_call(g, ji);
+	let r = calc_joker_copy(g, ji, Ctx::Scoring(ctx, sc), 0, None);
+	trigger::after_call(g, ji, b, r.as_ref());
+	r
 }
 
 /// `calculate_joker` as reached through a chain of `depth` Blueprint /

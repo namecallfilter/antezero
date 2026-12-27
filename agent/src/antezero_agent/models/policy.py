@@ -6,7 +6,8 @@ import torch.nn.functional as F
 from .. import speed as SP
 from ..env import ACTIONS, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
-from .layers import FastEncoder, FastEncoderLayer, ZeroLinear, pad_inputs, symlog
+from .layers import (FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, pad_inputs,
+                     symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -16,6 +17,10 @@ PLANET_HANDS = {"c_eris": 0, "c_ceres": 1, "c_planet_x": 2, "c_neptune": 3, "c_m
                 "c_saturn": 7, "c_venus": 8, "c_uranus": 9, "c_mercury": 10, "c_pluto": 11}
 C_BASE = CENTER["c_base"] + 1
 N_CENTER, N_BLIND, N_TAG = 300, 31, 25
+_JOKER_IDS = sorted(v for k, v in CENTER.items() if k.startswith("j_"))
+J_FIRST, N_JOKER = _JOKER_IDS[0] + 1, len(_JOKER_IDS)   # joker center features: J_FIRST .. J_FIRST + N_JOKER - 1
+assert _JOKER_IDS == list(range(_JOKER_IDS[0], _JOKER_IDS[0] + N_JOKER))
+JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")   # card groups whose joker cards are routed to their joker's experts
 _HAND_TABLES = {}
 
 
@@ -61,8 +66,30 @@ def _hand_tables(dev):
 
 VERBS = [("BUY_USE_", "shop"), ("BUY_", "shop"), ("REDEEM_", "vouchers"), ("OPEN_", "boosters"), ("PICK_", "pack"),
          ("SELL_JOKER_", "jokers"), ("SELL_CONS_", "consumables"), ("USE_CONS_", "consumables"),
-         ("JOKER_RIGHT_", "jokers"), ("JOKER_FRONT_", "jokers"), ("JOKER_BACK_", "jokers")]
-JOKER_MOVES = ("JOKER_RIGHT_", "JOKER_FRONT_", "JOKER_BACK_")
+         ("JOKER_RIGHT_", "jokers"), ("TRIGGER_JOKER_", "jokers"), ("JOKER_BACK_", "jokers")]
+# The joker-slot actions that share the two-level softmax under jmove_gate: of them only TRIGGER_JOKER_i is ever legal
+# (joker_filters), so the gate is the joker-trigger filter's.
+JOKER_MOVES = ("JOKER_RIGHT_", "TRIGGER_JOKER_", "JOKER_BACK_")
+
+
+def target_offset(groups):
+    """The observation offset of the target joker's id (the env's last width-1 group named target / target_joker /
+    target_id: a joker center feature, as in card column 1; 0: no target), or None if the layout has none (the
+    target is then 0). RLBalatro's 153-wide `target` group (always 0 here) is not it."""
+    for name, off, r, c in reversed(list(groups)):
+        if name in ("target", "target_joker", "target_id") and r * c == 1:
+            return off
+    return None
+
+
+def expert_layers(spec, n_layers):
+    """joker_expert_layers: "all", or a comma list of layer indices (negative: from the end)."""
+    if spec in ("", "all"):
+        return list(range(n_layers))
+    out = sorted({int(t) % n_layers for t in str(spec).split(",") if t.strip()})
+    if not out:
+        raise ValueError(f"joker_expert_layers {spec!r}: no layers")
+    return out
 
 
 def action_table(actions=ACTIONS):
@@ -94,12 +121,72 @@ def value_grid(lo, hi, bins):
 
 class Policy(nn.Module):
     """See the module docstring. deck_emb: deck and stake id embeddings (for training on more than one deck / stake).
-    value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
-    value_bins)."""
 
-    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None):
+    Joker conditioning (both off by default, and then the model is exactly the one without them):
+    - target_token: one more token, the target joker (target_offset): its center embedding (the table the joker
+      cards use) + a learned type vector target_type, or a learned target_null with no target. It is a regular slot,
+      the last one (n_slots / row_lens count it, always present), so it is packed and length-bucketed like every other
+      token (attention has no positions, so where it lands does not matter).
+    - joker_experts "lora": JokerLoRA adapters on the MLPs of joker_expert_layers, routed by joker id: every card
+      token of a joker in the jokers / shop / pack groups (JOKER_TOKEN_GROUPS) and the target token go through
+      the shared MLP + their joker's rank-joker_lora_rank adapters; every other token through the shared MLP only.
+    - joker_experts "moe": a learned-router token MoE (TokenMoE) on the MLPs of joker_expert_layers: every real token
+      gets the shared MLP + its top-moe_top_k of moe_experts routed MLPs; moe_router "joker" also routes on the
+      token's own joker and the held jokers (see TokenMoE).
+    - joker_experts "held": held-joker routing (HeldMoE) on the MLPs of joker_expert_layers: every real token of a
+      state gets the shared MLP + the gated experts of all the jokers the state holds (held_include_shop: and the
+      jokers on offer in the shop / an open pack); held_gate softmax | sum | mean, hidden held_d_ff, at most held_max
+      held jokers per state (0: the joker slots, + shop + pack slots with held_include_shop), static capacity
+      held_capacity (selections per padded token; 0: none dropped); held_recompute: checkpoint the experts.
+    Readout tokens (default 1, and then the model is exactly the single-readout one):
+    - readout_tokens K: K learned readout tokens. The first is the original `readout` at sequence slot 0; the K - 1
+      extra ones (readout_x, small random, distinct) are always-present slots appended last (after the draw pile and
+      the target token), so every other slot index (tok_off, atok, sel_vtok, the target slot) is unchanged; they are
+      packed and length-bucketed like any token (row_lens / n_slots count them; attention has no positions).
+    - readout_mode shared: the value head and the policy readers (glob_head, jmove_gate, the pointer query of verbs
+      scored from the readout) all read the concatenation of the K readout states (K d wide). split: the first
+      value_readouts (0: K // 2) feed only the value head, the rest only the policy readers.
+    - Heads: v = Linear(Kv d, Kv d) - GELU - Linear(Kv d, bins); glob_head Linear(Kp d, ...) and jmove_gate
+      Linear(Kp d, 1), zero-init. Pointer query: with Kp > 1 a learned ro_proj Linear(Kp d, d) maps the policy
+      readout concat to d, and that vector stands in for the readout token's state in sel_h (the rows of verbs with
+      sel_vtok 0), so sel_q keeps its input cat(d state, d verb embedding); card-token verbs (USE_CONS_ / PICK_) still
+      read their card's token. forward(extra=True)'s 7th output is the policy readout concat (Kp d), which action_dist
+      takes for the joker-move gate.
+    - readout_readonly: an attention mask so no non-readout token attends to a readout token (readouts attend to
+      everything).
+    value_bins: 0 for a scalar value, else an HL-Gauss categorical value of that many bins over value_range (config
+    value_bins).
+    Joker-trigger filters (joker_filters; off by default, and then the model is exactly the one without): no new
+    parameters. TRIGGER_JOKER_i is scored from joker i's token (verb_head, zero weight) under the jmove_gate two-level
+    softmax, whose gate becomes a Bernoulli: P(filter) = sigmoid(jmove_gate(ro) + joker_filter_gate_bias), the other
+    actions sharing the rest as before (so a checkpoint without filters plays as before with P(filter) =
+    sigmoid(bias)). The joker rows' triggerable / in-filter columns (20, 21) enter through `num`'s zero input columns.
+    Card picks under a filter are masked by HS.FilterMasker (the env's listed pick sets in the hand context)."""
+
+    def __init__(self, groups, d=256, layers=6, heads=8, deck_emb=False, value_bins=0, value_range=None,
+                 target_token=False, joker_experts="none", joker_lora_rank=16, joker_mlp_dim=0,
+                 joker_expert_layers="all", joker_expert_cap=16, deck_seal_tokens=False, moe_experts=16, moe_top_k=2,
+                 moe_d_ff=64, moe_capacity_factor=2.0, moe_router="plain", moe_balance="bias", moe_bias_rate=1e-3,
+                 moe_aux_coef=1e-2, moe_impl="routed", held_gate="softmax", held_include_shop=False, held_d_ff=64,
+                 held_max=0, held_capacity=6.0, held_recompute=True, readout_tokens=1, readout_mode="shared",
+                 value_readouts=0, readout_readonly=False, joker_filters=False, joker_filter_sels=512,
+                 joker_filter_gate_bias=-4.0):
         super().__init__()
         self.d = d
+        K = int(readout_tokens)
+        if K < 1 or readout_mode not in ("shared", "split"):
+            raise ValueError(f"readout_tokens {K} >= 1; readout_mode {readout_mode!r}: shared or split")
+        if readout_mode == "split":
+            kv = int(value_readouts) or K // 2
+            if not 1 <= kv < K:
+                raise ValueError(f"readout_mode split: 1 <= value_readouts ({kv}) < readout_tokens ({K})")
+            ro_v, ro_p = list(range(kv)), list(range(kv, K))
+        else:
+            ro_v = ro_p = list(range(K))
+        self.n_ro, self.n_xro, self.readout_readonly = K, K - 1, bool(readout_readonly)
+        self.joker_filters, self.filter_sels = bool(joker_filters), int(joker_filter_sels)
+        self.filter_bias = float(joker_filter_gate_bias)
+        dv, dp = len(ro_v) * d, len(ro_p) * d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
         self.deck_emb = nn.Embedding(20, d) if deck_emb else None
         self.stake_emb = nn.Embedding(10, d) if deck_emb else None
@@ -107,6 +194,7 @@ class Policy(nn.Module):
         self.n_sel = len(SEL_FEATURES)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
+        self.act_post_fn = None
         self.center = nn.Embedding(N_CENTER + 1, d)
         self.rank = nn.Embedding(16, d)
         self.suit = nn.Embedding(6, d)
@@ -134,8 +222,8 @@ class Policy(nn.Module):
         self.register_buffer("aslot", torch.tensor(slot), persistent=False)
         self.n_glob_act = len(glob)
         self.verb_head = nn.Linear(d, len(VERBS))
-        self.glob_head = nn.Linear(d, self.n_glob_act)
-        self.v = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, max(1, value_bins)))
+        self.glob_head = nn.Linear(dp, self.n_glob_act)
+        self.v = nn.Sequential(nn.Linear(dv, dv), nn.GELU(), nn.Linear(dv, max(1, value_bins)))
         self.v_shape = (value_bins,) if value_bins else ()
         self.v_bins = value_bins
         self.value_spec = (value_bins, tuple(value_range) if value_bins else None)
@@ -185,7 +273,7 @@ class Policy(nn.Module):
         self.count_emb = nn.Embedding(17, d)
         self.hand_emb = nn.Embedding(13, d)
         nn.init.zeros_(self.hand_emb.weight)
-        self.jmove_gate = nn.Linear(d, 1)
+        self.jmove_gate = nn.Linear(dp, 1)
         nn.init.zeros_(self.jmove_gate.weight), nn.init.zeros_(self.jmove_gate.bias)
         card_hand = torch.full((N_CENTER + 1,), -1, dtype=torch.long)
         for k, h in PLANET_HANDS.items():
@@ -202,6 +290,64 @@ class Policy(nn.Module):
                                                                                     "j_smeared")]), persistent=False)
         self.n_ctx = self.g["round_ctx"][2]
         self.glob_ctx = ZeroLinear(self.n_ctx, 2 * d)
+        # (joker conditioning: created last, so the parameters above get the same random draws with it on or off)
+        self.deck_seal_tokens = bool(deck_seal_tokens)
+        self.target_token = bool(target_token)
+        self.tgt_off = target_offset(groups)
+        if self.target_token:
+            self.target_type = nn.Parameter(torch.randn(d))
+            self.target_null = nn.Parameter(torch.randn(d))
+        if joker_experts not in ("none", "lora", "mlp", "moe", "held"):
+            raise ValueError(f"joker_experts {joker_experts!r}: none, lora, mlp, moe, or held")
+        self.jexp = None
+        if joker_experts == "held":
+            self.held_groups = ("jokers", "shop", "pack") if held_include_shop else ("jokers",)
+            n_cand = sum(self.g[g][1] for g in self.held_groups)
+            hm = n_cand if held_max <= 0 else min(int(held_max), n_cand)
+            self.jexp = HeldMoE(d, layers, expert_layers(joker_expert_layers, layers), N_JOKER, held_d_ff, held_gate,
+                                hm, held_capacity, held_recompute)
+        elif joker_experts == "moe":
+            self.jexp = TokenMoE(d, layers, expert_layers(joker_expert_layers, layers), moe_experts, moe_top_k,
+                                 moe_d_ff, moe_capacity_factor, moe_router, moe_balance, moe_bias_rate, moe_aux_coef,
+                                 moe_impl)
+        elif joker_experts != "none":
+            el = expert_layers(joker_expert_layers, layers)
+            if joker_experts == "lora":
+                self.jexp = JokerLoRA(d, layers, el, N_JOKER, joker_lora_rank, joker_expert_cap)
+            else:
+                self.jexp = JokerMLP(d, layers, el, N_JOKER, joker_mlp_dim, joker_expert_cap)
+            self.register_buffer("jcand", torch.tensor([self.tok_off[g] - 4 + i for g in JOKER_TOKEN_GROUPS
+                                                        for i in range(self.g[g][1])]), persistent=False)
+        # (readout tokens: created after everything else, so K = 1 builds exactly the single-readout model)
+        self.base_slots = self.n_slots() - self.n_xro   # the extra readouts' slots: base_slots .. base_slots + K - 2
+        self.tgt_slot = self.base_slots - 1             # the target token's slot (target_token)
+        if self.n_xro:
+            self.readout_x = nn.Parameter(torch.randn(self.n_xro, d) * 0.02)
+            slots = [0] + [self.base_slots + i for i in range(self.n_xro)]
+            self.register_buffer("ro_v_slots", torch.tensor([slots[i] for i in ro_v]), persistent=False)
+            self.register_buffer("ro_p_slots", torch.tensor([slots[i] for i in ro_p]), persistent=False)
+        self.ro_proj = nn.Linear(dp, d) if len(ro_p) > 1 else None
+        if self.readout_readonly:
+            is_ro = torch.zeros(self.n_slots(), dtype=torch.bool)
+            is_ro[0], is_ro[self.base_slots:] = True, True
+            self.register_buffer("ro_slot_mask", is_ro, persistent=False)
+
+    @property
+    def moe(self):
+        """The TokenMoE (joker_experts=moe), else None."""
+        return self.jexp if isinstance(self.jexp, TokenMoE) else None
+
+    @property
+    def held_moe(self):
+        """The HeldMoE (joker_experts=held), else None."""
+        return self.jexp if isinstance(self.jexp, HeldMoE) else None
+
+    def held_candidates(self, x):
+        """The held-joker candidates of observations x: (joker ids (B, J) - J_FIRST, routable (B, J)) of the joker
+        slots (+ shop and pack slots with held_include_shop), in that order."""
+        f = torch.cat([self.part(x, g) for g in self.held_groups], 1)
+        jid = f[..., 1].long() - J_FIRST
+        return jid, (f[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER)
 
     def load_state_dict(self, state_dict, *args, **kwargs):
         """Weights saved when the round context had fewer columns load too: glob_ctx's new input columns start at
@@ -234,18 +380,25 @@ class Policy(nn.Module):
         return hist / 13.0
 
     def row_lens(self, x):
-        """(B,) each row's real tokens: 4 + present cards + tags + special draw-pile cards."""
+        """(B,) each row's real tokens: 4 + present cards + tags + draw-pile tokens (+ the target token)."""
         Bn = x.shape[0]
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         n = 4 + (f_cards[..., 0] > 0).sum(1) + (self.part(x, "tags")[..., 0].long() > 0).sum(1)
         fdeck = self.part(x, "deck")
         ids_d = fdeck.long()
-        n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
-        return n
+        if self.deck_seal_tokens:
+            pres = fdeck[..., 0] > 0
+            seals = ids_d[..., 5].clamp(0, 4)
+            n = n + sum((pres & (seals == s)).any(1).long() for s in range(1, 5))
+        else:
+            n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
+        return n + int(self.target_token) + self.n_xro
 
     def n_slots(self):
-        """Token slots before packing: 4 + card rows + tags + draw-pile rows."""
-        return 4 + self.card_rows + self.g["tags"][1] + self.g["deck"][1]
+        """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ the target token's) (+ the extra
+        readout tokens', last)."""
+        return (4 + self.card_rows + self.g["tags"][1] + (4 if self.deck_seal_tokens else self.g["deck"][1])
+                + int(self.target_token) + self.n_xro)
 
     def forward(self, x, extra=False):
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
@@ -292,14 +445,29 @@ class Policy(nn.Module):
             blind = blind + self.deck_emb(sc[:, 38].long().clamp(0, 19)) + self.stake_emb(sc[:, 37].long().clamp(0, 9))
         fdeck = self.part(x, "deck")
         ids_d = fdeck.long()
-        special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
-        deck = self.deck(self.deck_counts(fdeck, keep=~special))
         f_cards = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
         cm = f_cards[..., 0] > 0
         tg = self.part(x, "tags")[..., 0].long()
         tm = tg > 0
-        keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
-        all_cards = torch.cat([f_cards, fdeck], 1)
+        if self.deck_seal_tokens:
+            pres_d = fdeck[..., 0] > 0
+            seals_d = ids_d[..., 5].clamp(0, 4)
+            deck = self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == 0))))
+            seal_keep = torch.stack([(pres_d & (seals_d == s)).any(1) for s in range(1, 5)], 1)
+            seal_toks = torch.stack(
+                [self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == s))))
+                 + self.seal.weight[s] + self.group.weight[len(CARD_GROUPS) + 2] for s in range(1, 5)], 1)
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, seal_keep], 1)
+            all_cards = f_cards
+        else:
+            special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
+            deck = self.deck(self.deck_counts(fdeck, keep=~special))
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
+            all_cards = torch.cat([f_cards, fdeck], 1)
+        if self.target_token:   # the target token's slot: the last, always present
+            keep = torch.cat([keep, torch.ones(Bn, 1, dtype=torch.bool, device=x.device)], 1)
+        if self.n_xro:   # the extra readouts' slots: the last ones, always present
+            keep = torch.cat([keep, torch.ones(Bn, self.n_xro, dtype=torch.bool, device=x.device)], 1)
         S = keep.shape[1]
         if L is None:
             L = int(keep.sum(1).max())
@@ -310,8 +478,15 @@ class Policy(nn.Module):
         tok = inv[:, self.atok]
         sub = order[:, 4:] - 4
         is_tag = (sub >= self.card_rows) & (sub < self.card_rows + tg.shape[1])
-        c_idx = torch.where(sub < self.card_rows, sub,
-                            torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
+        if self.deck_seal_tokens:
+            is_seal_deck = sub >= self.card_rows + tg.shape[1]
+            c_idx = torch.where(sub < self.card_rows, sub, 0)
+        else:
+            c_idx = torch.where(sub < self.card_rows, sub,
+                                torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
+            if self.target_token or self.n_xro:   # (the target / readout slots, past the draw pile, read card 0 and
+                # are replaced below)
+                c_idx = torch.where(c_idx < all_cards.shape[1], c_idx, 0)
         fc = all_cards.gather(1, c_idx[..., None].expand(-1, -1, self.cf))
         ids = fc.long()
         cid = ids[..., 1].clamp(0, N_CENTER)
@@ -325,14 +500,38 @@ class Policy(nn.Module):
         t_idx = (sub - self.card_rows).clamp(0, tg.shape[1] - 1)
         tt = self.tag(tg.gather(1, t_idx).clamp(0, N_TAG)) + self.group.weight[len(CARD_GROUPS) + 1]
         ct = torch.where(is_tag[..., None], tt, ct)
+        if self.deck_seal_tokens:
+            s_idx = (sub - self.card_rows - tg.shape[1]).clamp(0, 3)
+            st = seal_toks.gather(1, s_idx[..., None].expand(-1, -1, self.d))
+            ct = torch.where(is_seal_deck[..., None], st, ct)
+        if self.target_token:
+            tid = self.target_ids(x)
+            te = torch.where((tid > 0)[:, None], self.center(tid) + self.target_type, self.target_null)
+            ct = torch.where((sub == self.tgt_slot - 4)[..., None], te[:, None].to(ct.dtype), ct)
+        if self.n_xro:
+            xi = sub - (self.base_slots - 4)
+            xt = self.readout_x[xi.clamp(0, self.n_xro - 1)]
+            ct = torch.where((xi >= 0)[..., None], xt.to(ct.dtype), ct)
         seq = torch.cat([self.readout.expand(Bn, -1)[:, None], glob[:, None], blind[:, None], deck[:, None], ct], 1)
-        h = self.norm(self.enc(seq, src_key_padding_mask=~keep))
-        ro = h[:, 0]
+        am = None
+        if self.readout_readonly:   # (queries x keys: a readout key only for readout queries)
+            isr = self.ro_slot_mask[order]
+            am = (keep[:, None, :] & (isr[:, :, None] | ~isr[:, None, :]))[:, None]
+        if not self.target_token and self.jexp is None:
+            h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
+                          else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
+        else:
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
+        if self.n_xro:
+            ro_v = h.gather(1, inv[:, self.ro_v_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
+            ro = h.gather(1, inv[:, self.ro_p_slots, None].expand(-1, -1, h.shape[2])).flatten(1)
+        else:
+            ro = ro_v = h[:, 0]
         verb_logits = self.verb_head(h)
         card = verb_logits[torch.arange(Bn, device=x.device)[:, None], tok, self.verb.clamp(min=0)]
         glob_l = self.glob_head(ro)[:, self.aslot.clamp(max=self.n_glob_act - 1)]
         logits = torch.where(self.verb >= 0, card, glob_l)
-        v = self.v(ro).view(Bn, *self.v_shape)
+        v = self.v(ro_v).view(Bn, *self.v_shape)
         if not extra:
             return logits, v
         off = self.tok_off["hand"]
@@ -340,12 +539,15 @@ class Policy(nn.Module):
         hand_h = h.gather(1, hpos[..., None].expand(-1, -1, h.shape[2]))
         vpos = inv[:, self.sel_vtok]
         sel_h = h.gather(1, vpos[..., None].expand(-1, -1, h.shape[2]))
+        if self.n_xro:   # (verbs scored from the readout: the policy readouts, projected to d with Kp > 1)
+            pq = ro if self.ro_proj is None else self.ro_proj(ro)
+            sel_h = torch.where((self.sel_vtok == 0)[None, :, None], pq[:, None].to(sel_h.dtype), sel_h)
         joff = self.tok_off["jokers"]
         jpos = inv[:, joff:joff + 20]
         joker_h = h.gather(1, jpos[..., None].expand(-1, -1, h.shape[2]))
         jc = self.part(x, "jokers")[..., 1].long()
         mods = (jc[..., None] == self.mod_centers).any(1)
-        return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h
+        return logits, v, hand_h, sel_h, (self.part(x, "hand")[..., 1:4].long(), mods), joker_h, ro
 
     def hl_gauss(self, target):
         """The HL-Gauss target distribution (..., bins) of returns `target` (...)."""
@@ -367,14 +569,104 @@ class Policy(nn.Module):
             return 0.5 * (vout - target) ** 2
         return -(self.hl_gauss(target) * vout.float().log_softmax(-1)).sum(-1)
 
+    def target_ids(self, x):
+        """(B,) the target joker's center feature (0: none, also when the layout has no target group)."""
+        if self.tgt_off is None:
+            return torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
+        return x[:, self.tgt_off].long().clamp(0, N_CENTER)
+
+    def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None):
+        """The encoder with the joker experts (and / or the target token, packed in seq at slot tgt_slot)."""
+        Bn = x.shape[0]
+        route = None
+        if self.moe is not None:
+            route = self._moe_ctx(x, keep, cid, sub)
+        elif self.held_moe is not None:
+            route = self.jexp.route(*self.held_candidates(x), keep)
+        elif self.jexp is not None:
+            L = seq.shape[1]
+            cc = all_cards[:, self.jcand]
+            jid = cc[..., 1].long() - J_FIRST
+            eid = torch.where((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER), jid, -1)
+            pos = inv[:, 4 + self.jcand]
+            if self.target_token:
+                jt = self.target_ids(x) - J_FIRST
+                eid = torch.cat([eid, torch.where((jt >= 0) & (jt < N_JOKER), jt, -1)[:, None]], 1)
+                pos = torch.cat([pos, inv[:, self.tgt_slot:self.tgt_slot + 1]], 1)
+            tok = pos + torch.arange(Bn, device=x.device)[:, None] * L
+            route = self.jexp.route(tok.reshape(-1), eid.reshape(-1), Bn, n_tok=Bn * L)
+        if attn_mask is None:
+            return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
+        return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask))
+
+    def _moe_ctx(self, x, keep, cid, sub):
+        """TokenMoE's routing context: (keep (B, L), the tokens' own joker center embeddings (B, L, d; 0 for every
+        token that is not a joker card), the mean center embedding of the held jokers (B, d)); the embeddings are
+        detached. With the plain router only keep is used."""
+        if self.moe.router != "joker":
+            return keep, None, None
+        Bn = x.shape[0]
+        isj = (sub < self.card_rows) & (cid >= J_FIRST) & (cid < J_FIRST + N_JOKER) & keep[:, 4:]
+        cw = self.center.weight.detach()
+        jtok = F.embedding(cid, cw) * isj[..., None].to(cw.dtype)
+        jtok = torch.cat([jtok.new_zeros(Bn, 4, self.d), jtok], 1)
+        jf = self.part(x, "jokers")
+        held = (jf[..., 0] > 0).to(cw.dtype)
+        je = F.embedding(jf[..., 1].long().clamp(0, N_CENTER), cw)
+        jctx = (je * held[..., None]).sum(1) / held.sum(1, keepdim=True).clamp(min=1)
+        return keep, jtok, jctx
+
+    def moe_step(self):
+        """After each optimizer step: the MoE bias balancer's update (no-op without joker_experts=moe)."""
+        if self.moe is not None:
+            self.moe.after_step()
+
+    def moe_aux_weight(self, w):
+        """The gradient weight of the MoE aux loss per row (moe_aux_coef / minibatch rows; 0: off)."""
+        if self.moe is not None and self.moe.balance == "aux":
+            self.moe.aux_w.fill_(w)
+
+    @torch.no_grad()
+    def joker_stats(self, x):
+        """Joker conditioning metrics on observations x: the share of rows with a target, routed tokens per row (mean,
+        max and fraction of real tokens; compare mean/max with joker_expert_cap) and each adapted layer's adapter norm."""
+        m = {}
+        tid = self.target_ids(x)
+        if self.target_token or self.jexp is not None:
+            m["jt_target_frac"] = float((tid > 0).float().mean())
+        if self.moe is not None:
+            m.update(self.moe.norms())
+        elif self.held_moe is not None:
+            n = self.jexp.held(*self.held_candidates(x))[2]
+            m["held_n_mean"], m["held_n_max"] = float(n.float().mean()), int(n.max())
+            m.update(self.jexp.norms())
+        elif self.jexp is not None:
+            Bn = x.shape[0]
+            f = x[:, self.card_off:self.card_off + self.card_rows * self.cf].reshape(Bn, self.card_rows, self.cf)
+            cc = f[:, self.jcand]
+            jid = cc[..., 1].long() - J_FIRST
+            n = ((cc[..., 0] > 0) & (jid >= 0) & (jid < N_JOKER)).sum(1)
+            if self.target_token:
+                n = n + ((tid >= J_FIRST) & (tid < J_FIRST + N_JOKER)).long()
+            tot = self.row_lens(x)
+            m["jexp_routed_mean"], m["jexp_routed_max"] = float(n.float().mean()), int(n.max())
+            m["jexp_routed_frac"] = float(n.sum() / tot.sum().clamp(min=1))
+            m.update(self.jexp.norms())
+        return m
+
     def action_dist(self, logits, ro, mask):
-        """Action log-probs (B, A) and entropy (B,) under the legality mask."""
+        """Action log-probs (B, A) and entropy (B,) under the legality mask; ro: the policy readout (forward's 7th
+        output; a (B, verbs, d) sel_h reads its first row, the single readout token's state)."""
         if ro.dim() == 3:
             ro = ro[:, 0]
         m_jm = mask & self.jmove_mask
         m_other = mask & ~self.jmove_mask
         any_jm = m_jm.any(1, keepdim=True)
-        gate_l = self.jmove_gate(ro).float().masked_fill(~any_jm, -1e9)
+        gate_l = self.jmove_gate(ro).float()
+        if self.joker_filters:   # (a Bernoulli gate: its logit against the other actions' logsumexp)
+            other = logits.float().masked_fill(~m_other, -1e9).logsumexp(-1, keepdim=True)
+            gate_l = gate_l + self.filter_bias + other
+        gate_l = gate_l.masked_fill(~any_jm, -1e9)
         lp_top = F.log_softmax(torch.cat([logits.float().masked_fill(~m_other, -1e9), gate_l], 1), -1)
         lp_sub = F.log_softmax(logits.float().masked_fill(~m_jm, -1e9), -1)
         lp_all = torch.where(self.jmove_mask, lp_top[:, -1:] + lp_sub, lp_top[:, :-1]).masked_fill(~mask, -1e9)
@@ -413,7 +705,7 @@ class Policy(nn.Module):
         return hand_lut[chosen.any(1).long(), m[:, 0], m[:, 1], straight, flush.long()]
 
     def pick_cards(self, hand_h, ro, verb, lo, hi, elig, picks=None, hand_info=None, masker=None, pmask=None,
-                   record=False, joker_h=None, greedy=False):
+                   record=False, joker_h=None, greedy=False, fmask=None):
         """Card picks for the selection actions: a pointer head over the hand cards (joker slots for REORDER_JOKERS);
         greedy: each pick the most likely."""
         Bn, dev = hand_h.shape[0], hand_h.device
@@ -497,6 +789,9 @@ class Policy(nn.Module):
             if masker is not None:
                 card_ok, stop_ok = masker.card_stop(chosen)
                 allow = torch.where(masker.active[:, None], torch.cat([card_ok, stop_ok[:, None]], 1), allow)
+            if fmask is not None:   # the joker-trigger filter's listed pick sets
+                f_ok, f_stop = fmask.card_stop(chosen)
+                allow = allow & torch.where(fmask.active[:, None], torch.cat([f_ok, f_stop[:, None]], 1), True)
             allow[:, MAX_HAND] |= done | ~allow[:, :MAX_HAND].any(1)
             if record:
                 rec.append(HS.pack_allow(allow))
@@ -519,14 +814,38 @@ class Policy(nn.Module):
             return torch.stack(outs, 1), lp_sum, ent_sum / n_live.clamp(min=1), torch.stack(rec, 1)
         return torch.stack(outs, 1), lp_sum, ent_sum / n_live.clamp(min=1)
 
+    def _act_post(self, logits, v, hand_h, sel_h, hf, mods, joker_h, ro, mask, spec_t, hctx_t, mt, mvalid, mbits,
+                  mbT):
+        """Post-encoder rollout sampling: action_dist + multinomial + HandMasker + pick_cards in one compilable graph."""
+        lp_a, _ = self.action_dist(logits, ro, mask)
+        a = torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
+        lp = lp_a.gather(1, a[:, None]).squeeze(1)
+        vi = self.sel_vmap[a]
+        lo_, hi_, el_ = spec_t.gather(1, vi.clamp(min=0)[:, None, None].expand(-1, 1, 3)).squeeze(1).unbind(1)
+        hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
+        tgt = torch.where((vi >= 0) & (hi_ >= 0), self.sel_ht[vi.clamp(min=0)], -1)
+        msk = HS.HandMasker(hctx_t, tgt, boss=True, straight_tab=(mt, mvalid, mbits, mbT))
+        fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), self.filter_sels) if self.joker_filters else None
+        pk, lp_pk, _, pm_ = self.pick_cards(hand_h.float(), sel_h.float(), vi, lo_, hi_, el_, hand_info=(hf, mods),
+                                            masker=msk, record=True, joker_h=joker_h.float(), fmask=fm)
+        return a, lp + lp_pk, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
+
     @torch.no_grad()
     def act(self, x, mask, spec_t, hctx_t, hctx_np=None, amp=False, pick_fn=None, greedy=False):
-        """Sample an action and its card picks (greedy: take the most likely action and, pick by pick, card)."""
+        """Sample an action and its card picks (greedy: take the most likely action and, pick by pick, card). With
+        act_post_fn set (compile_act_post=1), no pick_fn given and not greedy, everything after the encoder runs as one
+        compiled graph (_act_post); same distribution as the eager path."""
+        if self.act_post_fn is not None and pick_fn is None and not greedy:
+            with torch.autocast("cuda", torch.bfloat16, enabled=amp):
+                out = self(x, extra=True)
+                st_tab = HS.straight_table(x.device, HS.straight_modes(hctx_np))
+                return self.act_post_fn(out[0], out[1], out[2], out[3], out[4][0], out[4][1], out[5], out[6],
+                                        mask, spec_t, hctx_t, *st_tab)
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(x, extra=True)
             logits, v = out[0], out[1]
-            lp_a, _ = self.action_dist(logits, out[3], mask)
+            lp_a, _ = self.action_dist(logits, out[6], mask)
         a = lp_a.argmax(1) if greedy else torch.multinomial(lp_a.exp(), 1, True).squeeze(1)
         lp = lp_a.gather(1, a[:, None]).squeeze(1)
         vi = self.sel_vmap[a]
@@ -534,9 +853,11 @@ class Policy(nn.Module):
         hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
         tgt = torch.where((vi >= 0) & (hi_ >= 0), self.sel_ht[vi.clamp(min=0)], -1)
         msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
+        fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), self.filter_sels) if self.joker_filters else None
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             pk, lp_pk, _, pm_ = pick_fn(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
-                                        masker=msk, record=True, joker_h=out[5].float(), greedy=greedy)
+                                        masker=msk, record=True, joker_h=out[5].float(), greedy=greedy,
+                                        **({"fmask": fm} if fm is not None else {}))
         lp = lp + lp_pk
         return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
@@ -547,7 +868,7 @@ class Policy(nn.Module):
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(xb, extra=True)
             logits, v = out[0], out[1]
-            lp_all, ent_a = self.action_dist(logits, out[3], mb_mask)
+            lp_all, ent_a = self.action_dist(logits, out[6], mb_mask)
         v = v.float()
         lp = lp_all.gather(1, mb_a[:, None]).squeeze(1)
         ent_sum = ent_a.sum()

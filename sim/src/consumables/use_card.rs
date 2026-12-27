@@ -8,7 +8,7 @@ use super::event::{
 };
 use crate::areas::{self, Hand, position_of};
 use crate::card::{Card, CardMask, Consumable, Kind, PlayingCard};
-use crate::data::{Enhancement, HandType, Rank, Seal, Spectral, Suit, Tarot};
+use crate::data::{Enhancement, HandType, Joker, Rank, Seal, Spectral, Suit, Tarot};
 use crate::event::{Event, EventQueue};
 use crate::game::{Area, Areas, Game, HandLevels, State};
 use crate::joker::LifecycleCtx;
@@ -192,8 +192,11 @@ fn set_consumable_usage(history: &mut History, events: &mut EventQueue, card: Co
 /// (`actions::consumable_usable`) does not accept it: more highlighted cards
 /// than the hand's highlight limit, none for a consumable that acts on one,
 /// an empty hand for Familiar, Grim or Incantation, or no jokers for Ankh.
+///
+/// `soul`: the legendary a forced Soul makes (`Watch::soul`), `None` for a
+/// Soul of the seed's own roll and every other card.
 pub(crate) fn use_consumable(
-	g: &mut Game, card: Consumable, debuffed: bool, highlighted: CardMask,
+	g: &mut Game, card: Consumable, debuffed: bool, highlighted: CardMask, soul: Option<Joker>,
 ) {
 	if highlighted.is_empty() {
 		g.areas.hand.highlight_forced();
@@ -214,7 +217,7 @@ pub(crate) fn use_consumable(
 			g.events.hand_text(0.0);
 		}
 		Consumable::Tarot(t) => use_tarot(g, t, highlighted_ids),
-		Consumable::Spectral(s) => use_spectral(g, s, highlighted_ids),
+		Consumable::Spectral(s) => use_spectral(g, s, highlighted_ids, soul),
 	}
 }
 
@@ -241,6 +244,7 @@ fn use_tarot(g: &mut Game, tarot: Tarot, highlighted_ids: &[u32]) {
 		T::WheelOfFortune => {
 			let key = Key::new_with("wheel_of_fortune");
 			if g.rng.random(&key) < g.run.probabilities / 4.0 {
+				joker::oops_roll(&mut g.watch, &g.areas.jokers);
 				let which = EditionGift::Wheel;
 				delayed_effect(&mut g.events, ConsumableEvent::EditionGift { which });
 			} else {
@@ -275,7 +279,7 @@ fn use_tarot(g: &mut Game, tarot: Tarot, highlighted_ids: &[u32]) {
 	convert_highlighted(&mut g.events, conversion, highlighted_ids);
 }
 
-fn use_spectral(g: &mut Game, spectral: Spectral, highlighted_ids: &[u32]) {
+fn use_spectral(g: &mut Game, spectral: Spectral, highlighted_ids: &[u32], soul: Option<Joker>) {
 	use Spectral as S;
 
 	let first = || {
@@ -331,7 +335,7 @@ fn use_spectral(g: &mut Game, spectral: Spectral, highlighted_ids: &[u32]) {
 		S::Immolate => destroy_hand_cards(g, HandDestroyer::Immolate, highlighted_ids),
 		S::Ankh => ankh(&mut g.areas.jokers, &mut g.rng, &mut g.events),
 		S::Soul => {
-			let which = JokerMaker::Soul;
+			let which = JokerMaker::Soul { forced: soul };
 			delayed_effect(&mut g.events, ConsumableEvent::JudgementSoul { which });
 		}
 		S::Wraith => delayed_effect(&mut g.events, ConsumableEvent::Wraith),

@@ -3,16 +3,17 @@
 
 use numpy::ndarray::Dimension;
 use numpy::{
-	Element, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+	Element, PyArray2, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
+	PyUntypedArrayMethods,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use rayon::prelude::*;
 use sim::MAX_SEED_LEN;
-use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, is_script_seed};
+use sim::balatro::{BalEnv, BalStepInfo, MAX_PICKS, N_JOKERS, is_script_seed};
 
-use super::env::{config, config_error};
+use super::env::{activation_array, add_activation, config, config_error};
 use super::outputs::Outputs;
 use super::start_pool::{PyStartPool, start_point};
 use super::step_info::infos_vec_to_dict;
@@ -68,9 +69,9 @@ fn validate_str_seeds(seeds: &[String], name: &str, expected: usize) -> PyResult
 ///
 /// The arrays of `reset_all` and `step_all` are the five of
 /// `BalatroCoreEnv` with a leading axis of `num_envs`: `obs` float32
-/// `(num_envs, 8282)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
+/// `(num_envs, 8283)`, `sel` float32 `(num_envs, 44)`, `masks` uint8
 /// `(num_envs, 152)`, `specs` int32 `(num_envs, 32, 3)` and `hctx` int32
-/// `(num_envs, 32)`, all C-contiguous.
+/// `(num_envs, hand_ctx_len)`, all C-contiguous.
 ///
 /// Raises `ValueError` for what `BalatroCoreEnv` refuses and for a
 /// `num_envs` or `threads` of 0.
@@ -78,6 +79,8 @@ fn validate_str_seeds(seeds: &[String], name: &str, expected: usize) -> PyResult
 pub(crate) struct PyBalatroVecEnv {
 	envs: Vec<BalEnv>,
 	pool: rayon::ThreadPool,
+	/// Each env's hand context length (`BalEnv::hand_ctx_len`).
+	hctx_len: usize,
 }
 
 #[pymethods]
@@ -94,6 +97,7 @@ impl PyBalatroVecEnv {
 			return Err(PyValueError::new_err("threads must be > 0"));
 		}
 		let cfg = config(options)?;
+		let hctx_len = cfg.hand_ctx_len();
 		let pool = rayon::ThreadPoolBuilder::new()
 			.num_threads(threads)
 			.build()
@@ -107,6 +111,7 @@ impl PyBalatroVecEnv {
 		Ok(PyBalatroVecEnv {
 			envs: envs.map_err(config_error)?,
 			pool,
+			hctx_len,
 		})
 	}
 
@@ -127,7 +132,7 @@ impl PyBalatroVecEnv {
 	) -> PyResult<()> {
 		let n = self.envs.len();
 		let seeds = input(&seeds, "seeds", &[n])?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		py.detach(|| {
@@ -162,7 +167,7 @@ impl PyBalatroVecEnv {
 	) -> PyResult<()> {
 		let n = self.envs.len();
 		validate_str_seeds(&seeds, "seeds", n)?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		py.detach(|| {
@@ -190,7 +195,10 @@ impl PyBalatroVecEnv {
 	/// Returns a dict with the keys of `BalatroCoreEnv.step_into`, each an
 	/// array with a row per env: float32 `reward`, `earned` and `deck_drop`,
 	/// float64 `score` and `hand_score`, bool `terminated`, `truncated`,
-	/// `won`, `illegal`, `dead_end`, `reorder_unneeded` and `round_start`,
+	/// `won`, `illegal`, `dead_end`, `reorder_unneeded`, `round_start`,
+	/// `target_taken`, `target_sold`, `target_sold_trig` and `target_held`,
+	/// int32 `target_sold_ante`, `target_trigger_antes`, `target_reset_antes`
+	/// and `target_held_antes`,
 	/// float32 `deck_metrics`
 	/// `(num_envs, 5)`, and int32 `(num_envs,)` for the others.
 	///
@@ -212,7 +220,7 @@ impl PyBalatroVecEnv {
 		let actions = input(&actions, "actions", &[n])?;
 		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
 		let reset_seeds = input(&reset_seeds, "reset_seeds", &[n])?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		let infos: Vec<BalStepInfo> = py.detach(|| {
@@ -256,7 +264,7 @@ impl PyBalatroVecEnv {
 		let actions = input(&actions, "actions", &[n])?;
 		let picks = input(&picks, "picks", &[n, MAX_PICKS])?;
 		validate_str_seeds(&reset_seeds, "reset_seeds", n)?;
-		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx)?;
+		let mut out = Outputs::borrow(py, &[n], obs, sel, masks, specs, hctx, self.hctx_len)?;
 		let rows = out.buffers()?.rows();
 		let (pool, envs) = (&self.pool, &mut self.envs);
 		let infos: Vec<BalStepInfo> = py.detach(|| {
@@ -298,6 +306,39 @@ impl PyBalatroVecEnv {
 		let start = start_point(pool, id)?;
 		at_mut(&mut self.envs, i)?.set_start(start, reseed);
 		Ok(())
+	}
+
+	/// The length of each env's hand context (`hctx`): 32, and with
+	/// `joker_filters` the filter's pick sets after it (see
+	/// `BalatroCoreEnv.hand_ctx_len`).
+	#[getter]
+	fn hand_ctx_len(&self) -> usize {
+		self.hctx_len
+	}
+
+	/// `BalatroCoreEnv.take_joker_activation`, summed over the envs.
+	fn take_joker_activation<'py>(
+		&mut self, py: Python<'py>,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		for env in &mut self.envs {
+			add_activation(&mut sum, &env.take_joker_activation());
+		}
+		activation_array(py, &sum)
+	}
+
+	/// `BalatroCoreEnv.take_joker_activation` of env `i` alone: taken right
+	/// after the step that ends its episode, the counts of that game only.
+	/// Raises `ValueError` for an `i` that is not an env.
+	fn take_joker_activation_at<'py>(
+		&mut self, py: Python<'py>, i: usize,
+	) -> PyResult<Bound<'py, PyArray2<i64>>> {
+		let mut sum = [[0i64; 2]; N_JOKERS];
+		add_activation(
+			&mut sum,
+			&at_mut(&mut self.envs, i)?.take_joker_activation(),
+		);
+		activation_array(py, &sum)
 	}
 
 	/// The id of the start point the game of env `i` started from, `-1` for

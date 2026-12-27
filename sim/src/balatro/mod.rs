@@ -2,23 +2,27 @@
 //! discrete actions, 32 of them selection verbs that take cards, plays that
 //! declare their poker hand, steps without a decision taken by the
 //! environment itself, episodes that start from recorded games, and its
-//! observation of 8282 floats.
+//! observation of 8283 floats.
 
 mod action_ids;
+mod activation;
 mod bal_config;
 mod bal_env;
 mod bal_step_info;
 mod deck_metrics;
 mod hand_eval;
 mod ids;
+mod joker_filter;
 mod legal;
 mod obs;
 mod order_mask;
 mod rewards;
 mod script;
+mod target;
 
 pub use self::action_ids::*;
-pub use self::bal_config::{BalConfig, ConfigError};
+pub use self::activation::{ActivationCounts, N_JOKERS};
+pub use self::bal_config::{BalConfig, ConfigError, TargetSellMode};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
 pub use self::deck_metrics::{DeckMetrics, deck_metrics};
@@ -27,3 +31,7 @@ pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
 pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
+pub use self::target::{
+	default_target_jokers, is_legendary, parse_target_jokers, target_pool, target_weights_for,
+};
+pub use crate::joker::{PASSIVE_JOKERS, is_passive};

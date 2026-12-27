@@ -34,6 +34,7 @@ class Config:
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     wandb: str = ""                   # Weights & Biases project ("" = off)
     wandb_entity: str = ""            # W&B entity ("" = your default)
+    wandb_id: str = ""                # W&B run id ("" = balatro-<name>); set it to reuse a name whose run was deleted
 
     # ---- environment -------------------------------------------------------------------------------------------------
     num_envs: int = 512               # games played in parallel
@@ -46,6 +47,12 @@ class Config:
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
     reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
+    joker_filters: bool = False       # joker-trigger filters: TRIGGER_JOKER_i adds joker i to a filter the next action
+    #                                   must trigger all of (sim/src/balatro/joker_filter); joker rows get
+    #                                   triggerable / in-filter columns. Off: the env and model are the ones without
+    joker_filter_sels: int = 512      # joker_filters: the most pick sets the filter lists for the pick masks
+    joker_filter_gate_bias: float = -4.0  # joker_filters: the filter gate's logit offset; P(use a filter) starts at
+    #                                       sigmoid(bias) (-4: 1.8%) whatever the other actions' logits
 
     # ---- reward ------------------------------------------------------------------------------------------------------
     reward_mode: str = "blinds"       # blinds | best_score | money
@@ -91,14 +98,91 @@ class Config:
     start_ante_max: int = 99          # only states at ante <= this
     start_reseed: bool = True         # re-derive the run's random streams from the game's seed (else: as recorded)
 
+    # ---- target joker curriculum -------------------------------------------------------------------------------------
+    target_frac: float = 0.0          # share of fresh episodes given a target joker (0: off, bitwise identical)
+    target_jokers: str = ""           # comma list or single joker key ("": all 145 non-legendary Buffoon-pack jokers,
+    #                                   + the 5 legendaries with target_legendary)
+    target_legendary: bool = False    # legendary targets: The Soul forced into slot 0 of the first Arcana pack makes
+    #                                   the target; a legendary key in target_jokers needs it
+    target_sold_penalty: float = 1.0  # reward penalty applied once if the target joker is sold (sell mode "flat")
+    target_sell_reward_mode: str = "flat"  # "flat": -target_sold_penalty on the first sale; "trigger": that sale pays
+    target_sold_penalty_notrigger: float = 2.0  #   +target_sold_trigger_reward if it fired the joker's sell ability
+    target_sold_trigger_reward: float = 1.0     #   (Luchador in a boss, Diet Cola, Invisible >= 2 rounds), else
+    #                                             -target_sold_penalty_notrigger
+    target_trigger_reward: float = 0.0  # paid once per ante in which the target had a real effect (passive jokers: held
+    #                                     at the ante's end); 0: off. The rule is in sim/src/joker/trigger.rs
+    target_reset_penalty: float = 0.0  # taken once per ante in which the player reset the target's built value (Ride
+    #                                    the Bus face card, Obelisk, Green Joker discarded to 0; never a round's own
+    #                                    reset or decay); 0: off. The list is in sim/src/joker/trigger.rs
+    target_sell_value_one: bool = False  # forced target jokers (Buffoon pack or forced Soul) get $1 sell value
+    target_eternal: bool = False      # forced Buffoon-pack target jokers roll the 30% Eternal chance on Black+ stakes
+    target_weights: str = ""          # JSON {joker_key: weight} for the target draw ("": uniform; missing keys get the
+    #                                   median weight); made by scripts/target_weights.py
+    joker_activation_stats: bool = True  # per joker: antes held / triggered (target trigger rule, metric only) in
+    #                                      every new run, as jokers.csv antes_held / antes_trig and W&B jokers/*
+    target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
+    target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
+
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
     d_model: int = 256                # token width
     layers: int = 6                   # Transformer layers
     heads: int = 8                    # attention heads
     embed_from: str = "data/text_embeddings_256_v2.pt"  # initial embedding tables (text embeddings of the cards;
-                                      # "": none). d_model=384 switches the default to the 384 file
+                                      # "": none). d_model=192 / 384 switch the default to that file
     embed_freeze_updates: int = 0     # keep those tables frozen for this many updates (-1: always; 0: trainable)
+    # Joker conditioning (models/policy.py; off by default). target_token: a token for the target joker (the obs
+    # group `target` of width 1; none in the layout = no target). joker_experts lora: per-joker rank-joker_lora_rank
+    # LoRA adapters on the MLPs of joker_expert_layers ("all" or e.g. "3,4,5"), routed by joker id (joker cards in
+    # jokers / shop / pack + the target token); at most joker_expert_cap routed tokens per row on average in a
+    # forward (0: no limit; extra tokens get only the shared MLP). Adapters are trained by Adam.
+    target_token: bool = False
+    joker_experts: str = "none"       # none | lora | mlp (residual DeepSeekMoE-style per-joker MLP) | moe (below)
+    joker_lora_rank: int = 16
+    joker_mlp_dim: int = 0            # hidden dim for joker_experts=mlp (0: full 4 * d_model)
+    joker_expert_layers: str = "all"
+    joker_expert_cap: int = 16
+    # joker_experts=moe: a learned-router token MoE on the MLPs of joker_expert_layers (models/layers.py TokenMoE).
+    # Every real token gets the always-on shared MLP + gate-weighted outputs of its top-moe_top_k of moe_experts
+    # routed MLPs (hidden moe_d_ff; output matrices start at zero, so at init it is the plain model). Gates: softmax
+    # over the experts, top-k kept and renormalised (k=1: the raw top-1 probability). moe_router plain: logits = Wr z;
+    # joker: + Wj (the token's own joker's center embedding) + Wc (the held jokers' mean center embedding), both
+    # zero-initialised, on detached embeddings. moe_balance bias: DeepSeek-V3 loss-free balancing, a per-expert bias
+    # on the selection logits only, bias += moe_bias_rate * sign(mean load - load) after each optimizer step | aux:
+    # the Switch load-balance loss times moe_aux_coef | none. moe_capacity_factor: an expert takes at most
+    # ceil(factor * k * real tokens / experts) tokens per forward, the rest are dropped from it (0: no limit).
+    moe_experts: int = 16
+    moe_top_k: int = 2
+    moe_d_ff: int = 64
+    moe_capacity_factor: float = 2.0
+    moe_router: str = "plain"         # plain | joker
+    moe_balance: str = "bias"         # bias | aux | none
+    moe_bias_rate: float = 1e-3
+    moe_aux_coef: float = 1e-2
+    moe_impl: str = "routed"          # routed (sparse, default) | dense (all experts, gate-masked; a reference)
+    # joker_experts=held: held-joker routing (models/layers.py HeldMoE) on the MLPs of joker_expert_layers. Every real
+    # token of a state gets the shared MLP + sum over the jokers the state holds (distinct ids; with held_include_shop
+    # also the jokers on offer in the shop / an open pack) of gate_j * expert_j(z) (hidden held_d_ff; output matrices
+    # start at zero). held_gate softmax: a per-layer zero-init router d -> jokers, logits restricted to the held set |
+    # sum: 1 each | mean: 1 / |held|. held_max: most held jokers per state (static shapes; 0: the joker slots, + shop
+    # and pack slots with held_include_shop). held_capacity: static cap of routed (token, joker) selections per padded
+    # token of a forward (0: held_max, which never drops; whole (state, joker) pairs past it are dropped, slot-major).
+    held_gate: str = "softmax"        # softmax | sum | mean
+    held_include_shop: bool = False
+    held_d_ff: int = 64
+    held_max: int = 0
+    held_capacity: float = 6.0
+    held_recompute: bool = True       # activation-checkpoint the experts (less memory, ~1/3 more expert FLOPs)
+    deck_seal_tokens: bool = False    # bounded draw-pile tokens: 1 histogram token per seal (0..4) instead of per special card
+    # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
+    # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
+    # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
+    # feed only the value head, the rest only the policy readers. readout_readonly: no non-readout token attends to a
+    # readout token.
+    readout_tokens: int = 1
+    readout_mode: str = "shared"      # shared | split
+    value_readouts: int = 0
+    readout_readonly: bool = False
 
     # ---- algorithm and optimizer -------------------------------------------------------------------------------------
     algo: str = "ppo"                 # the training algorithm (algorithms.ALGORITHMS)
@@ -143,16 +227,45 @@ class Config:
     ent_coef_max: float = 0.05
     vf_coef: float = 0.5              # value loss weight
     max_grad_norm: float = 0.5        # gradient norm clip
+    # Gradient-share controller (off by default): sets vf_coef and ent_coef from the trunk (Muon matrices) gradient
+    # norms of the policy loss, the unscaled value loss and the unscaled entropy, measured on the first minibatch of
+    # every share_every-th update, so that |vf_coef * grad vl| ~ share_vf_target * |grad pg| and
+    # |ent_coef * grad ent| ~ share_ent_target * |grad pg| (EMAs of the log norms, weight share_ema). The first
+    # measurement sets the coefficients; later ones move each by at most a factor 1 +- share_max_step. vf_coef stays
+    # in [share_vf_min, share_vf_max], ent_coef in [ent_coef_min, ent_coef_max]; vf_coef / ent_coef above are the
+    # start values, and the entropy controller (ent_target) is bypassed. Three extra forward / backward passes of a
+    # minibatch per measurement (~5% at share_every 4 and 16 minibatches per update).
+    share_ctl: bool = False
+    share_vf_target: float = 0.5
+    share_ent_target: float = 0.018
+    share_every: int = 4
+    share_ema: float = 0.1
+    share_vf_ema: float = 0.0         # EMA weight of vf_coef's log gradient ratio (0: share_ema); smaller = longer
+    share_ent_ema: float = 0.0        # EMA weight of ent_coef's log gradient ratio (0: share_ema); smaller = longer
+                                      # average, so ent_coef follows the slow trend rather than minibatch noise
+    share_max_step: float = 0.05
+    share_vf_min: float = 0.005
+    share_vf_max: float = 2.0
+    share_ent_ctl: bool = True        # False: the controller sets only vf_coef; ent_coef stays fixed at ent_coef
+    share_start: int = 0              # before this update the controller only measures (its EMAs warm up) and
+                                      # vf_coef / ent_coef stay at the config values; the first move after it is
+                                      # step-limited like any other (no jump)
 
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
     bf16: bool = True                 # bfloat16 autocast on GPU
     compile: bool = True              # torch.compile the policy's forward and card picker (falls back to eager)
     compile_mode: str = "default"     # torch.compile mode
+    compile_act_post: bool = True     # compile=1: the rollout's sampling after the encoder (action dist, multinomial,
+                                      # hand masker, card picks) as one compiled graph (0: only the card picker)
     len_buckets: int = 4              # pack rows into this many length buckets per forward (less padding)
     len_round: int = 0                # round packed lengths up to a multiple of this (0: 8 when bucketing / compiling)
     fast_opt: bool = True             # fused Adam, Muon stepping same-shape matrices together
+    fp8: bool = False                 # float8 training (torchao Float8Linear, tensorwise dynamic scaling) of the encoder's
+                                      # Linear layers only (attention in/out projections, MLP); heads, embeddings, value
+                                      # head, optimizer states unchanged. Needs torchao and an fp8 GPU (sm_89+)
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
+    double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
 
     def check(self):
         def bad(msg):
@@ -173,6 +286,24 @@ class Config:
             bad("stake_only needs all_stakes=1")
         if self.challenge != "none":
             bad("challenge: only none (this sim plays no challenge runs)")
+        if self.joker_experts not in ("none", "lora", "mlp", "moe", "held"):
+            bad("joker_experts: none, lora, mlp, moe, or held")
+        if self.held_gate not in ("softmax", "sum", "mean") or self.held_d_ff < 1 or self.held_max < 0 \
+                or self.held_capacity < 0:
+            bad("held_gate: softmax, sum, or mean; held_d_ff >= 1, held_max >= 0, held_capacity >= 0")
+        if not (self.moe_experts >= 1 and 1 <= self.moe_top_k <= self.moe_experts and self.moe_d_ff >= 1
+                and self.moe_capacity_factor >= 0 and self.moe_bias_rate >= 0 and self.moe_aux_coef >= 0):
+            bad("moe: experts >= 1, 1 <= top_k <= experts, d_ff >= 1, capacity_factor / bias_rate / aux_coef >= 0")
+        if self.moe_router not in ("plain", "joker") or self.moe_balance not in ("bias", "aux", "none"):
+            bad("moe_router: plain or joker; moe_balance: bias, aux, or none")
+        if self.moe_impl not in ("dense", "routed"):
+            bad("moe_impl: dense or routed")
+        if self.readout_tokens < 1 or self.readout_mode not in ("shared", "split") or self.value_readouts < 0:
+            bad("readout_tokens >= 1; readout_mode: shared or split; value_readouts >= 0")
+        if self.readout_mode == "split" and not 1 <= (self.value_readouts or self.readout_tokens // 2) < self.readout_tokens:
+            bad("readout_mode split: 1 <= value_readouts (0: readout_tokens // 2) < readout_tokens")
+        if self.joker_lora_rank < 1 or self.joker_mlp_dim < 0 or self.joker_expert_cap < 0:
+            bad("joker_lora_rank >= 1, joker_mlp_dim >= 0, joker_expert_cap >= 0")
         if self.epochs < 1:
             bad("epochs: >= 1")
         if self.value_bins == 1 or self.value_bins < 0:
@@ -189,6 +320,15 @@ class Config:
             bad("minibatch_size leaves a last minibatch of one row, whose advantages cannot be normalised")
         if self.microbatch_size < 0:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
+        if self.double_buffer and self.num_envs < 2:
+            bad("double_buffer needs num_envs >= 2")
+        if self.share_ctl:
+            if (self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_ent_ema <= 1)
+                    or not (0 <= self.share_vf_ema <= 1)
+                    or not (0 <= self.share_max_step < 1)):
+                bad("share_ctl: share_every >= 1, share_ema in (0, 1], share_vf_ema / share_ent_ema in [0, 1], share_max_step in [0, 1)")
+            if min(self.share_vf_target, self.share_ent_target) <= 0 or not 0 < self.share_vf_min <= self.share_vf_max:
+                bad("share_ctl: positive targets, 0 < share_vf_min <= share_vf_max")
         if not (0 <= self.start_frac <= 1):
             bad("start_frac: a share in [0, 1]")
         if self.combo_weights:
@@ -201,6 +341,40 @@ class Config:
             bad("start_frac_end: a share in [0, 1], or -1 for no anneal")
         if self.start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
             bad("start_frac_end needs start_frac_anneal_updates > 0")
+        if not (0 <= self.target_frac <= 1):
+            bad("target_frac: a share in [0, 1]")
+        if not (0 <= self.target_sold_penalty < float("inf")):
+            bad("target_sold_penalty: finite and >= 0")
+        if self.target_sell_reward_mode not in ("flat", "trigger"):
+            bad('target_sell_reward_mode: "flat" or "trigger"')
+        if not (0 <= self.target_sold_penalty_notrigger < float("inf")):
+            bad("target_sold_penalty_notrigger: finite and >= 0")
+        if not (0 <= self.target_reset_penalty < float("inf")):
+            bad("target_reset_penalty: finite and >= 0")
+        for k in ("target_sold_trigger_reward", "target_trigger_reward"):
+            if not abs(getattr(self, k)) < float("inf"):
+                bad(f"{k}: finite")
+        if self.target_weights:
+            if not Path(self.target_weights).exists():
+                bad(f"target_weights: {self.target_weights} does not exist (paths are relative to the working "
+                    f"directory, {Path.cwd()})")
+            from .env import load_target_weights
+            try:
+                load_target_weights(self.target_weights)
+            except ValueError as e:
+                bad(f"target_weights: {e}")
+        if self.target_replays_per_joker < 0:
+            bad("target_replays_per_joker: >= 0")
+        if not (0 <= self.target_replays_from <= 1):
+            bad("target_replays_from: a share in [0, 1]")
+        if self.target_jokers:
+            from .env import JOKER_INDEX, LEGENDARY_KEYS
+            for p in self.target_jokers.split(","):
+                k = p.strip()
+                if k not in JOKER_INDEX:
+                    bad(f"target_jokers: unknown joker key {k!r}")
+                if k in LEGENDARY_KEYS and not self.target_legendary:
+                    bad(f"target_jokers: {k} is legendary: it needs target_legendary=1")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -275,6 +449,7 @@ _ALIASES = {
     "ppo.num_steps": "num_steps",
     "ppo.minibatch_size": "minibatch_size",
 }
+_EMBED_192 = "data/text_embeddings_192_v2.pt"
 _EMBED_256 = "data/text_embeddings_256_v2.pt"
 _EMBED_384 = "data/text_embeddings_384_v2.pt"
 
@@ -340,8 +515,8 @@ def parse(argv=None):
             i += 1
         else:
             raise SystemExit(f"config: expected key=value or a .yaml file, got {a!r}")
-    if cfg.d_model == 384 and cfg.embed_from == _EMBED_256:
-        cfg.embed_from = _EMBED_384
+    if cfg.embed_from == _EMBED_256 and cfg.d_model in (192, 384):
+        cfg.embed_from = {192: _EMBED_192, 384: _EMBED_384}[cfg.d_model]
     return cfg.check()
 
 
