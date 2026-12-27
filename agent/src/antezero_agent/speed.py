@@ -80,6 +80,11 @@ def configure():
     import torch._dynamo.config as dc
     import torch._inductor.config as ic
     ic.fallback_random = True
+    if hasattr(ic.triton, "coalesce_tiling_analysis"):
+        # PyTorch 2.9.x bug: tiling_utils.extract_normalized_read_writes calls
+        # sympy Expr.is_constant(), which substitutes negative random values into
+        # torch.utils._sympy.functions.Mod.eval (assert p >= 0).
+        ic.triton.coalesce_tiling_analysis = False
     for k_ in ("recompile_limit", "cache_size_limit"):
         if hasattr(dc, k_):
             setattr(dc, k_, max(64, getattr(dc, k_)))
