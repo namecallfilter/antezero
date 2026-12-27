@@ -513,24 +513,28 @@ class Policy(nn.Module):
     def forward(self, x, extra=False, critic=True):
         """critic: with a critic stream, whether to run it (False: the value output is the value head on the actor's
         stream, as without one)."""
+        enc = getattr(self, "entity_encoder", None)
+        cw = enc.table() if enc is not None else None
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
-            return self._rows(x, extra, None, critic)
+            return self._rows(x, extra, None, critic) if cw is None else self._rows(x, extra, None, critic, cw)
         rows = self._rows if self.rows_fn is None else self.rows_fn[self.training]
         S = self.n_slots()
         lens = self.row_lens(x)
         if self.len_buckets <= 1:
             ln = int(lens.max())
-            return rows(x, extra, min(S, -(-ln // self.len_round) * self.len_round), critic)
+            L = min(S, -(-ln // self.len_round) * self.len_round)
+            return rows(x, extra, L, critic) if cw is None else rows(x, extra, L, critic, cw)
         plan = SP.bucket_plan(torch.bincount(lens, minlength=S + 1).tolist(), self.len_buckets, self.len_round, S)
         if len(plan) == 1:
-            return rows(x, extra, plan[0][1], critic)
+            return rows(x, extra, plan[0][1], critic) if cw is None else rows(x, extra, plan[0][1], critic, cw)
         order = torch.argsort(lens, stable=True)
         inv = torch.empty_like(order)
         inv[order] = torch.arange(len(order), device=order.device)
         outs, s0 = [], 0
         for nb, L in plan:
             idx = order[s0:s0 + nb]
-            outs.append(rows(x.index_select(0, idx), extra, L, critic))
+            xb = x.index_select(0, idx)
+            outs.append(rows(xb, extra, L, critic) if cw is None else rows(xb, extra, L, critic, cw))
             s0 += nb
 
         def merge(parts):
@@ -541,7 +545,7 @@ class Policy(nn.Module):
             return type(parts[0])(merge([p[i] for p in parts]) for i in range(len(parts[0])))
         return merge(outs)
 
-    def _rows(self, x, extra=False, L=None, critic=True):
+    def _rows(self, x, extra=False, L=None, critic=True, cw=None):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
@@ -603,7 +607,8 @@ class Policy(nn.Module):
         ids = fc.long()
         cid = ids[..., 1].clamp(0, N_CENTER)
         gi = torch.where(sub < self.card_rows, self.card_gi[c_idx.clamp(max=self.card_rows - 1)], len(CARD_GROUPS) + 2)
-        ct = (self.center(cid) + self.rank(ids[..., 2].clamp(0, 15))
+        c_emb = F.embedding(cid, cw) if cw is not None else self.center(cid)
+        ct = (c_emb + self.rank(ids[..., 2].clamp(0, 15))
               + self.suit(ids[..., 3].clamp(0, 5)) + self.edition(ids[..., 4].clamp(0, 5))
               + self.seal(ids[..., 5].clamp(0, 5)) + self.num(symlog(fc[..., 6:6 + self.n_num]))
               + self.group(gi) + self.slot(self.card_si[c_idx.clamp(max=self.card_rows - 1)]))
@@ -618,7 +623,8 @@ class Policy(nn.Module):
             ct = torch.where(is_seal_deck[..., None], st, ct)
         if self.target_token:
             tid = self.target_ids(x)
-            te = torch.where((tid > 0)[:, None], self.center(tid) + self.target_type, self.target_null)
+            t_emb = F.embedding(tid, cw) if cw is not None else self.center(tid)
+            te = torch.where((tid > 0)[:, None], t_emb + self.target_type, self.target_null)
             ct = torch.where((sub == self.tgt_slot - 4)[..., None], te[:, None].to(ct.dtype), ct)
         if self.n_xro:
             xi = sub - (self.base_slots - 4)

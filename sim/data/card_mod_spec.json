@@ -1,0 +1,1192 @@
+{
+ "_doc": "Playing-card modifiers: enhancements (sim Enhancement ids 0-8), editions (Edition ids 0-4, 0 = none) and seals (Seal ids 0-4, 0 = none).",
+ "entries": {
+  "m_base": {
+   "key": "m_base",
+   "name": "m_base",
+   "kind": "enhancement",
+   "sim_id": 0,
+   "clauses": [],
+   "notes": "no enhancement",
+   "source": {
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_bonus": {
+   "key": "m_bonus",
+   "name": "Bonus Card",
+   "kind": "enhancement",
+   "sim_id": 1,
+   "text": "",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_chips",
+     "magnitude": 30,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "game_config": "{bonus=30}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_mult": {
+   "key": "m_mult",
+   "name": "Mult Card",
+   "kind": "enhancement",
+   "sim_id": 2,
+   "text": "+#1# Mult",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_mult",
+     "magnitude": 4,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "game_config": "{mult = 4}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_wild": {
+   "key": "m_wild",
+   "name": "Wild Card",
+   "kind": "enhancement",
+   "sim_id": 3,
+   "text": "Can be used as any suit",
+   "clauses": [
+    {
+     "timing": "passive",
+     "effect": "rule_change",
+     "magnitude": null,
+     "cond_kind": "self_card",
+     "cond_value": [
+      "any_suit"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "counts as every suit; cannot be debuffed by suit bosses",
+   "game_config": "{}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "default",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_glass": {
+   "key": "m_glass",
+   "name": "Glass Card",
+   "kind": "enhancement",
+   "sim_id": 4,
+   "text": " X#1#  Mult #2# in #3# chance to destroy card",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "x_mult",
+     "magnitude": 2,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_scored_card",
+     "effect": "destroy_card",
+     "magnitude": 1,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": 0.25,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": true
+    }
+   ],
+   "notes": "1 in 4 to shatter after scoring",
+   "game_config": "{Xmult = 2, extra = 4}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "auto:game_lua",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_steel": {
+   "key": "m_steel",
+   "name": "Steel Card",
+   "kind": "enhancement",
+   "sim_id": 5,
+   "text": " X#1#  Mult while this card stays in hand",
+   "clauses": [
+    {
+     "timing": "on_held_card",
+     "effect": "x_mult",
+     "magnitude": 1.5,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "held in hand, not when played (Glass is the opposite)",
+   "game_config": "{h_x_mult = 1.5}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_stone": {
+   "key": "m_stone",
+   "name": "Stone Card",
+   "kind": "enhancement",
+   "sim_id": 6,
+   "text": "+#1# Chips no rank or suit",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_chips",
+     "magnitude": 50,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "passive",
+     "effect": "rule_change",
+     "magnitude": null,
+     "cond_kind": "self_card",
+     "cond_value": [
+      "no_rank_suit"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "no rank or suit; always scores",
+   "game_config": "{bonus = 50}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "hand",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "default",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_gold": {
+   "key": "m_gold",
+   "name": "Gold Card",
+   "kind": "enhancement",
+   "sim_id": 7,
+   "text": "$#1# if this card is held in hand at end of round",
+   "clauses": [
+    {
+     "timing": "on_round_end",
+     "effect": "money",
+     "magnitude": 3,
+     "cond_kind": "card_held",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "held in hand at end of round (Gold seal pays when scored instead)",
+   "game_config": "{h_dollars = 3}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "m_lucky": {
+   "key": "m_lucky",
+   "name": "Lucky Card",
+   "kind": "enhancement",
+   "sim_id": 8,
+   "text": "#1# in #3# chance for +#2# Mult #1# in #5# chance to win $#4#",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_mult",
+     "magnitude": 20,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": 0.2,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": true
+    },
+    {
+     "timing": "on_scored_card",
+     "effect": "money",
+     "magnitude": 20,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": 0.06666666666666667,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": true
+    }
+   ],
+   "game_config": "{mult=20, p_dollars = 20}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "hand",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "hand",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "e_base": {
+   "key": "e_base",
+   "name": "Base",
+   "kind": "edition",
+   "sim_id": 0,
+   "text": "No extra effects",
+   "clauses": [],
+   "notes": "no edition",
+   "game_config": "{}",
+   "source": {
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "e_foil": {
+   "key": "e_foil",
+   "name": "Foil",
+   "kind": "edition",
+   "sim_id": 1,
+   "text": "+#1# chips",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_chips",
+     "magnitude": 50,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "joker_pass",
+     "effect": "plus_chips",
+     "magnitude": 50,
+     "cond_kind": "on_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "game_config": "{extra = 50}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "e_holo": {
+   "key": "e_holo",
+   "name": "Holographic",
+   "kind": "edition",
+   "sim_id": 2,
+   "text": "+#1# Mult",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "plus_mult",
+     "magnitude": 10,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "joker_pass",
+     "effect": "plus_mult",
+     "magnitude": 10,
+     "cond_kind": "on_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "game_config": "{extra = 10}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "e_polychrome": {
+   "key": "e_polychrome",
+   "name": "Polychrome",
+   "kind": "edition",
+   "sim_id": 3,
+   "text": " X#1#  Mult",
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "x_mult",
+     "magnitude": 1.5,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "joker_pass",
+     "effect": "x_mult",
+     "magnitude": 1.5,
+     "cond_kind": "on_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "game_config": "{extra = 1.5}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "e_negative": {
+   "key": "e_negative",
+   "name": "Negative",
+   "kind": "edition",
+   "sim_id": 4,
+   "text": "+#1# Joker slot",
+   "clauses": [
+    {
+     "timing": "passive",
+     "effect": "joker_slots",
+     "magnitude": 1,
+     "cond_kind": "on_joker",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "passive",
+     "effect": "consumable_slots",
+     "magnitude": 1,
+     "cond_kind": "on_consumable",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "passive",
+     "effect": "hand_size",
+     "magnitude": 1,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "on a joker +1 joker slot, on a consumable +1 consumable slot, on a playing card +1 hand size",
+   "game_config": "{extra = 1}",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "auto:game_lua",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "auto:game_lua",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "clauses[2].cond_kind": "hand",
+    "clauses[2].cond_value": "default",
+    "clauses[2].effect": "hand",
+    "clauses[2].first_only": "default",
+    "clauses[2].magnitude": "auto:game_lua",
+    "clauses[2].oops_scaled": "auto:rule",
+    "clauses[2].per": "default",
+    "clauses[2].probability": "default",
+    "clauses[2].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "s_none": {
+   "key": "s_none",
+   "name": "s_none",
+   "kind": "seal",
+   "sim_id": 0,
+   "clauses": [],
+   "notes": "no seal",
+   "source": {
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "s_gold": {
+   "key": "s_gold",
+   "name": "s_gold",
+   "kind": "seal",
+   "sim_id": 1,
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "money",
+     "magnitude": 3,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "s_red": {
+   "key": "s_red",
+   "name": "s_red",
+   "kind": "seal",
+   "sim_id": 2,
+   "clauses": [
+    {
+     "timing": "on_scored_card",
+     "effect": "retrigger",
+     "magnitude": 1,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    },
+    {
+     "timing": "on_held_card",
+     "effect": "retrigger",
+     "magnitude": 1,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "clauses[1].cond_kind": "hand",
+    "clauses[1].cond_value": "default",
+    "clauses[1].effect": "hand",
+    "clauses[1].first_only": "default",
+    "clauses[1].magnitude": "hand",
+    "clauses[1].oops_scaled": "auto:rule",
+    "clauses[1].per": "default",
+    "clauses[1].probability": "default",
+    "clauses[1].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": []
+  },
+  "s_blue": {
+   "key": "s_blue",
+   "name": "s_blue",
+   "kind": "seal",
+   "sim_id": 3,
+   "clauses": [
+    {
+     "timing": "on_round_end",
+     "effect": "create_planet",
+     "magnitude": 1,
+     "cond_kind": "card_held",
+     "cond_value": [
+      "live:last_hand_played"
+     ],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "planet of the last hand played; needs a free consumable slot",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "hand",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "hand:High Card",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Two Pair",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Three of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Full House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Four of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Straight Flush",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Five of a Kind",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush House",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "hand:Flush Five",
+     "weight": 0.083333,
+     "role": "condition_value",
+     "rule": "uniform over 12 hand types (state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_mercury",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_venus",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_earth",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_mars",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_jupiter",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_saturn",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_uranus",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_neptune",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_pluto",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_planet_x",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_ceres",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_eris",
+     "weight": 0.083333,
+     "role": "creates",
+     "rule": "uniform over 12 Planets (the last hand's planet; state-dependent)",
+     "source": "auto:pool_rule"
+    }
+   ]
+  },
+  "s_purple": {
+   "key": "s_purple",
+   "name": "s_purple",
+   "kind": "seal",
+   "sim_id": 4,
+   "clauses": [
+    {
+     "timing": "on_discard_card",
+     "effect": "create_tarot",
+     "magnitude": 1,
+     "cond_kind": "self_card",
+     "cond_value": [],
+     "probability": null,
+     "per": null,
+     "first_only": false,
+     "oops_scaled": false
+    }
+   ],
+   "notes": "needs a free consumable slot",
+   "source": {
+    "clauses[0].cond_kind": "hand",
+    "clauses[0].cond_value": "default",
+    "clauses[0].effect": "hand",
+    "clauses[0].first_only": "default",
+    "clauses[0].magnitude": "hand",
+    "clauses[0].oops_scaled": "auto:rule",
+    "clauses[0].per": "default",
+    "clauses[0].probability": "default",
+    "clauses[0].timing": "hand",
+    "game_config": "auto:game_lua",
+    "kind": "auto:enum",
+    "notes": "hand",
+    "sim_id": "auto:enum",
+    "text": "auto:en_us"
+   },
+   "auto_conflicts": [],
+   "produces": [
+    {
+     "target": "c_fool",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_magician",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_high_priestess",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_empress",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_emperor",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_heirophant",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_lovers",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_chariot",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_justice",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_hermit",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_wheel_of_fortune",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_strength",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_hanged_man",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_death",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_temperance",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_devil",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_tower",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_star",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_moon",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_sun",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_judgement",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    },
+    {
+     "target": "c_world",
+     "weight": 0.045455,
+     "role": "creates",
+     "rule": "uniform over 22 Tarots",
+     "source": "auto:pool_rule"
+    }
+   ]
+  }
+ }
+}
