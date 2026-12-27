@@ -5,7 +5,7 @@ use super::actions::{FlowEvent, hook_discard, new_round};
 use super::cards::{draw_from_deck_to_hand, shuffle_area};
 use crate::areas::Pile;
 use crate::card::PlayingCard;
-use crate::data::{BlindKind, PackKind};
+use crate::data::{BlindKind, BlindSet, PackKind};
 use crate::event::{Blocks, Draw, Event, EventQueue, Trigger};
 use crate::game::{Areas, BlindSelect, BlindSlot, BlindStatus, Game};
 use crate::joker::LifecycleCtx;
@@ -394,9 +394,11 @@ fn reroll_boss_run(g: &mut Game) {
 	g.blind_select.boss = pools::roll_boss(
 		g.setup.win_ante,
 		g.run.ante,
+		g.history.bans.bosses,
 		&mut g.blind_select,
 		&mut g.rng,
 	);
+	g.blind_select.stacked = BlindSet::default();
 	if let Some(s) = g.blind_select.on_deck {
 		g.blind_select.states[s] = BlindStatus::Select;
 	}

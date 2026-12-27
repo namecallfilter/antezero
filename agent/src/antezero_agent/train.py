@@ -11,6 +11,7 @@ Each update: every env plays num_steps steps with the current policy (algorithms
 trains on the rollout (algorithms/, config `algo`). The network is models/ (config `model`); which game an env plays
 next (deck, stake, start-pool state) is curriculum/'s.
 """
+from contextlib import contextmanager
 import time
 
 import numpy as np
@@ -24,6 +25,23 @@ from .curriculum import Curriculum
 from .env import make_vec_env
 from .evaluation import ExtraEvals, GreedyEval
 from .logging import Logger, Trackers
+
+
+@contextmanager
+def _gpu_lock(path, dev):
+    """Cross-process exclusive lock around PPO's GPU update so two simultaneous runs anti-phase train vs rollout."""
+    if not path:
+        yield
+        return
+    import fcntl  # POSIX only: imported here so the trainer still imports on Windows, where the lock is unused
+    with open(path, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def main(argv=None):
@@ -57,25 +75,30 @@ def main(argv=None):
     plan.start()
     tally = Trackers(cfg, env, run.dir, saved)
     collector = Collector(cfg, env, net, dev, plan, tally, run.dir)
+    if cfg.expert_anneal_end > cfg.expert_anneal_start:
+        env.set_expert_schedule(cfg.expert_schedule_at(state.update))
     first = collector.reset(state)
     if cfg.compile:
         net.probe(first, collector.amp, algo.opt, greedy=cfg.eval_every > 0)
     algo.setup(first[0].shape[1], env.n_actions, collector.amp)
     device = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu"
     log = Logger(cfg, run.dir, algo.opt, plan, tally, state, {"code": run.code, "params": params, "device": device})
-    evaluator = GreedyEval(cfg, dev) if cfg.eval_every else None
+    evaluator = GreedyEval(cfg, dev, boss=cfg.eval_boss) if cfg.eval_every else None
     extra_evals = ExtraEvals(cfg, dev, evaluator) if evaluator else None
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     at_stop = 0 < cfg.stop_update <= state.update   # (stop_update: a planned end, as a finish)
     while state.steps < cfg.total_steps and not run.stopped and not at_stop:
         plan.set_update(state.update)
+        if cfg.expert_anneal_end > cfg.expert_anneal_start:
+            env.set_expert_schedule(cfg.expert_schedule_at(state.update))
         algo.begin_update(state)
         t0 = time.perf_counter()
         roll = collector.collect(algo.buffer, state)
         t1 = time.perf_counter()
         state.advance(roll.get("steps", cfg.num_steps * cfg.num_envs), roll)
-        metrics = algo.update(collector.last_x, state)
+        with _gpu_lock(cfg.gpu_train_lock, dev):
+            metrics = algo.update(collector.last_x, state)
         log.update(state, roll, metrics, {"t_rollout": t1 - t0, "t_learn": time.perf_counter() - t1})
         at_stop = 0 < cfg.stop_update <= state.update
         last = run.should_stop() or state.steps >= cfg.total_steps or at_stop

@@ -552,7 +552,7 @@ pub fn check_game(
 		stats: DumpStats::default(),
 	};
 	load_mod_writer(c.o).map_err(|e| failure(&c.history, 0, Problem::ModWriter(e)))?;
-	let mut policy = Policy::new(spec.policy_seed, spec.inject_rate);
+	let mut policy = Policy::new(spec.policy_seed, spec.inject_rate).with_top_up(spec.top_up);
 	let mut picks = Xorshift::new(spec.policy_seed ^ 0x5eed_d0d0);
 	let mut j = c.sync(0, &spec.start.to_lua())?;
 	for step in 0.. {

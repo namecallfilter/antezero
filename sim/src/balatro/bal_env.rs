@@ -10,30 +10,40 @@ use super::action_ids::{
 	trigger_joker_slot, verb_card,
 };
 use super::activation::{Activation, ActivationCounts};
-use super::bal_config::{BalConfig, ConfigError};
+use super::bal_config::{BalConfig, ConfigError, ExpertSchedule};
 use super::bal_step_info::BalStepInfo;
+use super::gauntlet::{self, FIGHT_F, FIGHTS, Gauntlet};
 use super::hand_eval::{CoreCtx, HS_CTX, MAX_HAND, Picks, core_ctx};
 #[cfg(test)]
 use super::joker_filter::PickSet;
 use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
 use super::obs::{
-	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, MAX_JOKERS, OBS_SIZE, joker_row_offset,
+	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, Hidden, MAX_JOKERS, OBS_SIZE, joker_row_offset,
 	write_hand_ctx, write_obs, write_obs_selection,
 };
 use super::order_mask::order_may_matter;
 use super::privileged::write_privileged;
-use super::rewards::{Rewards, Tally, lose_partial, pay_chips, win_reward};
+use super::rewards::{Rewards, Tally, lose_partial, pay_chips};
 use super::script::{Header, Recorder, StartPoint, Step, skip_refused};
 use super::target::{
 	Target, draw, draw_eternal, is_legendary, put_pack_joker, put_pack_soul, target_feature,
 };
 use crate::actions::Action;
 use crate::card::{AnyCard, CardLike, CardMask, Kind, PlayingCard};
-use crate::data::{Back, Joker, Tarot};
-use crate::game::{Game, Phase, State, Watch};
+use crate::data::{Back, Center, Joker, Tarot};
+use crate::game::{
+	FinalBoss, Game, NotAtFinalBossSelect, Phase, State, Watch, at_final_boss_select,
+	final_boss_ahead, set_final_boss,
+};
 use crate::rng::PseudoRandom;
 use crate::{SEED_CHARS, Stake, num};
+
+/// Whether `REROLL_BOSS` is masked whatever the game allows: the boss is
+/// hidden ([`BalConfig::hide_final_boss`]) or `boss_locked` (a set boss).
+fn boss_reroll_blocked(cfg: &BalConfig, g: &Game, boss_locked: bool) -> bool {
+	boss_locked || (cfg.hide_final_boss && final_boss_ahead(g))
+}
 
 fn seed_from_index(i: u64) -> String {
 	let mut x = i
@@ -81,6 +91,40 @@ pub struct BalEnv {
 	filter: u32,
 	/// What the filter search found for the decision.
 	jf: FilterEval,
+	/// The episode has reached the winning ante's boss blind select (with
+	/// [`BalConfig::boss_forks`]), or plays a set boss.
+	final_boss_reached: bool,
+	/// The game as the episode first reached the winning ante's boss blind
+	/// select (with [`BalConfig::boss_forks`]), until
+	/// [`drop_boss_fork`](BalEnv::drop_boss_fork).
+	boss_fork: Option<Box<Game>>,
+	/// The episode plays a set boss
+	/// ([`start_boss_fork`](BalEnv::start_boss_fork)): `REROLL_BOSS` is
+	/// masked.
+	boss_locked: bool,
+	/// The winning ante's boss the episode played, as its blind was set
+	/// (with [`BalConfig::boss_forks`]).
+	final_boss_faced: Option<FinalBoss>,
+	/// The episode's boss gauntlet ([`BalConfig::boss_gauntlet`]), once it
+	/// reached the winning ante's boss blind select.
+	gauntlet: Option<Box<Gauntlet>>,
+	/// The hash of the episode's seed that orders its gauntlet's fights.
+	gauntlet_hash: u64,
+	/// The episode is a new run with the shop tilt on (the step info's
+	/// `shop_tilt`).
+	shop_tilt: bool,
+}
+
+/// How an episode starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+	/// A new run.
+	NewRun,
+	/// A copy of the start point's game (see [`BalEnv::set_start`]).
+	StartPoint,
+	/// A copy of a game at the winning ante's boss blind select with its
+	/// boss set (see [`BalEnv::start_boss_fork`]).
+	BossFork,
 }
 
 /// Where resets start, see [`BalEnv::set_start`].
@@ -148,6 +192,13 @@ impl BalEnv {
 			activation: Activation::default(),
 			filter: 0,
 			jf: FilterEval::default(),
+			final_boss_reached: false,
+			boss_fork: None,
+			boss_locked: false,
+			final_boss_faced: None,
+			gauntlet: None,
+			gauntlet_hash: 0,
+			shop_tilt: false,
 		};
 		env.refresh_core();
 		env.legal = env.legality().mask();
@@ -162,7 +213,8 @@ impl BalEnv {
 	}
 
 	/// Starts an episode: a new run of the configured deck and stake with
-	/// the seed `seed`, or a copy of the start point's game (see
+	/// the seed `seed` (a run of [`BalConfig::challenge`] on its deck for a
+	/// share [`BalConfig::challenge_frac`] of the seeds), or a copy of the start point's game (see
 	/// [`set_start`](Self::set_start)). The environment then takes the steps
 	/// that need no decision.
 	///
@@ -171,58 +223,334 @@ impl BalEnv {
 	/// Panics if the game takes `seed` and it is longer than
 	/// [`MAX_SEED_LEN`](crate::MAX_SEED_LEN) bytes.
 	pub fn reset(&mut self, seed: &str) {
-		if let Some(start) = &self.start {
+		let origin = if let Some(start) = &self.start {
 			self.g.clone_from(&start.point.game);
 			if start.reseed {
 				self.g.rng.reseed(seed);
 			}
 			self.episode_start = start.point.id;
+			Origin::StartPoint
 		} else {
-			self.g = Game::new_run(seed, self.cfg.back, self.cfg.stake);
+			self.g = match self.cfg.challenge_for(seed) {
+				Some(c) => Game::new_challenge_run(seed, c, self.cfg.stake),
+				None => Game::new_run(seed, self.cfg.back, self.cfg.stake),
+			};
 			self.episode_start = None;
+			Origin::NewRun
+		};
+		self.begin_episode(seed, origin);
+	}
+
+	/// Starts an episode on a copy of `game`, which waits at the winning
+	/// ante's boss blind select (a [`boss_fork`](Self::boss_fork)), with
+	/// `boss` as its boss. The boss cannot be rerolled (`REROLL_BOSS` stays
+	/// masked), and the episode ends when the boss's blind does: beaten, it
+	/// wins the run (with [`BalConfig::endless_ante`] at most 8), lost, it
+	/// loses it. The episode starts as from a start point that is not
+	/// reseeded (no target joker, no activation counts, an empty script),
+	/// and keeps no boss fork of its own.
+	///
+	/// # Errors
+	///
+	/// Returns [`NotAtFinalBossSelect`], and changes nothing, if `game` does
+	/// not wait at the winning ante's boss blind select.
+	pub fn start_boss_fork(
+		&mut self, game: &Game, boss: FinalBoss,
+	) -> Result<(), NotAtFinalBossSelect> {
+		if !at_final_boss_select(game) {
+			return Err(NotAtFinalBossSelect);
 		}
+		self.g.clone_from(game);
+		set_final_boss(&mut self.g, boss)?;
+		self.episode_start = None;
+		self.begin_episode("", Origin::BossFork);
+		// (Not left to the first step: it may lift a stacked Leaf or end the
+		// round.)
+		self.final_boss_faced = Some(boss);
+		Ok(())
+	}
+
+	/// The game as the episode first reached the winning ante's boss blind
+	/// select, before any action there (with [`BalConfig::boss_forks`]; it
+	/// is kept across resets until [`drop_boss_fork`](Self::drop_boss_fork),
+	/// or until a later episode reaches that select and replaces it).
+	#[must_use]
+	pub fn boss_fork(&self) -> Option<&Game> {
+		self.boss_fork.as_deref()
+	}
+
+	/// Drops the [`boss_fork`](Self::boss_fork).
+	pub fn drop_boss_fork(&mut self) {
+		self.boss_fork = None;
+	}
+
+	/// The first time the episode is at the winning ante's boss blind
+	/// select: keeps a [`boss_fork`](Self::boss_fork) (with
+	/// [`BalConfig::boss_forks`]).
+	fn note_final_boss_select(&mut self) {
+		if self.final_boss_reached || !self.cfg.boss_forks || !at_final_boss_select(&self.g) {
+			return;
+		}
+		self.final_boss_reached = true;
+		match &mut self.boss_fork {
+			Some(fork) => fork.as_mut().clone_from(&self.g),
+			None => self.boss_fork = Some(Box::new(self.g.clone())),
+		}
+	}
+
+	/// Starts the gauntlet when the winning ante's boss blind is selected:
+	/// keeps the base (after any rerolls) and sets the first fight's boss. A
+	/// game whose boss there is not a showdown boss (an edited one) plays none.
+	fn start_gauntlet(&mut self) {
+		let Some(natural) = FinalBoss::of(self.g.blind_select.boss) else {
+			return;
+		};
+		let order = gauntlet::fight_order(natural, self.gauntlet_hash);
+		self.gauntlet = Some(Box::new(Gauntlet {
+			base: self.g.clone(),
+			rewards: self.rewards,
+			target: self.target,
+			order,
+			fight: 0,
+			score: 0.0,
+			trial_steps: 0,
+			trial_pay: 0.0,
+		}));
+		self.boss_locked = true;
+		self.set_fight_boss(order[0]);
+	}
+
+	/// Sets `boss` as the boss of the game, which waits at the winning ante's
+	/// boss blind select, and records it.
+	fn set_fight_boss(&mut self, boss: FinalBoss) {
+		set_final_boss(&mut self.g, boss)
+			.expect("a gauntlet fight starts at the boss blind select");
+		self.recorder.push(Step::Fight(boss));
+		self.refresh_core();
+	}
+
+	/// The share of the run's win that the step winning it pays: with a
+	/// gauntlet in its last fight, that fight's weight over the total.
+	fn win_share(&self) -> Option<f32> {
+		let gt = self.gauntlet.as_deref().filter(|gt| gt.in_last())?;
+		let boss = gt.boss().expect("the last fight is in play");
+		Some(gauntlet::weight(&self.cfg, boss) / gauntlet::total_weight(&self.cfg))
+	}
+
+	/// Advances the gauntlet to the next fight from its base and enters it.
+	fn enter_next_fight(&mut self, info: &mut BalStepInfo) {
+		let (next, natural_next) = {
+			let gt = self.gauntlet.as_deref_mut().expect("a gauntlet in play");
+			gt.fight += 1;
+			let next = gt.boss().expect("a trial fight is followed by another");
+			self.g.clone_from(&gt.base);
+			self.rewards.restore(&gt.rewards);
+			self.target = gt.target;
+			(next, gt.in_last())
+		};
+		self.target_reward = 0.0;
+		self.jokers_reordered = false;
+		self.filter = 0;
+		if natural_next {
+			// (The episode's own boss: what it played is recorded from here.)
+			self.final_boss_faced = None;
+		}
+		self.set_fight_boss(next);
+		self.auto_advance(info);
+		self.show_forced_cards();
+	}
+
+	/// Ends the gauntlet's trial fight in play if its blind is over (won, or
+	/// lost: the game over or stuck), paying its share of the win if won
+	/// (into the gauntlet's `trial_pay` and `info.win01`), and starts the
+	/// next fight from the base. If entering a subsequent trial fight loses
+	/// immediately (e.g. an empty deck), advances past it to the next fight.
+	fn end_trial_fight(&mut self, info: &mut BalStepInfo) {
+		if !self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
+			return;
+		}
+		let won = self.g.run_won() && self.g.flow.state == State::RoundEval;
+		let lost = !won && {
+			let rules = self.legality();
+			rules.is_env_terminal() || rules.dead_end(&rules.live_mask())
+		};
+		if !(won || lost) {
+			return;
+		}
+		let total = gauntlet::total_weight(&self.cfg);
+		let full_pay = self.rewards.win_payment(&self.cfg, self.g.round.chips);
+		let gt = self.gauntlet.as_deref_mut().expect("checked above");
+		let boss = gt.boss().expect("a trial fight is in play");
+		info.fight_end = true;
+		info.fight_boss = Some(boss);
+		info.fight_won = won;
+		if won {
+			let w = gauntlet::weight(&self.cfg, boss);
+			gt.score += w;
+			info.win01 = w / total;
+			gt.trial_pay = w / total * full_pay;
+		}
+		self.enter_next_fight(info);
+		while self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial) {
+			let rules = self.legality();
+			if !(rules.is_env_terminal() || rules.dead_end(&rules.live_mask())) {
+				break;
+			}
+			self.enter_next_fight(info);
+		}
+	}
+
+	/// Writes the gauntlet's end to the step that ends its last fight (won:
+	/// the step that wins the run; lost: the terminal step).
+	fn end_last_fight(&mut self, info: &mut BalStepInfo) {
+		let Some(gt) = self.gauntlet.as_deref_mut().filter(|gt| gt.in_last()) else {
+			return;
+		};
+		if !(info.won_now || info.terminated) {
+			return;
+		}
+		let boss = gt.boss().expect("the last fight is in play");
+		if info.won_now {
+			gt.score += gauntlet::weight(&self.cfg, boss);
+		}
+		info.fight_boss = Some(boss);
+		info.fight_won = info.won_now;
+		info.gauntlet_score = gt.score;
+		info.gauntlet_steps = gt.trial_steps;
+		gt.fight = FIGHTS;
+		// (Past the gauntlet, Endless Mode's bosses can be rerolled again.)
+		self.boss_locked = false;
+	}
+
+	/// Writes the boss-fight features of the observation to `out`
+	/// ([`FIGHT_F`] columns): in a round against the winning ante's boss, that
+	/// boss one-hot over [`FinalBoss::ALL`] (a gauntlet's fight boss, a set
+	/// boss, or the blind's own) and the gauntlet's fights left after it over
+	/// 5; all 0 elsewhere.
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is not [`FIGHT_F`] long.
+	pub fn write_fight_obs(&self, out: &mut [f32]) {
+		assert_eq!(out.len(), FIGHT_F, "the fight features' width");
+		out.fill(0.0);
+		let g = &self.g;
+		if g.flow.state != State::SelectingHand
+			|| g.run.ante != g.setup.win_ante
+			|| !g.blind.is_boss()
+		{
+			return;
+		}
+		let (boss, left) = match self.gauntlet.as_deref() {
+			Some(gt) if gt.fight < FIGHTS => (gt.boss(), gt.left()),
+			_ => (
+				self.final_boss_faced
+					.or_else(|| FinalBoss::of_blind(&g.blind)),
+				0,
+			),
+		};
+		if let Some(b) = boss {
+			let k = FinalBoss::ALL
+				.iter()
+				.position(|&x| x == b)
+				.expect("every final boss is in ALL");
+			out[k] = 1.0;
+		}
+		let left = u8::try_from(left).expect("at most five fights left");
+		out[FIGHT_F - 1] = f32::from(left) / 5.0;
+	}
+
+	/// Updates the specialist / expert schedule parameters for subsequent
+	/// fresh episodes (takes effect on the next `reset`).
+	pub fn set_expert_schedule(&mut self, s: ExpertSchedule) {
+		self.cfg.ban_jokers_frac = s.ban_jokers_frac.clamp(0.0, 1.0);
+		self.cfg.target_frac = s.target_frac.clamp(0.0, 1.0);
+		self.cfg.ban_jokers_keep_prob = s.ban_keep_prob.clamp(0.0, 1.0);
+		self.cfg.ban_jokers_perishable_prob = s.ban_perishable_prob.clamp(0.0, 1.0);
+		self.cfg.boost_jokers_mult = s.boost_mult.max(1.0);
+		self.cfg.boost_jokers_perishable_prob = s.boost_perishable_prob.clamp(0.0, 0.7);
+		self.cfg.other_jokers_perishable_mult = s.other_perishable_mult.max(0.0);
+	}
+
+	/// The rest of a reset once the game is in place.
+	fn begin_episode(&mut self, seed: &str, origin: Origin) {
 		self.g.set_tracing(false);
 		self.g.setup.endless = self.cfg.endless();
-		self.target = Target::new(
-			if self.start.is_none() {
-				draw(seed, &self.cfg)
+		self.shop_tilt = origin == Origin::NewRun && self.cfg.shop_tilt_active(seed);
+		if self.shop_tilt {
+			if self.cfg.ban_jokers_keep_prob == 0.0 {
+				for &j in &self.cfg.ban_jokers {
+					self.g.history.bans.cards.insert(Center::Joker(j));
+				}
 			} else {
-				None
-			},
+				for &j in &self.cfg.ban_jokers {
+					self.g.history.shop_tilt.soft_ban.insert(Center::Joker(j));
+				}
+				self.g.history.shop_tilt.ban_keep_prob = self.cfg.ban_jokers_keep_prob;
+				self.g.history.shop_tilt.ban_perishable_prob = self.cfg.ban_jokers_perishable_prob;
+			}
+			for &j in &self.cfg.boost_jokers {
+				self.g.history.shop_tilt.boost.insert(Center::Joker(j));
+			}
+			self.g.history.shop_tilt.boost_mult = self.cfg.boost_jokers_mult;
+			self.g.history.shop_tilt.boost_perishable_prob = self.cfg.boost_jokers_perishable_prob;
+			self.g.history.shop_tilt.other_perishable_mult = self.cfg.other_jokers_perishable_mult;
+		}
+		self.boss_locked = origin == Origin::BossFork;
+		self.final_boss_reached = origin == Origin::BossFork;
+		self.final_boss_faced = None;
+		self.gauntlet = None;
+		if self.cfg.boss_gauntlet {
+			self.gauntlet_hash = gauntlet::order_hash(seed);
+		}
+		// A challenge run has no target: it may have no joker slots.
+		let fresh = origin == Origin::NewRun && self.g.setup.challenge.is_none();
+		self.target = Target::new(
+			if fresh { draw(seed, &self.cfg) } else { None },
 			self.g.run.ante,
-			self.start.is_none() && draw_eternal(seed, &self.cfg),
+			fresh && draw_eternal(seed, &self.cfg),
 		);
 		// A start point inside a pack keeps its forced Soul.
 		self.g.watch = Watch {
 			soul: self.g.watch.soul,
 			..Watch::new(self.target.joker)
 		};
-		let counted = self.cfg.joker_activation_stats && self.start.is_none();
+		let counted = self.cfg.joker_activation_stats && origin == Origin::NewRun;
 		self.activation.start(&mut self.g, counted);
 		self.target_reward = 0.0;
 		self.steps = 0;
-		self.endless = self.start.is_some() && self.g.run_won() && self.cfg.endless();
+		self.endless = origin != Origin::NewRun && self.g.run_won() && self.cfg.endless();
 		self.jokers_reordered = false;
-		self.rewards.start(&self.g.areas);
-		if let Some(start) = &self.start {
-			self.recorder.start_from(&start.point.script);
-			if start.reseed {
-				self.recorder.push(Step::Reseed(seed));
+		self.rewards.start(&self.g);
+		match (origin, &self.start) {
+			(Origin::StartPoint, Some(start)) => {
+				self.recorder.start_from(&start.point.script);
+				if start.reseed {
+					self.recorder.push(Step::Reseed(seed));
+				}
 			}
-		} else {
-			self.recorder.start_run(&Header {
-				seed,
-				back: self.cfg.back,
-				stake: self.cfg.stake,
-			});
-			if let Some(j) = self.target.joker {
-				self.recorder.note_target(j);
+			(Origin::NewRun, _) => {
+				self.recorder.start_run(&Header {
+					seed,
+					back: self.g.setup.back,
+					stake: self.cfg.stake,
+					challenge: self.g.setup.challenge,
+				});
+				if let Some(j) = self.target.joker {
+					self.recorder.note_target(j);
+				}
 			}
+			(Origin::BossFork | Origin::StartPoint, _) => self.recorder.start_from(""),
 		}
 		let mut unused = BalStepInfo::default();
 		self.auto_advance(&mut unused);
 		self.show_forced_cards();
-		self.rewards.start_deck(&self.g);
+		self.rewards.start_deck(&self.cfg, &self.g);
+		if let Some(gt) = self.gauntlet.as_deref_mut() {
+			// (A start point at the boss blind select starts the gauntlet in
+			// the advance above: its base takes this episode's deck counts.)
+			gt.rewards = self.rewards;
+		}
 		self.refresh_core();
 		self.filter = 0;
 		self.legal = self.legality().mask();
@@ -240,6 +568,7 @@ impl BalEnv {
 			cfg: &self.cfg,
 			jokers_reordered: self.jokers_reordered,
 			target: &self.target,
+			boss_reroll_blocked: boss_reroll_blocked(&self.cfg, &self.g, self.boss_locked),
 		}
 	}
 
@@ -392,6 +721,7 @@ impl BalEnv {
 				legal,
 				jf,
 				filter,
+				boss_locked,
 				..
 			} = self;
 			let rules = Legal {
@@ -400,6 +730,7 @@ impl BalEnv {
 				cfg,
 				jokers_reordered: *jokers_reordered,
 				target,
+				boss_reroll_blocked: boss_reroll_blocked(cfg, g, *boss_locked),
 			};
 			joker_filter::evaluate(
 				&Ctx::new(g, cfg.hide_face_down),
@@ -494,9 +825,13 @@ impl BalEnv {
 		&mut self, obs_out: &mut [f32], sel_out: &mut [f32], mask_out: &mut [u8],
 		specs_out: &mut [i32], hctx_out: &mut [i32],
 	) {
+		let hidden = Hidden {
+			face_down: self.cfg.hide_face_down,
+			boss: self.cfg.hide_final_boss && final_boss_ahead(&self.g),
+		};
 		write_obs(
 			&mut self.g,
-			self.cfg.hide_face_down,
+			hidden,
 			self.rewards.best_score(&self.cfg),
 			&mut self.deck_rows,
 			obs_out,
@@ -572,6 +907,14 @@ impl BalEnv {
 			Step::Act(act)
 		};
 		self.g.watch.sell_fired = false;
+		if act == Action::SelectBlind
+			&& self.cfg.boss_gauntlet
+			&& self.gauntlet.is_none()
+			&& self.g.setup.challenge.is_none()
+			&& at_final_boss_select(&self.g)
+		{
+			self.start_gauntlet();
+		}
 		let ok = self.rewards.apply(&mut self.g, act, step);
 		if ok {
 			self.recorder.push(step);
@@ -659,6 +1002,7 @@ impl BalEnv {
 			if self.legality().is_env_terminal() {
 				return;
 			}
+			self.note_final_boss_select();
 			if self.g.run_won() && self.g.flow.state == State::RoundEval && !self.endless {
 				return;
 			}
@@ -874,8 +1218,12 @@ impl BalEnv {
 
 	/// Counts a step and takes its move.
 	fn finish_step(&mut self, mv: Move<'_>) -> BalStepInfo {
-		let mut info = BalStepInfo::default();
+		let mut info = BalStepInfo {
+			shop_tilt: self.shop_tilt,
+			..BalStepInfo::default()
+		};
 		let before = self.rewards.tally();
+		let trial = self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial);
 		self.steps += 1;
 		info.reward -= self.cfg.step_cost;
 		if !matches!(mv, Move::Illegal | Move::Filter(_)) {
@@ -898,6 +1246,15 @@ impl BalEnv {
 		}
 		self.show_forced_cards();
 		self.finalize_step_info(before, &mut info);
+		if trial {
+			// A trial fight's step pays its fight's share of the win only.
+			let gt = self.gauntlet.as_deref_mut().expect("a gauntlet in play");
+			gt.trial_steps += 1;
+			info.reward = mem::take(&mut gt.trial_pay);
+			info.deck_drop = 0.0;
+			// (A trial fight's blind is not one more blind of the run.)
+			info.blinds = 0;
+		}
 		info
 	}
 
@@ -966,6 +1323,7 @@ impl BalEnv {
 	}
 
 	fn finalize_step_info(&mut self, before: Tally, info: &mut BalStepInfo) {
+		self.end_trial_fight(info);
 		if self.cfg.endless()
 			&& !self.endless
 			&& self.g.run_won()
@@ -973,12 +1331,21 @@ impl BalEnv {
 		{
 			self.endless = true;
 			info.won_now = true;
+			let share = self.win_share();
+			info.win01 = share.unwrap_or(1.0);
 			self.rewards
-				.endless_started(&self.cfg, self.g.round.chips, info);
+				.endless_started(&self.cfg, self.g.round.chips, share, info);
 			self.recorder.push(Step::Endless);
 			self.auto_advance(info);
 		}
 
+		if self.cfg.boss_forks
+			&& self.final_boss_faced.is_none()
+			&& self.g.run.ante == self.g.setup.win_ante
+			&& self.g.blind.is_boss()
+		{
+			self.final_boss_faced = FinalBoss::of_blind(&self.g.blind);
+		}
 		let terminal = self.legality().is_env_terminal();
 		self.legal = if terminal {
 			[0; N_ACTIONS]
@@ -1002,7 +1369,9 @@ impl BalEnv {
 			info.won_now = won;
 			info.score = self.g.round.chips;
 			if won {
-				info.reward += win_reward(&self.cfg, self.g.round.chips);
+				let share = self.win_share();
+				info.win01 = share.unwrap_or(1.0);
+				self.rewards.won(&self.cfg, self.g.round.chips, share, info);
 			} else {
 				info.reward += self.cfg.reward_lose;
 				if self.cfg.reward_lose_partial && self.g.blind.chips > 0.0 {
@@ -1018,8 +1387,12 @@ impl BalEnv {
 			info.truncated = true;
 		}
 
+		self.end_last_fight(info);
 		self.rewards.end_step(&self.cfg, &self.g, before, info);
 		let over = info.terminated || info.truncated;
+		if over {
+			info.final_boss = self.final_boss_faced;
+		}
 		self.activation.after_step(&mut self.g, over);
 		if self.target.joker.is_some() {
 			let closed = self.target.after_step(&mut self.g, over);
@@ -1044,6 +1417,7 @@ impl BalEnv {
 		}
 		info.ante = self.g.run.ante;
 		info.round = self.g.run.round;
+		info.challenge = self.g.setup.challenge.is_some();
 		#[expect(
 			clippy::cast_possible_truncation,
 			reason = "the game's money is a whole number of dollars; a balance beyond an i32 saturates"

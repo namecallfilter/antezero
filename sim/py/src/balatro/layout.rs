@@ -5,6 +5,7 @@ use numpy::{PyArray1, PyArray2, PyArrayMethods};
 use pyo3::prelude::*;
 use sim::balatro::{self, OBS_GROUPS, state_edit};
 use sim::data::HandType;
+use sim::game::FinalBoss;
 
 /// Which sets of ranks hold a straight, as an int32 array `(4, 8192)`. The
 /// row is `2 * four_fingers + shortcut`, and the column is a set of ranks
@@ -16,6 +17,15 @@ pub(crate) fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray
 	let lut = balatro::straight_lut();
 	let entries = lut.as_flattened().iter().map(|&entry| i32::from(entry));
 	PyArray1::from_iter(py, entries).reshape([lut.len(), lut[0].len()])
+}
+
+/// The keys of the final bosses, in the order of the step info's
+/// `final_boss`: the five showdown bosses (`bl_final_acorn`, ...), then
+/// `combo`, Violet Vessel with the effects of Cerulean Bell, Crimson Heart
+/// and Verdant Leaf stacked on it (see `BalatroCoreVecEnv.fork_boss`).
+#[pyfunction]
+pub(crate) fn balatro_final_bosses() -> Vec<&'static str> {
+	FinalBoss::ALL.map(FinalBoss::key).to_vec()
 }
 
 /// The layout of the observation: `(groups, size)`, where `groups` lists

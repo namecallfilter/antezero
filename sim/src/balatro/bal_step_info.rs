@@ -4,7 +4,7 @@ use super::deck_metrics::DeckMetrics;
 use super::hand_eval::{sel_ctx, sel_eval};
 use crate::card::CardMask;
 use crate::data::{HandType, Seal};
-use crate::game::Areas;
+use crate::game::{Areas, FinalBoss};
 use crate::num;
 
 /// What a step did, see [`BalEnv::step_select`](super::BalEnv::step_select).
@@ -23,9 +23,30 @@ pub struct BalStepInfo {
 	/// Endless Mode (whose terminal step does not set it). At most one step
 	/// of an episode sets it.
 	pub won_now: bool,
+	/// What the step pays in the run's 0/1 win: 1 on the step that sets
+	/// [`won_now`](Self::won_now); with
+	/// [`BalConfig::boss_gauntlet`](super::BalConfig::boss_gauntlet), the
+	/// share (weight over the weights' total) of each gauntlet fight won,
+	/// on the step that wins it. 0 otherwise.
+	pub win01: f32,
+	/// The step ended one of the gauntlet's first five fights, and the next
+	/// fight starts from the base: nothing the step did reaches past it.
+	pub fight_end: bool,
+	/// On the step that ends a gauntlet fight (the last one too: the step
+	/// that wins the run or loses it there), its boss; `None` otherwise.
+	pub fight_boss: Option<FinalBoss>,
+	/// Whether the fight of [`fight_boss`](Self::fight_boss) was won.
+	pub fight_won: bool,
+	/// On the step that ends a gauntlet's last fight: the weights of the
+	/// fights it won (its build score); 0 otherwise.
+	pub gauntlet_score: f32,
+	/// On that step: the steps taken in the gauntlet's first five fights.
+	pub gauntlet_steps: i32,
 	/// The action or its cards were not allowed, and the game did not
 	/// change.
 	pub illegal: bool,
+	/// The game is a challenge run.
+	pub challenge: bool,
 	/// The ante after the step.
 	pub ante: i32,
 	/// The round after the step.
@@ -105,6 +126,14 @@ pub struct BalStepInfo {
 	/// the jokers after some step of the ante) or triggered, closed as for
 	/// [`target_trigger_antes`](Self::target_trigger_antes).
 	pub target_held_antes: i32,
+	/// With [`BalConfig::boss_forks`](super::BalConfig::boss_forks), on a
+	/// terminal or truncated step: the winning ante's boss the episode played
+	/// (after any reroll), as its blind was set; `None` if it never set it.
+	pub final_boss: Option<FinalBoss>,
+	/// The episode is a new run with the shop tilt (bans, boosts or
+	/// perishable odds, [`BalConfig::ban_jokers_frac`](super::BalConfig::ban_jokers_frac))
+	/// on; metric only.
+	pub shop_tilt: bool,
 }
 
 impl BalStepInfo {

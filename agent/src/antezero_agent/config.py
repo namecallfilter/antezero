@@ -34,8 +34,14 @@ class Config:
     eval_every: int = 1000            # updates between greedy evaluations (evaluation.py: eval.csv, W&B eval/*); 0: none
     eval_games: int = 8010            # games per greedy evaluation
     eval_extra: str = ""              # more greedy evaluations at each eval, each logged apart (eval_<name>.csv, W&B
-                                      # eval_<name>/*): a comma list of s<k> (the 15 decks at stake k); eval_games
-                                      # games each, the same seeds as the main one ("": none)
+                                      # eval_<name>/*): a comma list of s<k> (the 15 decks at stake k, normal games)
+                                      # and jokerless_s<k> (the Jokerless challenge at stake k); eval_games games each,
+                                      # the same seeds as the main one ("": none)
+    eval_boss: bool = False           # final-boss eval in the main greedy evaluation (evaluation.BossForks): each game
+                                      # that reaches the ante-8 boss blind select is also played from there against
+                                      # every showdown boss and the combo boss (eval_boss.csv, W&B eval_boss/*)
+    eval_boss_each: float = 0.2       # build score: weight of each showdown boss beaten (1/5: their mean)
+    eval_boss_combo: float = 0.5      # build score: weight of the combo boss beaten
     total_steps: int = 1_966_080_000  # budget in environment steps (30,000 updates of 65,536 steps)
     stop_update: int = 0              # end the run after this update (0: off), with its checkpoint and its eval, as a
                                       # finish; schedule-neutral (the lr / entropy / anneal schedules still read
@@ -54,6 +60,17 @@ class Config:
     endless_ante: int = 16            # > 8: after the ante-8 win play on (Endless Mode) until this ante's boss falls
     disable_softlocks: bool = True    # a pack where nothing can be picked can always be skipped (not in the real game)
     obs_hide_face_down: bool = False  # face-down cards (The House, The Wheel, ...) show nothing of themselves
+    hide_final_boss: bool = False     # the ante-8 boss shows as an unknown showdown boss (REROLL_BOSS masked) until its
+                                      # blind select (the env's hide_final_boss; training and evaluation)
+    boss_gauntlet: bool = False       # training games that reach the ante-8 boss select play six fights from it
+    #                                   (the env's boss_gauntlet, sim/src/balatro/gauntlet.rs): the other four showdown
+    #                                   bosses and the combo in a seed-drawn order, then the game's own boss; each won
+    #                                   fight pays its weight / the weights' total of the run's win (the 0/1 win too),
+    #                                   and GAE's lambda trace is cut at each trial fight's end. The model reads the
+    #                                   fight's boss and the fights left (fight_in). Needs hide_final_boss. Evaluation
+    #                                   and challenge runs play the own boss only
+    gauntlet_each: float = 0.2        # boss_gauntlet: the weight of each showdown boss beaten
+    gauntlet_combo: float = 0.5       # boss_gauntlet: the weight of the combo beaten
     reorder_mask: bool = False        # mask REORDER_JOKERS where the joker order cannot change the next action
     joker_filters: bool = False       # joker-trigger filters: TRIGGER_JOKER_i adds joker i to a filter the next action
     #                                   must trigger all of (sim/src/balatro/joker_filter); joker rows get
@@ -74,11 +91,26 @@ class Config:
     # starts at the deck the game began with (a start-pool deck included), so adding cards back is not punished
     # but pays nothing until the deck is fixed further. Logged as deck_bits (bits fixed per game). 0 = off.
     reward_deckfix: float = 0.0
+    # Scale and bonuses, on top of any reward_mode (sim BalConfig; the defaults leave every reward bit for bit as
+    # without them). reward_best_score_scale multiplies every best_score payment (a game's best_score return = the
+    # scale x log10 of its best hand; 0.1: +1 per factor 1e10). reward_win_bonus is paid once, at the step that wins
+    # the run (beats the ante-8 boss), Endless Mode or not (a start-pool game that starts past the win does not get
+    # it). reward_endless_bonus is paid once, at the step that beats the boss of endless_ante (the second win), never
+    # on an Endless loss. Both go to the source part of the reward (the src head with anneal_src_split=deckfix).
+    reward_best_score_scale: float = 1.0  # > 0 and finite
+    reward_win_bonus: float = 0.0         # >= 0 and finite
+    reward_endless_bonus: float = 0.0     # >= 0 and finite; paid only with endless_ante > 8
 
     # ---- deck / stake (the curriculum) -------------------------------------------------------------------------------
     deck: str = "b_red"               # the deck of every game (unless all_stakes / all_white / curriculum)
     stake: int = 1                    # the stake (1 White .. 8 Gold) of every game (same)
-    challenge: str = "none"           # none only: this sim plays no challenge runs (RLBalatro's jokerless is gone)
+    challenge: str = "none"           # none, or jokerless: the game's Jokerless challenge (c_jokerless_1: no joker
+                                      # slots or shop jokers, banned cards / tags / showdown bosses) on the
+                                      # Challenge Deck, at the game's drawn stake (the drawn deck is replaced)
+    challenge_frac: float = 1.0       # with a challenge: the share of training games (fresh runs, drawn per game from
+                                      # its seed) that are challenge runs; the rest are normal. Start-pool games
+                                      # and the main greedy evaluation stay normal games (eval_extra jokerless_s<k>:
+                                      # an evaluation on the challenge)
     all_stakes: bool = True           # every game on a random (deck, stake) of the 15 decks x 8 stakes
     stake_only: int = 8               # with all_stakes: only this stake (15 decks); 0: all stakes
     stakes: str = ""                  # with all_stakes: only these stakes (comma list, e.g. 1,2,3; every deck);
@@ -101,6 +133,14 @@ class Config:
     start_frac: float = 0.2           # share of games that start from a pool state (0: none)
     start_frac_end: float = -1.0      # >= 0: anneal the share linearly from start_frac to this (-1: no anneal)
     start_frac_anneal_updates: int = 0  # over this many updates (from update 0), then hold start_frac_end
+    # ---- loss-replay seed queue (curriculum/loss_replay.py; loss_replay_frac=0: off, bit-identical) ----
+    loss_replay_frac: float = 0.0     # target (or max, with target_qlen>0) share of fresh games replayed from lost seeds
+    loss_replay_start: int = 2000     # update when losses begin enqueuing and replay share starts ramping
+    loss_replay_anneal: int = 2000    # updates to ramp linearly from 0 to loss_replay_frac (0: step at start)
+    loss_replay_target_qlen: int = 0  # >0: dynamically pop only when len(queue)>=target_qlen (capped by loss_replay_frac)
+    loss_replay_cap: int = 200000     # max FIFO queue capacity
+    loss_replay_max_attempts: int = 0 # 0: unlimited requeues; >0: stop requeuing after N failed attempts
+    loss_replay_stake: int = 8        # stake to enqueue/replay (default 8 = Gold)
     start_filter: str = ""            # conditions on the states' tags, e.g. "ante>=3,jokers:j_baron"
     start_ante_min: int = 0           # only states at ante >= this
     start_ante_max: int = 99          # only states at ante <= this
@@ -130,6 +170,23 @@ class Config:
     #                                      every new run, as jokers.csv antes_held / antes_trig and W&B jokers/*
     target_replays_per_joker: int = 0 # save targeted replays to <run>/target_replays/<joker>/ until each has N (0: off)
     target_replays_from: float = 0.95 # start saving targeted replays once steps >= target_replays_from * total_steps
+
+    # ---- specialist / expert curriculum (all off by default; training envs only, never eval) -------------------------
+    ban_jokers: str = ""              # comma list of joker keys banned/soft-banned from shop/pack pools ("": none)
+    ban_jokers_frac: float = 1.0      # share of fresh runs with shop tilt active (seed-hashed; 1.0: all)
+    ban_jokers_keep_prob: float = 0.0 # relative pool weight of ban_jokers: 0.0 = hard ban, (0, 1] = soft-ban weight
+    ban_jokers_perishable_prob: float = 0.3  # perishable prob on soft-banned jokers (0..1; suppresses eternal)
+    boost_jokers: str = ""            # comma list of favorite / synergy joker keys to boost in shop/packs ("": none)
+    boost_jokers_mult: float = 1.0    # relative pool weight of boost_jokers (>= 1.0; e.g. 2.0)
+    boost_jokers_perishable_prob: float = 0.3  # perishable prob on boost_jokers (0..0.7; e.g. 0.15 = half)
+    other_jokers_perishable_mult: float = 1.0  # multiplier on vanilla 0.30 perishable prob for neutral jokers (e.g. 1.5)
+    expert_anneal_start: int = 0      # independent slow anneal start update for expert game shares
+    expert_anneal_end: int = 0        # <= expert_anneal_start: off (constant); > start: anneal to *_end
+    ban_jokers_frac_end: float = -1.0 # >= 0: end value for ban_jokers_frac (-1: hold ban_jokers_frac)
+    target_frac_end: float = -1.0     # >= 0: end value for target_frac (-1: hold target_frac)
+    expert_anneal_shape: str = "linear"  # linear | cosine
+    deck_target: str = "none"         # build-aligned deck-fixing target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced
+    reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -414,6 +471,11 @@ class Config:
     buf_device: str = ""              # rollout buffer device ("": the model's; "cpu" saves GPU memory)
     pinned_gather: bool = False       # buf_device=cpu: gather minibatches through a pinned buffer
     double_buffer: bool = False       # split envs into two halves to overlap GPU model.act with CPU env.step
+    gpu_train_lock: str = ""          # optional lockfile path: flock around algo.update so two runs alternate train/rollout
+
+    def eval_extra_names(self):
+        """The names of the extra greedy evaluations (eval_extra)."""
+        return [n.strip() for n in self.eval_extra.split(",") if n.strip()]
 
     def eval_extra_names(self):
         """The names of the extra greedy evaluations (eval_extra)."""
@@ -432,6 +494,10 @@ class Config:
             bad("reward_mode: one of blinds, best_score, money")
         if not (0 <= self.reward_deckfix < float("inf")):
             bad("reward_deckfix: >= 0 (reward per bit of deck entropy fixed)")
+        if not (0 < self.reward_best_score_scale < float("inf")):
+            bad("reward_best_score_scale: > 0 and finite")
+        if not (0 <= self.reward_win_bonus < float("inf") and 0 <= self.reward_endless_bonus < float("inf")):
+            bad("reward_win_bonus / reward_endless_bonus: >= 0 and finite")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
             bad("curriculum, all_white and all_stakes are exclusive")
         if self.all_decks and not self.curriculum:
@@ -442,8 +508,10 @@ class Config:
             bad("stakes: a comma list of 1..8")
         if self.stake_only and not self.all_stakes:
             bad("stake_only needs all_stakes=1")
-        if self.challenge != "none":
-            bad("challenge: only none (this sim plays no challenge runs)")
+        if self.challenge not in ("none", "jokerless"):
+            bad("challenge: none or jokerless")
+        if not (0 <= self.challenge_frac <= 1):
+            bad("challenge_frac: a share in [0, 1]")
         if self.joker_experts not in ("none", "lora", "mlp", "moe", "held"):
             bad("joker_experts: none, lora, mlp, moe, or held")
         if self.held_gate not in ("softmax", "sum", "mean") or self.held_d_ff < 1 or self.held_max < 0 \
@@ -506,10 +574,12 @@ class Config:
                 bad("value_min / value_max: finite, with value_bins distinct bins between them in float32")
         if self.eval_every < 0 or self.eval_games < 1:
             bad("eval_every: >= 0 (0: no evaluation); eval_games: >= 1")
-        if not all(re.fullmatch(r"s[1-8]", n) for n in self.eval_extra_names()):
-            bad("eval_extra: a comma list of s<k>, k a stake 1-8")
+        if not all(re.fullmatch(r"(jokerless_)?s[1-8]", n) for n in self.eval_extra_names()):
+            bad("eval_extra: a comma list of s<k> / jokerless_s<k>, k a stake 1-8")
         if len(set(self.eval_extra_names())) < len(self.eval_extra_names()):
             bad("eval_extra: each evaluation once")
+        if not (self.eval_boss_each >= 0 and self.eval_boss_combo >= 0):
+            bad("eval_boss_each / eval_boss_combo: >= 0")
         if not (1 <= self.minibatch_size <= self.num_envs * self.num_steps):
             bad("minibatch_size: from 1 to an update's batch (num_envs * num_steps)")
         if self.num_envs * self.num_steps % self.minibatch_size == 1:
@@ -518,6 +588,15 @@ class Config:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
         if self.double_buffer and self.num_envs < 2:
             bad("double_buffer needs num_envs >= 2")
+        if self.boss_gauntlet:
+            if not self.hide_final_boss:
+                bad("boss_gauntlet needs hide_final_boss=1")
+            if self.double_buffer:
+                bad("boss_gauntlet: not with double_buffer=1")
+            if not (self.gauntlet_each >= 0 and self.gauntlet_combo >= 0
+                    and 5 * self.gauntlet_each + self.gauntlet_combo > 0
+                    and math.isfinite(self.gauntlet_each) and math.isfinite(self.gauntlet_combo)):
+                bad("gauntlet_each / gauntlet_combo: finite, >= 0, with a positive total")
         if self.share_ctl:
             if (self.share_every < 1 or not (0 < self.share_ema <= 1) or not (0 <= self.share_ent_ema <= 1)
                     or not (0 <= self.share_vf_ema <= 1)
@@ -537,6 +616,10 @@ class Config:
             bad("start_frac_end: a share in [0, 1], or -1 for no anneal")
         if self.start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
             bad("start_frac_end needs start_frac_anneal_updates > 0")
+        if not (0 <= self.loss_replay_frac <= 1):
+            bad("loss_replay_frac: a share in [0, 1]")
+        if self.loss_replay_start < 0 or self.loss_replay_anneal < 0 or self.loss_replay_cap <= 0 or self.loss_replay_target_qlen < 0:
+            bad("loss_replay_start/anneal/target_qlen must be >= 0 and loss_replay_cap > 0")
         if not (0 <= self.target_frac <= 1):
             bad("target_frac: a share in [0, 1]")
         if not (0 <= self.target_sold_penalty < float("inf")):
@@ -571,6 +654,42 @@ class Config:
                     bad(f"target_jokers: unknown joker key {k!r}")
                 if k in LEGENDARY_KEYS and not self.target_legendary:
                     bad(f"target_jokers: {k} is legendary: it needs target_legendary=1")
+        if self.ban_jokers:
+            from .env import JOKER_INDEX
+            for p in self.ban_jokers.split(","):
+                k = p.strip()
+                if k and k not in JOKER_INDEX:
+                    bad(f"ban_jokers: unknown joker key {k!r}")
+        if self.boost_jokers:
+            from .env import JOKER_INDEX
+            for p in self.boost_jokers.split(","):
+                k = p.strip()
+                if k and k not in JOKER_INDEX:
+                    bad(f"boost_jokers: unknown joker key {k!r}")
+        if not (0 <= self.ban_jokers_frac <= 1):
+            bad("ban_jokers_frac: a share in [0, 1]")
+        if not (0 <= self.ban_jokers_keep_prob <= 1):
+            bad("ban_jokers_keep_prob: in [0, 1]")
+        if not (0 <= self.ban_jokers_perishable_prob <= 1):
+            bad("ban_jokers_perishable_prob: in [0, 1]")
+        if not (1 <= self.boost_jokers_mult < float("inf")):
+            bad("boost_jokers_mult: finite and >= 1")
+        if not (0 <= self.boost_jokers_perishable_prob <= 0.7):
+            bad("boost_jokers_perishable_prob: in [0, 0.7]")
+        if not (0 <= self.other_jokers_perishable_mult < float("inf")):
+            bad("other_jokers_perishable_mult: finite and >= 0")
+        if self.expert_anneal_start < 0 or self.expert_anneal_end < 0:
+            bad("expert_anneal_start / expert_anneal_end: >= 0")
+        if self.ban_jokers_frac_end >= 0 and not (0 <= self.ban_jokers_frac_end <= 1):
+            bad("ban_jokers_frac_end: in [0, 1] or -1")
+        if self.target_frac_end >= 0 and not (0 <= self.target_frac_end <= 1):
+            bad("target_frac_end: in [0, 1] or -1")
+        if self.expert_anneal_shape not in ("linear", "cosine"):
+            bad("expert_anneal_shape: linear or cosine")
+        if self.deck_target not in ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced"):
+            bad("deck_target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced")
+        if not (0 <= self.reward_deck_target < float("inf")):
+            bad("reward_deck_target: finite and >= 0")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -637,6 +756,31 @@ class Config:
             return 1.0
         t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
         return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+
+    def expert_progress_at(self, update):
+        """Progress in [0.0, 1.0] along the independent expert anneal schedule."""
+        if self.expert_anneal_end <= self.expert_anneal_start or update <= self.expert_anneal_start:
+            return 0.0
+        if update >= self.expert_anneal_end:
+            return 1.0
+        t = (update - self.expert_anneal_start) / (self.expert_anneal_end - self.expert_anneal_start)
+        return t if self.expert_anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+
+    def expert_schedule_at(self, update):
+        """The 7-tuple passed to `env.set_expert_schedule` at `update`.
+        Anneals game shares (`ban_jokers_frac`, `target_frac`) cleanly while keeping per-game tilt sharp."""
+        p = self.expert_progress_at(update)
+        ban_end = self.ban_jokers_frac if self.ban_jokers_frac_end < 0 else self.ban_jokers_frac_end
+        tgt_end = self.target_frac if self.target_frac_end < 0 else self.target_frac_end
+        return (
+            float(self.ban_jokers_frac + p * (ban_end - self.ban_jokers_frac)),
+            float(self.target_frac + p * (tgt_end - self.target_frac)),
+            float(self.ban_jokers_keep_prob),
+            float(self.ban_jokers_perishable_prob),
+            float(self.boost_jokers_mult),
+            float(self.boost_jokers_perishable_prob),
+            float(self.other_jokers_perishable_mult),
+        )
 
     def start_frac_at(self, update):
         """The share of games that start from a pool state at update `update` (the anneal, if on)."""

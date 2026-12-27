@@ -34,6 +34,7 @@ fn endless_runs_are_the_game() {
 			seed: &seed,
 			back: num::pick_of(&backs, n * 3),
 			stake: num::pick_of(&Stake::ALL, n),
+			challenge: None,
 		};
 		o.command(&start.to_lua()).expect("the run starts");
 		o.exec(&format!(

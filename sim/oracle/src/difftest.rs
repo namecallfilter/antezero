@@ -35,6 +35,8 @@ pub enum EnvError {
 	NotAFlag { name: &'static str, value: OsString },
 	/// `ORACLE_FRAMES=1` with `ORACLE_TIMELINE=0`.
 	FramesWithoutTimeline,
+	/// Set, but not a positive number.
+	NotAPositiveNumber { name: &'static str, value: OsString },
 }
 
 impl fmt::Display for EnvError {
@@ -47,6 +49,13 @@ impl fmt::Display for EnvError {
 			EnvError::NotAFlag { name, value } => write!(f, "{name} must be 0 or 1, got {value:?}"),
 			EnvError::FramesWithoutTimeline => {
 				f.write_str("ORACLE_FRAMES=1 needs the timeline (ORACLE_TIMELINE=1)")
+			}
+			#[expect(
+				clippy::unnecessary_debug_formatting,
+				reason = "the quotes show where a blank or empty value starts and ends"
+			)]
+			EnvError::NotAPositiveNumber { name, value } => {
+				write!(f, "{name} must be a positive number, got {value:?}")
 			}
 		}
 	}
@@ -70,6 +79,27 @@ pub fn env_flag(name: &'static str) -> Result<Option<bool>, EnvError> {
 			value: v.into(),
 		}),
 		Err(VarError::NotUnicode(value)) => Err(EnvError::NotAFlag { name, value }),
+	}
+}
+
+/// The money the CLIs' policy tops up to on entering each shop:
+/// `ORACLE_TOP_UP`, `None` if it is not set.
+///
+/// # Errors
+///
+/// Returns the variable's bad value.
+pub fn env_top_up() -> Result<Option<f64>, EnvError> {
+	const NAME: &str = "ORACLE_TOP_UP";
+	match env::var(NAME) {
+		Err(VarError::NotPresent) => Ok(None),
+		Ok(v) => match v.parse::<f64>() {
+			Ok(x) if x.is_finite() && x > 0.0 => Ok(Some(x)),
+			_ => Err(EnvError::NotAPositiveNumber {
+				name: NAME,
+				value: v.into(),
+			}),
+		},
+		Err(VarError::NotUnicode(value)) => Err(EnvError::NotAPositiveNumber { name: NAME, value }),
 	}
 }
 
@@ -259,6 +289,9 @@ pub struct GameSpec<'seed> {
 	pub policy_seed: u64,
 	/// Probability of a random scenario injection before each action.
 	pub inject_rate: f64,
+	/// The money the policy tops up to on entering each shop, if any (see
+	/// [`Policy::with_top_up`]).
+	pub top_up: Option<f64>,
 }
 
 /// A game in progress in both engines.
@@ -346,6 +379,7 @@ pub fn run_game(
 		max_steps,
 		policy_seed,
 		inject_rate,
+		top_up,
 	} = *spec;
 	let g = start.new_game();
 	let mut run = Run {
@@ -360,7 +394,8 @@ pub fn run_game(
 		history: Vec::new(),
 		codes: Vec::new(),
 	};
-	match run.play(start, max_steps, Policy::new(policy_seed, inject_rate)) {
+	let policy = Policy::new(policy_seed, inject_rate).with_top_up(top_up);
+	match run.play(start, max_steps, policy) {
 		Ok(()) => Ok(run.stats),
 		Err(cause) => Err(Box::new(Failure {
 			seed: start.seed.to_string(),

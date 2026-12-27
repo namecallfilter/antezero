@@ -14,7 +14,7 @@ use crate::game::{
 use crate::json;
 use crate::rng::PseudoRandom;
 use crate::round::BlindScaling;
-use crate::run::{History, Modifiers, Run, StartingParams};
+use crate::run::{Challenge, History, Modifiers, Run, StartingParams};
 
 fn object<'key>(fields: impl IntoIterator<Item = (&'key str, Value)>) -> Value {
 	Value::Object(
@@ -37,7 +37,7 @@ pub(crate) fn write(g: &Game) -> Value {
 		("stake", json::number(f64::from(u8::from(g.setup.stake)))),
 		("win_ante", json::number(f64::from(g.setup.win_ante))),
 		("modifiers", Value::Object(modifiers(&g.setup.modifiers))),
-		("challenge", Value::Null),
+		("challenge", g.setup.challenge.map(Challenge::key).into()),
 		("vouchers_in_shop", Value::Null),
 		("boosters_in_shop", Value::Null),
 		("starting_params", starting_params(&g.setup.starting_params)),

@@ -2,9 +2,11 @@
 //! `oracle::dumpcheck`).
 //!
 //! Usage: `dumpcheck [games=30] [first_seed=1] [max_steps=400]
-//! [import_rate=0.1] [inject_rate=0.1]`. Game `n` uses seed `D<first_seed +
-//! n>`, the `n`-th deck (of all of them, in turn) and the `n`-th stake.
-//! Exits with status 1 if any check failed.
+//! [import_rate=0.1] [inject_rate=0.1] [challenge=none]`. Game `n` uses seed
+//! `D<first_seed + n>`, the `n`-th deck (of all of them, in turn; a
+//! challenge's own deck with a challenge such as `c_jokerless_1`) and the
+//! `n`-th stake; `ORACLE_TOP_UP` as for `difftest`. Exits with status 1 if
+//! any check failed.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -13,13 +15,14 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use oracle::command::Start;
-use oracle::difftest::GameSpec;
+use oracle::difftest::{self, GameSpec};
 use oracle::policy::CLI_SEED_MIX;
 use oracle::{Oracle, dumpcheck};
 use sim::data::Back;
-use sim::{Stake, num};
+use sim::{Challenge, Stake, num};
 
-const USAGE: &str = "usage: dumpcheck [games] [first_seed] [max_steps] [import_rate] [inject_rate]";
+const USAGE: &str =
+	"usage: dumpcheck [games] [first_seed] [max_steps] [import_rate] [inject_rate] [challenge]";
 
 fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, Box<dyn Error>> {
 	match a.get(i) {
@@ -30,7 +33,7 @@ fn arg<T: FromStr>(a: &[String], i: usize, name: &str, default: T) -> Result<T, 
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
 	let a: Vec<String> = env::args().skip(1).collect();
-	if a.len() > 5 {
+	if a.len() > 6 {
 		return Err("too many arguments".into());
 	}
 	let games: u64 = arg(&a, 0, "games", 30)?;
@@ -44,7 +47,15 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 	let end = first
 		.checked_add(games)
 		.ok_or("first_seed + games overflows")?;
-	let backs: Vec<Back> = Back::simulated().collect();
+	let challenge: Option<Challenge> = match a.get(5).map(String::as_str) {
+		None | Some("none") => None,
+		Some(c) => Some(c.parse()?),
+	};
+	let backs: Vec<Back> = match challenge {
+		Some(c) => vec![c.back()],
+		None => Back::simulated().collect(),
+	};
+	let top_up = difftest::env_top_up()?;
 	let mut o = Oracle::new()?;
 	let (mut ok, mut steps, mut followed) = (0, 0, 0);
 	let mut imports: BTreeMap<&str, usize> = BTreeMap::new();
@@ -57,10 +68,12 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
 				seed: &seed,
 				back,
 				stake,
+				challenge,
 			},
 			max_steps,
 			policy_seed: id.wrapping_mul(CLI_SEED_MIX),
 			inject_rate,
+			top_up,
 		};
 		let at = format!("{seed} {} stake {}", back.key(), u8::from(stake));
 		match dumpcheck::check_game(&mut o, &spec, import_rate) {

@@ -4,7 +4,7 @@ use super::blind_select::BlindSlot;
 use super::state::Round;
 use crate::areas::Pile;
 use crate::card::{Card, Forced, PlayingCard, SuitTest};
-use crate::data::{BlindKind, HandSet, HandType, Joker, Suit};
+use crate::data::{BlindKind, BlindSet, HandSet, HandType, Joker, Suit};
 use crate::event::{Blocks, Event, EventQueue, Trigger};
 use crate::flow::FlowEvent;
 use crate::game::{Areas, Game, HandLevels};
@@ -40,7 +40,22 @@ pub struct Blind {
 	/// The Needle: the hands it took, given back if it is disabled
 	/// (`G.GAME.blind.hands_sub`); `None` for any other blind.
 	pub hands_sub: Option<f64>,
+	/// Showdown bosses whose effects act on top of `kind`'s (the combo
+	/// boss of [`BlindSelect::stacked`](super::BlindSelect::stacked));
+	/// empty in the game. Each of [`STACKABLE`] acts as it does alone; a sold
+	/// joker lifts a stacked Verdant Leaf alone, and disabling the blind
+	/// disables them all.
+	pub stacked: BlindSet,
 }
+
+/// The showdown bosses that [`Blind::stacked`] can hold: the ones whose
+/// effects act after the blind is set (Amber Acorn flips the jokers as it
+/// is set, and The Violet Vessel is only a size).
+pub const STACKABLE: [BlindKind; 3] = [
+	BlindKind::FinalBell,
+	BlindKind::FinalHeart,
+	BlindKind::FinalLeaf,
+];
 
 impl Default for Blind {
 	/// No blind (`G.GAME.blind` before one is set).
@@ -57,6 +72,7 @@ impl Default for Blind {
 			only_hand: None,
 			discards_sub: None,
 			hands_sub: None,
+			stacked: BlindSet::default(),
 		}
 	}
 }
@@ -75,6 +91,14 @@ impl Blind {
 	pub fn active(&self, k: BlindKind) -> bool {
 		self.kind == Some(k) && !self.disabled
 	}
+
+	/// Whether `k`'s effect acts: the blind is `k` or stacks it, and is not
+	/// disabled.
+	#[inline]
+	#[must_use]
+	pub fn has(&self, k: BlindKind) -> bool {
+		!self.disabled && (self.kind == Some(k) || self.stacked.contains(k))
+	}
 }
 
 /// What decides whether the blind debuffs a playing card
@@ -83,6 +107,8 @@ impl Blind {
 pub(crate) struct CardDebuff {
 	/// The blind, unless it is disabled.
 	blind: Option<BlindKind>,
+	/// A stacked Verdant Leaf acts (see [`Blind::stacked`]).
+	stacked_leaf: bool,
 	smeared: bool,
 	pareidolia: bool,
 }
@@ -91,12 +117,16 @@ impl CardDebuff {
 	pub(crate) fn new(blind: &Blind, jokers: &[Card]) -> CardDebuff {
 		CardDebuff {
 			blind: if blind.disabled { None } else { blind.kind },
+			stacked_leaf: !blind.disabled && blind.stacked.contains(BlindKind::FinalLeaf),
 			smeared: card::has_joker(jokers, Joker::Smeared),
 			pareidolia: card::has_joker(jokers, Joker::Pareidolia),
 		}
 	}
 
 	fn debuffs(self, c: &PlayingCard) -> bool {
+		if self.stacked_leaf {
+			return true;
+		}
 		let suit = match self.blind {
 			Some(BlindKind::Club) => Some(Suit::Clubs),
 			Some(BlindKind::Goad) => Some(Suit::Spades),
@@ -124,13 +154,17 @@ impl CardDebuff {
 	}
 }
 
-/// `Blind:set_blind(blind, reset=false)`.
+/// `Blind:set_blind(blind, reset=false)`. The ante's boss brings the effects
+/// [`BlindSelect::stacked`](super::BlindSelect::stacked) stacks on it.
 pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 	let mut b = Blind {
 		kind: blind,
 		..Blind::default()
 	};
 	if let Some(k) = blind {
+		if BlindSlot::of(k) == BlindSlot::Boss && k == g.blind_select.boss {
+			b.stacked = g.blind_select.stacked;
+		}
 		let d = k.def();
 		b.dollars = f64::from(d.dollars);
 		b.mult = d.mult;
@@ -182,7 +216,7 @@ pub(crate) fn set_blind(g: &mut Game, blind: Option<BlindKind>) {
 fn refresh_debuffs(g: &mut Game) {
 	flow::refresh_playing_debuffs(&mut g.areas, &g.blind);
 	// The Crimson Heart picks the debuffed joker itself.
-	if g.blind.active(BlindKind::FinalHeart) {
+	if g.blind.has(BlindKind::FinalHeart) {
 		return;
 	}
 	// By index: lifting a joker's debuff can bring Chicot back, which
@@ -241,7 +275,25 @@ pub(crate) fn disable_blind(g: &mut Game) {
 		Some(BlindKind::FinalVessel) => g.blind.chips /= 3.0,
 		_ => {}
 	}
+	if g.blind.stacked.contains(BlindKind::FinalBell) {
+		for c in g.areas.playing_cards_mut() {
+			c.forced = Forced::No;
+		}
+	}
 	g.events.push(Event::Flow(FlowEvent::BlindDisableCheck));
+	refresh_debuffs(g);
+}
+
+/// A joker sold under a stacked Verdant Leaf: the Leaf's effect alone ends
+/// (alone, Verdant Leaf disables the whole blind, see [`disable_blind`]).
+pub(crate) fn lift_stacked_leaf(g: &mut Game) {
+	let mut rest = BlindSet::default();
+	for k in STACKABLE {
+		if k != BlindKind::FinalLeaf && g.blind.stacked.contains(k) {
+			rest.insert(k);
+		}
+	}
+	g.blind.stacked = rest;
 	refresh_debuffs(g);
 }
 
@@ -270,6 +322,10 @@ pub(crate) fn press_play(jokers: &[Card], blind: &mut Blind, events: &mut EventQ
 			return true;
 		}
 		_ => {}
+	}
+	if blind.stacked.contains(BlindKind::FinalHeart) && !jokers.is_empty() {
+		blind.triggered = true;
+		blind.prepped = true;
 	}
 	false
 }
@@ -341,7 +397,7 @@ pub(super) fn debuff_hand(
 /// `Blind:drawn_to_hand()`.
 pub(crate) fn drawn_to_hand(g: &mut Game) {
 	if !g.blind.disabled {
-		if g.blind.kind == Some(BlindKind::FinalBell) && !g.areas.hand.cards.is_empty() {
+		if g.blind.has(BlindKind::FinalBell) && !g.areas.hand.cards.is_empty() {
 			let any = g.areas.hand.cards.iter().any(|c| c.forced.is_flagged());
 			if !any
 				&& let Some(pick) =
@@ -351,10 +407,7 @@ pub(crate) fn drawn_to_hand(g: &mut Game) {
 				g.areas.hand.cards[pick].forced = Forced::Locked { place: 0 };
 			}
 		}
-		if g.blind.kind == Some(BlindKind::FinalHeart)
-			&& g.blind.prepped
-			&& !g.areas.jokers.is_empty()
-		{
+		if g.blind.has(BlindKind::FinalHeart) && g.blind.prepped && !g.areas.jokers.is_empty() {
 			let n = g.areas.jokers.len();
 			// Whether each joker was debuffed is read just before its own
 			// debuff is lifted: lifting an earlier one can lift the others.

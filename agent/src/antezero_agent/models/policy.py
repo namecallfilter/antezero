@@ -4,7 +4,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .. import speed as SP
-from ..env import ACTIONS, IDS, SEL_FEATURES, SEL_VERBS
+from ..env import ACTIONS, FIGHT_LEN, IDS, SEL_FEATURES, SEL_VERBS
 from . import hand_select as HS
 from .layers import (FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP, TokenMoE, ZeroLinear, pad_inputs,
                      symlog)
@@ -176,7 +176,8 @@ class Policy(nn.Module):
                  critic_attn_map="shared", critic_stopgrad=True, critic_stream_init="copy", critic_ffn_add="auto",
                  critic_sdpa="materialize", value_aux=(), critic_trunk_aux=False, critic_separate=False,
                  pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
-                 pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False):
+                 pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False,
+                 fight_obs=False):
         super().__init__()
         self.d = d
         K = int(readout_tokens)
@@ -203,6 +204,7 @@ class Policy(nn.Module):
         self.stake_emb = nn.Embedding(10, d) if deck_emb else None
         self.g = {name: (off, r, c) for name, off, r, c in groups}
         self.n_sel = len(SEL_FEATURES)
+        self.n_fight = FIGHT_LEN if fight_obs else 0   # (the boss-fight features after the selection's, fight_in)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
         self.act_post_fn = None
@@ -441,6 +443,12 @@ class Policy(nn.Module):
             from .pick_loop import PickLoop
             self.pick_loop = PickLoop(d, pick_pair_rank, pick_pair_exact, pick_chosen_emb, pick_lookahead,
                                       pick_attn_dim, pick_set_attn, pick_gru, pick_step_key, pick_init_fix)
+        # fight_obs (config boss_gauntlet): the boss-fight features (env.FIGHT_LEN columns after the selection
+        # features: the winning ante's boss being fought, one-hot, and the gauntlet's fights left / 5) enter the
+        # global token's first layer through fight_in, zero at the start (created last, drawing no random numbers),
+        # so the model starts as the one without. The global token feeds every token, so the policy and the value
+        # (its heads, the critic stream forked from the trunk, a separate critic's own fight_in) all read them.
+        self.fight_in = ZeroLinear(self.n_fight, 2 * d) if self.n_fight else None
 
     @property
     def moe(self):
@@ -549,9 +557,12 @@ class Policy(nn.Module):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
-        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, x.shape[1] - self.n_priv - self.n_sel:x.shape[1] - self.n_priv]]
+        end = x.shape[1] - self.n_priv - self.n_fight   # (the selection features' end)
+        parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, end - self.n_sel:end]]
         h0 = self.glob[0](symlog(torch.cat(parts, 1)))
         h0 = h0 + self.glob_ctx(self.part(x, "round_ctx")[:, 0])
+        if self.fight_in is not None:
+            h0 = h0 + self.fight_in(x[:, end:end + self.n_fight])
         glob = self.glob[2](self.glob[1](h0))
         bt = self.part(x, "blind_tags")[:, 0].long()
         blind = (self.blind(sc[:, 17].long().clamp(0, N_BLIND)) + self.boss(sc[:, 27].long().clamp(0, N_BLIND))

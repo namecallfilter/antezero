@@ -348,10 +348,30 @@ fn a_header_is_a_seed_a_deck_and_a_stake() {
 		"seed TEST deck b_red",
 		"seed TEST deck b_red stake",
 		"stake 8 deck b_blue seed TEST",
-		"seed TEST deck b_red stake 1 challenge c_omelette_1",
+		"seed TEST deck b_red stake 1 challenge",
 		"select",
 	] {
 		assert_eq!(run_of(header), Err(ScriptError::Header(header.to_string())));
+	}
+	assert_eq!(
+		run_of("seed TEST deck b_red stake 1 challenge c_omelette_1"),
+		Err(ScriptError::Challenge("c_omelette_1".to_string()))
+	);
+	// A challenge run is on the challenge's deck, and only it is.
+	assert_eq!(
+		run_of("seed TEST deck b_challenge stake 8 challenge c_jokerless_1"),
+		Ok(("TEST".to_string(), Back::Challenge, Stake::Gold))
+	);
+	for header in [
+		"seed TEST deck b_red stake 1 challenge c_jokerless_1",
+		"seed TEST deck b_challenge stake 1",
+	] {
+		assert_eq!(
+			run_of(header),
+			Err(ScriptError::Deck(
+				header.split(' ').nth(3).expect("a deck").to_string()
+			))
+		);
 	}
 	for stake in ["garbage", "0", "9"] {
 		assert_eq!(

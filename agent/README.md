@@ -42,7 +42,16 @@ stake combos: each deck 534 times at Gold) taking its most likely action and
 card picks, to the ante-8 win or the loss (W&B `eval/greedy_win`,
 `eval_combo/*`; a curriculum's unlocks change the set). `eval_extra` adds evaluations of the same games, each
 logged apart (`eval_<name>.csv`, W&B `eval_<name>/*`): `s<k>` plays the 15 decks at stake k (e.g. `eval_extra=s1,s8`
-for White and Gold beside a run's own combos). Running the same command again resumes from
+for White and Gold beside a run's own combos), `jokerless_s<k>` the Jokerless challenge at stake k. `eval_boss=1`
+adds the final-boss eval to the main one: each game that reaches the ante-8 boss blind select is also copied there
+and played to the end of that blind against each of the 5 showdown bosses and a combo boss (Violet Vessel with
+Cerulean Bell, Crimson Heart and Verdant Leaf stacked), by the same greedy policy; `eval_boss.csv` and W&B
+`eval_boss/*` get the reach rate, the game's own win rate given it reached the boss (also split by the boss it
+played), each boss's and the combo's, their mean, and a build score per game (`eval_boss_each` per showdown boss
+beaten + `eval_boss_combo` for the combo). The same as a script: `python -m antezero_agent.eval_boss RUN_DIR
+--games N --out DIR` (per-game CSV and a JSON summary). `hide_final_boss=1` hides the winning ante's showdown boss
+until its blind select (boss id "unknown", its reroll masked). Running the same
+command again resumes from
 `ckpt.pt` (`resume=0` starts over in the same directory). A `STOP` file in
 the run directory, or SIGTERM, ends the run after the current update with a
 checkpoint. Config errors (an unknown key, a wrong type, a path that does
@@ -69,6 +78,32 @@ changes (bit-identical). See config.py's anneal block and algorithms/anneal.py f
 
 Example arm: `scripts/anneal_arm_example.sh` (best_score White / Red / Green for 1k updates, then to Gold / all
 decks / 0/1 over `ANNEAL_N` updates).
+
+### Jokerless challenge curriculum (challenge=jokerless)
+
+`challenge=jokerless` makes a share `challenge_frac` (default 1) of the training games the game's **Jokerless**
+challenge (`c_jokerless_1`, `challenges.lua` 691-737), as the simulator ports it (`sim/src/run/challenge.rs`,
+checked against the real game's code by the oracle): the **Challenge Deck** (no deck bonus) in place of the game's
+drawn deck, at its drawn stake (the game itself starts challenges at White; any stake works here); **0 joker slots**;
+**no jokers in the shop** (`joker_rate = 0`); never Judgement, Wraith, The Soul (so no Black Hole either), Antimatter
+or a Buffoon pack; never the Rare, Uncommon, Holographic, Polychrome, Negative, Foil, Buffoon or Top-up tag; never
+Amber Acorn, Crimson Heart or Verdant Leaf as the showdown boss. The agent can't lean on jokers and has to fix its
+deck with tarots, spectrals, planets, vouchers and card upgrades.
+
+- Each fresh run draws from its seed whether it is a challenge run (so a replayed seed is the same kind of game);
+  start-pool games, the greedy evaluation (`eval/greedy_*`), sample replays and other tools play normal games
+  (`eval_extra=jokerless_s1` adds a greedy evaluation on the challenge, `eval_jokerless_s1/*`).
+- The observation needs no new input: the deck feature (`scalars[38]`) is the Challenge Deck's, the joker-slot
+  feature (`scalars[21]`) 0, and the joker group stays empty; checkpoints load unchanged.
+- A challenge run gets no target joker (`target_frac`), and its combo does not count it (curriculum unlocks,
+  `combo/*`, `best/`). Logs: `challenge_win`, `challenge_ante`, `challenge_return` (its last 2000 games) and
+  `challenge_share` (of the last 2000 fresh runs); `win`, `ante` and the other game columns count the normal games.
+- `challenge=none` (default): the envs get no challenge option and the games are bitwise the ones before
+  (`sim/tests/challenge.rs`).
+
+```
+uv run az-train --preset run95 name=<number> challenge=jokerless challenge_frac=0.25
+```
 
 ### Training on Vast.ai
 

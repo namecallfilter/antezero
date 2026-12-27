@@ -74,6 +74,46 @@ def joker_activation_wandb(js, wb=None, top=5, min_antes=20):
     return out
 
 
+def expert_joker_wandb(js, cfg, n_g):
+    """W&B trigger & usage metrics for specialist joker groups (`target_jokers`, `boost_jokers`, `ban_jokers`)
+    plus per-joker trigger rates for each anchor in `target_jokers`. Empty when none of the three are configured."""
+    i = {c: k for k, c in enumerate(JOKER_COLUMNS)}
+    denom = max(1, int(n_g))
+    out = {}
+
+    def _names(spec):
+        if not spec:
+            return []
+        return [p.strip()[2:] if p.strip().startswith("j_") else p.strip()
+                for p in str(spec).split(",") if p.strip()]
+
+    for group, key in (("target", "target_jokers"), ("boost", "boost_jokers"), ("ban", "ban_jokers")):
+        names = _names(cfg.get(key, ""))
+        if not names:
+            continue
+        held = sum(js[nm][i["antes_held"]] for nm in names if nm in js)
+        trig = sum(js[nm][i["antes_trig"]] for nm in names if nm in js)
+        runs = sum(js[nm][i["runs"]] for nm in names if nm in js)
+        wins = sum(js[nm][i["wins"]] for nm in names if nm in js)
+        losses = sum(js[nm][i["losses"]] for nm in names if nm in js)
+        out[f"expert/{group}_held_per_game"] = held / denom
+        out[f"expert/{group}_trig_per_game"] = trig / denom
+        out[f"expert/{group}_runs_per_game"] = runs / denom
+        if held > 0:
+            out[f"expert/{group}_trig_rate"] = trig / held
+        if wins + losses > 0:
+            out[f"expert/{group}_win_rate"] = wins / (wins + losses)
+
+    for nm in _names(cfg.get("target_jokers", "")):
+        v = js.get(nm)
+        held = v[i["antes_held"]] if v else 0
+        trig = v[i["antes_trig"]] if v else 0
+        out[f"expert_joker/{nm}_trig_per_game"] = trig / denom
+        if held > 0:
+            out[f"expert_joker/{nm}_trig_rate"] = trig / held
+    return out
+
+
 def target_sold_wandb(js, wb=None, top=5, min_runs=20):
     """W&B values of the per-target sale columns of an interval (js: flush() of the JokerTracker): over all targeted
     runs, the sell rate (tgt_sold / tgt_runs, jokers/tgt_sold_rate), the share of sales that fired the sell ability
@@ -237,6 +277,7 @@ class RunLogger:
             for k, nm in enumerate(HANDS):
                 per[f"hands/{nm.lower().replace(' ', '_')}_per_game"] = hs[k][0] / max(1, n_g)
             per.update(joker_activation_wandb(js, self.wb))
+            per.update(expert_joker_wandb(js, self.cfg, n_g))
             per.update(target_sold_wandb(js, self.wb))
             for deck, b in best.items():
                 per[f"best/{_deck(deck)}_stake"] = b["stake"]
@@ -248,7 +289,7 @@ class RunLogger:
     def eval_table(self, update, steps, res, name=""):
         """A greedy evaluation (evaluation.GreedyEval.run): eval.csv rows per combo, W&B eval/* and
         eval_combo/<deck>_<stake> (its win rate); an eval_extra one named `name`: eval_<name>.csv, eval_<name>/* and
-        eval_<name>_combo/*."""
+        eval_<name>_combo/*. With the final-boss eval: eval_boss.csv (a row per evaluation) and W&B eval_boss/*."""
         e = f"eval_{name}" if name else "eval"
         self._append(f"{e}.csv", ["update", "steps", "deck", "stake", "games", "wins", "ante"],
                      [[update, steps, d, s, n, w, f"{a:.3f}"] for (d, s), (n, w, a) in res["combos"].items()])
@@ -258,6 +299,11 @@ class RunLogger:
                          f"{e}/illegal": res["illegal"], f"{e}/seconds": res["seconds"],
                          **{f"{e}_combo/{_deck(d)}_{s}": w / n for (d, s), (n, w, _) in res["combos"].items()}},
                         step=update)
+        if "boss" in res:   # the final-boss eval (evaluation.boss_summary): eval_boss.csv, W&B eval_boss/*
+            b = res["boss"]
+            self._append(f"{e}_boss.csv", ["update", "steps", *b], [[update, steps, *map(_fmt, b.values())]])
+            if self.wb:
+                self.wb.log({f"{e}_boss/{k}": v for k, v in b.items()}, step=update)
 
     def finish(self, stopped=False):
         if self.wb:

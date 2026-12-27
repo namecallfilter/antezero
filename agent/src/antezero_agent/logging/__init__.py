@@ -6,10 +6,11 @@ import numpy as np
 
 from .. import speed as SP
 from ..config import as_dict
-from ..env import JOKER_KEYS
+from ..env import FINAL_BOSSES, JOKER_KEYS, is_challenge
 from .games import BestGames, GameRecords, GameStats, TargetReplays
 from .run_logger import RunLogger
-from .trackers import ActionShares, CompletionTracker, ConsTracker, HandTracker, JokerTracker, PlayStats
+from .trackers import (ActionShares, CompletionTracker, ConsTracker, GauntletStats, HandTracker, JokerTracker,
+                       PlayStats)
 
 
 class Trackers:
@@ -24,13 +25,15 @@ class Trackers:
         if saved:
             self.completion.load(saved["completion"])
         self.cons, self.jok, self.hands = ConsTracker(env.actions), JokerTracker(E), HandTracker(E)
-        self.plays, self.games, self.acts = PlayStats(), GameStats(E, gold=cfg.anneal), ActionShares(env.actions)
+        self.plays, self.games, self.acts = (PlayStats(), GameStats(E, gold=cfg.anneal, challenge=cfg.challenge != "none"),
+                                             ActionShares(env.actions))
         cfgd = as_dict(cfg)
         self.best = BestGames(run_dir, cfgd, cfg.resume)
         self.target_replays = TargetReplays(run_dir, cfgd, cfg.resume)
         self.endless_ante = cfg.endless_ante
         self.fresh_games = 0
         self.env = env
+        self.gauntlet = GauntletStats(FINAL_BOSSES) if getattr(cfg, "boss_gauntlet", False) else None
 
     def before_step(self, o, a_np, fresh, sl=slice(None), slot=0):
         """fresh: which envs play a new run (not a start-pool game)."""
@@ -44,11 +47,16 @@ class Trackers:
         self.cons.after(info["illegal"], slot=slot)
         self.games.step(r, info, sl=sl)
         self.jok.blinds_beaten(info["blinds"] * fresh, sl=sl)
+        if self.gauntlet is not None:
+            self.gauntlet.step(info)
 
     def game_over(self, i, won, info, combo, start_ante, records, update, steps=0, info_i=None):
         """Env i's game of `combo` ended (start_ante: the ante it started at from the pool; None: a new run)."""
         j = i if info_i is None else info_i
-        if start_ante is None:
+        if start_ante is None and is_challenge(info, j):
+            # A challenge run (on the challenge's deck, not its combo's): no joker or best-game tables.
+            self.jok.forget(i)
+        elif start_ante is None:
             self.fresh_games += 1
             t_idx = int(info["target"][j]) if "target" in info else -1
             if won:
@@ -84,12 +92,17 @@ class Logger:
 
     def __init__(self, cfg, run_dir, opt, plan, tally, state, meta):
         """meta: what W&B keeps with the config besides it (code version, parameter count, device)."""
-        self.cfg, self.tr, self.combos, self.starts = cfg, tally, plan.combos, plan.starts
+        self.cfg, self.tr, self.plan, self.combos, self.starts = cfg, tally, plan, plan.combos, plan.starts
         self.anneal = getattr(plan, "anneal", None)
+        self.loss_replay = getattr(plan, "loss_replay", None)
+        self.run_dir = run_dir
         self.out = RunLogger(run_dir, {**as_dict(cfg), **meta}, opt, cfg.resume, state.update)
         self.last_time, self.last_steps = time.time(), state.steps
         c, combos = cfg, plan.combos
-        if c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
+        eval_combos = plan.eval_combos()
+        if self.anneal is not None and eval_combos:
+            self.stake = max(s for (_, s) in eval_combos)
+        elif c.all_stakes and c.combo_weights:   # (the stake jokers_won1 / jokers_won100 count: the highest played)
             self.stake = max(s for (_, s) in combos.all_combos)
         else:
             self.stake = (max(int(x) for x in c.stakes.split(",")) if c.all_stakes and c.stakes
@@ -100,15 +113,17 @@ class Logger:
         times: the seconds of the update's parts).
 
         win / ante average the last 2000 new runs as sampled, so combo_weights tilt them; win_unweighted /
-        ante_unweighted weight every combo's last 500 new runs alike (the means of the combo/* and combo_ante/*
-        charts). post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
+        ante_unweighted weight every combo's last 500 vanilla new runs alike: no start-pool game, no target joker
+        (target_frac), no shop tilt (ban_jokers_frac), and with anneal only the target's (Gold) combos. (Before
+        2026-12-19 they counted every new run, the means of the combo/* and combo_ante/* charts.) post_win_share: the share of the rollout's steps taken past ante 8 (Endless Mode after an ante-8
         win), new runs and start-pool games alike. reorder_unneeded_share: the share of the rollout's steps that
         reordered the jokers where their order cannot change the next action (0 with reorder_mask)."""
         tr, combos, comp = self.tr, self.combos, self.tr.completion
         now = time.time()
         sps = (state.steps - self.last_steps) / max(1e-9, now - self.last_time)
         self.last_time, self.last_steps = now, state.steps
-        recent = [q for q in combos.recent.values() if q]
+        eval_set = set(self.plan.eval_combos())
+        recent = [q for c, q in combos.recent_vanilla.items() if q and (not eval_set or c in eval_set)]
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
@@ -120,10 +135,14 @@ class Logger:
                "softlocks_avoided": roll["softlocks_avoided"], "blinds_attempted": state.blinds_attempted,
                "jokers_won1": comp.coverage(self.stake, 1), "jokers_won100": comp.coverage(self.stake, 100),
                **tr.plays.row(), "start_frac": self.starts.frac}
+        if tr.gauntlet is not None:
+            row.update(tr.gauntlet.row())
         ann_wb = {}
         if self.anneal is not None:
             ann_row, ann_wb = self.anneal.flush()
             row.update(ann_row)
+        if self.loss_replay is not None:
+            row.update(self.loss_replay.flush())
         self.out.write(
             row,
             {**tr.plays.wandb(), **tr.acts.wandb(), **tr.games.target_wandb(), **ann_wb} if self.out.wb else None,
@@ -161,6 +180,8 @@ class Logger:
             tr.jok.add_activation(tr.env.take_joker_activation())
         self.out.interval_tables(state.update, state.steps, state.games, tr.fresh_games,
                                  tr.completion, tr.cons, tr.jok, tr.hands, self.combos, tr.best.best)
+        if self.loss_replay is not None:
+            self.loss_replay.write_tables(self.run_dir)
         tr.fresh_games = 0
 
     def finish(self, stopped):
