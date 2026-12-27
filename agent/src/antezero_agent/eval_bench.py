@@ -101,7 +101,8 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             for m in loaded_models:
                 out = m(x, extra=True)
-                lp, _ = m.action_dist(out[0], out[6], mask)
+                ro = out[6] if len(out) > 6 else out[3]   # models with a separate reorder query return it seventh
+                lp, _ = m.action_dist(out[0], ro, mask)
                 outs.append(out)
                 lps.append(lp)
                 v_all = m.value(out[1])
