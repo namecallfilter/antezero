@@ -3,9 +3,11 @@
 //! (`deck_target`, `reward_deck_target`).
 
 use sim::balatro::{
-	ACT_SELECT_BLIND, BalConfig, BalEnv, DeckTarget, ExpertSchedule, deck_target_score,
+	ACT_SELECT_BLIND, BalConfig, BalEnv, BaseRound, DeckTarget, ExpertSchedule, base_round,
+	deck_target_score, deck_target_vanilla,
 };
-use sim::data::{Back, Center, Enhancement, Joker, Rank};
+use sim::data::{Back, Center, Enhancement, Joker, Rank, Seal, Suit};
+use sim::inject::Inject;
 use sim::{Game, Stake};
 
 #[test]
@@ -236,6 +238,23 @@ fn shop_tilt_sets_softban_boost_and_updates_via_schedule() {
 }
 
 #[test]
+fn boost_jokers_rare_mult_propagates_to_shop_tilt() {
+	let cfg = BalConfig {
+		boost_jokers: vec![Joker::Family, Joker::Dna],
+		boost_jokers_mult: 2.0,
+		boost_jokers_rare_mult: 4.0,
+		ban_jokers_frac: 1.0,
+		..BalConfig::default()
+	};
+	let mut env = BalEnv::try_new(cfg).expect("valid config");
+	env.reset("RAREBOOST");
+	let tilt = &env.game().history.shop_tilt;
+	assert!(tilt.has_weight_tilt());
+	assert!((tilt.boost_mult - 2.0).abs() < 1e-6);
+	assert!((tilt.boost_rare_mult - 4.0).abs() < 1e-6);
+}
+
+#[test]
 fn step_info_shop_tilt_flags_the_tilted_new_runs() {
 	let banned = vec![Joker::Supernova, Joker::BlueJoker];
 	let cfg = BalConfig {
@@ -263,4 +282,167 @@ fn step_info_shop_tilt_flags_the_tilted_new_runs() {
 		}
 	}
 	assert!(tilted > 0 && plain > 0, "{tilted} tilted, {plain} plain");
+}
+
+fn score(g: &Game, t: DeckTarget) -> f64 {
+	deck_target_score(g, t)
+}
+
+#[test]
+fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
+	let g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	assert!((score(&g, DeckTarget::LowCards) - 24.0 / 52.0).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::FaceCards) - 12.0 / 52.0).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::SuitShare) - 0.25).abs() < 1e-12);
+	assert!((score(&g, DeckTarget::HeldMult) - 4.0 / 52.0).abs() < 1e-12);
+	assert!(score(&g, DeckTarget::Concentration).abs() < 1e-12);
+	let quads = score(&g, DeckTarget::FourKindReach);
+	let quads_dig = score(&g, DeckTarget::FourKindDig);
+	let straight = score(&g, DeckTarget::StraightReach);
+	assert!(
+		0.0 < quads_dig && quads_dig < quads && quads < straight && straight < 1.0,
+		"{quads_dig} {quads} {straight}"
+	);
+	for name in [
+		"four_kind_reach",
+		"four_kind_dig",
+		"straight_reach",
+		"straight_count",
+		"suit_share",
+		"low_cards",
+		"held_mult",
+		"face_cards",
+		"concentration",
+	] {
+		assert!(DeckTarget::parse(name).is_ok(), "{name}");
+	}
+}
+
+#[test]
+fn the_reach_targets_draw_the_decks_base_gold_round_whatever_the_run() {
+	let round = |back, stake| base_round(&Game::new_run("BASE", back, stake));
+	let base = |draw, hands| BaseRound { draw, hands };
+	assert_eq!(round(Back::Yellow, Stake::Gold), base(18, 4));
+	assert_eq!(round(Back::Red, Stake::Gold), base(23, 4));
+	assert_eq!(round(Back::Painted, Stake::Gold), base(20, 4));
+	assert_eq!(round(Back::Blue, Stake::Gold), base(18, 5));
+	assert_eq!(round(Back::Black, Stake::Gold), base(18, 3));
+	// The run's own stake, discards and hand size do not count.
+	assert_eq!(round(Back::Yellow, Stake::White), base(18, 4));
+	let mut g = Game::new_run("BASE", Back::Yellow, Stake::Gold);
+	let reach = score(&g, DeckTarget::FourKindReach);
+	let count = score(&g, DeckTarget::StraightCount);
+	g.round.base_discards += 3.0;
+	g.round.base_hands += 2.0;
+	g.areas.hand.limit.limit += 4.0;
+	assert_eq!(
+		score(&g, DeckTarget::FourKindReach).to_bits(),
+		reach.to_bits()
+	);
+	assert_eq!(
+		score(&g, DeckTarget::StraightCount).to_bits(),
+		count.to_bits()
+	);
+	// A Red deck's 23 cards reach a Four of a Kind more often.
+	let red = Game::new_run("BASE", Back::Red, Stake::Gold);
+	assert!(score(&red, DeckTarget::FourKindReach) > reach);
+}
+
+#[test]
+fn vanilla_is_a_fresh_deck_of_the_runs_kind() {
+	let mut g = Game::new_run("VAN", Back::Red, Stake::White);
+	g.areas.deck.retain(|c| c.rank != Rank::Queen);
+	let fresh = Game::new_run("VAN", Back::Red, Stake::Gold);
+	for t in [
+		DeckTarget::FourKindReach,
+		DeckTarget::FourKindDig,
+		DeckTarget::StraightCount,
+		DeckTarget::LowCards,
+	] {
+		assert_eq!(
+			deck_target_vanilla(&g, t).to_bits(),
+			score(&fresh, t).to_bits()
+		);
+	}
+	let abandoned = Game::new_run("VAN", Back::Abandoned, Stake::Gold);
+	assert_eq!(deck_target_vanilla(&abandoned, DeckTarget::FaceCards), 0.0);
+	// An Erratic deck's vanilla is its own starting deck.
+	let erratic = Game::new_run("VAN", Back::Erratic, Stake::Gold);
+	let low = score(&erratic, DeckTarget::LowCards);
+	assert_eq!(
+		deck_target_vanilla(&erratic, DeckTarget::LowCards).to_bits(),
+		low.to_bits()
+	);
+}
+
+#[test]
+fn straight_count_grows_with_straight_ranks_and_caps_at_the_hands() {
+	let g = Game::new_run("CNT", Back::Yellow, Stake::Gold);
+	let vanilla = score(&g, DeckTarget::StraightCount);
+	assert!(vanilla > 1.0 && vanilla < 2.0, "{vanilla}");
+	// Only 2..6 left (20 cards): every 18-card draw holds three Straights.
+	let mut run = Game::new_run("CNT", Back::Yellow, Stake::Gold);
+	run.areas.deck.retain(|c| {
+		matches!(
+			c.rank,
+			Rank::Two | Rank::Three | Rank::Four | Rank::Five | Rank::Six
+		)
+	});
+	let packed = score(&run, DeckTarget::StraightCount);
+	assert!(packed > 2.5 && packed <= 3.0, "{packed}");
+}
+
+#[test]
+fn suit_share_follows_the_held_suit_jokers() {
+	let mut g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	// 13 Hearts become Spades: Spades 26/52, Hearts 0.
+	for c in &mut g.areas.deck {
+		if c.suit == Suit::Hearts {
+			c.suit = Suit::Spades;
+		}
+	}
+	assert!((score(&g, DeckTarget::SuitShare) - 0.5).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::Bloodstone));
+	assert!(
+		score(&g, DeckTarget::SuitShare).abs() < 1e-12,
+		"Bloodstone pays Hearts only"
+	);
+	g.inject(Inject::joker(Joker::Blackboard));
+	assert!(
+		(score(&g, DeckTarget::SuitShare) - 0.75).abs() < 1e-12,
+		"the best held share"
+	);
+	g.inject(Inject::joker(Joker::Smeared));
+	assert!((score(&g, DeckTarget::SuitShare) - 0.75).abs() < 1e-12);
+
+	let mut a = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	a.inject(Inject::joker(Joker::Bloodstone));
+	a.inject(Inject::joker(Joker::Ancient));
+	a.areas
+		.deck
+		.retain(|c| c.suit != Suit::Clubs || c.rank != Rank::Two);
+	assert!(
+		(score(&a, DeckTarget::SuitShare) - 13.0 / 51.0).abs() < 1e-12,
+		"Ancient: top suit"
+	);
+}
+
+#[test]
+fn held_mult_counts_steel_kings_queens_red_seals_and_mime() {
+	let mut g = Game::new_run("PHI", Back::Yellow, Stake::Gold);
+	for c in &mut g.areas.deck {
+		if c.rank == Rank::King && c.suit == Suit::Spades {
+			c.enhancement = Enhancement::Steel;
+			c.seal = Some(Seal::Red);
+		}
+	}
+	// 3 Kings x1, the Steel King of Spades 2 factors doubled by its Red Seal.
+	let base = (3.0 + 4.0) / 52.0;
+	assert!((score(&g, DeckTarget::HeldMult) - base).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::ShootTheMoon));
+	// Queens count, Kings do not (no Baron): 4 Queens + the Steel King's 1 x 2.
+	assert!((score(&g, DeckTarget::HeldMult) - 6.0 / 52.0).abs() < 1e-12);
+	g.inject(Inject::joker(Joker::Baron));
+	g.inject(Inject::joker(Joker::Mime));
+	assert!((score(&g, DeckTarget::HeldMult) - 2.0 * (4.0 + base * 52.0) / 52.0).abs() < 1e-12);
 }

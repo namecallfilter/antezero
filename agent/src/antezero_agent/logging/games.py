@@ -31,11 +31,15 @@ class GameStats:
     pays for them), and the deck's rank / suit / card ("idol") entropy, unreachable cards and size (deck_cards) at
     the game's last round start (NaN for a game that reached none)."""
 
-    def __init__(self, E, gold=False, challenge=False):
+    def __init__(self, E, gold=False, challenge=False, deck_shaping=False, win_hand=False):
         """gold (anneal): also the last 2000 new runs at Gold stake (gold_win, gold_ante with the ante capped at 9,
         the ante-8 win, so Endless games compare with games that end at the win). challenge (config challenge): the
         challenge runs are kept apart, in their own last 2000 (challenge_win, challenge_ante, and challenge_share,
-        their share of the last 2000 new runs); the other columns count the normal games only."""
+        their share of the last 2000 new runs); the other columns count the normal games only. deck_shaping
+        (reward_deck_beta): the last 2000 finished games' (new runs and pool games) deck potential Phi^ at the start
+        (deck_phi0) and at the last round start (deck_phi_final), and the win-kept shaping each paid in all, split by
+        outcome: deck_phi_final_{win,loss}, deck_phi_gain_{win,loss} (Phi^_final - Phi^_0), deck_shaping_{win,loss}
+        (a loss pays -beta * Phi^_0 in all, a win beta * the gain)."""
         self.gold = deque(maxlen=2000) if gold else None
         self.challenge = deque(maxlen=2000) if challenge else None
         self.fresh_kind = deque(maxlen=2000)   # (challenge) each new run: a challenge run or not
@@ -44,6 +48,10 @@ class GameStats:
         self.recent, self.last = deque(maxlen=2000), deque(maxlen=2000)
         self.targeted, self.untargeted = deque(maxlen=2000), deque(maxlen=2000)
         self.best_score = 0.0
+        self.shaping = deque(maxlen=2000) if deck_shaping else None   # (won, Phi^_0, Phi^_final, shaping paid)
+        self.deck_paid = np.zeros(E)
+        self.win_hand_hits = deque(maxlen=2000) if win_hand else None   # bool: won game earned win_hand_bonus
+        self.win_hand_got = np.zeros(E, bool)
 
     def step(self, r, info, sl=slice(None)):
         self.ret[sl] += r
@@ -51,6 +59,11 @@ class GameStats:
         self.money[sl] += info["earned"]
         np.maximum(self.best[sl], info["hand_score"], out=self.best[sl])
         self.deck_bits[sl] += info["deck_drop"]
+        if self.shaping is not None:
+            self.deck_paid[sl] += info["deck_shaping"]
+        if self.win_hand_hits is not None:
+            hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
+            self.win_hand_got[sl] |= hit
         rs = np.flatnonzero(info["round_start"])
         if rs.size:
             deck = self.deck[sl]
@@ -59,6 +72,13 @@ class GameStats:
     def game_over(self, i, info, start_ante, endless_ante, info_i=None, stake=None):
         j = i if info_i is None else info_i
         won, ante, score = bool(info["won"][j]), int(info["ante"][j]), float(info["score"][j])
+        if self.shaping is not None:
+            self.shaping.append((won, float(info["deck_phi0"][j]), float(info["deck_phi"][j]), self.deck_paid[i]))
+            self.deck_paid[i] = 0.0
+        if self.win_hand_hits is not None:
+            if won:
+                self.win_hand_hits.append(bool(self.win_hand_got[i]))
+            self.win_hand_got[i] = False
         if self.challenge is not None and start_ante is None:
             ch = "challenge" in info and bool(info["challenge"][j])
             self.fresh_kind.append(ch)
@@ -98,6 +118,16 @@ class GameStats:
                 self.untargeted.append({"win": won, "ante": ante})
         self.ret[i] = self.blinds[i] = self.money[i] = self.best[i] = self.deck_bits[i] = 0
         self.deck[i] = np.nan
+
+    def _shaping_row(self):
+        g = np.array(self.shaping, dtype=float).reshape(-1, 4)
+        won = g[:, 0] > 0
+        out = {"deck_phi0": _mean(g[:, 1]), "deck_phi_final": _mean(g[:, 2])}
+        for tag, m in (("win", won), ("loss", ~won)):
+            out[f"deck_phi_final_{tag}"] = _mean(g[m, 2])
+            out[f"deck_phi_gain_{tag}"] = _mean(g[m, 2] - g[m, 1])
+            out[f"deck_shaping_{tag}"] = _mean(g[m, 3])
+        return out
 
     def _deck(self, i):
         return {k: float(v) for k, v in zip(DECK_METRICS, self.deck[i])}
@@ -151,6 +181,10 @@ class GameStats:
             out["gold_win"] = _mean([g["win"] for g in self.gold])
             out["gold_ante"] = _mean([g["ante"] for g in self.gold])
             out["gold_games"] = len(self.gold)
+        if self.shaping is not None:
+            out.update(self._shaping_row())
+        if self.win_hand_hits is not None:
+            out["win_hand_rate"] = _mean(self.win_hand_hits)
         ts = self.target_summary()
         out["target_take_rate"] = ts["take_rate"]
         out["target_sell_rate"] = ts["sell_rate"]

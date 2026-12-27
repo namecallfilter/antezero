@@ -238,9 +238,11 @@ fn sample_pool(
 ) -> Kind {
 	let mut pool = Pool::new();
 	let mut key = Key::new();
+	let mut joker_rarity = None;
 	match set {
 		PoolSet::Joker(roll) => {
 			let rarity = joker_pool(areas, ante, filter, rng, roll, append, &mut pool);
+			joker_rarity = Some(rarity);
 			key.push("Joker").push_int(i64::from(rarity.id()));
 			if !matches!(roll, RarityRoll::Legendary { .. }) {
 				key.push(append);
@@ -284,25 +286,41 @@ fn sample_pool(
 		PoolSet::Planet => Kind::Planet(Planet::Pluto),
 		PoolSet::Spectral => Kind::Spectral(Spectral::Incantation),
 	};
-	if matches!(set, PoolSet::Joker(_)) && filter.tilt.has_weight_tilt() {
-		sample_weighted_joker(rng, key, &pool.entries[..pool.len], fallback, &filter.tilt)
+	if let Some(rarity) = joker_rarity
+		&& filter.tilt.has_weight_tilt()
+	{
+		sample_weighted_joker(
+			rng,
+			key,
+			&pool.entries[..pool.len],
+			fallback,
+			&filter.tilt,
+			rarity == Rarity::Rare,
+		)
 	} else {
 		sample_or(rng, key, &pool.entries[..pool.len], fallback)
 	}
 }
 
 /// Weighted draw from an active joker pool under [`ShopTilt`]: soft-banned
-/// jokers get weight `ban_keep_prob`, boosted jokers get `boost_mult`, and
-/// neutral jokers get `1.0`.
+/// jokers get weight `ban_keep_prob`, boosted jokers get `boost_mult` (or
+/// `boost_rare_mult` when `is_rare` and it is `>= 1.0`), and neutral jokers
+/// get `1.0`.
 fn sample_weighted_joker(
 	rng: &mut PseudoRandom, key: Key, pool: &[Option<Kind>], fallback: Kind, tilt: &ShopTilt,
+	is_rare: bool,
 ) -> Kind {
+	let boost_w = if is_rare && tilt.boost_rare_mult >= 1.0 {
+		f64::from(tilt.boost_rare_mult)
+	} else {
+		f64::from(tilt.boost_mult)
+	};
 	let weight = |k: Kind| -> f64 {
 		let c = k.center();
 		if tilt.soft_ban.contains(c) {
 			f64::from(tilt.ban_keep_prob)
 		} else if tilt.boost.contains(c) {
-			f64::from(tilt.boost_mult)
+			boost_w
 		} else {
 			1.0
 		}

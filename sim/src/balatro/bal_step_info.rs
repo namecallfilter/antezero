@@ -97,6 +97,24 @@ pub struct BalStepInfo {
 	/// The deck's metrics if a round started this step (its first hand was
 	/// drawn).
 	pub deck_metrics: Option<DeckMetrics>,
+	/// The win-kept deck shaping
+	/// ([`BalConfig::reward_deck_beta`](super::BalConfig::reward_deck_beta))
+	/// this step paid, part of [`reward`](Self::reward): a round start's
+	/// `β ΔΦ̂`, or a lost episode's `-β Φ̂_last`.
+	pub deck_shaping: f32,
+	/// The episode's normalised deck potential `Φ̂` at its last round start
+	/// (its starting deck's before one); 0 with the shaping off.
+	pub deck_phi: f32,
+	/// The episode's starting deck's `Φ̂_0`; 0 with the shaping off.
+	pub deck_phi0: f32,
+	/// Bonus paid on winning the run when majority of the winning round's
+	/// scored points came from [`BalConfig::win_hand_target`](super::BalConfig::win_hand_target),
+	/// part of [`reward`](Self::reward); 0 otherwise.
+	pub win_hand_bonus: f32,
+	/// Whether this step won the run (or a gauntlet fight) with strictly more
+	/// than half of the winning round's scored points from
+	/// [`BalConfig::win_hand_target`](super::BalConfig::win_hand_target).
+	pub win_hand_hit: bool,
 	/// The episode's target joker, its position in
 	/// [`jokers_by_key`](super::jokers_by_key); `None` for an untargeted
 	/// episode.

@@ -22,12 +22,27 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JOKER_SPEC_PATH = REPO_ROOT / "sim" / "data" / "joker_spec.json"
+# deck_phi_good per deck_target (and the vanilla scores, for the comments), from scripts/calibrate_deck_phi.py.
+DECK_PHI_PATH = REPO_ROOT / "agent" / "configs" / "experts" / "deck_phi_calibration.json"
+DECK_BETA = 0.15
+BOOST_RARE_MULT = 4.0
+
+
+def win_grid(beta: float, win_hand: float) -> dict[str, int | float]:
+    """0.02-wide HL-Gauss bins centred on 0 and 1 covering [-beta, 1 + beta + win_hand] with >= 0.01 margin."""
+    n_neg = math.ceil((beta + 0.01 - 1e-12) / 0.02)
+    n_pos = math.ceil((beta + win_hand + 0.01 - 1e-12) / 0.02)
+    lo = -round((2 * n_neg + 1) * 0.01, 2)
+    hi = round(1.0 + (2 * n_pos + 1) * 0.01, 2)
+    bins = 51 + n_neg + n_pos
+    return {"win_bins": bins, "win_min": lo, "win_max": hi}
 
 ALL_DECKS = [
     "b_red", "b_blue", "b_yellow", "b_green", "b_black",
@@ -82,8 +97,7 @@ class ExpertSpec:
     description: str
     target_jokers: tuple[str, ...]
     extra_boost_jokers: tuple[str, ...]
-    deck_target: str
-    reward_deck_target: float
+    deck_target: str  # the win-kept deck shaping's potential (sim DeckTarget; "none": no deck shaping)
     deck_boosts: dict[str, float]  # relative weight per deck (default deck = 1.0)
     extra_ban_jokers: tuple[str, ...] = ()  # optional niche-specific extra soft-bans (Common/Uncommon only)
     target_frac: float = 0.60
@@ -93,8 +107,18 @@ class ExpertSpec:
     ban_jokers_keep_prob: float = 0.20
     ban_jokers_perishable_prob: float = 0.85
     boost_jokers_mult: float = 2.0
+    boost_jokers_rare_mult: float = BOOST_RARE_MULT
     boost_jokers_perishable_prob: float = 0.15
     other_jokers_perishable_mult: float = 1.5
+    expert_anneal_end: int = 15000
+    target_anneal_start: int = -1
+    target_anneal_end: int = -1
+    reward_deck_beta: float = DECK_BETA  # win-kept deck shaping weight (0 with deck_target "none")
+    reward_deck_beta_end: float = -1.0   # >= 0: end value along expert_anneal (-1: hold)
+    win_hand_target: str = "none"        # target-hand family for winning boss round (four_kind = 4oaK/5oaK/Flush Five)
+    reward_win_hand: float = 0.0         # optional additive bonus on matching wins
+    win_other_scale: float = 1.0         # 0/1 win multiplier for non-matching wins (e.g. 0.25 = 4:1 ratio)
+    win_other_scale_end: float = -1.0    # >= 0: end value along expert_anneal (-1: hold)
 
 
 # v2 Specialist Roster: 8 clean, audited archetypes with zero cross-niche leakage.
@@ -108,8 +132,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_even_steven", "j_walkie_talkie", "j_8_ball", "j_scholar",
         ),
         extra_boost_jokers=("j_hiker", "j_dusk", "j_selzer"),
-        deck_target="low_ranks",
-        reward_deck_target=2.0,
+        deck_target="low_cards",
         deck_boosts={"b_abandoned": 4.0, "b_erratic": 2.5, "b_magic": 1.5, "b_plasma": 1.5},
     ),
     ExpertSpec(
@@ -121,8 +144,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_superposition", "j_crazy", "j_devious", "j_seance",
         ),
         extra_boost_jokers=("j_juggler", "j_troubadour", "j_drunkard"),
-        deck_target="straight",
-        reward_deck_target=2.0,
+        deck_target="straight_count",
         deck_boosts={"b_abandoned": 3.5, "b_painted": 3.0, "b_blue": 1.5, "b_red": 1.5},
     ),
     ExpertSpec(
@@ -137,8 +159,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_wrathful_joker", "j_gluttenous_joker", "j_lusty_joker",
             "j_greedy_joker", "j_droll", "j_crafty", "j_four_fingers",
         ),
-        deck_target="suit",
-        reward_deck_target=2.0,
+        deck_target="suit_share",
         deck_boosts={"b_checkered": 4.0, "b_erratic": 2.5, "b_magic": 1.5, "b_nebula": 1.5},
     ),
     ExpertSpec(
@@ -150,8 +171,17 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_sixth_sense", "j_trading", "j_vagabond", "j_dusk",
         ),
         extra_boost_jokers=("j_zany", "j_wily", "j_selzer", "j_erosion", "j_cartomancer"),
-        deck_target="four_kind",
-        reward_deck_target=2.5,
+        deck_target="four_kind_dig",
+        expert_anneal_end=12000,
+        target_anneal_start=2000,
+        target_anneal_end=5000,
+        target_frac_end=0.0,
+        reward_deck_beta=0.40,
+        reward_deck_beta_end=0.10,
+        win_hand_target="four_kind",
+        reward_win_hand=0.0,
+        win_other_scale=0.25,
+        win_other_scale_end=0.80,
         deck_boosts={"b_erratic": 4.0, "b_ghost": 2.0, "b_magic": 2.0, "b_abandoned": 2.0},
     ),
     ExpertSpec(
@@ -163,8 +193,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_reserved_parking", "j_dna", "j_trading",
         ),
         extra_boost_jokers=("j_juggler", "j_troubadour", "j_turtle_bean", "j_raised_fist", "j_sixth_sense"),
-        deck_target="kings_steel",
-        reward_deck_target=2.5,
+        deck_target="held_mult",
         deck_boosts={"b_erratic": 3.0, "b_painted": 3.0, "b_plasma": 2.0, "b_ghost": 2.0},
     ),
     ExpertSpec(
@@ -176,8 +205,8 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_vampire", "j_midas_mask", "j_drivers_license", "j_glass", "j_lucky_cat", "j_oops",
         ),
         extra_boost_jokers=("j_dna",),
-        deck_target="enhanced",
-        reward_deck_target=2.0,
+        deck_target="none",
+        reward_deck_beta=0.0,
         deck_boosts={"b_magic": 2.5, "b_zodiac": 2.5, "b_ghost": 2.0, "b_plasma": 1.5},
     ),
     ExpertSpec(
@@ -189,8 +218,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_pareidolia", "j_hit_the_road", "j_midas_mask", "j_business", "j_faceless",
         ),
         extra_boost_jokers=("j_dusk", "j_selzer", "j_reserved_parking", "j_ticket"),
-        deck_target="enhanced",
-        reward_deck_target=1.5,
+        deck_target="face_cards",
         deck_boosts={"b_erratic": 3.0, "b_yellow": 2.0, "b_painted": 2.0, "b_plasma": 1.5},
     ),
     ExpertSpec(
@@ -208,8 +236,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
             "j_steel_joker", "j_lucky_cat", "j_cavendish",
             "j_madness", "j_stencil",
         ),
-        deck_target="none",
-        reward_deck_target=0.0,
+        deck_target="concentration",
         deck_boosts={"b_black": 3.0, "b_ghost": 2.5, "b_anaglyph": 2.5, "b_yellow": 2.0},
         boost_jokers_mult=3.0,
     ),
@@ -224,7 +251,7 @@ EXPERTS: tuple[ExpertSpec, ...] = (
         ),
         extra_boost_jokers=("j_constellation", "j_gift", "j_chaos"),
         deck_target="none",
-        reward_deck_target=0.0,
+        reward_deck_beta=0.0,
         deck_boosts={"b_yellow": 3.5, "b_zodiac": 2.5, "b_anaglyph": 2.5, "b_magic": 2.0},
         boost_jokers_mult=2.5,
     ),
@@ -308,7 +335,8 @@ def compute_lists(
     return boost, bans
 
 
-def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], stake: int = 8) -> str:
+def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], deck_phi: dict, deck_phi_wins: int,
+                stake: int = 8) -> str:
     cw_src = build_combo_weights(spec.deck_boosts, stake=1)
     cw_tgt = build_combo_weights(spec.deck_boosts, stake=stake)
     lines = [
@@ -334,19 +362,48 @@ def render_yaml(spec: ExpertSpec, boost: list[str], bans: list[str], stake: int 
         "",
         f"boost_jokers: {','.join(boost)}",
         f"boost_jokers_mult: {spec.boost_jokers_mult}",
+        f"boost_jokers_rare_mult: {spec.boost_jokers_rare_mult}",
         f"boost_jokers_perishable_prob: {spec.boost_jokers_perishable_prob}",
         f"other_jokers_perishable_mult: {spec.other_jokers_perishable_mult}",
         "",
         "# Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):",
         "expert_anneal_start: 2000",
-        "expert_anneal_end: 15000",
+        f"expert_anneal_end: {spec.expert_anneal_end}",
         f"ban_jokers_frac_end: {spec.ban_jokers_frac_end}",
         f"target_frac_end: {spec.target_frac_end}",
+        *([f"target_anneal_start: {spec.target_anneal_start}",
+           f"target_anneal_end: {spec.target_anneal_end}"] if spec.target_anneal_start >= 0 else []),
         "expert_anneal_shape: cosine",
         "",
+        "# Win-kept deck shaping (on from u0, outside the anneal): each round start pays",
+        "# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the",
+        "# score of a fresh deck of the game's kind at Gold (computed per game by the sim);",
+        "# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).",
         f"deck_target: {spec.deck_target}",
-        f"reward_deck_target: {spec.reward_deck_target}",
+        "reward_deck_target: 0.0",
+        f"reward_deck_beta: {spec.reward_deck_beta}",
+        *([f"reward_deck_beta_end: {spec.reward_deck_beta_end}"] if spec.reward_deck_beta_end >= 0 else []),
     ]
+    if spec.reward_deck_beta > 0:
+        cal = deck_phi[spec.deck_target]
+        lines += [
+            f"# vanilla {cal['vanilla']:.6f} for most decks ({cal['vanilla_min']:.6f}..{cal['vanilla_max']:.6f} over all 15)",
+            f"deck_phi_good: {cal['good']:.6f}   # top 1% (p99) of {deck_phi_wins} human Gold wins ({DECK_PHI_PATH.name})",
+        ]
+    if spec.win_hand_target != "none" and (spec.reward_win_hand > 0 or spec.win_other_scale < 1.0):
+        lines += [
+            "",
+            "# Target-hand win objective (outside the anneal) when >50% of the winning boss round's points match:",
+            f"win_hand_target: {spec.win_hand_target}",
+            f"reward_win_hand: {spec.reward_win_hand}",
+            *([f"win_other_scale: {spec.win_other_scale}"] if spec.win_other_scale < 1.0 else []),
+            *([f"win_other_scale_end: {spec.win_other_scale_end}"] if spec.win_other_scale_end >= 0 else []),
+        ]
+    beta_max = max(spec.reward_deck_beta, spec.reward_deck_beta_end) if spec.deck_target != "none" else 0.0
+    wh_add = spec.reward_win_hand if spec.win_hand_target != "none" else 0.0
+    if beta_max > 0 or wh_add > 0:
+        grid = win_grid(beta_max, wh_add)
+        lines += [f"{k}: {v}" for k, v in grid.items()]
     return "\n".join(lines) + "\n"
 
 
@@ -360,6 +417,7 @@ def main() -> None:
     args = ap.parse_args()
 
     rarities = load_rarities()
+    cal = json.loads(DECK_PHI_PATH.read_text())
 
     if args.jokers_csv:
         shortcut_pool = shortcut_pool_from_csv(args.jokers_csv, rarities, args.top_k)
@@ -382,10 +440,10 @@ def main() -> None:
             print(f"  targets ({len(spec.target_jokers)}): {', '.join(spec.target_jokers)}")
             print(f"  boost   ({len(boost)}, {spec.boost_jokers_mult:g}x, {int(spec.boost_jokers_perishable_prob*100)}% perish): {', '.join(boost)}")
             print(f"  softban ({len(bans)}, {spec.ban_jokers_keep_prob:g}x, {int(spec.ban_jokers_perishable_prob*100)}% perish, 0 rare): {', '.join(bans)}")
-            print(f"  deck_target={spec.deck_target} (reward={spec.reward_deck_target}) | boosts: {boosts}")
+            print(f"  deck_target={spec.deck_target} (beta={spec.reward_deck_beta}) | boosts: {boosts}")
         if args.out_dir:
             out_path = args.out_dir / f"{spec.name}.yaml"
-            out_path.write_text(render_yaml(spec, boost, bans, stake=args.stake))
+            out_path.write_text(render_yaml(spec, boost, bans, cal["targets"], cal["wins"], stake=args.stake))
             print(f"wrote {out_path}")
 
 

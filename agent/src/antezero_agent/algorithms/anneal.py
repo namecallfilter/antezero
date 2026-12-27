@@ -4,7 +4,9 @@ settings) to a target (the tgt_* keys, paying the 0/1 win), alpha = Config.alpha
 Value heads (models/policy.py value_aux): head 0 `v` the source reward (value_bins over [value_min, value_max]),
 head 1 `v_aux.0` the 0/1 win (win_bins over [win_min, win_max]). The env pays the source reward on every step; the
 0/1 win reward is the env's `win01` (1 on the `won_now` step; with boss_gauntlet each won fight's share, its weight
-over the weights' total, so a game's 0/1 return stays in [0, 1]). Both heads train on every game:
+over the weights' total, so a game's 0/1 return stays in [0, 1]), plus the env's `deck_shaping` with
+reward_deck_beta (the win-kept deck shaping is on outside the anneal, so the 0/1 return is in [-beta, 1 + beta]).
+Both heads train on every game:
 - source head: rewards r, done = the env's terminal / truncation. A game the trainer stops early (at the win or past
   K endless antes, curriculum.AnnealPlan.stop) is a truncation for it: the step's reward gets + gamma * V_src(the
   state after the step), and the recursion is cut there (never a zero terminal).
@@ -162,6 +164,7 @@ class AnnealPPO(PPO):
 
     def begin_update(self, state):
         self.alpha = self.cfg.alpha_at(state.update)
+        self._update = state.update
         return super().begin_update(state)
 
     def _values(self, x):
@@ -228,8 +231,14 @@ class AnnealPPO(PPO):
         n = self.buffer.T * self.buffer.E
         steps = self.cfg.epochs * -(-n // self.cfg.minibatch_size)
         vl = (self._vl_heads / steps).tolist()
-        return {**m, **self._fit, **{f"vl_{n}": x for n, x in zip(self.names, vl)}, "alpha": self.alpha,
-                "boot_rows": self._boot_rows}
+        out = {**m, **self._fit, **{f"vl_{n}": x for n, x in zip(self.names, vl)}, "alpha": self.alpha,
+               "boot_rows": self._boot_rows}
+        u = getattr(self, "_update", 0)
+        if self.cfg.reward_deck_beta > 0 and self.cfg.deck_target != "none" and self.cfg.reward_deck_beta_end >= 0:
+            out["deck_beta"] = self.cfg.deck_beta_at(u)
+        if self.cfg.win_hand_target != "none" and (self.cfg.win_other_scale < 1.0 or 0 <= self.cfg.win_other_scale_end < 1.0):
+            out["win_other_scale"] = self.cfg.win_other_scale_at(u)
+        return out
 
 
 class AnnealSteps:
@@ -237,17 +246,42 @@ class AnnealSteps:
     reward head, and the games the trainer stops (a stop's state is kept for the source head's bootstrap, then the
     env starts its next game)."""
 
-    def __init__(self, env, anneal):
-        self.env, self.ann = env, anneal
+    def __init__(self, env, anneal, deck_shaping=False, win_hand=False, cfg=None):
+        """deck_shaping: add the env's deck_shaping (reward_deck_beta) to the 0/1 reward.
+        win_hand: add the env's win_hand_bonus (reward_win_hand) to the 0/1 reward.
+        cfg: optional Config providing annealed deck_beta_at(update) and win_other_scale_at(update)."""
+        self.env, self.ann, self.cfg = env, anneal, cfg
         self.won_before = np.zeros(env.n, bool)   # the env's game is past its win
+        self.deck_shaping = deck_shaping
+        self.win_hand = win_hand
+        self._beta0 = float(cfg.reward_deck_beta) if (cfg is not None and deck_shaping) else 0.0
+        self._beta_scale = 1.0
+        self._use_w_other = bool(cfg is not None and cfg.win_hand_target != "none"
+                                 and (cfg.win_other_scale < 1.0 or 0 <= cfg.win_other_scale_end < 1.0))
+        self._w_other = float(cfg.win_other_scale_at(0)) if self._use_w_other else 1.0
         self.stopped = 0
+
+    def set_update(self, update):
+        if self.cfg is None:
+            return
+        if self._beta0 > 0:
+            self._beta_scale = self.cfg.deck_beta_at(update) / self._beta0
+        if self._use_w_other:
+            self._w_other = self.cfg.win_other_scale_at(update)
 
     def after_step(self, t, buffer, o, term, trunc, info):
         """Returns the step's `term` with the stopped games ended (and marks them won in info)."""
         won_now = info["won_now"].astype(bool)
         # (the 0/1 reward: 1 on the winning step; with boss_gauntlet each won fight's share of it, the last fight's on
         # the winning step)
-        r01 = info["win01"] if "win01" in info else won_now
+        r01 = info["win01"] if "win01" in info else won_now.astype(np.float32)
+        if self._use_w_other and self._w_other < 1.0:
+            hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
+            r01 = np.where(hit, r01, r01 * np.float32(self._w_other))
+        if self.deck_shaping:   # (the win-kept deck shaping, on outside the anneal: the 0/1 head's return too)
+            r01 = r01 + info["deck_shaping"] * np.float32(self._beta_scale)
+        if self.win_hand:       # (small winning-hand bonus, on outside the anneal: the 0/1 head's return too)
+            r01 = r01 + info["win_hand_bonus"]
         done = term | trunc
         stop = self.ann.stop_cur
         forced = (stop > 0) & (info["ante"] > stop) & ~done

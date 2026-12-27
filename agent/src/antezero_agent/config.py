@@ -20,6 +20,12 @@ import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+# The sim's DeckTarget and WinHandTarget names (sim/src/balatro/{deck_metrics,bal_config}.rs).
+DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
+                "four_kind_dig", "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult",
+                "face_cards", "concentration")
+WIN_HAND_TARGETS = ("none", "four_kind", "straight", "flush")
+
 
 @dataclass
 class Config:
@@ -178,15 +184,37 @@ class Config:
     ban_jokers_perishable_prob: float = 0.3  # perishable prob on soft-banned jokers (0..1; suppresses eternal)
     boost_jokers: str = ""            # comma list of favorite / synergy joker keys to boost in shop/packs ("": none)
     boost_jokers_mult: float = 1.0    # relative pool weight of boost_jokers (>= 1.0; e.g. 2.0)
+    boost_jokers_rare_mult: float = 0.0  # optional pool weight override for Rare boost_jokers (0: use boost_jokers_mult; >= 1.0: override, e.g. 4.0)
     boost_jokers_perishable_prob: float = 0.3  # perishable prob on boost_jokers (0..0.7; e.g. 0.15 = half)
     other_jokers_perishable_mult: float = 1.0  # multiplier on vanilla 0.30 perishable prob for neutral jokers (e.g. 1.5)
     expert_anneal_start: int = 0      # independent slow anneal start update for expert game shares
     expert_anneal_end: int = 0        # <= expert_anneal_start: off (constant); > start: anneal to *_end
     ban_jokers_frac_end: float = -1.0 # >= 0: end value for ban_jokers_frac (-1: hold ban_jokers_frac)
     target_frac_end: float = -1.0     # >= 0: end value for target_frac (-1: hold target_frac)
+    target_anneal_start: int = -1     # optional separate start update for target_frac (-1: use expert_anneal_start)
+    target_anneal_end: int = -1       # optional separate end update for target_frac (-1: use expert_anneal_end)
     expert_anneal_shape: str = "linear"  # linear | cosine
-    deck_target: str = "none"         # build-aligned deck-fixing target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced
+    deck_target: str = "none"         # build-aligned deck-fixing target (DECK_TARGETS; sim deck_metrics.rs DeckTarget)
     reward_deck_target: float = 0.0   # potential-based reward per +1.0 new-high in deck_target_score (0: off)
+    # Win-kept deck shaping (sim BalConfig::reward_deck_beta), on with a deck_target and reward_deck_beta > 0, from u0
+    # and outside the anneal: Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the score of a
+    # fresh deck of the game's kind at Gold (the sim computes it per game; Phi^ = 0 if it already reaches good); each
+    # round start pays beta * (Phi^_t - Phi^_{t-1}) (drops too), a game that ends without the win pays -beta * Phi^_last,
+    # so a loss nets -beta * Phi^_0 and a win keeps beta * (Phi^_final - Phi^_0). The env's reward carries it (the src
+    # head) and, with anneal, the 0/1 win head's reward adds it too (win_min / win_max must cover [-beta, 1 + beta]).
+    reward_deck_beta: float = 0.0
+    reward_deck_beta_end: float = -1.0  # >= 0: end value for 0/1 head deck shaping along expert_anneal (-1: hold)
+    deck_phi_good: float = 1.0        # the deck_target score Phi^ maps to 1 (scripts/calibrate_deck_phi.py)
+    # Optional target-hand win objective (on outside the anneal, on the 0/1 win head):
+    # - win_hand_target: none | four_kind (4oaK/5oaK/Flush Five) | straight | flush; sets info["win_hand_hit"] when
+    #   strictly >50% of the winning boss round's scored hand points come from matching hands.
+    # - reward_win_hand: optional additive bonus on matching wins (added to src + 0/1 head).
+    # - win_other_scale / win_other_scale_end: multiplier in [0, 1] on `win01` for NON-matching wins (e.g. 0.25 -> 0.80
+    #   along expert_anneal gives a 4:1 preference for matching wins at u2k that anneals to 1.25:1 by u12k).
+    win_hand_target: str = "none"     # none | four_kind | straight | flush
+    reward_win_hand: float = 0.0      # additive bonus paid on win with majority target-hand points (0: off)
+    win_other_scale: float = 1.0      # 0/1 win multiplier for non-matching wins (1.0: off; e.g. 0.25 = 4:1 ratio)
+    win_other_scale_end: float = -1.0 # >= 0: end value for win_other_scale along expert_anneal (-1: hold)
 
     # ---- model -------------------------------------------------------------------------------------------------------
     model: str = "policy"             # the network (models.MODELS)
@@ -674,22 +702,42 @@ class Config:
             bad("ban_jokers_perishable_prob: in [0, 1]")
         if not (1 <= self.boost_jokers_mult < float("inf")):
             bad("boost_jokers_mult: finite and >= 1")
+        if not (self.boost_jokers_rare_mult == 0 or 1 <= self.boost_jokers_rare_mult < float("inf")):
+            bad("boost_jokers_rare_mult: 0 or finite and >= 1")
         if not (0 <= self.boost_jokers_perishable_prob <= 0.7):
             bad("boost_jokers_perishable_prob: in [0, 0.7]")
         if not (0 <= self.other_jokers_perishable_mult < float("inf")):
             bad("other_jokers_perishable_mult: finite and >= 0")
         if self.expert_anneal_start < 0 or self.expert_anneal_end < 0:
             bad("expert_anneal_start / expert_anneal_end: >= 0")
+        if self.target_anneal_start < -1 or self.target_anneal_end < -1:
+            bad("target_anneal_start / target_anneal_end: >= 0 or -1")
         if self.ban_jokers_frac_end >= 0 and not (0 <= self.ban_jokers_frac_end <= 1):
             bad("ban_jokers_frac_end: in [0, 1] or -1")
         if self.target_frac_end >= 0 and not (0 <= self.target_frac_end <= 1):
             bad("target_frac_end: in [0, 1] or -1")
         if self.expert_anneal_shape not in ("linear", "cosine"):
             bad("expert_anneal_shape: linear or cosine")
-        if self.deck_target not in ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced"):
-            bad("deck_target: none | low_ranks | kings_steel | suit | straight | four_kind | enhanced")
+        if self.deck_target not in DECK_TARGETS:
+            bad("deck_target: " + " | ".join(DECK_TARGETS))
         if not (0 <= self.reward_deck_target < float("inf")):
             bad("reward_deck_target: finite and >= 0")
+        if not (0 <= self.reward_deck_beta < float("inf")):
+            bad("reward_deck_beta: finite and >= 0")
+        if self.reward_deck_beta_end != -1.0 and not (0 <= self.reward_deck_beta_end < float("inf")):
+            bad("reward_deck_beta_end: finite >= 0 or -1")
+        if self.reward_deck_beta > 0 and self.deck_target != "none" and not math.isfinite(self.deck_phi_good):
+            bad("deck_phi_good: finite")
+        if self.win_hand_target not in WIN_HAND_TARGETS:
+            bad("win_hand_target: " + " | ".join(WIN_HAND_TARGETS))
+        if not (0 <= self.reward_win_hand < float("inf")):
+            bad("reward_win_hand: finite and >= 0")
+        if not (0 <= self.win_other_scale <= 1):
+            bad("win_other_scale: in [0, 1]")
+        if self.win_other_scale_end != -1.0 and not (0 <= self.win_other_scale_end <= 1):
+            bad("win_other_scale_end: in [0, 1] or -1")
+        if (self.win_other_scale < 1.0 or (0 <= self.win_other_scale_end < 1.0)) and self.win_hand_target == "none":
+            bad("win_other_scale: requires win_hand_target != none")
         files = [("embed_from", self.embed_from)] if self.embed_from else []
         if max(self.start_frac, self.start_frac_end) > 0:
             files.append(("start_pool", self.start_pool))
@@ -720,6 +768,12 @@ class Config:
         from .models.policy import value_grid
         if value_grid(self.win_min, self.win_max, self.win_bins) is None or not self.win_min < 0 < 1 < self.win_max:
             bad("win_min / win_max: a valid grid with win_min < 0 and win_max > 1")
+        beta_end = self.reward_deck_beta if self.reward_deck_beta_end < 0 else self.reward_deck_beta_end
+        beta = max(self.reward_deck_beta, beta_end) if self.deck_target != "none" else 0.0
+        wh = self.reward_win_hand if self.win_hand_target != "none" else 0.0
+        if (beta > 0 or wh > 0) and not (self.win_min <= -beta and self.win_max >= 1 + beta + wh):
+            bad("win_min / win_max: must cover the win head's return with deck shaping / win-hand bonus, "
+                "[-reward_deck_beta, 1 + reward_deck_beta + reward_win_hand]")
         if self.value_feats or self.value_mono:
             bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
         if self.tgt_combo_weights:
@@ -757,24 +811,53 @@ class Config:
         t = (update - self.anneal_start) / (self.anneal_end - self.anneal_start)
         return t if self.anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
 
-    def expert_progress_at(self, update):
-        """Progress in [0.0, 1.0] along the independent expert anneal schedule."""
-        if self.expert_anneal_end <= self.expert_anneal_start or update <= self.expert_anneal_start:
+    def _expert_curve(self, update, start, end):
+        if end <= start or update <= start:
             return 0.0
-        if update >= self.expert_anneal_end:
+        if update >= end:
             return 1.0
-        t = (update - self.expert_anneal_start) / (self.expert_anneal_end - self.expert_anneal_start)
+        t = (update - start) / (end - start)
         return t if self.expert_anneal_shape == "linear" else 0.5 - 0.5 * math.cos(math.pi * t)
+
+    def has_expert_anneal(self):
+        t0 = self.expert_anneal_start if self.target_anneal_start < 0 else self.target_anneal_start
+        t1 = self.expert_anneal_end if self.target_anneal_end < 0 else self.target_anneal_end
+        return self.expert_anneal_end > self.expert_anneal_start or t1 > t0
+
+    def expert_progress_at(self, update):
+        """Progress in [0.0, 1.0] along the expert shop-tilt anneal schedule."""
+        return self._expert_curve(update, self.expert_anneal_start, self.expert_anneal_end)
+
+    def target_progress_at(self, update):
+        """Progress in [0.0, 1.0] along target_frac's anneal schedule (falls back to expert_anneal_*)."""
+        t0 = self.expert_anneal_start if self.target_anneal_start < 0 else self.target_anneal_start
+        t1 = self.expert_anneal_end if self.target_anneal_end < 0 else self.target_anneal_end
+        return self._expert_curve(update, t0, t1)
+
+    def deck_beta_at(self, update):
+        """Effective win-kept deck shaping beta at `update` along expert_anneal_*."""
+        if self.deck_target == "none" or self.reward_deck_beta <= 0:
+            return 0.0
+        end = self.reward_deck_beta if self.reward_deck_beta_end < 0 else self.reward_deck_beta_end
+        return float(self.reward_deck_beta + self.expert_progress_at(update) * (end - self.reward_deck_beta))
+
+    def win_other_scale_at(self, update):
+        """Effective 0/1 win multiplier for non-matching wins at `update` along expert_anneal_*."""
+        if self.win_hand_target == "none":
+            return 1.0
+        end = self.win_other_scale if self.win_other_scale_end < 0 else self.win_other_scale_end
+        return float(self.win_other_scale + self.expert_progress_at(update) * (end - self.win_other_scale))
 
     def expert_schedule_at(self, update):
         """The 7-tuple passed to `env.set_expert_schedule` at `update`.
         Anneals game shares (`ban_jokers_frac`, `target_frac`) cleanly while keeping per-game tilt sharp."""
-        p = self.expert_progress_at(update)
+        p_ban = self.expert_progress_at(update)
+        p_tgt = self.target_progress_at(update)
         ban_end = self.ban_jokers_frac if self.ban_jokers_frac_end < 0 else self.ban_jokers_frac_end
         tgt_end = self.target_frac if self.target_frac_end < 0 else self.target_frac_end
         return (
-            float(self.ban_jokers_frac + p * (ban_end - self.ban_jokers_frac)),
-            float(self.target_frac + p * (tgt_end - self.target_frac)),
+            float(self.ban_jokers_frac + p_ban * (ban_end - self.ban_jokers_frac)),
+            float(self.target_frac + p_tgt * (tgt_end - self.target_frac)),
             float(self.ban_jokers_keep_prob),
             float(self.ban_jokers_perishable_prob),
             float(self.boost_jokers_mult),

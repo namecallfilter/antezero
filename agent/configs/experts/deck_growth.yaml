@@ -20,6 +20,7 @@ ban_jokers_perishable_prob: 0.85
 
 boost_jokers: j_hologram,j_certificate,j_marble,j_stone,j_vampire,j_midas_mask,j_drivers_license,j_glass,j_lucky_cat,j_oops,j_dna
 boost_jokers_mult: 2.0
+boost_jokers_rare_mult: 4.0
 boost_jokers_perishable_prob: 0.15
 other_jokers_perishable_mult: 1.5
 
@@ -30,5 +31,10 @@ ban_jokers_frac_end: 0.8
 target_frac_end: 0.15
 expert_anneal_shape: cosine
 
-deck_target: enhanced
-reward_deck_target: 2.0
+# Win-kept deck shaping (on from u0, outside the anneal): each round start pays
+# reward_deck_beta * the change in Phi^ = clip((score - vanilla) / (deck_phi_good - vanilla), 0, 1), vanilla the
+# score of a fresh deck of the game's kind at Gold (computed per game by the sim);
+# a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
+deck_target: none
+reward_deck_target: 0.0
+reward_deck_beta: 0.0

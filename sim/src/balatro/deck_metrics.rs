@@ -4,12 +4,51 @@
 //! Stone cards have no rank or suit, so they are one extra category in all
 //! three entropies. Wild cards count under their printed suit.
 
-use crate::data::{Enhancement, Rank, Seal};
+use super::deck_potential::{hand_reach, straight_count, top_rank_reach};
+use crate::card::{PlayingCard, SuitTest};
+use crate::data::{Enhancement, HandType, Joker, Rank, Seal, Suit};
 use crate::game::Game;
 use crate::num;
+use crate::run::{Setup, Stake};
+
+/// A deck's base round at Gold stake, from the deck's and the stake's rules
+/// alone: what the reach targets draw, whatever the run has bought or
+/// gained since (vouchers, Juggler, Drunkard, Burglar, ...).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BaseRound {
+	/// The hand size plus 5 cards per discard (18 for most decks, 23 for
+	/// Red, 20 for Painted).
+	pub draw: usize,
+	/// The hands (4 for most decks, 5 for Blue, 3 for Black).
+	pub hands: usize,
+}
+
+/// The base round at Gold stake of a run on `game`'s deck.
+#[must_use]
+pub fn base_round(game: &Game) -> BaseRound {
+	let p = Setup::new(game.setup.back, Stake::Gold).starting_params;
+	// `trunc` takes a negative count to 0.
+	BaseRound {
+		draw: num::trunc(p.hand_size) + 5 * num::trunc(p.discards),
+		hands: num::trunc(p.hands).max(1),
+	}
+}
+
+/// The score of `target` on a fresh deck of `game`'s kind (its back and
+/// seed, so an Erratic deck is its own) at Gold stake: where deck shaping
+/// counts from.
+#[must_use]
+pub fn deck_target_vanilla(game: &Game, target: DeckTarget) -> f64 {
+	let fresh = Game::new_run(game.rng.seed(), game.setup.back, Stake::Gold);
+	deck_target_score(&fresh, target)
+}
 
 /// A build-aligned deck-shaping target for specialist training
-/// (`BalConfig::deck_target`, paid on new episode highs at round start).
+/// (`BalConfig::deck_target`): paid on new episode highs at round start
+/// (`BalConfig::reward_deck_target`), or as a potential whose changes are
+/// paid and kept only on a win (`BalConfig::reward_deck_beta`).
+///
+/// "Held" below means a joker in the joker area that is not debuffed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DeckTarget {
 	/// Off (default).
@@ -27,6 +66,39 @@ pub enum DeckTarget {
 	FourKind,
 	/// Fraction of playing cards with any enhancement, edition, or seal (Hologram / Vampire / Driver's License).
 	Enhanced,
+	/// The probability that the deck's [`BaseRound`] draw holds a Four of a
+	/// Kind (see [`hand_reach`]).
+	FourKindReach,
+	/// The exact sequential probability of digging a Four of a Kind of the
+	/// deck's single most numerous rank in its [`BaseRound`] draw
+	/// (see [`top_rank_reach`]).
+	FourKindDig,
+	/// The probability that the deck's [`BaseRound`] draw holds a Straight,
+	/// with Four Fingers and Shortcut as held (see [`hand_reach`]).
+	StraightReach,
+	/// The expected number of disjoint Straights in the deck's [`BaseRound`]
+	/// draw, at most one per hand (see `straight_count`).
+	StraightCount,
+	/// The share of the deck in the suit the held suit jokers pay for:
+	/// Bloodstone Hearts, Arrowhead Spades, Onyx Agate Clubs, Rough Gem
+	/// Diamonds, Blackboard Spades and Clubs together; the best of them if
+	/// several are held. With Ancient Joker or none of them held, the top
+	/// suit's share counts too. Wild cards are in every suit, Stone cards in
+	/// none, and Smeared Joker merges Hearts with Diamonds and Spades with
+	/// Clubs.
+	SuitShare,
+	/// The share of the deck in ranks A, 2, 3, 4, 5 and 8.
+	LowCards,
+	/// The held-in-hand multiplier per card: each card counts its x1.5
+	/// effects when held (Steel; a King unless Shoot the Moon is held
+	/// without Baron; a Queen with Shoot the Moon held), doubled by a Red
+	/// Seal, and the mean over the deck is doubled with Mime held.
+	HeldMult,
+	/// The share of the deck in ranks J, Q and K (Pareidolia not counted).
+	FaceCards,
+	/// The larger of the rank and the suit concentration,
+	/// `max(1 - rank_entropy / log2 13, 1 - suit_entropy / 2)`.
+	Concentration,
 }
 
 impl DeckTarget {
@@ -44,8 +116,19 @@ impl DeckTarget {
 			"straight" => Ok(DeckTarget::Straight),
 			"four_kind" => Ok(DeckTarget::FourKind),
 			"enhanced" => Ok(DeckTarget::Enhanced),
+			"four_kind_reach" => Ok(DeckTarget::FourKindReach),
+			"four_kind_dig" => Ok(DeckTarget::FourKindDig),
+			"straight_reach" => Ok(DeckTarget::StraightReach),
+			"straight_count" => Ok(DeckTarget::StraightCount),
+			"suit_share" => Ok(DeckTarget::SuitShare),
+			"low_cards" => Ok(DeckTarget::LowCards),
+			"held_mult" => Ok(DeckTarget::HeldMult),
+			"face_cards" => Ok(DeckTarget::FaceCards),
+			"concentration" => Ok(DeckTarget::Concentration),
 			_ => Err(format!(
-				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced, got {s:?}"
+				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced|\
+				 four_kind_reach|four_kind_dig|straight_reach|straight_count|suit_share|low_cards|held_mult|face_cards|concentration, \
+				 got {s:?}"
 			)),
 		}
 	}
@@ -125,76 +208,161 @@ pub fn deck_metrics(game: &Game) -> DeckMetrics {
 }
 
 /// Alignment score in `[0.0, 1.0]` of `game`'s deck with `target` (0.0 for
-/// [`DeckTarget::None`] or an empty deck).
+/// [`DeckTarget::None`] or an empty deck). [`DeckTarget::HeldMult`] can go
+/// above 1 (Mime, Red Seals, Steel Kings).
+///
+/// # Panics
+///
+/// Never: the reach targets score hands that need no suits.
 #[must_use]
 pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
-	if target == DeckTarget::None {
-		return 0.0;
-	}
-	let mut n = 0u32;
-	let mut low = 0u32;
-	let mut kings = 0u32;
-	let mut steel_kings = 0u32;
-	let mut enhanced = 0u32;
-	let mut rank_counts = [0u32; 13];
-	for c in game.areas.playing_cards() {
-		n += 1;
-		if c.enhancement != Enhancement::Base || c.core.edition.is_some() || c.seal.is_some() {
-			enhanced += 1;
-		}
-		if c.enhancement == Enhancement::Stone {
-			continue;
-		}
-		rank_counts[c.rank.index()] += 1;
-		if matches!(c.rank, Rank::Two | Rank::Three | Rank::Four | Rank::Five) {
-			low += 1;
-		}
-		if c.rank == Rank::King {
-			kings += 1;
-			if c.enhancement == Enhancement::Steel || c.seal == Some(Seal::Red) {
-				steel_kings += 1;
-			}
-		}
-	}
+	let n = game.areas.playing_card_count();
 	if n == 0 {
 		return 0.0;
 	}
-	let nf = f64::from(n);
+	let share = |test: fn(&PlayingCard) -> bool| {
+		let count = game.areas.playing_cards().filter(|&c| test(c)).count();
+		num::float(count) / num::float(n)
+	};
+	let concentration = |entropy: f64, max: f64| (1.0 - entropy / max).clamp(0.0, 1.0);
 	match target {
 		DeckTarget::None => 0.0,
-		DeckTarget::LowRanks => f64::from(low) / nf,
-		DeckTarget::KingsSteel => f64::midpoint(f64::from(kings), f64::from(steel_kings)) / nf,
-		DeckTarget::Suit => (1.0 - deck_metrics(game).suit_entropy / 2.0).clamp(0.0, 1.0),
-		DeckTarget::FourKind => {
-			(1.0 - deck_metrics(game).rank_entropy / 13_f64.log2()).clamp(0.0, 1.0)
+		DeckTarget::LowRanks => share(|c| {
+			!c.is_stone() && matches!(c.rank, Rank::Two | Rank::Three | Rank::Four | Rank::Five)
+		}),
+		DeckTarget::KingsSteel => {
+			let kings = game
+				.areas
+				.playing_cards()
+				.filter(|c| !c.is_stone() && c.rank == Rank::King);
+			let (all, steel) = kings.fold((0u32, 0u32), |(all, steel), c| {
+				let fixed = c.enhancement == Enhancement::Steel || c.seal == Some(Seal::Red);
+				(all + 1, steel + u32::from(fixed))
+			});
+			f64::midpoint(f64::from(all), f64::from(steel)) / num::float(n)
 		}
-		DeckTarget::Enhanced => f64::from(enhanced) / nf,
-		DeckTarget::Straight => {
-			// Best 6-consecutive-rank window (including A-2-3-4-5-6, where Ace is index 12).
-			let mut best = 0.0_f64;
-			for start in 0..9 {
-				let mut in_win = 0u32;
-				let mut distinct = 0u32;
-				for off in 0..6 {
-					let idx = if start == 0 && off == 0 {
-						12
-					} else if start == 0 {
-						off - 1
-					} else {
-						start - 1 + off
-					};
-					let cnt = rank_counts[idx];
-					in_win += cnt;
-					if cnt > 0 {
-						distinct += 1;
-					}
-				}
-				let score = (f64::from(in_win) / nf) * (f64::from(distinct) / 6.0);
-				if score > best {
-					best = score;
-				}
-			}
-			best.clamp(0.0, 1.0)
+		DeckTarget::Suit => concentration(deck_metrics(game).suit_entropy, 2.0),
+		DeckTarget::FourKind => concentration(deck_metrics(game).rank_entropy, 13_f64.log2()),
+		DeckTarget::Enhanced => share(|c| {
+			c.enhancement != Enhancement::Base || c.core.edition.is_some() || c.seal.is_some()
+		}),
+		DeckTarget::Straight => straight_window(game, n),
+		DeckTarget::FourKindReach => hand_reach(game, HandType::FourOfAKind, base_round(game).draw)
+			.expect("Four of a Kind needs no suits"),
+		DeckTarget::FourKindDig => top_rank_reach(game, 4, base_round(game).draw),
+		DeckTarget::StraightReach => hand_reach(game, HandType::Straight, base_round(game).draw)
+			.expect("a Straight needs no suits"),
+		DeckTarget::StraightCount => {
+			let base = base_round(game);
+			straight_count(game, base.draw, base.hands)
+		}
+		DeckTarget::SuitShare => suit_share(game, n),
+		DeckTarget::LowCards => share(|c| {
+			!c.is_stone()
+				&& matches!(
+					c.rank,
+					Rank::Ace | Rank::Two | Rank::Three | Rank::Four | Rank::Five | Rank::Eight
+				)
+		}),
+		DeckTarget::HeldMult => held_mult(game, n),
+		DeckTarget::FaceCards => share(|c| !c.is_stone() && c.rank.is_face()),
+		DeckTarget::Concentration => {
+			let m = deck_metrics(game);
+			concentration(m.rank_entropy, 13_f64.log2()).max(concentration(m.suit_entropy, 2.0))
 		}
 	}
+}
+
+/// [`DeckTarget::Straight`] of `game`'s `n` playing cards: the best
+/// 6-consecutive-rank window's share of the deck times its share of
+/// distinct ranks (A-2-3-4-5-6 included, the Ace at index 12).
+fn straight_window(game: &Game, n: usize) -> f64 {
+	let mut rank_counts = [0u32; 13];
+	for c in game.areas.playing_cards().filter(|c| !c.is_stone()) {
+		rank_counts[c.rank.index()] += 1;
+	}
+	let nf = num::float(n);
+	let mut best = 0.0_f64;
+	for start in 0..9 {
+		let mut in_win = 0u32;
+		let mut distinct = 0u32;
+		for off in 0..6 {
+			let idx = if start == 0 && off == 0 {
+				12
+			} else if start == 0 {
+				off - 1
+			} else {
+				start - 1 + off
+			};
+			let cnt = rank_counts[idx];
+			in_win += cnt;
+			if cnt > 0 {
+				distinct += 1;
+			}
+		}
+		let score = (f64::from(in_win) / nf) * (f64::from(distinct) / 6.0);
+		if score > best {
+			best = score;
+		}
+	}
+	best.clamp(0.0, 1.0)
+}
+
+/// [`DeckTarget::SuitShare`] of `game`'s `n` playing cards.
+fn suit_share(game: &Game, n: usize) -> f64 {
+	let areas = &game.areas;
+	let smeared = areas.smeared();
+	let count = |suits: &[Suit]| {
+		areas
+			.playing_cards()
+			.filter(|c| {
+				suits
+					.iter()
+					.any(|&s| c.is_suit(s, SuitTest::Flush, smeared))
+			})
+			.count()
+	};
+	let held: [(Joker, &[Suit]); 5] = [
+		(Joker::Bloodstone, &[Suit::Hearts]),
+		(Joker::Arrowhead, &[Suit::Spades]),
+		(Joker::OnyxAgate, &[Suit::Clubs]),
+		(Joker::RoughGem, &[Suit::Diamonds]),
+		(Joker::Blackboard, &[Suit::Spades, Suit::Clubs]),
+	];
+	let mut best: Option<usize> = None;
+	for (joker, suits) in held {
+		if areas.has_joker(joker) {
+			best = best.max(Some(count(suits)));
+		}
+	}
+	if best.is_none() || areas.has_joker(Joker::Ancient) {
+		let top = Suit::ALL.iter().map(|&s| count(&[s])).max();
+		best = best.max(top);
+	}
+	num::float(best.unwrap_or(0)) / num::float(n)
+}
+
+/// [`DeckTarget::HeldMult`] of `game`'s `n` playing cards.
+fn held_mult(game: &Game, n: usize) -> f64 {
+	let areas = &game.areas;
+	let baron = areas.has_joker(Joker::Baron);
+	let moon = areas.has_joker(Joker::ShootTheMoon);
+	let kings = baron || !moon;
+	let mut factors = 0usize;
+	for c in areas.playing_cards() {
+		let rank = c.effective_rank();
+		let mut f = usize::from(c.enhancement == Enhancement::Steel)
+			+ usize::from(kings && rank == Some(Rank::King))
+			+ usize::from(moon && rank == Some(Rank::Queen));
+		if c.seal == Some(Seal::Red) {
+			f *= 2;
+		}
+		factors += f;
+	}
+	let mime = if areas.has_joker(Joker::Mime) {
+		2.0
+	} else {
+		1.0
+	};
+	mime * num::float(factors) / num::float(n)
 }

@@ -10,6 +10,7 @@ mod bal_config;
 mod bal_env;
 mod bal_step_info;
 mod deck_metrics;
+mod deck_potential;
 mod gauntlet;
 mod hand_eval;
 mod ids;
@@ -25,17 +26,23 @@ mod target;
 
 pub use self::action_ids::*;
 pub use self::activation::{ActivationCounts, N_JOKERS};
-pub use self::bal_config::{BalConfig, ConfigError, ExpertSchedule, TargetSellMode};
+pub use self::bal_config::{BalConfig, ConfigError, ExpertSchedule, TargetSellMode, WinHandTarget};
 pub use self::bal_env::BalEnv;
 pub use self::bal_step_info::BalStepInfo;
-pub use self::deck_metrics::{DeckMetrics, DeckTarget, deck_metrics, deck_target_score};
+pub use self::deck_metrics::{
+	BaseRound, DeckMetrics, DeckTarget, base_round, deck_metrics, deck_target_score,
+	deck_target_vanilla,
+};
+pub use self::deck_potential::{hand_reach, top_rank_reach};
 pub use self::gauntlet::FIGHT_F;
 pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
 pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
 pub use self::privileged::{PRIV_DRAW, PRIV_SCALAR_F, PRIV_SIZE};
-pub use self::script::{Refusal, ScriptError, StartPoint, is_script_seed, load_starts};
+pub use self::script::{
+	Refusal, ScriptError, StartPoint, is_script_seed, load_starts, replay_until,
+};
 pub use self::target::{
 	default_target_jokers, is_legendary, parse_target_jokers, target_pool, target_weights_for,
 };
