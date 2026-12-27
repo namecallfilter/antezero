@@ -96,3 +96,23 @@ def test_rollout_under_filters_is_legal():
         o, _, _, _, info = env.step((a.astype(np.int32), pk.numpy().astype(np.int32)))
         assert not info["illegal"].any(), "the env refused a step the model's masks allowed"
     assert n_filter > 150 and n_filtered > 150, (n_filter, n_filtered)
+
+
+def test_the_ensemble_eval_picks_under_the_filter():
+    """eval_bench's ensemble picks a model's cards as the model's own greedy act does, filter included."""
+    from antezero_agent.eval_bench import _pick_for
+    env = _env(64, seed=7)
+    torch.manual_seed(1)
+    model = Policy(env.groups, d=32, layers=1, heads=2, joker_filters=True, joker_filter_gate_bias=2.0).eval()
+    o, info = env.reset()
+    n_filtered = 0
+    for _ in range(150):
+        x, mask, spec_t, hctx_t, hctx_np = _inputs(env, o, info)
+        with torch.no_grad():
+            a, _, _, pk, spec, _ = model.act(x, mask, spec_t, hctx_t, hctx_np, greedy=True)
+            got = _pick_for(model, model(x, extra=True), a, spec_t, hctx_t, hctx_np, False)
+            assert torch.equal(got, pk)
+            n_filtered += int(((hctx_np[:, HS_CTX] != 0) & (spec[:, 2] > 0).numpy()).sum())
+            a, _, _, pk, _, _ = model.act(x, mask, spec_t, hctx_t, hctx_np)   # (sampled play opens filters more often)
+        o, _, _, _, info = env.step((a.numpy().astype(np.int32), pk.numpy().astype(np.int32)))
+    assert n_filtered > 30, n_filtered
