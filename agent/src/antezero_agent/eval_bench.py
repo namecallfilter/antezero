@@ -29,7 +29,8 @@ from .models import hand_select as HS
 
 
 # The env settings that change what a model sees or may do (the reward settings do not matter to an evaluation).
-PLAY_KEYS = ("max_steps", "disable_softlocks", "obs_hide_face_down", "reorder_mask")
+PLAY_KEYS = ("max_steps", "disable_softlocks", "obs_hide_face_down", "reorder_mask", "joker_filters",
+             "joker_filter_sels")
 
 
 def _warn_env_mismatch(paths, cfgs):
@@ -65,9 +66,10 @@ def _pick_for(m, out, a, spec_t, hctx_t, hctx_np, amp):
     hi_ = torch.where(vi >= 0, hi_, torch.full_like(hi_, -1))
     tgt = torch.where((vi >= 0) & (hi_ >= 0), m.sel_ht[vi.clamp(min=0)], -1)
     msk = HS.HandMasker(hctx_t, tgt, boss=True, ctx_host=hctx_np)
+    fm = HS.FilterMasker(hctx_t, torch.where(hi_ >= 0, vi, -1), m.filter_sels) if m.joker_filters else None
     with torch.autocast("cuda", torch.bfloat16, enabled=amp):
         pk, _, _, _ = m.pick_cards(out[2].float(), out[3].float(), vi, lo_, hi_, el_, hand_info=out[4],
-                                   masker=msk, record=True, joker_h=out[5].float(), greedy=True)
+                                   masker=msk, record=True, joker_h=out[5].float(), greedy=True, fmask=fm)
     return pk
 
 
@@ -99,7 +101,7 @@ def run_vmix_logp(loaded_models, cfg, combos, games, envs, threads, dev, amp, se
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             for m in loaded_models:
                 out = m(x, extra=True)
-                lp, _ = m.action_dist(out[0], out[3], mask)
+                lp, _ = m.action_dist(out[0], out[6], mask)
                 outs.append(out)
                 lps.append(lp)
                 v_all = m.value(out[1])
