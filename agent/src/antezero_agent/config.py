@@ -429,6 +429,9 @@ class Config:
     epochs: int = 1                   # passes over each rollout
     minibatch_size: int = 4096        # rows per optimizer step
     microbatch_size: int = 2048       # rows per forward / backward (gradient accumulation; memory only)
+    # Log rotating per-deck gradient cosine every GRAD_SPLIT_EVERY updates (between-deck pairs or deck-vs-rest +
+    # within-deck split-half SNR baseline; 2 standalone microbatch passes, <0.25% overhead, 0 effect on training).
+    deck_grad_cos: bool = False
     # SNR-triggered minibatch doubling (off at snr_mb_thresh <= 0): estimates gradient signal share sig@B from the
     # two-scale probes (microbatch_size vs minibatch_size on minibatch 0 every GRAD_SPLIT_EVERY updates). Once
     # update >= snr_mb_start and `snr_mb_window` probes accumulate at the current minibatch_size, doubles

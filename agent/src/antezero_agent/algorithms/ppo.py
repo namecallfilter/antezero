@@ -16,7 +16,10 @@ import torch
 import torch.nn as nn
 
 from .. import speed as SP
+from ..env import IDS
 from ..models import is_value_param
+
+_BACK_NAMES = {v + 1: k[2:] for k, v in IDS["center"].items() if k.startswith("b_")}
 from .optim import build_optimizer, muon_params
 from .rollout import RolloutBuffer
 from .schedules import (compute_lr, new_snr_mb_ctl, update_ent_controller, update_kl_controller,
@@ -105,6 +108,7 @@ class PPO:
             m = self.optimize(last_x, ent_coef, split=False)
             return {**m, "lr": self.lr, "kl_factor": self.state["kl_ctl"]["m"], "ent_coef": ent_coef}
         split = state.update % GRAD_SPLIT_EVERY == 1
+        self._cur_update = state.update
         if self.share:   # the gradient-share controller sets both coefficients (the entropy controller is bypassed)
             self._share_active = state.update >= self.cfg.share_start
             m = self.optimize(last_x, None, split=split, share=(state.update - 1) % self.cfg.share_every == 0)
@@ -183,6 +187,8 @@ class PPO:
                             vf_coef, ent_coef = ctl["vf"], ctl["ent"]
                         if split and not stats:
                             split_m = self._grad_split(b, jb[:cs], a_mb[:cs], ent_coef, vf_coef)
+                            if getattr(c, "deck_grad_cos", False):
+                                split_m = {**split_m, **self._deck_grad_cos(b, ent_coef, vf_coef, cs)}
                         acc = self._minibatch(jb, a_mb, b, ent_coef, vf_coef)
                         break
                     except torch.OutOfMemoryError:
@@ -369,6 +375,68 @@ class PPO:
             gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
         n_pg, n_v = gs[0].norm(), gs[1].norm()
         return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v))}
+
+    def _deck_grad_cos(self, b, ent_coef, vf_coef, cs):
+        """Rotating between-deck (and within-deck split-half SNR baseline) gradient cosine on the full PPO loss.
+        Runs 2 standalone microbatch passes every GRAD_SPLIT_EVERY updates without altering minibatch order."""
+        if self.freeze_policy:
+            return {}
+        deck_ids = b.x[:, 38].long()
+        uniq = torch.unique(deck_ids)
+        min_rows = max(32, min(256, cs // 2))
+        by_deck = {}
+        for d in uniq.tolist():
+            if d <= 0:
+                continue
+            idx = torch.nonzero(deck_ids == d, as_tuple=False).squeeze(1)
+            if len(idx) >= min_rows:
+                by_deck[d] = idx
+        decks = sorted(by_deck)
+        if len(decks) < 2:
+            return {}
+        probes = []
+        if len(decks) <= 5:
+            for i in range(len(decks)):
+                for j in range(i + 1, len(decks)):
+                    probes.append((decks[i], decks[j]))
+        else:
+            for d in decks:
+                probes.append((d, None))
+        for d in decks:
+            if len(by_deck[d]) >= 2 * min_rows:
+                probes.append((d, d))
+        slot = (getattr(self, "_cur_update", 0) // GRAD_SPLIT_EVERY) % len(probes)
+        da, db = probes[slot]
+        ia = by_deck[da]
+        ia = ia[torch.randperm(len(ia), device=ia.device)]
+        if da == db:
+            k = min(cs, len(ia) // 2)
+            ja, jb = ia[:k], ia[k:2 * k]
+        elif db is None:
+            ib = torch.nonzero(deck_ids != da, as_tuple=False).squeeze(1)
+            ib = ib[torch.randperm(len(ib), device=ib.device)]
+            k = min(cs, len(ia), len(ib))
+            ja, jb = ia[:k], ib[:k]
+        else:
+            ib = by_deck[db]
+            ib = ib[torch.randperm(len(ib), device=ib.device)]
+            k = min(cs, len(ia), len(ib))
+            ja, jb = ia[:k], ib[:k]
+        a_all = self.norm_adv(b.adv)
+        ps, gs = list(self.model.parameters()), []
+        for j in (ja, jb):
+            self.opt.zero_grad(set_to_none=True)
+            pg, vl, ent, _ = self._losses(b, j, a_all[j], len(j))
+            (pg + vf_coef * vl - ent_coef * ent).backward()
+            gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
+        self.opt.zero_grad(set_to_none=True)
+        na, nb = gs[0].norm(), gs[1].norm()
+        cos = float(gs[0] @ gs[1] / (na * nb).clamp_min(1e-12))
+        na_s = _BACK_NAMES.get(da, str(da))
+        if da == db:
+            return {"deck_cos/same": cos, f"deck_cos/same_{na_s}": cos}
+        nb_s = "rest" if db is None else _BACK_NAMES.get(db, str(db))
+        return {"deck_cos/between": cos, f"deck_cos/{na_s}_vs_{nb_s}": cos}
 
     def _share_measure(self, b, jb, a_mb):
         """The gradient-share controller's measurement on minibatch jb (a_mb: its normalised advantages): the trunk
