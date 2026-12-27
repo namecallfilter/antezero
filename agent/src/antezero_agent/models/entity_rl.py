@@ -47,8 +47,9 @@ N_PLE = 16
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 
 
-def encoded_keys():
-    return [k for f in ENCODED_FAMILIES for k in S.load(f) if k in IDS["center"]]
+def encoded_keys(include_deck=False):
+    fams = ENCODED_FAMILIES + (("deck",) if include_deck else ())
+    return [k for f in fams for k in S.load(f) if k in IDS["center"]]
 
 
 def role_base(r):
@@ -330,14 +331,14 @@ ENCODERS = {"sum": SumEncoder, "rolemat": RoleMatEncoder, "deepsets": DeepSetsEn
 
 class EntityRL(nn.Module):
     def __init__(self, trunk, base, kind, out_std, id_dropout=0.1, delta_wd=0.1, shrink_max=20.0, rank=16,
-                 layers=1, heads=4, seed=0, skip_text_init=False, role_fix=False):
+                 layers=1, heads=4, seed=0, skip_text_init=False, role_fix=False, include_deck=False):
         super().__init__()
         assert kind in KINDS, kind
         g = torch.Generator().manual_seed(seed)
         d = base.embedding_dim
         self.kind, self.d, self.n_rows = kind, d, base.num_embeddings
         self.id_dropout, self.delta_wd, self.shrink_max = float(id_dropout), float(delta_wd), float(shrink_max)
-        keys = encoded_keys()
+        keys = encoded_keys(include_deck=include_deck)
         enc = set(keys)
         own, roles, toks = {}, {}, []
         for i, k in enumerate(keys):
@@ -518,6 +519,7 @@ def attach_from_mc(model, mc, skip_text_init=True):
         delta_wd=mc.get("ent_delta_wd", 0.1), shrink_max=mc.get("ent_shrink_max", 20.0),
         rank=mc.get("ent_rank", 16), layers=mc.get("ent_layers", 1), heads=mc.get("ent_heads", 4),
         seed=mc.get("ent_seed", 0), skip_text_init=skip_text_init, role_fix=mc.get("ent_role_fix", False),
+        include_deck=bool(mc.get("rule_tokens", False)),
     ).to(base.weight.device)
     model.center = EncodedCenter(base, enc)
     model.entity_encoder = enc
@@ -534,7 +536,7 @@ def attach(model, cfg):
         out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
         enc = EntityRL(model, base, cfg.ent_enc, out_std, id_dropout=cfg.ent_id_dropout, delta_wd=cfg.ent_delta_wd,
                        shrink_max=cfg.ent_shrink_max, rank=cfg.ent_rank, layers=cfg.ent_layers, heads=cfg.ent_heads,
-                       seed=cfg.seed, role_fix=role_fix).to(base.weight.device)
+                       seed=cfg.seed, role_fix=role_fix, include_deck=bool(getattr(cfg, "rule_tokens", False))).to(base.weight.device)
         model.center = EncodedCenter(base, enc)
         model.entity_encoder = enc
     else:

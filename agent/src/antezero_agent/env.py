@@ -67,6 +67,14 @@ PLAY_HAND_ACTIONS = ["PLAY_" + h.upper().replace(" ", "_") for h in HANDS if h !
 FINAL_BOSSES = list(antezero_sim.balatro_final_bosses())
 FIGHT_LEN = int(antezero_sim.FIGHT_LEN)   # the boss-fight features (fight_obs): FINAL_BOSSES one-hot, fights left / 5
 SHOWDOWN_BOSSES = FINAL_BOSSES[:-1]
+N_BOSSES = int(antezero_sim.N_BOSSES)
+BOSS_SLOT_F = int(antezero_sim.BOSS_SLOT_F)
+BOSS_OBS_LEN = int(antezero_sim.BOSS_OBS_LEN)   # 28 bosses x 4 cycle-status floats (boss_obs)
+BOSS_IDS = list(antezero_sim.balatro_boss_ids())
+BOSS_KEYS = list(antezero_sim.balatro_boss_keys())
+N_RULES = int(antezero_sim.N_RULES)
+RULE_SLOT_F = int(antezero_sim.RULE_SLOT_F)
+RULE_OBS_LEN = int(antezero_sim.RULE_OBS_LEN)   # 20 live game-rule slots x 4 floats (rule_obs)
 
 
 def _action_names():
@@ -153,15 +161,18 @@ class BalatroEnv(gym.Env if gym else object):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, *, max_free_actions=0, fight_obs=False, **options):
-        """fight_obs: the selection features end with the boss-fight features (FIGHT_LEN columns, see
-        BalatroVecEnv)."""
+    def __init__(self, *, max_free_actions=0, fight_obs=False, boss_obs=False, rule_obs=False, **options):
+        """fight_obs / boss_obs / rule_obs: the selection features end with the boss-fight features (FIGHT_LEN),
+        the 28-boss cycle-status features (BOSS_OBS_LEN), and/or the 20-rule live game-rules features (RULE_OBS_LEN)."""
         self.groups, self.obs_size = _layout()
         self.actions = ACTIONS
         self.n_actions = len(self.actions)
         self.sel_verbs = SEL_VERBS
         self.fight_obs = bool(fight_obs)
-        self.sel_size = len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
+        self.boss_obs = bool(boss_obs)
+        self.rule_obs = bool(rule_obs)
+        self.sel_size = (len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
+                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0))
         self._core = antezero_sim.BalatroCoreEnv(**options)
         self._buf = np.zeros(self.obs_size, dtype=np.float32)
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
@@ -198,11 +209,20 @@ class BalatroEnv(gym.Env if gym else object):
 
     def _obs(self):
         d = _split(self._buf.copy(), self.groups)
-        d["selection"] = self._selbuf.copy()
+        parts = [self._selbuf.copy()]
         if self.fight_obs:
             fight = np.zeros(FIGHT_LEN, dtype=np.float32)
             self._core.fight_obs_into(fight)
-            d["selection"] = np.concatenate([d["selection"], fight])
+            parts.append(fight)
+        if self.boss_obs:
+            boss = np.zeros(BOSS_OBS_LEN, dtype=np.float32)
+            self._core.boss_obs_into(boss)
+            parts.append(boss)
+        if self.rule_obs:
+            rule = np.zeros(RULE_OBS_LEN, dtype=np.float32)
+            self._core.rule_obs_into(rule)
+            parts.append(rule)
+        d["selection"] = np.concatenate(parts) if len(parts) > 1 else parts[0]
         return d
 
     def reset(self, seed=None, options=None):
@@ -268,10 +288,15 @@ class BalatroVecEnv:
     """N environments stepped in parallel in Rust with Rayon and auto-reset on episode end. `options` are
     antezero_sim.BalatroCoreEnv's; `max_free_actions` is ignored as in BalatroEnv."""
 
-    def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, fight_obs=False, **options):
+    def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, fight_obs=False, boss_obs=False,
+                 rule_obs=False, **options):
         """fight_obs: obs["selection"] ends with the boss-fight features (FIGHT_LEN columns: in a round against the
         winning ante's boss, that boss one-hot over FINAL_BOSSES, then the boss gauntlet's fights left after it / 5;
-        all 0 elsewhere), kept in step with the selection features by every call that writes them."""
+        all 0 elsewhere), kept in step with the selection features by every call that writes them.
+        boss_obs: obs["selection"] ends (after fight_obs if both are on) with the 28-boss cycle-status features
+        (BOSS_OBS_LEN = 28 * 4 columns: [live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante]).
+        rule_obs: obs["selection"] ends (after boss_obs if both are on) with the 20-rule live game-rules features
+        (RULE_OBS_LEN = 20 * 4 columns: [present, val0, val1, val2])."""
         self.n = int(n)
         self.num_envs = self.n
         self.threads = int(threads or 16)
@@ -283,9 +308,15 @@ class BalatroVecEnv:
         self._obs = np.zeros((self.n, self.obs_size), dtype=np.float32)
         self._sel = np.zeros((self.n, len(SEL_FEATURES)), dtype=np.float32)
         self.fight_obs = bool(fight_obs)
-        self.sel_size = len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
+        self.boss_obs = bool(boss_obs)
+        self.rule_obs = bool(rule_obs)
+        self._extra_sel = self.fight_obs or self.boss_obs or self.rule_obs
+        self.sel_size = (len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
+                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0))
         self._fight = np.zeros((self.n, FIGHT_LEN), dtype=np.float32) if self.fight_obs else None
-        self._selx = np.zeros((self.n, self.sel_size), dtype=np.float32) if self.fight_obs else None
+        self._boss = np.zeros((self.n, BOSS_OBS_LEN), dtype=np.float32) if self.boss_obs else None
+        self._rule = np.zeros((self.n, RULE_OBS_LEN), dtype=np.float32) if self.rule_obs else None
+        self._selx = np.zeros((self.n, self.sel_size), dtype=np.float32) if self._extra_sel else None
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
         self._specs = np.zeros((self.n, len(self.sel_verbs), 3), dtype=np.int32)
         self._hctx = np.zeros((self.n, self._core.hand_ctx_len), dtype=np.int32)
@@ -300,9 +331,8 @@ class BalatroVecEnv:
 
     @property
     def sel_buffer(self):
-        """The selection features (n, sel_size) as obs["selection"] has them (with the boss-fight features under
-        fight_obs)."""
-        return self._selx if self.fight_obs else self._sel
+        """The selection features (n, sel_size) as obs["selection"] has them (with fight_obs and/or boss_obs)."""
+        return self._selx if self._extra_sel else self._sel
 
     def set_deck(self, i, deck, stake):
         self._core.set_deck(int(i), deck, int(stake))
@@ -314,15 +344,26 @@ class BalatroVecEnv:
         self._core.set_start(int(i), pool._p if pool is not None else None, int(k) if pool is not None else -1, bool(reseed))
 
     def _fight_now(self):
-        """Refreshes the selection features with the boss-fight features (fight_obs) after a write."""
+        """Refreshes the selection features with fight_obs and/or boss_obs after a write."""
+        if not self._extra_sel:
+            return
+        off = self._sel.shape[1]
+        self._selx[:, :off] = self._sel
         if self.fight_obs:
             self._core.fight_obs_all(self._fight)
-            self._selx[:, :self._sel.shape[1]] = self._sel
-            self._selx[:, self._sel.shape[1]:] = self._fight
+            self._selx[:, off:off + FIGHT_LEN] = self._fight
+            off += FIGHT_LEN
+        if self.boss_obs:
+            self._core.boss_obs_all(self._boss)
+            self._selx[:, off:off + BOSS_OBS_LEN] = self._boss
+            off += BOSS_OBS_LEN
+        if self.rule_obs:
+            self._core.rule_obs_all(self._rule)
+            self._selx[:, off:off + RULE_OBS_LEN] = self._rule
 
     def _obs_dict(self):
         obs = _split(self._obs, self.groups)
-        obs["selection"] = self._selx if self.fight_obs else self._sel
+        obs["selection"] = self._selx if self._extra_sel else self._sel
         return obs
 
     def _infos_now(self, infos):
@@ -544,19 +585,27 @@ def env_kwargs(cfg):
         options.update(hide_final_boss=True)
     if cfg.get("boss_gauntlet"):   # the model's boss-fight inputs, in every env that plays it (not the gauntlet)
         options.update(fight_obs=True)
+    if cfg.get("boss_mode", "default") != "default":   # the model's 28-boss cycle-status inputs
+        options.update(boss_obs=True)
+    if cfg.get("rule_tokens"):   # the model's 20-rule live game-rules inputs
+        options.update(rule_obs=True)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options
 
 
 def filter_kwargs(model):
-    """The env options a model's inputs need: its joker-trigger filters, its boss-fight features (fight_obs); none
-    for a model without them."""
+    """The env options a model's inputs need: its joker-trigger filters, its boss-fight features (fight_obs), its
+    28-boss cycle-status features (boss_obs); none for a model without them."""
     out = {}
     if getattr(model, "joker_filters", False):
         out.update(joker_filters=True, joker_filter_sels=model.filter_sels)
     if getattr(model, "n_fight", 0):
         out.update(fight_obs=True)
+    if getattr(model, "n_boss", 0):
+        out.update(boss_obs=True)
+    if getattr(model, "n_rule", 0):
+        out.update(rule_obs=True)
     return out
 
 

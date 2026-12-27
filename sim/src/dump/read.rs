@@ -22,7 +22,7 @@ use crate::game::{
 };
 use crate::joker::Watch;
 use crate::rng::PseudoRandom;
-use crate::run::{Bans, Challenge, History, Run, ShopTilt};
+use crate::run::{Bans, Challenge, HandAttrib, History, Run, ShopTilt};
 use crate::shop::BOOSTER_SLOTS;
 use crate::{MAX_SEED_LEN, canon, num};
 
@@ -215,6 +215,7 @@ fn read_run(j: &Value, state: State) -> Result<Run, DumpError> {
 		last_hand_score: 0.0,
 		last_hand_chips: 0.0,
 		last_hand_mult: 0.0,
+		last_hand_attrib: HandAttrib::default(),
 		last_hand_blind: 0.0,
 		earned: 0.0,
 	})

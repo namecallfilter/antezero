@@ -4,7 +4,7 @@
 //! Stone cards have no rank or suit, so they are one extra category in all
 //! three entropies. Wild cards count under their printed suit.
 
-use super::deck_potential::{hand_reach, straight_count, top_rank_reach};
+use super::deck_potential::{flush_count, hand_reach, straight_count, top_rank_reach};
 use crate::card::{PlayingCard, SuitTest};
 use crate::data::{Enhancement, HandType, Joker, Rank, Seal, Suit};
 use crate::game::Game;
@@ -34,11 +34,61 @@ pub fn base_round(game: &Game) -> BaseRound {
 	}
 }
 
+/// Calibrated `p99` good values for the three [`DeckTarget::BigHand`]
+/// branches (`flush_count`, `four_kind_dig`, `straight`) from
+/// `agent/configs/experts/deck_phi_calibration.json`.
+pub(super) const BIG_HAND_GOOD: [f64; 3] = [4.0, 1.0, 0.842_466];
+
+/// The fresh-deck Gold-stake baselines of the three [`DeckTarget::BigHand`]
+/// branches (`flush_count`, `four_kind_dig`, `straight`) for `game`'s deck.
+#[must_use]
+pub(super) fn big_hand_vanilla(game: &Game) -> [f64; 3] {
+	let fresh = Game::new_run(game.rng.seed(), game.setup.back, Stake::Gold);
+	[
+		deck_target_score(&fresh, DeckTarget::FlushCount),
+		deck_target_score(&fresh, DeckTarget::FourKindDig),
+		deck_target_score(&fresh, DeckTarget::Straight),
+	]
+}
+
+/// Evaluates [`DeckTarget::BigHand`] given precomputed fresh-deck branch
+/// baselines `vanilla` (`[flush_count, four_kind_dig, straight]`): the max
+/// of each branch's normalized `[0, 1]` progress toward [`BIG_HAND_GOOD`].
+#[must_use]
+pub(super) fn big_hand_score_with_vanilla(game: &Game, vanilla: [f64; 3]) -> f64 {
+	let norm = |score: f64, v: f64, good: f64| -> f64 {
+		if good <= v {
+			0.0
+		} else {
+			((score - v) / (good - v)).clamp(0.0, 1.0)
+		}
+	};
+	let p_flush = norm(
+		deck_target_score(game, DeckTarget::FlushCount),
+		vanilla[0],
+		BIG_HAND_GOOD[0],
+	);
+	let p_4oak = norm(
+		deck_target_score(game, DeckTarget::FourKindDig),
+		vanilla[1],
+		BIG_HAND_GOOD[1],
+	);
+	let p_str = norm(
+		deck_target_score(game, DeckTarget::Straight),
+		vanilla[2],
+		BIG_HAND_GOOD[2],
+	);
+	p_flush.max(p_4oak).max(p_str)
+}
+
 /// The score of `target` on a fresh deck of `game`'s kind (its back and
 /// seed, so an Erratic deck is its own) at Gold stake: where deck shaping
 /// counts from.
 #[must_use]
 pub fn deck_target_vanilla(game: &Game, target: DeckTarget) -> f64 {
+	if target == DeckTarget::BigHand {
+		return 0.0;
+	}
 	let fresh = Game::new_run(game.rng.seed(), game.setup.back, Stake::Gold);
 	deck_target_score(&fresh, target)
 }
@@ -79,6 +129,10 @@ pub enum DeckTarget {
 	/// The expected number of disjoint Straights in the deck's [`BaseRound`]
 	/// draw, at most one per hand (see [`straight_count`]).
 	StraightCount,
+	/// The exact expected number of target-suit Flushes playable in the
+	/// deck's base Gold round under sequential play and digging (see
+	/// [`flush_count`]).
+	FlushCount,
 	/// The share of the deck in the suit the held suit jokers pay for:
 	/// Bloodstone Hearts, Arrowhead Spades, Onyx Agate Clubs, Rough Gem
 	/// Diamonds, Blackboard Spades and Clubs together; the best of them if
@@ -99,6 +153,11 @@ pub enum DeckTarget {
 	/// The larger of the rank and the suit concentration,
 	/// `max(1 - rank_entropy / log2 13, 1 - suit_entropy / 2)`.
 	Concentration,
+	/// General Big-Hand deck potential in `[0, 1]`: the max of the normalized
+	/// `[0, 1]` progress of `flush_count`, `four_kind_dig`, and `straight`
+	/// from a fresh Gold-stake deck of the run's kind toward their calibrated
+	/// `p99` good values (`[4.0, 1.0, 0.842466]`).
+	BigHand,
 }
 
 impl DeckTarget {
@@ -120,14 +179,16 @@ impl DeckTarget {
 			"four_kind_dig" => Ok(DeckTarget::FourKindDig),
 			"straight_reach" => Ok(DeckTarget::StraightReach),
 			"straight_count" => Ok(DeckTarget::StraightCount),
+			"flush_count" => Ok(DeckTarget::FlushCount),
 			"suit_share" => Ok(DeckTarget::SuitShare),
 			"low_cards" => Ok(DeckTarget::LowCards),
 			"held_mult" => Ok(DeckTarget::HeldMult),
 			"face_cards" => Ok(DeckTarget::FaceCards),
 			"concentration" => Ok(DeckTarget::Concentration),
+			"big_hand" => Ok(DeckTarget::BigHand),
 			_ => Err(format!(
 				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced|\
-				 four_kind_reach|four_kind_dig|straight_reach|straight_count|suit_share|low_cards|held_mult|face_cards|concentration, \
+				 four_kind_reach|four_kind_dig|straight_reach|straight_count|flush_count|suit_share|low_cards|held_mult|face_cards|concentration|big_hand, \
 				 got {s:?}"
 			)),
 		}
@@ -256,6 +317,7 @@ pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
 			let base = base_round(game);
 			straight_count(game, base.draw, base.hands)
 		}
+		DeckTarget::FlushCount => flush_count(game),
 		DeckTarget::SuitShare => suit_share(game, n),
 		DeckTarget::LowCards => share(|c| {
 			!c.is_stone()
@@ -270,6 +332,7 @@ pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
 			let m = deck_metrics(game);
 			concentration(m.rank_entropy, 13_f64.log2()).max(concentration(m.suit_entropy, 2.0))
 		}
+		DeckTarget::BigHand => big_hand_score_with_vanilla(game, big_hand_vanilla(game)),
 	}
 }
 

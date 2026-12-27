@@ -21,7 +21,7 @@ def _make_pins(vec_env):
     obs_np, sel_np = obs_pin.numpy(), sel_pin.numpy()
     mask_np, spec_np, hctx_np = mask_pin.numpy(), spec_pin.numpy(), hctx_pin.numpy()
     vec_env._obs = obs_np
-    if vec_env.fight_obs:
+    if vec_env.fight_obs or getattr(vec_env, "boss_obs", False) or getattr(vec_env, "rule_obs", False):
         vec_env._selx = sel_np
     else:
         vec_env._sel = sel_np

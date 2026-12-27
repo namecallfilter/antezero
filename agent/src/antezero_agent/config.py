@@ -22,9 +22,9 @@ from pathlib import Path
 
 # The sim's DeckTarget and WinHandTarget names (sim/src/balatro/{deck_metrics,bal_config}.rs).
 DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
-                "four_kind_dig", "straight_reach", "straight_count", "suit_share", "low_cards", "held_mult",
-                "face_cards", "concentration")
-WIN_HAND_TARGETS = ("none", "four_kind", "straight", "flush")
+                "four_kind_dig", "straight_reach", "straight_count", "flush_count", "suit_share", "low_cards", "held_mult",
+                "face_cards", "concentration", "big_hand")
+WIN_HAND_TARGETS = ("none", "four_kind", "straight", "flush", "low_cards", "face_cards", "in_hand", "big_hand")
 
 
 @dataclass
@@ -294,6 +294,20 @@ class Config:
     # first. self_13: the 13 tokens are sequence slots in place of the draw-pile slots (seal tokens / special cards).
     deck_mode: str = "default"        # default | xattn_13 | xattn_13_mix | self_13
     deck_xattn_layers: str = "all"    # xattn_13*: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
+    # 28-boss cycle-status tokens (models/policy.py, BossHistoryEncoder / BossCrossAttention in models/layers.py):
+    # each of the 28 bosses encoded with the shared self.boss embedding + projection of 4 cycle-status scalars
+    # (live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante) + zone vector + LayerNorm. default: off
+    # (bit-identical). xattn: sequence unchanged, layers of boss_xattn_layers cross-attend into the 28 boss tokens
+    # (zero-init out_proj). self: 28 tokens appended to the main self-attention sequence.
+    boss_mode: str = "default"        # default | xattn | self
+    boss_xattn_layers: str = "all"    # xattn: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
+    # Run-entity tokens (models/policy.py): dedicated tokens for deck, stake, small/big skip tags, and redeemed
+    # vouchers (reusing self.deck_emb, self.stake_emb, self.tag, and self.center), un-overloading the blind token.
+    run_tokens: bool = False
+    # Unified live game-rule tokens (models/policy.py, RuleTokenEncoder in models/layers.py): 12 always-present
+    # numeric rules (base hands/discards, limits, shop slots, economy, rates, blind scaling) + 8 packed active rules
+    # (Plasma, Anaglyph, Omen Globe, Telescope, Observatory, Illusion, boss reroll, stake stickers) + 2 skip-tag tokens.
+    rule_tokens: bool = False
     # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
     # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
     # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
@@ -625,6 +639,18 @@ class Config:
                 expert_layers(self.deck_xattn_layers, self.layers)
             except ValueError as ex:
                 bad(f"deck_xattn_layers {self.deck_xattn_layers!r}: {ex}")
+        if self.run_tokens and self.rule_tokens:
+            bad("run_tokens and rule_tokens are mutually exclusive")
+        if self.boss_mode not in ("default", "xattn", "self"):
+            bad("boss_mode: one of default, xattn, self")
+        if self.boss_mode == "xattn":
+            if self.critic_stream or self.critic_expert:
+                bad(f"boss_mode {self.boss_mode}: not with critic_stream / critic_expert")
+            try:
+                from .models.policy import expert_layers
+                expert_layers(self.boss_xattn_layers, self.layers)
+            except ValueError as ex:
+                bad(f"boss_xattn_layers {self.boss_xattn_layers!r}: {ex}")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.stop_update < 0:

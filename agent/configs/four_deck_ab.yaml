@@ -1,0 +1,10 @@
+# 4-deck composition A/B (1:1:1:1 Checkered, Erratic, Abandoned, Blue; White->Gold warmup; zero start pool)
+all_stakes: true
+stakes: ""
+combo_weights: {"b_checkered": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_erratic": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_abandoned": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_blue": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+tgt_combo_weights: {"b_checkered": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_erratic": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_abandoned": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_blue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
+start_pool: ""
+start_frac: 0.0
+start_frac_end: -1.0
+tgt_start_pool: ""
+tgt_start_frac: 0.0

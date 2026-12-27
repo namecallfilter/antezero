@@ -20,7 +20,7 @@ mod slot;
 mod vecenv;
 
 use pyo3::prelude::*;
-use sim::balatro::FIGHT_F;
+use sim::balatro::{BOSS_OBS_F, BOSS_SLOT_F, FIGHT_F, N_BOSSES, N_RULES, RULE_OBS_F, RULE_SLOT_F};
 use sim::obs::{self, OpKind, Zone};
 
 #[pymodule]
@@ -41,9 +41,17 @@ fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add_function(wrap_pyfunction!(balatro::balatro_voucher_keys, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_hands, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_final_bosses, m)?)?;
+	m.add_function(wrap_pyfunction!(balatro::balatro_boss_ids, m)?)?;
+	m.add_function(wrap_pyfunction!(balatro::balatro_boss_keys, m)?)?;
 	m.add_function(wrap_pyfunction!(balatro::balatro_deck_scores, m)?)?;
 	m.add("MAX_TOKENS", obs::MAX_TOKENS)?;
 	m.add("FIGHT_LEN", FIGHT_F)?;
+	m.add("N_BOSSES", N_BOSSES)?;
+	m.add("BOSS_SLOT_F", BOSS_SLOT_F)?;
+	m.add("BOSS_OBS_LEN", BOSS_OBS_F)?;
+	m.add("N_RULES", N_RULES)?;
+	m.add("RULE_SLOT_F", RULE_SLOT_F)?;
+	m.add("RULE_OBS_LEN", RULE_OBS_F)?;
 	m.add("TOK_INT", obs::TOK_INT)?;
 	m.add("TOK_FLOAT", obs::TOK_FLOAT)?;
 	m.add("GLOB_INT", obs::GLOB_INT)?;

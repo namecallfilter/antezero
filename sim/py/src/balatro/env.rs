@@ -13,9 +13,9 @@ use pyo3::pybacked::PyBackedStr;
 use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	ActivationCounts, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule, FIGHT_F,
-	N_JOKERS, TargetSellMode, WinHandTarget, is_script_seed, jokers_by_key, parse_target_jokers,
-	target_weights_for,
+	ActivationCounts, BOSS_OBS_F, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule,
+	FIGHT_F, N_JOKERS, RULE_OBS_F, TargetSellMode, WinHandTarget, is_script_seed, jokers_by_key,
+	parse_target_jokers, target_weights_for,
 };
 use sim::data::Joker;
 
@@ -465,6 +465,44 @@ impl PyBalatroEnv {
 			.as_slice_mut()
 			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
 		self.env.write_fight_obs(out);
+		Ok(())
+	}
+
+	/// Writes the env's 28-boss cycle-status features (`BalEnv::write_boss_obs`)
+	/// to `out`, a float32 array of `BOSS_OBS_LEN`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of another shape
+	/// or not C-contiguous.
+	fn boss_obs_into(&self, mut out: PyReadwriteArray1<'_, f32>) -> PyResult<()> {
+		if out.shape() != [BOSS_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected [{BOSS_OBS_F}]",
+				out.shape()
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		self.env.write_boss_obs(out);
+		Ok(())
+	}
+
+	/// Writes the env's 20-slot live game-rules features (`BalEnv::write_rule_obs`)
+	/// to `out`, a float32 array of `RULE_OBS_LEN`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of another shape
+	/// or not C-contiguous.
+	fn rule_obs_into(&self, mut out: PyReadwriteArray1<'_, f32>) -> PyResult<()> {
+		if out.shape() != [RULE_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected [{RULE_OBS_F}]",
+				out.shape()
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		self.env.write_rule_obs(out);
 		Ok(())
 	}
 

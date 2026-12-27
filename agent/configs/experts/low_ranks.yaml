@@ -26,9 +26,11 @@ other_jokers_perishable_mult: 1.5
 
 # Independent slow anneal on game shares (overlaps White->Gold anneal; keeps >=80% tilted games):
 expert_anneal_start: 2000
-expert_anneal_end: 15000
-ban_jokers_frac_end: 0.8
-target_frac_end: 0.15
+expert_anneal_end: 10000
+ban_jokers_frac_end: 0.0
+target_frac_end: 0.0
+target_anneal_start: 2000
+target_anneal_end: 5000
 expert_anneal_shape: cosine
 
 # Win-kept deck shaping (on from u0, outside the anneal): each round start pays
@@ -37,9 +39,16 @@ expert_anneal_shape: cosine
 # a game that ends without the win pays -beta * Phi^_last, so only a win keeps beta * (Phi^_final - Phi^_0).
 deck_target: low_cards
 reward_deck_target: 0.0
-reward_deck_beta: 0.15
+reward_deck_beta: 0.4
+reward_deck_beta_end: 0.1
 # vanilla 0.461538 for most decks (0.461538..0.600000 over all 15)
 deck_phi_good: 0.892500   # top 1% (p99) of 80 human Gold wins (deck_phi_calibration.json)
-win_bins: 67
-win_min: -0.17
-win_max: 1.17
+
+# Target-hand win objective (outside the anneal) when >50% of the winning boss round's points match:
+win_hand_target: low_cards
+reward_win_hand: 0.0
+win_other_scale: 0.25
+win_other_scale_end: 0.8
+win_bins: 93
+win_min: -0.43
+win_max: 1.43

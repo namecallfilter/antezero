@@ -3,10 +3,10 @@
 //! (`deck_target`, `reward_deck_target`).
 
 use sim::balatro::{
-	ACT_SELECT_BLIND, BalConfig, BalEnv, BaseRound, DeckTarget, ExpertSchedule, base_round,
-	deck_target_score, deck_target_vanilla,
+	ACT_SELECT_BLIND, BalConfig, BalEnv, BaseRound, DeckTarget, ExpertSchedule, WinHandTarget,
+	base_round, deck_target_score, deck_target_vanilla,
 };
-use sim::data::{Back, Center, Enhancement, Joker, Rank, Seal, Suit};
+use sim::data::{Back, Center, Enhancement, HandType, Joker, Rank, Seal, Suit};
 use sim::inject::Inject;
 use sim::{Game, Stake};
 
@@ -308,6 +308,7 @@ fn win_kept_shaping_targets_score_a_standard_deck_as_documented() {
 		"four_kind_dig",
 		"straight_reach",
 		"straight_count",
+		"flush_count",
 		"suit_share",
 		"low_cards",
 		"held_mult",
@@ -332,6 +333,7 @@ fn the_reach_targets_draw_the_decks_base_gold_round_whatever_the_run() {
 	let mut g = Game::new_run("BASE", Back::Yellow, Stake::Gold);
 	let reach = score(&g, DeckTarget::FourKindReach);
 	let count = score(&g, DeckTarget::StraightCount);
+	let fcount = score(&g, DeckTarget::FlushCount);
 	g.round.base_discards += 3.0;
 	g.round.base_hands += 2.0;
 	g.areas.hand.limit.limit += 4.0;
@@ -342,6 +344,10 @@ fn the_reach_targets_draw_the_decks_base_gold_round_whatever_the_run() {
 	assert_eq!(
 		score(&g, DeckTarget::StraightCount).to_bits(),
 		count.to_bits()
+	);
+	assert_eq!(
+		score(&g, DeckTarget::FlushCount).to_bits(),
+		fcount.to_bits()
 	);
 	// A Red deck's 23 cards reach a Four of a Kind more often.
 	let red = Game::new_run("BASE", Back::Red, Stake::Gold);
@@ -357,6 +363,7 @@ fn vanilla_is_a_fresh_deck_of_the_runs_kind() {
 		DeckTarget::FourKindReach,
 		DeckTarget::FourKindDig,
 		DeckTarget::StraightCount,
+		DeckTarget::FlushCount,
 		DeckTarget::LowCards,
 	] {
 		assert_eq!(
@@ -390,6 +397,44 @@ fn straight_count_grows_with_straight_ranks_and_caps_at_the_hands() {
 	});
 	let packed = score(&run, DeckTarget::StraightCount);
 	assert!(packed > 2.5 && packed <= 3.0, "{packed}");
+}
+
+#[test]
+fn flush_count_grows_monotonically_with_suit_fixing_and_respects_jokers() {
+	let mut g = Game::new_run("FLC", Back::Yellow, Stake::Gold);
+	let vanilla = score(&g, DeckTarget::FlushCount);
+	assert!((vanilla - 1.152_994).abs() < 1e-4, "{vanilla}");
+
+	// Converting 1, 3, then all cards to Hearts strictly increases expected Flushes up to 4.0.
+	let mut prev = vanilla;
+	let mut converted = 0usize;
+	for i in 0..g.areas.deck.len() {
+		if g.areas.deck[i].suit != Suit::Hearts {
+			g.areas.deck[i].suit = Suit::Hearts;
+			converted += 1;
+			if matches!(converted, 1 | 3 | 13 | 25 | 39) {
+				let cur = score(&g, DeckTarget::FlushCount);
+				assert!(cur >= prev, "converted={converted}: {prev} -> {cur}");
+				if converted <= 25 {
+					assert!(cur > prev, "converted={converted}: {prev} -> {cur}");
+				}
+				prev = cur;
+			}
+		}
+	}
+	assert!((prev - 4.0).abs() < 1e-12, "mono-suit hits 4/4 hands: {prev}");
+
+	// Four Fingers & Smeared increase vanilla FlushCount; Bloodstone targets Hearts specifically.
+	let mut j = Game::new_run("FLC", Back::Yellow, Stake::Gold);
+	j.inject(Inject::joker(Joker::FourFingers));
+	assert!(score(&j, DeckTarget::FlushCount) > vanilla);
+	let mut sm = Game::new_run("FLC", Back::Yellow, Stake::Gold);
+	sm.inject(Inject::joker(Joker::Smeared));
+	assert!((score(&sm, DeckTarget::FlushCount) - 2.826_009).abs() < 1e-4);
+	let mut bs = Game::new_run("FLC", Back::Yellow, Stake::Gold);
+	bs.areas.deck.retain(|c| c.suit != Suit::Hearts);
+	bs.inject(Inject::joker(Joker::Bloodstone));
+	assert!(score(&bs, DeckTarget::FlushCount).abs() < 1e-12);
 }
 
 #[test]
@@ -445,4 +490,171 @@ fn held_mult_counts_steel_kings_queens_red_seals_and_mime() {
 	g.inject(Inject::joker(Joker::Baron));
 	g.inject(Inject::joker(Joker::Mime));
 	assert!((score(&g, DeckTarget::HeldMult) - 2.0 * (4.0 + base * 52.0) / 52.0).abs() < 1e-12);
+}
+
+#[test]
+fn counterfactual_hand_attribution_covers_low_cards_face_cards_and_in_hand() {
+	use sim::balatro::WinHandTarget;
+	use sim::card::CardMask;
+	use sim::data::HandType;
+	use sim::{Action, State};
+
+	for name in ["low_cards", "face_cards", "in_hand"] {
+		assert!(WinHandTarget::parse(name).is_ok(), "{name}");
+	}
+
+	let play_from = |setup: fn(&mut Game)| {
+		let mut g = Game::new_run("ATTR", Back::Yellow, Stake::Gold);
+		g.step(Action::SelectBlind).expect("select blind");
+		assert_eq!(g.flow.state, State::SelectingHand);
+		setup(&mut g);
+		let n = g.areas.hand.cards.len();
+		(g, n)
+	};
+	let mask = |idxs: &[usize]| -> CardMask {
+		let mut m = CardMask::EMPTY;
+		for &i in idxs {
+			m.insert(i);
+		}
+		m
+	};
+
+	// 1. 4oaK of 2s + Cavendish + The Family -> >=4 scoring low cards, so base hand + 2s count (100%).
+	let (mut g1, _) = play_from(|g| {
+		g.inject(Inject::joker(Joker::Cavendish));
+		g.inject(Inject::joker(Joker::Family));
+		for i in 0..4 {
+			g.areas.hand.cards[i].rank = Rank::Two;
+			g.areas.hand.cards[i].enhancement = Enhancement::Base;
+		}
+	});
+	g1.step(Action::Play(mask(&[0, 1, 2, 3]))).expect("play");
+	assert_eq!(g1.history.last_hand_played, Some(HandType::FourOfAKind));
+	assert!(
+		g1.run.last_hand_attrib.low > 0.99,
+		"4oaK 2s + xMult should qualify: {:?}",
+		g1.run.last_hand_attrib
+	);
+
+	// 2. Plain Pair of 2s + Cavendish -> only 2 scoring low cards, base hand excluded -> blocked (<50%).
+	let (mut g2, _) = play_from(|g| {
+		g.inject(Inject::joker(Joker::Cavendish));
+		g.hands[HandType::Pair].level = 5.0;
+		g.hands[HandType::Pair].chips = 70.0;
+		g.hands[HandType::Pair].mult = 6.0;
+		for i in 0..2 {
+			g.areas.hand.cards[i].rank = Rank::Two;
+			g.areas.hand.cards[i].enhancement = Enhancement::Base;
+			g.areas.hand.cards[i].core.edition = None;
+		}
+	});
+	g2.step(Action::Play(mask(&[0, 1]))).expect("play");
+	assert!(
+		g2.run.last_hand_attrib.low < 0.15,
+		"plain Pair of 2s + xMult should be blocked: {:?}",
+		g2.run.last_hand_attrib
+	);
+
+	// 3. Pair of Glass 2s + Hack -> Phase-2 triggers alone >50% -> qualifies!
+	let (mut g3, _) = play_from(|g| {
+		g.inject(Inject::joker(Joker::Hack));
+		for i in 0..2 {
+			g.areas.hand.cards[i].rank = Rank::Two;
+			g.areas.hand.cards[i].enhancement = Enhancement::Glass;
+		}
+	});
+	g3.step(Action::Play(mask(&[0, 1]))).expect("play");
+	assert!(
+		g3.run.last_hand_attrib.low > 0.9,
+		"Glass 2s + Hack should qualify: {:?}",
+		g3.run.last_hand_attrib
+	);
+
+	// 4. Photochad + 2 Steel cards held + Cavendish -> held_share = 1 - 1/2.25 = 55.6% (>50%) and face_share > 50%!
+	let (mut g4, n4) = play_from(|g| {
+		g.inject(Inject::joker(Joker::Photograph));
+		g.inject(Inject::joker(Joker::HangingChad));
+		g.inject(Inject::joker(Joker::Cavendish));
+		g.areas.hand.cards[0].rank = Rank::King;
+		g.areas.hand.cards[0].enhancement = Enhancement::Base;
+		for i in 1..g.areas.hand.cards.len() {
+			g.areas.hand.cards[i].enhancement = if i <= 2 {
+				Enhancement::Steel
+			} else {
+				Enhancement::Base
+			};
+		}
+	});
+	assert!(n4 >= 3);
+	g4.step(Action::Play(mask(&[0]))).expect("play");
+	let a4 = g4.run.last_hand_attrib;
+	assert!(
+		(a4.held - (1.0 - 1.0 / 2.25)).abs() < 0.02,
+		"2 Steel + Photochad + xMult should give ~55.6% held_share: {a4:?}"
+	);
+	assert!(
+		a4.face > 0.85,
+		"Photochad should give >85% face_share: {a4:?}"
+	);
+}
+
+#[test]
+fn win_hand_target_big_hand_matches_non_two_pair_big_hands() {
+	let t = WinHandTarget::parse("big_hand").expect("parse big_hand");
+	assert_eq!(t, WinHandTarget::BigHand);
+	for h in [
+		HandType::Straight,
+		HandType::Flush,
+		HandType::FullHouse,
+		HandType::FourOfAKind,
+		HandType::StraightFlush,
+		HandType::FiveOfAKind,
+		HandType::FlushHouse,
+		HandType::FlushFive,
+	] {
+		assert!(t.matches(h), "{h:?} should match BigHand");
+	}
+	for h in [
+		HandType::HighCard,
+		HandType::Pair,
+		HandType::TwoPair,
+		HandType::ThreeOfAKind,
+	] {
+		assert!(!t.matches(h), "{h:?} must not match BigHand");
+	}
+}
+
+#[test]
+fn deck_target_big_hand_tracks_max_of_flush_four_kind_and_straight() {
+	assert_eq!(
+		DeckTarget::parse("big_hand").expect("parse big_hand"),
+		DeckTarget::BigHand
+	);
+	let g = Game::new_run("BIGH", Back::Yellow, Stake::Gold);
+	assert_eq!(deck_target_vanilla(&g, DeckTarget::BigHand), 0.0);
+	assert_eq!(score(&g, DeckTarget::BigHand), 0.0);
+
+	// 1. Suit-fixing (all Hearts) drives BigHand to 1.0 via flush_count.
+	let mut flush_g = Game::new_run("BIGH", Back::Yellow, Stake::Gold);
+	for c in &mut flush_g.areas.deck {
+		c.suit = Suit::Hearts;
+	}
+	assert!((score(&flush_g, DeckTarget::BigHand) - 1.0).abs() < 1e-6);
+
+	// 2. Rank-fixing (all Kings) drives BigHand to 1.0 via four_kind_dig.
+	let mut four_g = Game::new_run("BIGH", Back::Yellow, Stake::Gold);
+	for c in &mut four_g.areas.deck {
+		c.rank = Rank::King;
+	}
+	assert!((score(&four_g, DeckTarget::BigHand) - 1.0).abs() < 1e-6);
+
+	// 3. Straight-window fixing (keep only 5..=10) raises BigHand via straight branch.
+	let mut str_g = Game::new_run("BIGH", Back::Yellow, Stake::Gold);
+	str_g.areas.deck.retain(|c| {
+		matches!(
+			c.rank,
+			Rank::Five | Rank::Six | Rank::Seven | Rank::Eight | Rank::Nine | Rank::Ten
+		)
+	});
+	assert!(score(&str_g, DeckTarget::BigHand) > 0.9);
 }

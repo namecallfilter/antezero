@@ -74,9 +74,10 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False, deck_kv=None):
+    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False, deck_kv=None, boss_kv=None):
         """deck_kv: None, or (a DeckCrossAttention, its inputs (dr, rels, noncard)): its output is added after the
-        self-attention, before the MLP (deck_mode xattn_13 / xattn_13_mix)."""
+        self-attention, before the MLP (deck_mode xattn_13 / xattn_13_mix).
+        boss_kv: None, or (a BossCrossAttention, boss tokens bt (B, 28, d)) (boss_mode xattn)."""
         if return_v:
             a, v_raw = self.self_attn(self.norm1(x), pad, attn_mask, v0=v0, return_v=True)
         else:
@@ -86,6 +87,9 @@ class FastEncoderLayer(nn.Module):
         if deck_kv is not None:
             xa, dr, rels, noncard = deck_kv
             x = x + xa(x, dr, rels, noncard)
+        if boss_kv is not None:
+            bxa, bt = boss_kv
+            x = x + bxa(x, bt)
         if lora is None:
             x = x + self.linear2(F.relu(self.linear1(self.norm2(x))))
         else:
@@ -106,11 +110,13 @@ class FastEncoder(nn.Module):
             for lyr in self.layers[1:]:
                 lyr.self_attn.v_res_logit = nn.Parameter(torch.full((1, lyr.self_attn.h, 1, 1), -2.0))
 
-    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None, deck=None):
+    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None, deck=None, boss=None):
         """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers. attn_mask:
         an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask. deck: None, or
         (a ModuleDict of DeckCrossAttention by layer index, dr, rels, noncard): those layers cross-attend into the
-        draw-pile rank tokens dr (deck_mode xattn_13 / xattn_13_mix)."""
+        draw-pile rank tokens dr (deck_mode xattn_13 / xattn_13_mix). boss: None, or (a ModuleDict of
+        BossCrossAttention by layer index, bt): those layers cross-attend into the 28 boss-history tokens bt
+        (boss_mode xattn)."""
         v0 = None
         for i, layer in enumerate(self.layers):
             j = -1 if lora is None else lora.slot[i]
@@ -118,15 +124,18 @@ class FastEncoder(nn.Module):
             dk = None
             if deck is not None and str(i) in deck[0]:
                 dk = (deck[0][str(i)], *deck[1:])
+            bk = None
+            if boss is not None and str(i) in boss[0]:
+                bk = (boss[0][str(i)], boss[1])
             if self.val_res:
                 if i == 0:
-                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True, deck_kv=dk)
+                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True, deck_kv=dk, boss_kv=bk)
                 else:
-                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0, deck_kv=dk)
-            elif dk is None:
+                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0, deck_kv=dk, boss_kv=bk)
+            elif dk is None and bk is None:
                 x = layer(x, src_key_padding_mask, lr, attn_mask)
             else:
-                x = layer(x, src_key_padding_mask, lr, attn_mask, deck_kv=dk)
+                x = layer(x, src_key_padding_mask, lr, attn_mask, deck_kv=dk, boss_kv=bk)
         return x
 
 
@@ -257,6 +266,79 @@ class DeckRankEncoder(nn.Module):
             pad = torch.zeros(tok.shape[0], tok.shape[1], dtype=torch.bool, device=tok.device)
             tok = self.mix(tok, pad, attn_mask=bias.expand(tok.shape[0], -1, -1, -1))
         return tok
+
+
+N_BOSSES = 28
+BOSS_SLOT_F = 4
+
+
+class BossCrossAttention(nn.Module):
+    """One-way cross-attention of the table tokens x (B, L, d) into the 28 boss-history tokens bt (B, 28, d)
+    (boss_mode xattn): queries norm_q(x), keys / values kv_proj(bt), and zero-initialised out_proj (weight and bias),
+    so the layer adds exactly 0 until it learns."""
+
+    def __init__(self, d, heads):
+        super().__init__()
+        self.h, self.dh = heads, d // heads
+        self.norm_q = nn.LayerNorm(d)
+        self.kv_proj = nn.Linear(d, 2 * d)
+        self.out_proj = nn.Linear(d, d)
+        nn.init.zeros_(self.out_proj.weight), nn.init.zeros_(self.out_proj.bias)
+
+    def forward(self, x, bt):
+        Bn, L, d = x.shape
+        R, h, dh = bt.shape[1], self.h, self.dh
+        q = self.norm_q(x).view(Bn, L, h, dh).transpose(1, 2)
+        k, v = self.kv_proj(bt).view(Bn, R, 2, h, dh).permute(2, 0, 3, 1, 4)
+        q = q.to(k.dtype)
+        o = F.scaled_dot_product_attention(q, k, v)
+        return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
+
+
+class BossHistoryEncoder(nn.Module):
+    """Encodes the 28-boss cycle-status observation (B, 28, 4) into 28 tokens (B, 28, d) by reusing the policy's
+    shared boss entity embeddings (28, d) + a linear projection of the 4 cycle-status scalars
+    [live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante] + a learned zone vector + LayerNorm."""
+    SCAL = BOSS_SLOT_F
+
+    def __init__(self, d):
+        super().__init__()
+        self.scal = nn.Linear(self.SCAL, d)
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, boss_feat, boss_emb):
+        """boss_feat (B, 28, 4); boss_emb (28, d) gathered from policy.boss.weight."""
+        return self.norm(boss_emb.float()[None] + self.scal(boss_feat).float() + self.zone.float())
+
+
+N_RULES = 13
+RULE_SLOT_F = 5
+
+
+class RuleTokenEncoder(nn.Module):
+    """Encodes the 13-slot live game-rules observation (B, 13, 5) into 13 tokens (B, 13, d).
+
+    Each rule slot has a learned rule-identity embedding + a per-rule per-scalar direction table `val_emb`
+    (einsummed with symlog([val0, val1, val2, val3]) so every rule's scalars move along their own directions in d-space)
+    + a shared zone vector + LayerNorm. Inactive packed slots (present == 0) are masked out before entering the
+    Transformer sequence."""
+
+    def __init__(self, d, n_rules=N_RULES, slot_f=RULE_SLOT_F):
+        super().__init__()
+        self.n_rules = n_rules
+        self.n_vals = slot_f - 1
+        self.rule_emb = nn.Embedding(n_rules, d)
+        self.val_emb = nn.Embedding(n_rules * self.n_vals, d)
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, rule_feat):
+        """rule_feat (B, 13, 5) where [..., 0] is present and [..., 1:5] are live rule values."""
+        v = symlog(rule_feat[..., 1:]).float()
+        w = self.val_emb.weight.float().view(self.n_rules, self.n_vals, -1)
+        val_e = torch.einsum("brv,rvd->brd", v, w)
+        return self.norm(self.rule_emb.weight.float()[None] + val_e + self.zone.float())
 
 
 try:

@@ -11,12 +11,13 @@ use super::ids::{
 };
 use crate::card::{AnyCard, Card, Kind, PlayingCard, SuitTest};
 use crate::data::{
-	ALL_BLINDS, ALL_VOUCHERS, BlindKind, Center, Edition, Enhancement, HandType, Joker, Seal, Suit,
+	ALL_BLINDS, ALL_VOUCHERS, Back, BlindKind, Boss, Center, Edition, Enhancement, HandType, Joker,
+	Seal, Suit, Voucher,
 };
 use crate::game::{Areas, Blind, BlindSlot, Game, PackState, Round, Shop, State};
 use crate::num;
 use crate::obs::unseen_pool;
-use crate::round::blind_amount;
+use crate::round::{BlindScaling, blind_amount};
 
 pub(super) const MAX_JOKERS: usize = 20;
 pub(super) const MAX_CONS: usize = 10;
@@ -56,6 +57,53 @@ const ROUND_CTX_F: usize = 46 + N_VOUCHER_KEYS + 1;
 /// ever selected and only entry 7 is written: the chips the blind still
 /// needs. The other entries are always 0.
 pub const SEL_F: usize = 8 + 12 + MAX_HAND;
+
+/// The number of boss blinds (23 regular + 5 showdown).
+pub const N_BOSSES: usize = 28;
+/// Per-boss cycle-status features:
+/// `[live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante]`.
+pub const BOSS_SLOT_F: usize = 4;
+/// Total floats written by [`BalEnv::write_boss_obs`](super::BalEnv::write_boss_obs):
+/// `N_BOSSES * BOSS_SLOT_F` (112).
+pub const BOSS_OBS_F: usize = N_BOSSES * BOSS_SLOT_F;
+
+/// The number of live game-rule token slots (7 always-present semantic numeric
+/// rules + 6 packed active-rule slots).
+pub const N_RULES: usize = 13;
+/// Per-rule features: `[present, val0, val1, val2, val3]`.
+pub const RULE_SLOT_F: usize = 5;
+/// Total floats written by [`BalEnv::write_rule_obs`](super::BalEnv::write_rule_obs):
+/// `N_RULES * RULE_SLOT_F` (65).
+pub const RULE_OBS_F: usize = N_RULES * RULE_SLOT_F;
+
+/// The 28 boss blinds in alphabetical key order (the order of [`blind_id`]).
+pub const BOSS_BLINDS: [BlindKind; N_BOSSES] = {
+	let mut out = [BlindKind::Arm; N_BOSSES];
+	let mut i = 0;
+	let mut k = 0;
+	while i < ALL_BLINDS.len() {
+		if !matches!(ALL_BLINDS[i], BlindKind::Small | BlindKind::Big) {
+			out[k] = ALL_BLINDS[i];
+			k += 1;
+		}
+		i += 1;
+	}
+	assert!(k == N_BOSSES);
+	out
+};
+
+/// The 28 boss blinds' observation feature ids (`blind_id(b) + 1`), matching
+/// the policy's `self.boss` embedding table.
+#[must_use]
+pub fn boss_ids() -> [usize; N_BOSSES] {
+	let mut out = [0usize; N_BOSSES];
+	let mut i = 0;
+	while i < N_BOSSES {
+		out[i] = usize::from(blind_id(BOSS_BLINDS[i]) + 1);
+		i += 1;
+	}
+	out
+}
 
 /// The column of a joker's card row that shows whether it is triggerable
 /// (joker-trigger filters; always 0 otherwise).
@@ -758,6 +806,193 @@ fn write_tail(g: &Game, hide_boss: bool, counts: &mut [usize; 10], mut out: Unwr
 pub(super) fn write_obs_selection(blind: &Blind, round: &Round, out: &mut [f32]) {
 	out[..SEL_F].fill(0.0);
 	out[7] = finite_feat((blind.chips - round.chips).max(0.0));
+}
+
+/// Writes the 28-boss cycle-status observation to `out` ([`BOSS_OBS_F`] floats:
+/// 28 slots x 4 floats `[live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante]`).
+///
+/// Respects `hide_boss` ([`BalConfig::hide_final_boss`](super::BalConfig::hide_final_boss)):
+/// when true, `current_boss` is 0 for all bosses and the hidden boss's current-ante
+/// `bosses_used` increment is subtracted so no information about the hidden final boss leaks.
+pub(super) fn write_boss_obs(g: &Game, hide_boss: bool, out: &mut [f32]) {
+	assert_eq!(out.len(), BOSS_OBS_F, "the boss-history features' width");
+	out.fill(0.0);
+	let win_ante = g.setup.win_ante;
+	let ante = g.run.ante;
+	let clamped_ante = ante.max(1);
+	let banned = g.history.bans.bosses;
+	let is_showdown_ante = ante % win_ante == 0 && ante >= 2;
+	let used = &g.blind_select.bosses_used;
+	let cur = g.blind_select.boss;
+	let eff_used = |b: BlindKind| -> u32 {
+		if hide_boss && b == cur {
+			used[b].saturating_sub(1)
+		} else {
+			used[b]
+		}
+	};
+	let mut reg_min_use = u32::MAX;
+	let mut show_min_use = u32::MAX;
+	for b in BOSS_BLINDS {
+		if banned.contains(b) {
+			continue;
+		}
+		match b.boss() {
+			Some(Boss::Regular { min_ante }) if min_ante <= clamped_ante => {
+				reg_min_use = reg_min_use.min(eff_used(b));
+			}
+			Some(Boss::Showdown) => {
+				show_min_use = show_min_use.min(eff_used(b));
+			}
+			_ => {}
+		}
+	}
+	if reg_min_use == u32::MAX {
+		reg_min_use = 0;
+	}
+	if show_min_use == u32::MAX {
+		show_min_use = 0;
+	}
+	for (i, b) in BOSS_BLINDS.into_iter().enumerate() {
+		let (ante_allows, min_use) = match b.boss() {
+			Some(Boss::Regular { min_ante }) => {
+				(min_ante <= clamped_ante && !is_showdown_ante, reg_min_use)
+			}
+			Some(Boss::Showdown) => (is_showdown_ante, show_min_use),
+			None => unreachable!("BOSS_BLINDS only holds bosses"),
+		};
+		let eligible = !banned.contains(b) && ante_allows;
+		let u = eff_used(b);
+		let live_in_pool = eligible && u <= min_use;
+		let spent_this_cycle = u > min_use;
+		let current_boss = !hide_boss && cur == b;
+		let locked_by_min_ante = !ante_allows;
+		let slot = &mut out[i * BOSS_SLOT_F..(i + 1) * BOSS_SLOT_F];
+		slot[0] = f32::from(live_in_pool);
+		slot[1] = f32::from(spent_this_cycle);
+		slot[2] = f32::from(current_boss);
+		slot[3] = f32::from(locked_by_min_ante);
+	}
+}
+
+/// Writes the 13-slot live game-rules observation to `out` ([`RULE_OBS_F`] floats:
+/// 13 slots x 5 floats `[present, val0, val1, val2, val3]`).
+///
+/// Slots `0..7` are always present (`present = 1.0`) and carry semantic numeric
+/// rules: `round_budget`, `slots`, `interest_econ`, `round_end_money`,
+/// `shop_pricing`, `shop_rates`, `blind_scaling`.
+/// Slots `7..13` are packed active-rule slots (`present = 1.0` iff active):
+/// `plasma_scoring`, `omen_globe`, `planet_vouchers` (Telescope + Observatory),
+/// `illusion`, `boss_reroll` (Director's Cut / Retcon), and `stake_stickers`.
+pub(super) fn write_rule_obs(g: &Game, out: &mut [f32]) {
+	assert_eq!(out.len(), RULE_OBS_F, "the rule-token features' width");
+	out.fill(0.0);
+	let mut set = |idx: usize, present: bool, v0: f32, v1: f32, v2: f32, v3: f32| {
+		let s = &mut out[idx * RULE_SLOT_F..(idx + 1) * RULE_SLOT_F];
+		if present {
+			s[0] = 1.0;
+			s[1] = v0;
+			s[2] = v1;
+			s[3] = v2;
+			s[4] = v3;
+		}
+	};
+	let mods = &g.setup.modifiers;
+	let sp = &g.setup.starting_params;
+	let used = &g.history.used_vouchers;
+	let scaling = match mods.scaling {
+		BlindScaling::Base => 0.0,
+		BlindScaling::Faster => 1.0,
+		BlindScaling::Fastest => 2.0,
+	};
+
+	// 0..7: always-present semantic numeric rules
+	set(
+		0,
+		true,
+		num::feat(g.round.base_hands),
+		num::feat(g.round.bonus_next_hands),
+		num::feat(g.round.base_discards),
+		0.0,
+	);
+	set(
+		1,
+		true,
+		num::feat(g.areas.hand.limit.limit + g.round.temp_handsize.unwrap_or(0.0)),
+		num::feat(g.areas.limits.jokers.limit),
+		num::feat(g.areas.limits.consumables.limit),
+		num::feat(g.shop.joker_max),
+	);
+	set(
+		2,
+		true,
+		f32::from(!mods.no_interest),
+		num::feat(g.run.interest_cap),
+		num::feat(g.run.interest_amount),
+		0.0,
+	);
+	set(
+		3,
+		true,
+		num::feat(mods.money_per_hand.unwrap_or(1.0)),
+		num::feat(mods.money_per_discard.unwrap_or(0.0)),
+		f32::from(!mods.no_blind_reward[BlindSlot::Small]),
+		0.0,
+	);
+	set(
+		4,
+		true,
+		num::feat(g.shop.discount_percent),
+		num::feat(g.shop.base_reroll_cost),
+		num::feat(g.shop.free_rerolls),
+		num::feat(g.shop.edition_rate),
+	);
+	set(
+		5,
+		true,
+		num::feat(g.shop.tarot_rate),
+		num::feat(g.shop.planet_rate),
+		num::feat(g.shop.spectral_rate),
+		num::feat(g.shop.playing_card_rate),
+	);
+	set(6, true, num::feat(sp.ante_scaling), scaling, 0.0, 0.0);
+
+	// 7..13: packed active-rule slots
+	set(7, g.setup.back == Back::Plasma, 1.0, 0.0, 0.0, 0.0);
+	set(8, used.contains(Voucher::OmenGlobe), 1.0, 0.0, 0.0, 0.0);
+	let has_tele = used.contains(Voucher::Telescope);
+	let has_obs = used.contains(Voucher::Observatory);
+	set(
+		9,
+		has_tele || has_obs,
+		f32::from(has_tele),
+		f32::from(has_obs),
+		0.0,
+		0.0,
+	);
+	set(10, used.contains(Voucher::Illusion), 1.0, 0.0, 0.0, 0.0);
+	let has_retcon = used.contains(Voucher::Retcon);
+	let has_dcut = used.contains(Voucher::DirectorsCut);
+	let can_reroll = has_retcon || (has_dcut && !g.blind_select.boss_rerolled);
+	set(
+		11,
+		has_dcut || has_retcon,
+		f32::from(has_retcon),
+		f32::from(can_reroll),
+		0.0,
+		0.0,
+	);
+	let any_sticker = mods.enable_eternals_in_shop
+		|| mods.enable_perishables_in_shop
+		|| mods.enable_rentals_in_shop;
+	set(
+		12,
+		any_sticker,
+		f32::from(mods.enable_eternals_in_shop),
+		f32::from(mods.enable_perishables_in_shop),
+		f32::from(mods.enable_rentals_in_shop),
+		0.0,
+	);
 }
 
 /// Writes the hand context `core` to the first [`HS_CTX`] ints of `out`, all

@@ -20,7 +20,7 @@ use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
 use super::obs::{
 	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, Hidden, MAX_JOKERS, OBS_SIZE, joker_row_offset,
-	write_hand_ctx, write_obs, write_obs_selection,
+	write_boss_obs, write_hand_ctx, write_obs, write_obs_selection, write_rule_obs,
 };
 use super::order_mask::order_may_matter;
 use super::privileged::write_privileged;
@@ -463,6 +463,30 @@ impl BalEnv {
 		}
 		let left = u8::try_from(left).expect("at most five fights left");
 		out[FIGHT_F - 1] = f32::from(left) / 5.0;
+	}
+
+	/// Writes the 28-boss cycle-status features of the observation to `out`
+	/// ([`BOSS_OBS_F`](super::BOSS_OBS_F) floats: 28 bosses x 4 floats
+	/// `[live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante]`).
+	/// Respects [`BalConfig::hide_final_boss`].
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is not [`BOSS_OBS_F`](super::BOSS_OBS_F) long.
+	pub fn write_boss_obs(&self, out: &mut [f32]) {
+		let hide_boss = self.cfg.hide_final_boss && final_boss_ahead(&self.g);
+		write_boss_obs(&self.g, hide_boss, out);
+	}
+
+	/// Writes the 20-slot live game-rules features of the observation to `out`
+	/// ([`RULE_OBS_F`](super::RULE_OBS_F) floats: 20 rules x 4 floats
+	/// `[present, val0, val1, val2]`).
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is not [`RULE_OBS_F`](super::RULE_OBS_F) long.
+	pub fn write_rule_obs(&self, out: &mut [f32]) {
+		write_rule_obs(&self.g, out);
 	}
 
 	/// Updates the specialist / expert schedule parameters for subsequent
@@ -1317,7 +1341,12 @@ impl BalEnv {
 			let hand = self.g.history.last_hand_played;
 			info.hand_played = Some(hand.expect("the game names a played hand"));
 			info.hand_score = self.g.run.last_hand_score.floor();
-			self.rewards.hand_scored(&self.cfg, self.g.run.round, info);
+			self.rewards.hand_scored(
+				&self.cfg,
+				self.g.run.round,
+				self.g.run.last_hand_attrib,
+				info,
+			);
 		}
 		if self.g.flow.state == State::RoundEval && prev_state != State::RoundEval {
 			self.rewards

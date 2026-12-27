@@ -40,7 +40,10 @@ pub use self::gauntlet::FIGHT_F;
 pub use self::hand_eval::{HS_CTX, Picks, straight_lut};
 pub use self::ids::{jokers_by_key, vouchers_by_key};
 pub use self::legal::SelSpec;
-pub use self::obs::{HCTX_FORCED, OBS_GROUPS, OBS_SIZE, ObsGroup, SEL_F};
+pub use self::obs::{
+	BOSS_BLINDS, BOSS_OBS_F, BOSS_SLOT_F, HCTX_FORCED, N_BOSSES, N_RULES, OBS_GROUPS, OBS_SIZE,
+	ObsGroup, RULE_OBS_F, RULE_SLOT_F, SEL_F, boss_ids,
+};
 pub use self::privileged::{PRIV_DRAW, PRIV_SCALAR_F, PRIV_SIZE};
 pub use self::script::{
 	Refusal, ScriptError, StartPoint, is_script_seed, load_starts, replay_until,

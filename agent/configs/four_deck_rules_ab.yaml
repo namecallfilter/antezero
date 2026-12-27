@@ -1,0 +1,10 @@
+# 4-deck rules A/B (1:1:1:1 Plasma, Green, Ghost, Blue; White->Gold warmup; zero start pool)
+all_stakes: true
+stakes: ""
+combo_weights: {"b_plasma": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_green": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_ghost": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "b_blue": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+tgt_combo_weights: {"b_plasma": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_green": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_ghost": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "b_blue": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
+start_pool: ""
+start_frac: 0.0
+start_frac_end: -1.0
+tgt_start_pool: ""
+tgt_start_frac: 0.0

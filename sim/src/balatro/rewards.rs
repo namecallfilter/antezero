@@ -2,12 +2,16 @@
 
 use super::bal_config::BalConfig;
 use super::bal_step_info::BalStepInfo;
-use super::deck_metrics::{DeckTarget, deck_metrics, deck_target_score, deck_target_vanilla};
+use super::deck_metrics::{
+	DeckTarget, big_hand_score_with_vanilla, big_hand_vanilla, deck_metrics, deck_target_score,
+	deck_target_vanilla,
+};
 use super::script::Step;
 use crate::actions::Action;
 use crate::data::Seal;
 use crate::game::{Areas, Blind, Game, Round, Run, State};
 use crate::num;
+use crate::run::HandAttrib;
 
 /// The money that an environment's steps earned and the pack skips that only
 /// [`BalConfig::disable_softlocks`] allowed, added up over every episode: a
@@ -41,6 +45,9 @@ pub(super) struct Rewards {
 	/// The target's score on a fresh deck of the episode's kind
 	/// ([`deck_target_vanilla`]), where `Φ̂` counts from.
 	deck_vanilla: f64,
+	/// Cached fresh-deck branch baselines `[flush_count, four_kind_dig, straight]`
+	/// for [`DeckTarget::BigHand`], computed once at episode start.
+	big_hand_van: [f64; 3],
 	/// `Φ̂` at the last round start (from the starting deck), and `Φ̂_0`.
 	deck_phi: f64,
 	deck_phi0: f64,
@@ -64,6 +71,7 @@ impl Rewards {
 			deck_target_max: 0.0,
 			deck_shaping: false,
 			deck_vanilla: 0.0,
+			big_hand_van: [0.0; 3],
 			deck_phi: 0.0,
 			deck_phi0: 0.0,
 			deck_round: -1,
@@ -96,16 +104,23 @@ impl Rewards {
 	/// the steps that need no decision.
 	pub(super) fn start_deck(&mut self, cfg: &BalConfig, g: &Game) {
 		self.deck_ent_min = deck_metrics(g).idol_entropy;
+		self.deck_shaping = cfg.deck_shaping() && !self.won_at_start;
+		self.big_hand_van = if cfg.deck_target == DeckTarget::BigHand
+			&& (cfg.reward_deck_target != 0.0 || self.deck_shaping)
+		{
+			big_hand_vanilla(g)
+		} else {
+			[0.0; 3]
+		};
 		self.deck_target_max = if cfg.deck_target != DeckTarget::None && cfg.reward_deck_target != 0.0
 		{
-			deck_target_score(g, cfg.deck_target)
+			self.target_score(cfg, g)
 		} else {
 			0.0
 		};
-		self.deck_shaping = cfg.deck_shaping() && !self.won_at_start;
 		self.deck_phi = if self.deck_shaping {
 			self.deck_vanilla = deck_target_vanilla(g, cfg.deck_target);
-			phi_hat(cfg, g, self.deck_vanilla)
+			self.phi_hat(cfg, g)
 		} else {
 			0.0
 		};
@@ -161,7 +176,9 @@ impl Rewards {
 	/// [`BalConfig::reward_best_score_scale`]) for the hand the step played,
 	/// whose score `info` holds, and tracks the round's chip share for
 	/// [`BalConfig::win_hand_target`].
-	pub(super) fn hand_scored(&mut self, cfg: &BalConfig, round: i32, info: &mut BalStepInfo) {
+	pub(super) fn hand_scored(
+		&mut self, cfg: &BalConfig, round: i32, attrib: HandAttrib, info: &mut BalStepInfo,
+	) {
 		let sc = if info.hand_score.is_finite() {
 			info.hand_score.max(0.0)
 		} else {
@@ -173,10 +190,8 @@ impl Rewards {
 			self.round_target_chips = 0.0;
 		}
 		self.round_total_chips += sc;
-		if let Some(hand) = info.hand_played
-			&& cfg.win_hand_target.matches(hand)
-		{
-			self.round_target_chips += sc;
+		if let Some(hand) = info.hand_played {
+			self.round_target_chips += sc * cfg.win_hand_target.score_share(hand, attrib);
 		}
 		if cfg.reward_best_score && sc > self.best_score {
 			let gain = sc.max(1.0).log10() - self.best_score.max(1.0).log10();
@@ -323,7 +338,7 @@ impl Rewards {
 			self.deck_ent_min = m.idol_entropy;
 		}
 		if cfg.deck_target != DeckTarget::None && cfg.reward_deck_target != 0.0 {
-			let score = deck_target_score(g, cfg.deck_target);
+			let score = self.target_score(cfg, g);
 			if score > self.deck_target_max + 1e-9 {
 				let gain = num::feat(score - self.deck_target_max);
 				info.reward += cfg.reward_deck_target * gain;
@@ -331,10 +346,29 @@ impl Rewards {
 			}
 		}
 		if self.deck_shaping && !g.run_won() {
-			let phi = phi_hat(cfg, g, self.deck_vanilla);
+			let phi = self.phi_hat(cfg, g);
 			pay_deck_shaping(cfg, phi - self.deck_phi, info);
 			self.deck_phi = phi;
 		}
+	}
+
+	fn target_score(&self, cfg: &BalConfig, g: &Game) -> f64 {
+		if cfg.deck_target == DeckTarget::BigHand {
+			big_hand_score_with_vanilla(g, self.big_hand_van)
+		} else {
+			deck_target_score(g, cfg.deck_target)
+		}
+	}
+
+	/// The normalised deck potential `Φ̂` of `g` from the score `self.deck_vanilla`
+	/// of a fresh deck of its kind (see [`BalConfig::reward_deck_beta`]); 0 when
+	/// that deck already reaches [`BalConfig::deck_phi_good`].
+	fn phi_hat(&self, cfg: &BalConfig, g: &Game) -> f64 {
+		if cfg.deck_phi_good <= self.deck_vanilla {
+			return 0.0;
+		}
+		let score = self.target_score(cfg, g);
+		((score - self.deck_vanilla) / (cfg.deck_phi_good - self.deck_vanilla)).clamp(0.0, 1.0)
 	}
 
 	pub(super) fn blind_beaten(
@@ -354,17 +388,6 @@ impl Rewards {
 			info.reward += paid;
 		}
 	}
-}
-
-/// The normalised deck potential `Φ̂` of `g` from the score `vanilla` of a
-/// fresh deck of its kind (see [`BalConfig::reward_deck_beta`]); 0 when that
-/// deck already reaches [`BalConfig::deck_phi_good`].
-fn phi_hat(cfg: &BalConfig, g: &Game, vanilla: f64) -> f64 {
-	if cfg.deck_phi_good <= vanilla {
-		return 0.0;
-	}
-	let score = deck_target_score(g, cfg.deck_target);
-	((score - vanilla) / (cfg.deck_phi_good - vanilla)).clamp(0.0, 1.0)
 }
 
 /// Pays `β · change` of [`BalConfig::reward_deck_beta`]'s shaping into
@@ -664,7 +687,7 @@ mod tests {
 			hand_score: 1000.0,
 			..BalStepInfo::default()
 		};
-		rw.hand_scored(&cfg, 1, &mut i1);
+		rw.hand_scored(&cfg, 1, HandAttrib::default(), &mut i1);
 
 		// Round 2: 600 Pair + 400 Five of a Kind -> 40% target (no bonus).
 		let mut i2 = BalStepInfo {
@@ -672,13 +695,13 @@ mod tests {
 			hand_score: 600.0,
 			..BalStepInfo::default()
 		};
-		rw.hand_scored(&cfg, 2, &mut i2);
+		rw.hand_scored(&cfg, 2, HandAttrib::default(), &mut i2);
 		let mut i3 = BalStepInfo {
 			hand_played: Some(HandType::FiveOfAKind),
 			hand_score: 400.0,
 			..BalStepInfo::default()
 		};
-		rw.hand_scored(&cfg, 2, &mut i3);
+		rw.hand_scored(&cfg, 2, HandAttrib::default(), &mut i3);
 		let mut win_no = BalStepInfo::default();
 		rw.won(&cfg, 1000.0, None, &mut win_no);
 		assert!(!win_no.win_hand_hit && win_no.win_hand_bonus == 0.0);
@@ -689,7 +712,7 @@ mod tests {
 			hand_score: 300.0,
 			..BalStepInfo::default()
 		};
-		rw.hand_scored(&cfg, 2, &mut i4);
+		rw.hand_scored(&cfg, 2, HandAttrib::default(), &mut i4);
 		let mut win_yes = BalStepInfo::default();
 		rw.won(&cfg, 1300.0, None, &mut win_yes);
 		assert!(win_yes.win_hand_hit);

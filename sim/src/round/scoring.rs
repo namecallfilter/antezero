@@ -2,33 +2,109 @@
 
 use super::blind;
 use crate::card::{CardMask, Kind, PlayingCard};
-use crate::data::{Back, BlindKind, Edition, Enhancement, Joker, Seal, Voucher};
+use crate::data::{Back, BlindKind, Edition, Enhancement, Joker, Rank, Seal, Voucher};
 use crate::event::{Blocks, Event, EventQueue, Trigger};
 use crate::game::{Areas, CardSet, Game, HandLevels};
 use crate::hand_eval::MAX_EVAL_CARDS;
 use crate::joker::{CardArea, Effect, LifecycleCtx, Scoring, ScoringCtx};
 use crate::pools::{NewCard, OwnedArea};
 use crate::rng::{Key, PseudoRandom};
-use crate::run::{History, Run};
+use crate::run::{HandAttrib, History, Run};
 use crate::{flow, hand_eval, joker};
 
-/// The played hand's chips and mult while `evaluate_play` scores it.
+/// Whether a playing card counts as a low-rank card (`A, 2, 3, 4, 5, 8`,
+/// matching [`DeckTarget::LowCards`]).
+fn is_low_card(c: &PlayingCard) -> bool {
+	!c.is_stone()
+		&& matches!(
+			c.rank,
+			Rank::Ace | Rank::Two | Rank::Three | Rank::Four | Rank::Five | Rank::Eight
+		)
+}
+
+/// The played hand's chips and mult while `evaluate_play` scores it, along
+/// with three counterfactual shadow `(chips, mult)` totals (`[no_low, no_face,
+/// no_held]`) that skip the corresponding scoring phase/cards.
 struct HandScore {
 	chips: f64,
 	mult: f64,
-	/// `Setup::steamodded`, which changes how a ×Mult rounds.
 	steamodded: bool,
+	shadows: [(f64, f64); 3],
+	skip: [bool; 3],
 }
 
 impl HandScore {
+	fn zero(steamodded: bool) -> Self {
+		Self {
+			chips: 0.0,
+			mult: 0.0,
+			steamodded,
+			shadows: [(0.0, 0.0); 3],
+			skip: [false; 3],
+		}
+	}
+
+	fn add_chips(&mut self, c: f64) {
+		self.chips += c;
+		for (i, sh) in self.shadows.iter_mut().enumerate() {
+			if !self.skip[i] {
+				sh.0 += c;
+			}
+		}
+	}
+
+	fn add_mult(&mut self, m: f64) {
+		self.mult += m;
+		for (i, sh) in self.shadows.iter_mut().enumerate() {
+			if !self.skip[i] {
+				sh.1 += m;
+			}
+		}
+	}
+
 	/// `mult` times `x`. Steamodded applies a ×Mult as `mult + mult * (x - 1)`,
 	/// which can round one ulp away from vanilla's `mult * x` and so flip the
 	/// floored score (e.g. 150 × 22 × Ramen's 1.93: 6368 vs 6369).
 	fn x_mult(&mut self, x: f64) {
-		if !self.steamodded {
-			self.mult *= x;
-		} else if x != 1.0 {
-			self.mult += self.mult * (x - 1.0);
+		let apply = |m: &mut f64| {
+			if !self.steamodded {
+				*m *= x;
+			} else if x != 1.0 {
+				*m += *m * (x - 1.0);
+			}
+		};
+		apply(&mut self.mult);
+		for (i, sh) in self.shadows.iter_mut().enumerate() {
+			if !self.skip[i] {
+				apply(&mut sh.1);
+			}
+		}
+	}
+
+	fn balance_plasma(&mut self) {
+		let bal = |c: &mut f64, m: &mut f64| {
+			let tot = *c + *m;
+			*c = (tot / 2.0).floor();
+			*m = (tot / 2.0).floor();
+		};
+		bal(&mut self.chips, &mut self.mult);
+		for sh in &mut self.shadows {
+			bal(&mut sh.0, &mut sh.1);
+		}
+	}
+
+	fn attrib(&self, score: f64) -> HandAttrib {
+		if score <= 0.0 {
+			return HandAttrib::default();
+		}
+		let share = |(c, m): (f64, f64)| {
+			let without = (c * m).floor().max(0.0);
+			((score - without).max(0.0) / score).clamp(0.0, 1.0)
+		};
+		HandAttrib {
+			low: share(self.shadows[0]),
+			face: share(self.shadows[1]),
+			held: share(self.shadows[2]),
 		}
 	}
 }
@@ -105,13 +181,13 @@ fn apply_play_effect(events: &mut EventQueue, hand: &mut HandScore, e: &Effect) 
 	// Every field queues the juice of the effect's card first.
 	if let Some(c) = e.chips {
 		events.push(Event::Wait);
-		hand.chips += c;
+		hand.add_chips(c);
 		events.hand_text(0.0);
 		events.status_text(0.6);
 	}
 	if let Some(m) = e.mult {
 		events.push(Event::Wait);
-		hand.mult += m;
+		hand.add_mult(m);
 		events.hand_text(0.0);
 		events.status_text(0.65);
 	}
@@ -198,11 +274,7 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 		.hand_text_immediate(if renamed { 0.4 } else { 0.0 });
 
 	let n_play = g.areas.play.len();
-	let HandScore {
-		chips: hand_chips,
-		mult,
-		..
-	} = if blind::debuff_hand(
+	let scored = if blind::debuff_hand(
 		&mut g.run,
 		g.round.most_played_hand,
 		&mut g.blind,
@@ -219,18 +291,16 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 				joker::effect_status(&mut g.events, &e);
 			}
 		}
-		HandScore {
-			chips: 0.0,
-			mult: 0.0,
-			steamodded: g.setup.steamodded,
-		}
+		HandScore::zero(g.setup.steamodded)
 	} else {
 		score_hand(g, &sc, n_play)
 	};
+	let (hand_chips, mult) = (scored.chips, scored.mult);
 	let score = (hand_chips * mult).floor();
 	g.run.last_hand_score = score;
 	g.run.last_hand_chips = hand_chips;
 	g.run.last_hand_mult = mult;
+	g.run.last_hand_attrib = scored.attrib(score);
 	g.run.last_hand_blind = g.blind.chips;
 	g.flow.scored = true;
 	g.events.push_after(0.4, Event::PushHandTextImmediate);
@@ -284,10 +354,25 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> HandScore {
 	let flint = g.blind.active(BlindKind::Flint);
 	let level = g.hands[text];
 	let (mult, chips) = blind::modify_hand(&mut g.blind, level.mult, level.chips);
+	let par = g.areas.pareidolia();
+	let (mut n_low, mut n_face) = (0usize, 0usize);
+	for pi in sc.scoring() {
+		let c = &g.areas.play[pi];
+		if !c.core.debuff {
+			n_low += usize::from(is_low_card(c));
+			n_face += usize::from(c.is_face(par));
+		}
+	}
 	let mut hand = HandScore {
 		chips,
 		mult,
 		steamodded: g.setup.steamodded,
+		shadows: [
+			if n_low >= 4 { (0.0, 0.0) } else { (chips, mult) },
+			if n_face >= 4 { (0.0, 0.0) } else { (chips, mult) },
+			(chips, mult),
+		],
+		skip: [false; 3],
 	};
 	if flint {
 		g.events.hand_text(0.8);
@@ -301,9 +386,7 @@ fn score_hand(g: &mut Game, sc: &Scoring, n_play: usize) -> HandScore {
 
 	// Back:trigger_effect('final_scoring_step')
 	if g.setup.back == Back::Plasma {
-		let tot = hand.chips + hand.mult;
-		hand.chips = (tot / 2.0).floor();
-		hand.mult = (tot / 2.0).floor();
+		hand.balance_plasma();
 		g.events.hand_text(0.0);
 		g.events.push(Event::Wait);
 		g.events.delay(0.6);
@@ -331,6 +414,7 @@ pub(super) fn repetitions(
 /// The scoring cards of the played hand (with repetitions): their own
 /// chips / mult / money / editions, then the joker effects on each.
 fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand: &mut HandScore) {
+	let par = g.areas.pareidolia();
 	for pi in sc.scoring() {
 		if g.areas.play[pi].core.debuff {
 			g.blind.triggered = true;
@@ -338,6 +422,11 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 			g.events.status_text(0.65);
 			continue;
 		}
+		hand.skip = [
+			is_low_card(&g.areas.play[pi]),
+			g.areas.play[pi].is_face(par),
+			false,
+		];
 		let red_seal = g.areas.play[pi].seal == Some(Seal::Red);
 		let ctx = ScoringCtx::Repetition {
 			area: CardArea::Play,
@@ -372,12 +461,12 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 			g.areas.play[pi].lucky_trigger = false;
 			// effects[1]: the card itself
 			if let Some(c) = own.chips {
-				hand.chips += c;
+				hand.add_chips(c);
 				g.events.hand_text(0.0);
 				g.events.status_text(0.6);
 			}
 			if let Some(m) = own.mult {
-				hand.mult += m;
+				hand.add_mult(m);
 				g.events.hand_text(0.0);
 				g.events.status_text(0.65);
 			}
@@ -392,8 +481,8 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 			}
 			if let Some(edition) = own.edition {
 				// `or 0` / `or 1` for the values the edition does not have.
-				hand.chips += edition.chips().unwrap_or(0.0);
-				hand.mult += edition.mult().unwrap_or(0.0);
+				hand.add_chips(edition.chips().unwrap_or(0.0));
+				hand.add_mult(edition.mult().unwrap_or(0.0));
 				hand.x_mult(edition.x_mult().unwrap_or(1.0));
 				g.events.hand_text(0.0);
 				g.events.status_text(0.75);
@@ -407,6 +496,7 @@ fn score_played_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, han
 
 /// The cards held in hand (with repetitions): Steel, Baron, Shoot the Moon, ...
 fn score_held_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand: &mut HandScore) {
+	hand.skip = [false, false, true];
 	g.events.delay(0.3);
 	for hi in 0..g.areas.hand.cards.len() {
 		let mut reps = 1;
@@ -460,7 +550,7 @@ fn score_held_cards(g: &mut Game, sc: &Scoring, effects: &mut Vec<Effect>, hand:
 					g.events.status_text(0.65);
 				}
 				if let Some(h) = e.h_mult {
-					hand.mult += h;
+					hand.add_mult(h);
 					g.events.hand_text(0.0);
 					g.events.status_text(0.65);
 				}
@@ -491,6 +581,7 @@ enum JokerAreaSlot {
 /// The joker (and consumable) area: editions, each joker's main effect
 /// and the jokers reacting to it (Baseball Card).
 fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
+	hand.skip = [false, false, false];
 	let text = sc.name;
 	let jokers = (0..g.areas.jokers.len()).map(JokerAreaSlot::Joker);
 	let consumables = (0..g.areas.consumables.len()).map(JokerAreaSlot::Consumable);
@@ -502,12 +593,12 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 		};
 		let edition = if c.core.debuff { None } else { c.core.edition };
 		if let Some(c) = edition.and_then(Edition::chips) {
-			hand.chips += c;
+			hand.add_chips(c);
 			g.events.hand_text(0.0);
 			g.events.status_text(0.75);
 		}
 		if let Some(m) = edition.and_then(Edition::mult) {
-			hand.mult += m;
+			hand.add_mult(m);
 			g.events.hand_text(0.0);
 			g.events.status_text(0.75);
 		}
@@ -525,10 +616,10 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 		};
 		if let Some(e) = eff {
 			if let Some(m) = e.mult_mod {
-				hand.mult += m;
+				hand.add_mult(m);
 			}
 			if let Some(c) = e.chip_mod {
-				hand.chips += c;
+				hand.add_chips(c);
 			}
 			if let Some(x) = e.xmult_mod {
 				hand.x_mult(x);
@@ -545,11 +636,11 @@ fn score_joker_area(g: &mut Game, sc: &Scoring, hand: &mut HandScore) {
 			if let Some(e) = joker::calc_scoring(g, v, ctx, sc) {
 				let mut any = false;
 				if let Some(m) = e.mult_mod {
-					hand.mult += m;
+					hand.add_mult(m);
 					any = true;
 				}
 				if let Some(c) = e.chip_mod {
-					hand.chips += c;
+					hand.add_chips(c);
 					any = true;
 				}
 				if let Some(x) = e.xmult_mod {

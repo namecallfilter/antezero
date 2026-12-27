@@ -12,7 +12,8 @@ use pyo3::types::PyDict;
 use rayon::prelude::*;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
-	BalEnv, BalStepInfo, ExpertSchedule, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE, is_script_seed,
+	BOSS_OBS_F, BalEnv, BalStepInfo, ExpertSchedule, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE,
+	RULE_OBS_F, is_script_seed,
 };
 use sim::game::FinalBoss;
 
@@ -686,6 +687,66 @@ impl PyBalatroVecEnv {
 	#[classattr]
 	fn fight_len() -> usize {
 		FIGHT_F
+	}
+
+	/// Writes every env's 28-boss cycle-status features (`BalEnv::write_boss_obs`:
+	/// 28 bosses x 4 floats `[live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante]`)
+	/// to `out`, a float32 array `(num_envs, boss_obs_len)`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of the wrong
+	/// shape or not C-contiguous.
+	fn boss_obs_all(&self, mut out: PyReadwriteArray2<'_, f32>) -> PyResult<()> {
+		let n = self.envs.len();
+		if out.shape() != [n, BOSS_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected {:?}",
+				out.shape(),
+				[n, BOSS_OBS_F]
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		for (env, row) in self.envs.iter().zip(out.chunks_mut(BOSS_OBS_F)) {
+			env.write_boss_obs(row);
+		}
+		Ok(())
+	}
+
+	/// The width of `boss_obs_all`'s rows.
+	#[classattr]
+	fn boss_obs_len() -> usize {
+		BOSS_OBS_F
+	}
+
+	/// Writes every env's 20-slot live game-rules features (`BalEnv::write_rule_obs`:
+	/// 20 rules x 4 floats `[present, val0, val1, val2]`) to `out`, a float32 array
+	/// `(num_envs, rule_obs_len)`.
+	///
+	/// Raises `ValueError`, and writes nothing, for an array of the wrong
+	/// shape or not C-contiguous.
+	fn rule_obs_all(&self, mut out: PyReadwriteArray2<'_, f32>) -> PyResult<()> {
+		let n = self.envs.len();
+		if out.shape() != [n, RULE_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected {:?}",
+				out.shape(),
+				[n, RULE_OBS_F]
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		for (env, row) in self.envs.iter().zip(out.chunks_mut(RULE_OBS_F)) {
+			env.write_rule_obs(row);
+		}
+		Ok(())
+	}
+
+	/// The width of `rule_obs_all`'s rows.
+	#[classattr]
+	fn rule_obs_len() -> usize {
+		RULE_OBS_F
 	}
 
 	/// The length of each env's privileged observation (`privileged_all`).

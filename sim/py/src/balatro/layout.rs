@@ -3,7 +3,7 @@
 
 use numpy::{PyArray1, PyArray2, PyArrayMethods};
 use pyo3::prelude::*;
-use sim::balatro::{self, OBS_GROUPS, state_edit};
+use sim::balatro::{self, BOSS_BLINDS, OBS_GROUPS, boss_ids, state_edit};
 use sim::data::HandType;
 use sim::game::FinalBoss;
 
@@ -26,6 +26,21 @@ pub(crate) fn balatro_straight_lut(py: Python<'_>) -> PyResult<Bound<'_, PyArray
 #[pyfunction]
 pub(crate) fn balatro_final_bosses() -> Vec<&'static str> {
 	FinalBoss::ALL.map(FinalBoss::key).to_vec()
+}
+
+/// The observation feature ids (`blind_id + 1`) of the 28 boss blinds in the
+/// order of `boss_obs_into` / `boss_obs_all`, matching the policy's `self.boss`
+/// embedding table.
+#[pyfunction]
+pub(crate) fn balatro_boss_ids() -> Vec<usize> {
+	boss_ids().to_vec()
+}
+
+/// The keys of the 28 boss blinds in the order of `boss_obs_into` /
+/// `boss_obs_all` (alphabetical).
+#[pyfunction]
+pub(crate) fn balatro_boss_keys() -> Vec<&'static str> {
+	BOSS_BLINDS.iter().map(|b| b.key()).collect()
 }
 
 /// The layout of the observation: `(groups, size)`, where `groups` lists

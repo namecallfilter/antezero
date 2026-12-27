@@ -268,6 +268,22 @@ impl Setup {
 	}
 }
 
+/// Counterfactual score shares in `[0.0, 1.0]` of the last scored hand,
+/// measuring how much of the hand's final score came from each phase/card
+/// predicate (zero joker hardcoding).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HandAttrib {
+	/// Share of score from played low-rank (`A, 2, 3, 4, 5, 8`) card triggers
+	/// (plus the base hand level when ≥ 4 non-debuffed scoring cards are low).
+	pub low: f64,
+	/// Share of score from played face-card triggers (plus the base hand level
+	/// when ≥ 4 non-debuffed scoring cards are face cards).
+	pub face: f64,
+	/// Share of score from the held-in-hand scoring phase (Steel, Baron,
+	/// Shoot the Moon, Raised Fist, and Mime retriggers).
+	pub held: f64,
+}
+
 /// The run's progress and economy (`G.GAME`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Run {
@@ -298,6 +314,8 @@ pub struct Run {
 	pub last_hand_score: f64,
 	pub last_hand_chips: f64,
 	pub last_hand_mult: f64,
+	/// Counterfactual score attribution of the last scored hand.
+	pub last_hand_attrib: HandAttrib,
 	/// The chips of the blind the last hand was played against (the blind's
 	/// own amount is cleared once it is beaten).
 	pub last_hand_blind: f64,
@@ -328,6 +346,7 @@ impl Default for Run {
 			last_hand_score: 0.0,
 			last_hand_chips: 0.0,
 			last_hand_mult: 0.0,
+			last_hand_attrib: HandAttrib::default(),
 			last_hand_blind: 0.0,
 			earned: 0.0,
 		}

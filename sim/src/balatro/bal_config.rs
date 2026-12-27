@@ -5,6 +5,7 @@ use std::fmt;
 
 use super::deck_metrics::DeckTarget;
 use crate::data::{Back, HandType, Joker};
+use crate::run::HandAttrib;
 use crate::{Challenge, Stake};
 
 /// The options of a [`BalEnv`](super::BalEnv).
@@ -311,6 +312,19 @@ pub enum WinHandTarget {
 	Straight,
 	/// Flush, Straight Flush, Flush House, or Flush Five.
 	Flush,
+	/// Played low-rank (`A, 2, 3, 4, 5, 8`) card scoring (plus base hand level
+	/// when ≥ 4 scoring cards are low), measured by counterfactual score share.
+	LowCards,
+	/// Played face-card scoring (plus base hand level when ≥ 4 scoring cards
+	/// are face cards), measured by counterfactual score share.
+	FaceCards,
+	/// Held-in-hand scoring phase (Steel, Baron, Shoot the Moon, Raised Fist,
+	/// Mime retriggers), measured by counterfactual score share.
+	InHand,
+	/// Any 4- or 5-card poker hand except Two Pair: Straight, Flush, Full
+	/// House, Four of a Kind, Straight Flush, Five of a Kind, Flush House, or
+	/// Flush Five.
+	BigHand,
 }
 
 impl WinHandTarget {
@@ -325,17 +339,24 @@ impl WinHandTarget {
 			"four_kind" => Ok(WinHandTarget::FourKind),
 			"straight" => Ok(WinHandTarget::Straight),
 			"flush" => Ok(WinHandTarget::Flush),
+			"low_cards" => Ok(WinHandTarget::LowCards),
+			"face_cards" => Ok(WinHandTarget::FaceCards),
+			"in_hand" => Ok(WinHandTarget::InHand),
+			"big_hand" => Ok(WinHandTarget::BigHand),
 			_ => Err(format!(
-				"win_hand_target must be none|four_kind|straight|flush, got {s:?}"
+				"win_hand_target must be none|four_kind|straight|flush|low_cards|face_cards|in_hand|big_hand, got {s:?}"
 			)),
 		}
 	}
 
-	/// Whether `hand` belongs to this target family.
+	/// Whether `hand` belongs to this target family (for hand-type targets).
 	#[must_use]
 	pub fn matches(self, hand: HandType) -> bool {
 		match self {
-			WinHandTarget::None => false,
+			WinHandTarget::None
+			| WinHandTarget::LowCards
+			| WinHandTarget::FaceCards
+			| WinHandTarget::InHand => false,
 			WinHandTarget::FourKind => matches!(
 				hand,
 				HandType::FourOfAKind | HandType::FiveOfAKind | HandType::FlushFive
@@ -348,6 +369,36 @@ impl WinHandTarget {
 					| HandType::FlushHouse
 					| HandType::FlushFive
 			),
+			WinHandTarget::BigHand => matches!(
+				hand,
+				HandType::Straight
+					| HandType::Flush
+					| HandType::FullHouse
+					| HandType::FourOfAKind
+					| HandType::StraightFlush
+					| HandType::FiveOfAKind
+					| HandType::FlushHouse
+					| HandType::FlushFive
+			),
+		}
+	}
+
+	/// Fraction in `[0.0, 1.0]` of a scored hand's points attributable to this
+	/// target (1.0/0.0 for hand-type targets; counterfactual share for
+	/// `LowCards`, `FaceCards`, and `InHand`).
+	#[must_use]
+	pub fn score_share(self, hand: HandType, attrib: HandAttrib) -> f64 {
+		match self {
+			WinHandTarget::LowCards => attrib.low,
+			WinHandTarget::FaceCards => attrib.face,
+			WinHandTarget::InHand => attrib.held,
+			_ => {
+				if self.matches(hand) {
+					1.0
+				} else {
+					0.0
+				}
+			}
 		}
 	}
 }

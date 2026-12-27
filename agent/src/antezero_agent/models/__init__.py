@@ -37,6 +37,14 @@ def model_config(cfg):
         mc["deck_mode"] = cfg.deck_mode
         if cfg.deck_mode.startswith("xattn") and cfg.deck_xattn_layers != "all":
             mc["deck_xattn_layers"] = cfg.deck_xattn_layers
+    if getattr(cfg, "boss_mode", "default") != "default":   # (absent: no boss-history tokens)
+        mc["boss_mode"] = cfg.boss_mode
+        if cfg.boss_mode == "xattn" and cfg.boss_xattn_layers != "all":
+            mc["boss_xattn_layers"] = cfg.boss_xattn_layers
+    if getattr(cfg, "run_tokens", False):   # (absent: no dedicated deck/stake/skip-tag/voucher entity tokens)
+        mc["run_tokens"] = True
+    if getattr(cfg, "rule_tokens", False):   # (absent: no unified live game-rule tokens)
+        mc["rule_tokens"] = True
     if cfg.readout_tokens > 1 or cfg.readout_readonly:   # (absent: one readout token)
         mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
     if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
@@ -91,11 +99,12 @@ PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_looka
              "pick_set_attn", "pick_gru", "pick_step_key", "pick_init_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias", "val_res",
-                 "fight_obs", "deck_mode", "deck_xattn_layers")
+                 "fight_obs", "deck_mode", "deck_xattn_layers", "boss_mode", "boss_xattn_layers", "run_tokens",
+                 "rule_tokens")
               + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("fight_in.", "readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.", "pair_bias_mod.", "deck_rank_")
+NEW_VALUE_PARAMS = ("fight_in.", "readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.", "pair_bias_mod.", "deck_rank_", "boss_hist_", "run_", "rule_")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
