@@ -422,11 +422,10 @@ class PPO:
             ib = ib[torch.randperm(len(ib), device=ib.device)]
             k = min(cs, len(ia), len(ib))
             ja, jb = ia[:k], ib[:k]
-        a_all = self.norm_adv(b.adv)
         ps, gs = list(self.model.parameters()), []
         for j in (ja, jb):
             self.opt.zero_grad(set_to_none=True)
-            pg, vl, ent, _ = self._losses(b, j, a_all[j], len(j))
+            pg, vl, ent, _ = self._losses(b, j, self.mb_adv(b, j), len(j))
             (pg + vf_coef * vl - ent_coef * ent).backward()
             gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
         self.opt.zero_grad(set_to_none=True)
