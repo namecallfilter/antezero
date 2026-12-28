@@ -60,10 +60,11 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ---
 
-## 5. Compact Boss Cycle Tokens (`boss_mode=compact_self | compact_xattn`) + All-XAttn (`rule_mode=xattn`) — Queued
+## 5. 15-Deck Compact Boss + All-XAttn A/B (`142a` / `142b` / `142c`) — In Progress
 
-- **What:**
-  - Rolemat-style 3-slot boss pooling (`current`, `seen`, `unseen`; `2` active tokens in Ante 1, `3` in Antes 2–8+) using per-slot role modulation, learned positive per-boss importance gates, and `1/sqrt(k)` normalization over the shared `policy.boss` embeddings.
-  - `rule_mode=xattn` so `deck_mode=xattn_13_mix` + `rule_mode=xattn` + `boss_mode=compact_xattn` can all run via cross-attention without expanding the main self-attention sequence.
-- **Why:** Track cleared/remaining bosses without paying a 28-token slowdown, and test whether moving deck/rules/bosses into cross-attention keeps the win-rate gains while recovering `~129c`-level SPS.
-- **Result:** Implemented and unit-tested (`43/43` pytest passing including fullgraph `torch.compile`); queued for the next 3-arm 15-deck A/B (`self_13 + rule_tokens` vs `+ compact_self bosses` vs `all xattn`).
+- **What:** 3-arm 15-deck Gold Stake A/B (matching `129c` baseline: `all_stakes=1`, `stakes=1`, `stake_only=8`, `anneal_end=2000`, `start_pool=pools/human_wrg_v1`, `tgt_start_pool=pools/doc_human_gold_v1`, `deck_grad_cos=1`, no `big_hands.yaml`):
+  - **`142a`** (baseline): `deck_mode=self_13 rule_mode=self boss_mode=default`
+  - **`142b`** (+ compact bosses): `deck_mode=self_13 rule_mode=self boss_mode=compact_self` (rolemat-style 3-slot `[current, seen, unseen]` boss pooling: `2` active tokens in Ante 1, `3` in Antes 2–8+)
+  - **`142c`** (all cross-attention): `deck_mode=xattn_13_mix rule_mode=xattn boss_mode=compact_xattn`
+- **Why:** Test compact 3-token boss cycle awareness without a 28-token slowdown, and test whether moving deck/rules/bosses into cross-attention preserves win rate while recovering `~129c`-level SPS.
+- **Result:** Launched on Vast.ai (`68560268` / `68560272` / `68560276`); evals pending (`eval_every=1000`, `8,010g` all 15 decks).
