@@ -20,7 +20,10 @@ mod slot;
 mod vecenv;
 
 use pyo3::prelude::*;
-use sim::balatro::{BOSS_OBS_F, BOSS_SLOT_F, FIGHT_F, N_BOSSES, N_RULES, RULE_OBS_F, RULE_SLOT_F};
+use sim::balatro::{
+	BOSS_OBS_F, BOSS_SLOT_F, DECK_RANK_F, DECK_RANK_OBS_F, FIGHT_F, N_BOSSES, N_DECK_RANKS,
+	N_RULES, RULE_OBS_F, RULE_SLOT_F,
+};
 use sim::obs::{self, OpKind, Zone};
 
 #[pymodule]
@@ -52,6 +55,9 @@ fn antezero_sim(m: &Bound<'_, PyModule>) -> PyResult<()> {
 	m.add("N_RULES", N_RULES)?;
 	m.add("RULE_SLOT_F", RULE_SLOT_F)?;
 	m.add("RULE_OBS_LEN", RULE_OBS_F)?;
+	m.add("N_DECK_RANKS", N_DECK_RANKS)?;
+	m.add("DECK_RANK_F", DECK_RANK_F)?;
+	m.add("DECK_RANK_OBS_LEN", DECK_RANK_OBS_F)?;
 	m.add("TOK_INT", obs::TOK_INT)?;
 	m.add("TOK_FLOAT", obs::TOK_FLOAT)?;
 	m.add("GLOB_INT", obs::GLOB_INT)?;

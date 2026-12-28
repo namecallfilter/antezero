@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
 	BOSS_OBS_F, BalEnv, BalStepInfo, ExpertSchedule, FIGHT_F, MAX_PICKS, N_JOKERS, PRIV_SIZE,
-	RULE_OBS_F, is_script_seed,
+	DECK_RANK_OBS_F, RULE_OBS_F, is_script_seed,
 };
 use sim::game::FinalBoss;
 
@@ -747,6 +747,32 @@ impl PyBalatroVecEnv {
 	#[classattr]
 	fn rule_obs_len() -> usize {
 		RULE_OBS_F
+	}
+
+	/// Writes every env's pre-aggregated 13-rank draw-pile features (`BalEnv::write_deck_rank_obs`:
+	/// 13 ranks x 24 floats) to `out`, a float32 array `(num_envs, deck_rank_obs_len)`.
+	fn deck_rank_obs_all(&self, mut out: PyReadwriteArray2<'_, f32>) -> PyResult<()> {
+		let n = self.envs.len();
+		if out.shape() != [n, DECK_RANK_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected {:?}",
+				out.shape(),
+				[n, DECK_RANK_OBS_F]
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		for (env, row) in self.envs.iter().zip(out.chunks_mut(DECK_RANK_OBS_F)) {
+			env.write_deck_rank_obs(row);
+		}
+		Ok(())
+	}
+
+	/// The width of `deck_rank_obs_all`'s rows.
+	#[classattr]
+	fn deck_rank_obs_len() -> usize {
+		DECK_RANK_OBS_F
 	}
 
 	/// The length of each env's privileged observation (`privileged_all`).

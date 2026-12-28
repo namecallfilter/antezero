@@ -229,3 +229,46 @@ def test_unified_ctx_xattn(tmp_path):
     for a, b in zip(eager, comp):
         if isinstance(a, torch.Tensor):
             assert torch.allclose(a, b, atol=1e-4)
+
+
+def test_fast_deck_rank_and_xattn_no_special_cards(tmp_path):
+    """deck_rank_fast=1 uses Rust pre-aggregated (13, 24) obs via FastDeckRankEncoder, and deck_mode=xattn_13*
+    with deck_seal_tokens=0 emits 0 draw-pile tokens into the main sequence (never falls into else:)."""
+    from antezero_agent import speed as SP
+    env = BalatroEnv(deck="b_plasma", stake=8, rule_obs=True, boss_obs=True, deck_rank_obs=True)
+    o, _ = env.reset(seed=13)
+    x = torch.cat([torch.from_numpy(env.obs_buffer), torch.from_numpy(o["selection"])], 0)[None].repeat(4, 1)
+
+    cfg = parse(SMALL + ["deck_mode=xattn_13", "deck_rank_fast=1", "rule_mode=xattn", "boss_mode=compact_xattn",
+                         "ctx_xattn=1", "ctx_xattn_layers=0"])
+    mc = models.model_config(cfg)
+    assert mc["deck_rank_fast"] is True
+    m = models._make(mc, GROUPS)
+    assert m.deck_xattn_only is True and m.deck_rank_fast is True and m.n_deck_rank == 13 * 24
+
+    with torch.no_grad():
+        for xa in m.ctx_xattn.values():
+            xa.out_proj.weight.normal_(0, 0.05)
+
+    m.train()
+    L = int(m.row_lens(x).max())
+    out = m._rows(x, True, L)
+    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
+    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
+    assert m.deck_rank_enc.mlp[0].weight.grad is not None and m.deck_rank_enc.mlp[0].weight.grad.abs().sum() > 0
+
+    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "fast_dr.pt")
+    m2, mc2 = models.load(tmp_path / "fast_dr.pt", GROUPS)
+    assert mc2["deck_rank_fast"] is True
+    with torch.no_grad():
+        a, b = m.eval()(x, extra=True), m2.eval()(x, extra=True)
+    for i in (0, 1, 2, 3, 5, 6):
+        assert torch.equal(a[i], b[i])
+
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    torch._dynamo.reset()
+    eager = m._rows(x, True, L)
+    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
+    for a, b in zip(eager, comp):
+        if isinstance(a, torch.Tensor):
+            assert torch.allclose(a, b, atol=1e-4)

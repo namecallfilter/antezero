@@ -6,12 +6,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .. import speed as SP
-from ..env import (ACTIONS, BOSS_IDS, BOSS_OBS_LEN, BOSS_SLOT_F, FIGHT_LEN, IDS, N_BOSSES, N_RULES,
-                   ROUND_CTX_FEATURES, RULE_OBS_LEN, RULE_SLOT_F, SEL_FEATURES, SEL_VERBS, VOUCHER_KEYS)
+from ..env import (ACTIONS, BOSS_IDS, BOSS_OBS_LEN, BOSS_SLOT_F, DECK_RANK_F, DECK_RANK_OBS_LEN, FIGHT_LEN, IDS,
+                   N_BOSSES, N_DECK_RANKS, N_RULES, ROUND_CTX_FEATURES, RULE_OBS_LEN, RULE_SLOT_F, SEL_FEATURES,
+                   SEL_VERBS, VOUCHER_KEYS)
 from . import hand_select as HS
 from .layers import (N_COMPACT_BOSSES, N_DRAW_RANKS, BossCrossAttention, BossHistoryEncoder, CompactBossEncoder,
-                     DeckCrossAttention, DeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP,
-                     RuleTokenEncoder, TokenMoE, ZeroLinear, draw_rank_relations, pad_inputs, symlog)
+                     DeckCrossAttention, DeckRankEncoder, FastDeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE,
+                     JokerLoRA, JokerMLP, RuleTokenEncoder, TokenMoE, ZeroLinear, draw_rank_relations, pad_inputs,
+                     symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -201,7 +203,7 @@ class Policy(nn.Module):
                  num_enc="linear", pair_bias=False, rel_attr_bias=False, val_res=False,
                  pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
                  pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False,
-                 fight_obs=False, deck_mode="default", deck_xattn_layers="all",
+                 fight_obs=False, deck_mode="default", deck_xattn_layers="all", deck_rank_fast=False,
                  boss_mode="default", boss_xattn_layers="all", run_tokens=False, rule_tokens=False,
                  rule_mode="default", rule_xattn_layers="all", ctx_xattn=False, ctx_xattn_layers="0,2,4,6"):
         super().__init__()
@@ -216,6 +218,8 @@ class Policy(nn.Module):
             raise ValueError("run_tokens and rule_tokens / rule_mode are mutually exclusive")
         self.deck_mode = deck_mode
         self.self13 = deck_mode == "self_13"   # (the slot layout: 13 draw-rank slots in place of the draw-pile slots)
+        self.deck_xattn_only = deck_mode.startswith("xattn") and not deck_seal_tokens
+        self.deck_rank_fast = bool(deck_rank_fast) and deck_mode != "default"
         self.boss_mode = boss_mode
         self.boss_compact = boss_mode in ("compact_self", "compact_xattn")
         self.boss_self = boss_mode in ("self", "compact_self")
@@ -254,7 +258,8 @@ class Policy(nn.Module):
         self.n_sel = len(SEL_FEATURES)
         self.n_fight = FIGHT_LEN if fight_obs else 0   # (the boss-fight features after the selection's, fight_in)
         self.n_boss = BOSS_OBS_LEN if boss_mode != "default" else 0   # (the 28-boss cycle-status features)
-        self.n_rule = RULE_OBS_LEN if self.rule_tokens else 0   # (the 20-rule live game-rules features)
+        self.n_rule = RULE_OBS_LEN if self.rule_tokens else 0   # (the 13-rule live game-rules features)
+        self.n_deck_rank = DECK_RANK_OBS_LEN if self.deck_rank_fast else 0   # (13x24 pre-aggregated draw-pile features)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
         self.act_post_fn = None
@@ -521,7 +526,10 @@ class Policy(nn.Module):
         if deck_mode != "default":
             if deck_mode.startswith("xattn") and (critic_stream or critic_expert):
                 raise ValueError(f"deck_mode {deck_mode}: not with critic_stream / critic_expert (their encoders)")
-            self.deck_rank_enc = DeckRankEncoder(d, heads, mix=deck_mode == "xattn_13_mix")
+            if self.deck_rank_fast:
+                self.deck_rank_enc = FastDeckRankEncoder(d, heads, DECK_RANK_F, mix=deck_mode == "xattn_13_mix")
+            else:
+                self.deck_rank_enc = DeckRankEncoder(d, heads, mix=deck_mode == "xattn_13_mix")
             if deck_mode.startswith("xattn") and not self.ctx_xattn_mode:
                 self.deck_rank_xattn = nn.ModuleDict({str(i): DeckCrossAttention(d, heads)
                                                       for i in expert_layers(deck_xattn_layers, layers)})
@@ -645,15 +653,17 @@ class Policy(nn.Module):
             pres = fdeck[..., 0] > 0
             seals = ids_d[..., 5].clamp(0, 4)
             n = n + sum((pres & (seals == s)).any(1).long() for s in range(1, 5))
+        elif self.deck_xattn_only:
+            pass   # (draw pile is in cross-attention dr + deck histogram token; 0 extra main-sequence slots)
         else:
             n = n + ((fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))).sum(1)
+        end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule - self.n_deck_rank
         if self.run_tokens:
             bt = self.part(x, "blind_tags")[:, 0].long()
             rc = self.part(x, "round_ctx")[:, 0]
             n = (n + 2 + (bt[:, 0] > 0).long() + (bt[:, 1] > 0).long()
                  + (rc[:, VOUCHER_CTX_OFF:VOUCHER_CTX_OFF + N_VOUCHERS] > 0.5).sum(1))
         elif self.rule_self:
-            end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule
             rf = x[:, end + self.n_fight + self.n_boss:end + self.n_fight + self.n_boss + self.n_rule].reshape(
                 Bn, N_RULES, RULE_SLOT_F)
             bt = self.part(x, "blind_tags")[:, 0].long()
@@ -662,7 +672,6 @@ class Policy(nn.Module):
             has_skip_tok = (bt[:, 0] > 0) | (bt[:, 1] > 0) | (tg > 0).any(1) | (sc[:, 38].long() == ANAGLYPH_BACK_ID)
             n = n + (rf[..., 0] > 0.5).sum(1) + 1 + has_skip_tok.long()
         if self.boss_mode == "compact_self":
-            end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule
             bf = x[:, end + self.n_fight:end + self.n_fight + self.n_boss].reshape(Bn, N_BOSSES, BOSS_SLOT_F)
             n_boss = ((bf[..., 2] > 0.5).any(1).long() + (bf[..., 1] > 0.5).any(1).long()
                       + ((bf[..., 0] > 0.5) | (bf[..., 3] > 0.5)).any(1).long())
@@ -674,7 +683,7 @@ class Policy(nn.Module):
     def n_slots(self):
         """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ boss slots) (+ run/rule slots)
         (+ the target token's) (+ the extra readout tokens', last)."""
-        n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else self.g["deck"][1])
+        n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else (0 if self.deck_xattn_only else self.g["deck"][1]))
         return (4 + self.card_rows + self.g["tags"][1] + n_draw + self.n_boss_slots
                 + (N_RUN_SLOTS if self.run_tokens else (N_RULE_SLOTS if self.rule_self else 0))
                 + int(self.target_token) + self.n_xro)
@@ -718,7 +727,7 @@ class Policy(nn.Module):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
-        end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule   # (the selection features' end)
+        end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule - self.n_deck_rank   # (the selection features' end)
         parts = [sc, self.part(x, "hand_levels").reshape(Bn, -1), self.part(x, "counts")[:, 0], x[:, end - self.n_sel:end]]
         if self.glob_ctx_num is not None:
             h0 = self.glob_num(torch.cat(parts, 1)) + self.glob_ctx_num(self.part(x, "round_ctx")[:, 0])
@@ -747,7 +756,12 @@ class Policy(nn.Module):
         tm = tg > 0
         dr = None
         if self.deck_rank_enc is not None:
-            dr = self.deck_ranks(fdeck, cw)
+            if self.deck_rank_fast:
+                dr_off = end + self.n_fight + self.n_boss + self.n_rule
+                drf = x[:, dr_off:dr_off + self.n_deck_rank].reshape(Bn, N_DECK_RANKS, DECK_RANK_F)
+                dr = self.deck_rank_enc(drf, self.rank.weight[2:2 + N_DRAW_RANKS])
+            else:
+                dr = self.deck_ranks(fdeck, cw)
         bh = bh_mask = None
         if self.boss_hist_enc is not None:
             bf = x[:, end + self.n_fight:end + self.n_fight + self.n_boss].reshape(Bn, N_BOSSES, BOSS_SLOT_F)
@@ -769,6 +783,10 @@ class Policy(nn.Module):
                 [self.deck(self.deck_counts(fdeck, keep=(pres_d & (seals_d == s))))
                  + self.seal.weight[s] + self.group.weight[len(CARD_GROUPS) + 2] for s in range(1, 5)], 1)
             keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, seal_keep], 1)
+            all_cards = f_cards
+        elif self.deck_xattn_only:
+            deck = self.deck(self.deck_counts(fdeck))
+            keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm], 1)
             all_cards = f_cards
         else:
             special = (fdeck[..., 0] > 0) & ((ids_d[..., 1] != C_BASE) | (ids_d[..., 4] > 0) | (ids_d[..., 5] > 0))
@@ -814,13 +832,15 @@ class Policy(nn.Module):
         elif self.deck_seal_tokens:
             is_seal_deck = (sub >= self.card_rows + tg.shape[1]) & (sub < self.card_rows + tg.shape[1] + 4)
             c_idx = torch.where(sub < self.card_rows, sub, 0)
+        elif self.deck_xattn_only:
+            c_idx = torch.where(sub < self.card_rows, sub, 0)
         else:
             c_idx = torch.where(sub < self.card_rows, sub,
                                 torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
             if self.boss_self or self.run_tokens or self.rule_self or self.target_token or self.n_xro:   # (slots past the draw pile read card 0 and
                 # are replaced below)
                 c_idx = torch.where(c_idx < all_cards.shape[1], c_idx, 0)
-        n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else self.g["deck"][1])
+        n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else (0 if self.deck_xattn_only else self.g["deck"][1]))
         if self.boss_self:
             b_idx = sub - (self.card_rows + tg.shape[1] + n_draw)
             is_boss_hist = (b_idx >= 0) & (b_idx < self.n_boss_slots)

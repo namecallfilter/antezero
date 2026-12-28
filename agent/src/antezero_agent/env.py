@@ -74,7 +74,10 @@ BOSS_IDS = list(antezero_sim.balatro_boss_ids())
 BOSS_KEYS = list(antezero_sim.balatro_boss_keys())
 N_RULES = int(antezero_sim.N_RULES)
 RULE_SLOT_F = int(antezero_sim.RULE_SLOT_F)
-RULE_OBS_LEN = int(antezero_sim.RULE_OBS_LEN)   # 20 live game-rule slots x 4 floats (rule_obs)
+RULE_OBS_LEN = int(antezero_sim.RULE_OBS_LEN)   # 13 live game-rule slots x 5 floats (rule_obs)
+N_DECK_RANKS = int(antezero_sim.N_DECK_RANKS)
+DECK_RANK_F = int(antezero_sim.DECK_RANK_F)
+DECK_RANK_OBS_LEN = int(antezero_sim.DECK_RANK_OBS_LEN)   # 13 ranks x 24 floats (deck_rank_obs)
 
 
 def _action_names():
@@ -161,9 +164,9 @@ class BalatroEnv(gym.Env if gym else object):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, *, max_free_actions=0, fight_obs=False, boss_obs=False, rule_obs=False, **options):
-        """fight_obs / boss_obs / rule_obs: the selection features end with the boss-fight features (FIGHT_LEN),
-        the 28-boss cycle-status features (BOSS_OBS_LEN), and/or the 20-rule live game-rules features (RULE_OBS_LEN)."""
+    def __init__(self, *, max_free_actions=0, fight_obs=False, boss_obs=False, rule_obs=False, deck_rank_obs=False,
+                 **options):
+        """fight_obs / boss_obs / rule_obs / deck_rank_obs: optional suffixes appended to selection features."""
         self.groups, self.obs_size = _layout()
         self.actions = ACTIONS
         self.n_actions = len(self.actions)
@@ -171,8 +174,10 @@ class BalatroEnv(gym.Env if gym else object):
         self.fight_obs = bool(fight_obs)
         self.boss_obs = bool(boss_obs)
         self.rule_obs = bool(rule_obs)
+        self.deck_rank_obs = bool(deck_rank_obs)
         self.sel_size = (len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
-                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0))
+                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0)
+                         + (DECK_RANK_OBS_LEN if self.deck_rank_obs else 0))
         self._core = antezero_sim.BalatroCoreEnv(**options)
         self._buf = np.zeros(self.obs_size, dtype=np.float32)
         self._selbuf = np.zeros(len(SEL_FEATURES), dtype=np.float32)
@@ -222,6 +227,10 @@ class BalatroEnv(gym.Env if gym else object):
             rule = np.zeros(RULE_OBS_LEN, dtype=np.float32)
             self._core.rule_obs_into(rule)
             parts.append(rule)
+        if self.deck_rank_obs:
+            dr = np.zeros(DECK_RANK_OBS_LEN, dtype=np.float32)
+            self._core.deck_rank_obs_into(dr)
+            parts.append(dr)
         d["selection"] = np.concatenate(parts) if len(parts) > 1 else parts[0]
         return d
 
@@ -289,7 +298,7 @@ class BalatroVecEnv:
     antezero_sim.BalatroCoreEnv's; `max_free_actions` is ignored as in BalatroEnv."""
 
     def __init__(self, n, *, threads=None, seed_start=0, max_free_actions=0, fight_obs=False, boss_obs=False,
-                 rule_obs=False, **options):
+                 rule_obs=False, deck_rank_obs=False, **options):
         """fight_obs: obs["selection"] ends with the boss-fight features (FIGHT_LEN columns: in a round against the
         winning ante's boss, that boss one-hot over FINAL_BOSSES, then the boss gauntlet's fights left after it / 5;
         all 0 elsewhere), kept in step with the selection features by every call that writes them.
@@ -310,12 +319,15 @@ class BalatroVecEnv:
         self.fight_obs = bool(fight_obs)
         self.boss_obs = bool(boss_obs)
         self.rule_obs = bool(rule_obs)
-        self._extra_sel = self.fight_obs or self.boss_obs or self.rule_obs
+        self.deck_rank_obs = bool(deck_rank_obs)
+        self._extra_sel = self.fight_obs or self.boss_obs or self.rule_obs or self.deck_rank_obs
         self.sel_size = (len(SEL_FEATURES) + (FIGHT_LEN if self.fight_obs else 0)
-                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0))
+                         + (BOSS_OBS_LEN if self.boss_obs else 0) + (RULE_OBS_LEN if self.rule_obs else 0)
+                         + (DECK_RANK_OBS_LEN if self.deck_rank_obs else 0))
         self._fight = np.zeros((self.n, FIGHT_LEN), dtype=np.float32) if self.fight_obs else None
         self._boss = np.zeros((self.n, BOSS_OBS_LEN), dtype=np.float32) if self.boss_obs else None
         self._rule = np.zeros((self.n, RULE_OBS_LEN), dtype=np.float32) if self.rule_obs else None
+        self._deck_rank = np.zeros((self.n, DECK_RANK_OBS_LEN), dtype=np.float32) if self.deck_rank_obs else None
         self._selx = np.zeros((self.n, self.sel_size), dtype=np.float32) if self._extra_sel else None
         self._masks = np.zeros((self.n, self.n_actions), dtype=np.uint8)
         self._specs = np.zeros((self.n, len(self.sel_verbs), 3), dtype=np.int32)
@@ -360,6 +372,10 @@ class BalatroVecEnv:
         if self.rule_obs:
             self._core.rule_obs_all(self._rule)
             self._selx[:, off:off + RULE_OBS_LEN] = self._rule
+            off += RULE_OBS_LEN
+        if self.deck_rank_obs:
+            self._core.deck_rank_obs_all(self._deck_rank)
+            self._selx[:, off:off + DECK_RANK_OBS_LEN] = self._deck_rank
 
     def _obs_dict(self):
         obs = _split(self._obs, self.groups)
@@ -589,6 +605,8 @@ def env_kwargs(cfg):
         options.update(boss_obs=True)
     if cfg.get("rule_tokens") or cfg.get("rule_mode", "default") != "default":   # live game-rules inputs
         options.update(rule_obs=True)
+    if cfg.get("deck_rank_fast") and cfg.get("deck_mode", "default") != "default":
+        options.update(deck_rank_obs=True)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))
     return options
@@ -606,6 +624,8 @@ def filter_kwargs(model):
         out.update(boss_obs=True)
     if getattr(model, "n_rule", 0):
         out.update(rule_obs=True)
+    if getattr(model, "n_deck_rank", 0):
+        out.update(deck_rank_obs=True)
     return out
 
 

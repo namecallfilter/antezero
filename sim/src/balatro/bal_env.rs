@@ -20,7 +20,8 @@ use super::joker_filter::{self, Ctx, FilterEval};
 use super::legal::{Legal, SelSpec};
 use super::obs::{
 	COL_IN_FILTER, COL_TRIGGERABLE, DeckRows, Hidden, MAX_JOKERS, OBS_SIZE, joker_row_offset,
-	write_boss_obs, write_hand_ctx, write_obs, write_obs_selection, write_rule_obs,
+	write_boss_obs, write_deck_rank_obs, write_hand_ctx, write_obs, write_obs_selection,
+	write_rule_obs,
 };
 use super::order_mask::order_may_matter;
 use super::privileged::write_privileged;
@@ -487,6 +488,16 @@ impl BalEnv {
 	/// Panics if `out` is not [`RULE_OBS_F`](super::RULE_OBS_F) long.
 	pub fn write_rule_obs(&self, out: &mut [f32]) {
 		write_rule_obs(&self.g, out);
+	}
+
+	/// Writes the pre-aggregated 13-rank draw-pile summary to `out`
+	/// ([`DECK_RANK_OBS_F`](super::DECK_RANK_OBS_F) floats: 13 ranks x 24 floats).
+	///
+	/// # Panics
+	///
+	/// Panics if `out` is not [`DECK_RANK_OBS_F`](super::DECK_RANK_OBS_F) long.
+	pub fn write_deck_rank_obs(&self, out: &mut [f32]) {
+		write_deck_rank_obs(&self.g, self.cfg.hide_face_down, out);
 	}
 
 	/// Updates the specialist / expert schedule parameters for subsequent

@@ -279,6 +279,39 @@ class DeckRankEncoder(nn.Module):
         return tok
 
 
+DECK_RANK_F = 24
+
+
+class FastDeckRankEncoder(nn.Module):
+    """Encodes Rust's pre-aggregated 13-rank draw-pile summary (B, 13, 24) into 13 rank tokens (B, 13, d).
+
+    Eliminates DeckRankEncoder's 120-card embedding gather + 755 MB intermediate tensor + scatter_add_ (~100x faster
+    on GPU) while exposing exact per-rank count, fraction, suits, enhancements, editions, seals, debuffs, and chips."""
+
+    def __init__(self, d, heads, feat_dim=DECK_RANK_F, mix=False):
+        super().__init__()
+        self.mlp = nn.Sequential(nn.Linear(feat_dim, d), nn.GELU(), nn.Linear(d, d))
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+        self.norm = nn.LayerNorm(d)
+        self.mix = None
+        if mix:
+            self.mix = FastEncoderLayer(d, heads)
+            self.mix_b = nn.Parameter(torch.zeros(2 * heads))
+            rels, _ = draw_rank_relations(torch.arange(2, 2 + N_DRAW_RANKS)[None])
+            self.register_buffer("mix_rel", rels[0, :, :, 1:].permute(2, 0, 1).contiguous(), persistent=False)
+
+    def forward(self, dr_feat, rank_emb):
+        """dr_feat (B, 13, 24); rank_emb (13, d) from policy.rank.weight[2:15]."""
+        f = dr_feat.float()
+        f = torch.cat([symlog(f[..., :1]), f[..., 1:23], symlog(f[..., 23:24])], -1)
+        tok = self.norm(self.mlp(f) + rank_emb.float()[None] + self.zone.float())
+        if self.mix is not None:
+            bias = torch.einsum("kij,kh->hij", self.mix_rel, self.mix_b.view(2, -1))[None].to(tok.dtype)
+            pad = torch.zeros(tok.shape[0], tok.shape[1], dtype=torch.bool, device=tok.device)
+            tok = self.mix(tok, pad, attn_mask=bias.expand(tok.shape[0], -1, -1, -1))
+        return tok
+
+
 N_BOSSES = 28
 N_COMPACT_BOSSES = 3   # [current, seen, unseen]
 BOSS_SLOT_F = 4

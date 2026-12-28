@@ -294,6 +294,7 @@ class Config:
     # first. self_13: the 13 tokens are sequence slots in place of the draw-pile slots (seal tokens / special cards).
     deck_mode: str = "default"        # default | xattn_13 | xattn_13_mix | self_13
     deck_xattn_layers: str = "all"    # xattn_13*: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
+    deck_rank_fast: bool = False      # deck_mode != default: use Rust pre-aggregated (13, 24) per-rank obs (~100x faster)
     # 28-boss cycle-status tokens (models/policy.py, BossHistoryEncoder / BossCrossAttention in models/layers.py):
     # each of the 28 bosses encoded with the shared self.boss embedding + projection of 4 cycle-status scalars
     # (live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante) + zone vector + LayerNorm. default: off

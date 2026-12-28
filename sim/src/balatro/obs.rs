@@ -76,6 +76,15 @@ pub const RULE_SLOT_F: usize = 5;
 /// `N_RULES * RULE_SLOT_F` (65).
 pub const RULE_OBS_F: usize = N_RULES * RULE_SLOT_F;
 
+/// The number of draw-pile rank slots (ranks 2..Ace).
+pub const N_DECK_RANKS: usize = 13;
+/// Per-rank draw-pile summary features (24 floats):
+/// `[count, count/n, is_empty, suits(4)/n, enhs(8)/n, eds(3)/n, seals(4)/n, debuff/n, chips_sum/n]`.
+pub const DECK_RANK_F: usize = 24;
+/// Total floats written by [`BalEnv::write_deck_rank_obs`](super::BalEnv::write_deck_rank_obs):
+/// `N_DECK_RANKS * DECK_RANK_F` (312).
+pub const DECK_RANK_OBS_F: usize = N_DECK_RANKS * DECK_RANK_F;
+
 /// The 28 boss blinds in alphabetical key order (the order of [`blind_id`]).
 pub const BOSS_BLINDS: [BlindKind; N_BOSSES] = {
 	let mut out = [BlindKind::Arm; N_BOSSES];
@@ -1020,4 +1029,64 @@ pub(super) fn write_hand_ctx(core: Option<&CoreCtx>, out: &mut [i32]) {
 	out[25] = i32::from(core.jokers.four_fingers) | (i32::from(core.jokers.shortcut) << 1);
 	out[28] = num::id(core.lo);
 	out[29] = num::id(core.hi);
+}
+
+/// Writes the pre-aggregated 13-rank draw-pile summary to `out` ([`DECK_RANK_OBS_F`] floats:
+/// `13` ranks `2..Ace` x `24` features `[count, count/n, is_empty, suits(4)/n, enhs(8)/n,
+/// eds(3)/n, seals(4)/n, debuff/n, chips_sum/n]`). Matches `DeckRankEncoder`'s draw-pile source
+/// (`unseen_pool` when `hide`, else `areas.deck`) without emitting 120 raw card embeddings on GPU.
+pub(super) fn write_deck_rank_obs(g: &Game, hide: bool, out: &mut [f32]) {
+	assert_eq!(out.len(), DECK_RANK_OBS_F, "the deck-rank features' width");
+	out.fill(0.0);
+	let mut deck_len = 0u32;
+	let mut acc = |c: &PlayingCard| {
+		deck_len += 1;
+		let ranked = !c.is_stone() || c.vampired;
+		let rid = c.rank.id();
+		if !ranked || !(2..=14).contains(&rid) {
+			return;
+		}
+		let r = usize::from(rid - 2);
+		let row = &mut out[r * DECK_RANK_F..(r + 1) * DECK_RANK_F];
+		row[0] += 1.0;
+		let s = suit_id(c.suit);
+		if (1..=4).contains(&s) {
+			row[3 + usize::from(s - 1)] += 1.0;
+		}
+		let enh = c.enhancement as usize;
+		if (1..=8).contains(&enh) {
+			row[7 + (enh - 1)] += 1.0;
+		}
+		let ed = Edition::id(c.core.edition);
+		if (1..=3).contains(&ed) {
+			row[15 + usize::from(ed - 1)] += 1.0;
+		}
+		let seal = Seal::id(c.seal);
+		if (1..=4).contains(&seal) {
+			row[18 + usize::from(seal - 1)] += 1.0;
+		}
+		if c.core.debuff {
+			row[22] += 1.0;
+		}
+		row[23] += num::feat(c.rank.nominal() + c.enhancement.bonus() + c.perma_bonus);
+	};
+	if hide {
+		for c in unseen_pool(&g.areas) {
+			acc(c);
+		}
+	} else {
+		for c in &g.areas.deck {
+			acc(c);
+		}
+	}
+	let inv_n = 1.0 / f32::from(deck_len.max(1) as u16);
+	for r in 0..N_DECK_RANKS {
+		let row = &mut out[r * DECK_RANK_F..(r + 1) * DECK_RANK_F];
+		let cnt = row[0];
+		row[1] = cnt * inv_n;
+		row[2] = if cnt == 0.0 { 1.0 } else { 0.0 };
+		for v in &mut row[3..DECK_RANK_F] {
+			*v *= inv_n;
+		}
+	}
 }

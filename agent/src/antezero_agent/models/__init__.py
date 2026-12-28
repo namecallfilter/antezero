@@ -37,6 +37,8 @@ def model_config(cfg):
         mc["deck_mode"] = cfg.deck_mode
         if cfg.deck_mode.startswith("xattn") and cfg.deck_xattn_layers != "all":
             mc["deck_xattn_layers"] = cfg.deck_xattn_layers
+        if getattr(cfg, "deck_rank_fast", False):
+            mc["deck_rank_fast"] = True
     if getattr(cfg, "boss_mode", "default") != "default":   # (absent: no boss-history tokens)
         mc["boss_mode"] = cfg.boss_mode
         if cfg.boss_mode in ("xattn", "compact_xattn") and cfg.boss_xattn_layers != "all":
@@ -108,8 +110,8 @@ PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_looka
              "pick_set_attn", "pick_gru", "pick_step_key", "pick_init_fix")
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias", "val_res",
-                 "fight_obs", "deck_mode", "deck_xattn_layers", "boss_mode", "boss_xattn_layers", "run_tokens",
-                 "rule_tokens", "rule_mode", "rule_xattn_layers", "ctx_xattn", "ctx_xattn_layers")
+                 "fight_obs", "deck_mode", "deck_xattn_layers", "deck_rank_fast", "boss_mode", "boss_xattn_layers",
+                 "run_tokens", "rule_tokens", "rule_mode", "rule_xattn_layers", "ctx_xattn", "ctx_xattn_layers")
               + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path

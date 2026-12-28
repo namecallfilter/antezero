@@ -14,7 +14,8 @@ use pyo3::types::PyDict;
 use sim::MAX_SEED_LEN;
 use sim::balatro::{
 	ActivationCounts, BOSS_OBS_F, BalConfig, BalEnv, ConfigError, DeckTarget, ExpertSchedule,
-	FIGHT_F, N_JOKERS, RULE_OBS_F, TargetSellMode, WinHandTarget, is_script_seed, jokers_by_key,
+	DECK_RANK_OBS_F, FIGHT_F, N_JOKERS, RULE_OBS_F, TargetSellMode, WinHandTarget, is_script_seed,
+	jokers_by_key,
 	parse_target_jokers, target_weights_for,
 };
 use sim::data::Joker;
@@ -503,6 +504,22 @@ impl PyBalatroEnv {
 			.as_slice_mut()
 			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
 		self.env.write_rule_obs(out);
+		Ok(())
+	}
+
+	/// Writes the env's pre-aggregated 13-rank draw-pile features (`BalEnv::write_deck_rank_obs`)
+	/// to `out`, a float32 array of `DECK_RANK_OBS_LEN`.
+	fn deck_rank_obs_into(&self, mut out: PyReadwriteArray1<'_, f32>) -> PyResult<()> {
+		if out.shape() != [DECK_RANK_OBS_F] {
+			return Err(PyValueError::new_err(format!(
+				"out has shape {:?}, expected [{DECK_RANK_OBS_F}]",
+				out.shape()
+			)));
+		}
+		let out = out
+			.as_slice_mut()
+			.map_err(|_| PyValueError::new_err("out is not C-contiguous"))?;
+		self.env.write_deck_rank_obs(out);
 		Ok(())
 	}
 
