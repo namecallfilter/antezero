@@ -38,7 +38,15 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
   | `3,000` | `141d` (`rule_tokens=1`) | `14.20%` | `4.15` | **`26.0%`** | `14.0%` | **`16.8%`** | `0.0%` (`1.47`) |
   | `4,500` | `141c` (`rule_tokens=0`) | `24.60%` | `5.45` | `34.2%` | `22.4%` | `27.2%` | `14.6%` (`4.88`) |
 
-  On `141c`/`141d` (`anneal_end=2000`, `tgt_start_pool=""`), `141d` beat `141c` on Blue/Green/Ghost through `u=2,500` (`+2.15pp`) and on Blue/Ghost at `u=3,000`, but `141d` Plasma hit `0/500` at `u=2,000` and collapsed to Ante 1 (`1.47`) with zero Gold start-pool signal. Restarted both as `141e`/`141f` with `anneal_end=3000`, `tgt_start_pool=pools/doc_human_gold_v1` (`0.2`), and `deck_grad_cos=1` on both arms.
+  On `141c`/`141d` (`anneal_end=2000`, `tgt_start_pool=""`), `141d` beat `141c` on Blue/Green/Ghost through `u=2,500` (`+2.15pp`) and on Blue/Ghost at `u=3,000`, but `141d` Plasma hit `0/500` at `u=2,000` and collapsed to Ante 1 (`1.47`) with zero Gold start-pool signal. Restarted both as `141e`/`141f` with `anneal_end=3000`, `tgt_start_pool=pools/doc_human_gold_v1` (`0.2`), and `deck_grad_cos=1` on both arms:
+
+  | Update | `141e` (`rule_tokens=0`) | `141f` (`rule_tokens=1`) | Delta (`141f - 141e`) |
+  |---:|---:|---:|---:|
+  | `5,000` | `29.90%` | **`32.50%`** | `+2.60pp` |
+  | `6,000` | `36.85%` | **`38.65%`** | `+1.80pp` |
+  | `7,000` | `39.60%` | **`40.60%`** | `+1.00pp` |
+  | `8,000` | **`42.00%`** | `41.70%` | `-0.30pp` |
+  | `10,000` | **`45.75%`** (`57.8 / 44.8 / 49.6 / 30.8`) | *(in progress, `u=8,448`)* | — |
 
 ---
 
@@ -67,4 +75,48 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
   - **`142b`** (+ compact bosses, Vast `68560272`): `deck_mode=self_13 rule_mode=self boss_mode=compact_self` (`18.96M` params; rolemat-style 3-slot `[current, seen, unseen]` boss pooling: `2` active tokens in Ante 1, `3` in Antes 2–8+)
   - **`142e`** (fast unified cross-attention, local RTX 5070 Ti): `deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6` (`20.30M` params; Rust pre-aggregated `13×24` draw-pile rank obs + ONE shared boolean-masked cross-attn bank, 0 draw-pile cards in main sequence; compiled `fwd+bwd` `78.9 ms` vs `149.0 ms` for `self` and `58.1 ms` for `129c`)
 - **Why:** Test compact 3-token boss cycle awareness without a 28-token slowdown, and test whether Rust `deck_rank_obs` + unified cross-attention preserves win rate while recovering near-`129c` SPS.
-- **Result:** All 3 arms running (`eval_every=1000`, `8,010g` all 15 decks). *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
+- **Result:** All 3 arms running (`eval_every=1000`, `8,010g` all 15 decks). At `u=2,000`: `142a` `14.42%`, `142b` `15.02%` (vs `129c` `12.66%`); at `u=3,000`: `142b` `20.07%` (vs `129c` `19.98%`). `142e` cruising at `~10.9–12.3k sps` on local RTX 5070 Ti (`+41%` faster than `142a`). *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
+
+---
+
+## 6. Pilot Specialist Fleet Plan (Agent Handoff)
+
+- **What:** Train a parallel fleet of single-deck Gold Stake specialists (`143a..143g`) on Vast.ai once `142b` vs `142e` locks in the base architecture, paired with the `15k–20k` 15-deck generalist (`142b` or `142e`) for the remaining standard decks.
+- **Why:**
+  - Pooled `deck_cos` across `700+` probes (`141e/f` + `142a/b`) shows cross-deck gradients are near-orthogonal (`between = +0.024..+0.039`) while within-deck gradients are strongly aligned (`same = +0.43`). Multi-deck training dilutes each deck's gradient rather than cancelling it (so PCGrad is low-ROI; dedicated deck specialists or upsampling are the right lever).
+  - Strategy-switching decks (`b_checkered`, `b_plasma`, `b_painted`, `b_abandoned`, `b_erratic`) get pulled into the 15-deck Pair/Two-Pair basin when trained jointly, so they should train **from scratch** (not late fine-tuned out of a `15k` Pair checkpoint).
+  - Running all 7 specialists in parallel on `$0.20–$0.26/hr` Vast boxes completes in ~16–20 hours wall-clock (`~$25–$35` total for `10k–12k` updates each).
+
+### Pre-Launch Gate (Check Before Launching Fleet)
+1. **Pick winning architecture from `142b` vs `142e` (`u=5k–10k`):**
+   - If `142e` (`deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6`, `~11k sps`, `8.2 GB` VRAM) matches `142b` (`self_13 + rule_mode=self + boss_mode=compact_self`, `~8.5k sps`), use `142e`'s flags for the entire fleet.
+   - Otherwise use `142b`'s flags + `deck_rank_fast=1`.
+2. **Check `141f` final `u=10,000` vs `141e` (`45.75%`)** to confirm `rule_tokens` holds or beats control.
+3. **Keep `142a` to `u=10k`**, and let `142b` / `142e` run to `u=15k–20k` (generalist base for the 8 standard decks + warm-start for `b_black`).
+
+### Pilot Specialist Roster & Deck-Fixing Objectives
+
+| Arm | Deck | Start | Deck-Fixing / Hand Objective | Warmup (`anneal_end`) | Rationale |
+|---|---|---|---|---:|---|
+| `143a` | `b_black` | Warm-start from `15k` generalist *(or scratch)* | **None** (pure Gold `0/1`) | `0` *(warm)* / `2000` | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`), non-conflicting (`+0.025`). Pure Ante 1–3 survival; Pair/High Card is optimal. |
+| `143b` | `b_plasma` | **From scratch** | **None** (pure Gold `0/1`) | `3000` | Negative `vs_rest` (`-0.064`), `42.7%` WR. Needs early `+Chips` -> late `xMult` without unlearning `+Mult` habits. `3k` warmup + `tgt_start_pool` prevents `u=2k` starvation. |
+| `143c` | `b_nebula` | **From scratch** | **None** (pure Gold `0/1`) | `2000` | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`), high `same` SNR (`+0.570`). 1 consumable slot + Telescope naturally guides hand commitment. |
+| `143d` | `b_checkered` | **From scratch** | **Light Flush prior** (`deck_target=flush_count`, `win_hand_target=flush`, `beta: 0.4->0.05`, `win_other_scale: 0.25->0.85`, `u=2k..5k`, no joker bans) *or pure Gold* | `2000` | `56.2%` on `136i` (`17pp` below Blue despite `85–90%+` human ceiling). Easiest `+20pp` specialist gain. |
+| `143e` | `b_painted` | **From scratch** | **`big_hands` w/ floor** (`deck_target=big_hand`, `win_hand_target=big_hand`, `beta: 0.4->0.1`, `win_other_scale: 0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 4 joker slots + 10 hand size favors 5-card hands (Straight/Flush/Full House) + held-in-hand (Steel/Blue Seal). Permanent floor stops reversion to Pair. |
+| `143f` | `b_abandoned` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 40-card deck (no faces) makes Straights / Full House / 4oaK much lower variance. |
+| `143g` | `b_erratic` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | Random starting rank/suit skew unlocks 4oaK / 5oaK / Flush Five pivots. |
+| *(opt)* `143h` | `b_yellow` | Warm-start or scratch | **None** (pure Gold `0/1`) | `2000` | Most negative `vs_rest` (`-0.075`, `+$10` start changes Ante 1–2 shop/interest play); already `74.3%` so lower priority. |
+
+*(Remaining 7–8 standard decks — `b_blue`, `b_red`, `b_green`, `b_ghost`, `b_magic`, `b_zodiac`, `b_anaglyph`, + `b_yellow` — are served by the `15k–20k` generalist.)*
+
+### Operational Handoff Notes for a Fresh Agent
+- **Repo / branch:** `worktrees/untested/antezero-deckrew` on branch `deck-rank-tokens` (`origin/deck-rank-tokens`).
+- **Start pools (required on all arms):** `start_pool=pools/human_wrg_v1 start_frac=0.2` and `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2` (both annealed `0.2 -> 0` over `20,000` updates). Do **not** leave `tgt_start_pool=""` (caused Plasma starvation on `141d`).
+- **Shaping floor note:** Default `agent/configs/experts/big_hands.yaml` anneals `reward_deck_beta_end=0.0` and `win_other_scale_end=1.0`, which lets PPO drift back to Pair (`win_hand_rate: 83% -> 11.6%`). For `143e`–`143g`, override `reward_deck_beta_end=0.1 win_other_scale_end=0.8` on the CLI.
+- **Single-deck targeting:** Set `all_stakes=1 stakes="" combo_weights='{"<deck>": [1,0,0,0,0,0,0,0]}' tgt_combo_weights='{"<deck>": [0,0,0,0,0,0,0,1]}'` and `eval_every=1000 eval_games=2000` (unselected seeds, never cherry-pick).
+- **Vast.ai deployment:**
+  - Use `kspra-3080`'s Vast CLI (`/home/ksprague/.local/share/vastai-venv/bin/vastai`).
+  - Filter: `gpu_name in [RTX_5070_Ti,RTX_5080,RTX_4080S]`, `cpu_cores_effective>=16`, high-IPC Ryzen 7/9 CPU (`>= 3.5 GHz`), `>= 30 GB` RAM, `reliability>=0.98`, `disk=60`, image `pytorch/pytorch:2.9.1-cuda12.8-cudnn9-devel`.
+  - Deploy the `abi3-py310` `antezero_sim` wheel (built via `uvx maturin build --release -m sim/py/Cargo.toml` — includes `deck_rank_obs`, `rule_obs`, `boss_obs`), `agent/src`, `agent/configs`, `agent/data`, `agent/pools`, and **`sim/data/`** (required by `rolemat`).
+  - Register every new run in `kspra-3080:~/claude_playground/claude-01/vast_runs/instances.tsv` so `vast_runs/bin/sync.sh` auto-uploads offline W&B logs, pulls checkpoints, and destroys instances on `EXIT=0`.
+  - Run naming (`AGENTS.md`): plain number + letter suffix (`143a`..`143g`), no descriptive suffixes.
