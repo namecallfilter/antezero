@@ -587,7 +587,7 @@ def env_kwargs(cfg):
         options.update(fight_obs=True)
     if cfg.get("boss_mode", "default") != "default":   # the model's 28-boss cycle-status inputs
         options.update(boss_obs=True)
-    if cfg.get("rule_tokens"):   # the model's 20-rule live game-rules inputs
+    if cfg.get("rule_tokens") or cfg.get("rule_mode", "default") != "default":   # live game-rules inputs
         options.update(rule_obs=True)
     if cfg.get("joker_filters"):   # (off: the option is left out, the env is the one without)
         options.update(joker_filters=True, joker_filter_sels=int(cfg.get("joker_filter_sels", 512)))

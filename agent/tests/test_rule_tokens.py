@@ -141,3 +141,47 @@ def test_rolemat_encodes_decks_when_rule_tokens_enabled():
     m.eval()
     logits, v = m(x)
     assert torch.isfinite(logits).all() and torch.isfinite(v).all()
+
+
+def test_rule_mode_xattn_and_all_xattn(tmp_path):
+    """rule_mode=xattn keeps main sequence length unchanged, composes with deck_mode=xattn_13_mix +
+    boss_mode=compact_xattn, passes backward + checkpoint roundtrip + fullgraph compile."""
+    from antezero_agent import speed as SP
+    x = torch.cat([_single_obs(deck=d, stake=8, seed=7 + i, rule_obs=True, boss_obs=True)[0]
+                   for i, d in enumerate(["b_blue", "b_green", "b_ghost", "b_plasma"])], dim=0)
+
+    cfg = parse(SMALL + ["deck_mode=xattn_13_mix", "rule_mode=xattn", "boss_mode=compact_xattn",
+                         "rule_xattn_layers=0,-1", "boss_xattn_layers=-1"])
+    mc = models.model_config(cfg)
+    assert mc["rule_mode"] == "xattn" and mc["rule_tokens"] is True and mc["boss_mode"] == "compact_xattn"
+    m = models._make(mc, GROUPS)
+    assert list(m.rule_xattn.keys()) == ["0", "1"] and list(m.boss_hist_xattn.keys()) == ["1"]
+
+    with torch.no_grad():
+        for xa in (*m.deck_rank_xattn.values(), *m.boss_hist_xattn.values(), *m.rule_xattn.values()):
+            xa.out_proj.weight.normal_(0, 0.05)
+
+    m.train()
+    L = int(m.row_lens(x).max())
+    out = m._rows(x, True, L)
+    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
+    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
+    assert m.rule_enc.rule_emb.weight.grad is not None and m.rule_enc.rule_emb.weight.grad.abs().sum() > 0
+    assert m.boss_hist_enc.boss_gate.grad is not None and m.boss_hist_enc.boss_gate.grad.abs().sum() > 0
+    assert m.deck_rank_enc.scal.weight.grad is not None and m.deck_rank_enc.scal.weight.grad.abs().sum() > 0
+
+    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "all_xattn.pt")
+    m2, mc2 = models.load(tmp_path / "all_xattn.pt", GROUPS)
+    assert mc2["rule_mode"] == "xattn" and mc2["boss_mode"] == "compact_xattn"
+    with torch.no_grad():
+        a, b = m.eval()(x, extra=True), m2.eval()(x, extra=True)
+    for i in (0, 1, 2, 3, 5, 6):
+        assert torch.equal(a[i], b[i])
+
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    torch._dynamo.reset()
+    eager = m._rows(x, True, L)
+    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
+    for a, b in zip(eager, comp):
+        if isinstance(a, torch.Tensor):
+            assert torch.allclose(a, b, atol=1e-4)

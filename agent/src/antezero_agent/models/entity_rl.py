@@ -519,7 +519,7 @@ def attach_from_mc(model, mc, skip_text_init=True):
         delta_wd=mc.get("ent_delta_wd", 0.1), shrink_max=mc.get("ent_shrink_max", 20.0),
         rank=mc.get("ent_rank", 16), layers=mc.get("ent_layers", 1), heads=mc.get("ent_heads", 4),
         seed=mc.get("ent_seed", 0), skip_text_init=skip_text_init, role_fix=mc.get("ent_role_fix", False),
-        include_deck=bool(mc.get("rule_tokens", False)),
+        include_deck=bool(mc.get("rule_tokens", False) or mc.get("rule_mode", "default") != "default"),
     ).to(base.weight.device)
     model.center = EncodedCenter(base, enc)
     model.entity_encoder = enc
@@ -536,7 +536,8 @@ def attach(model, cfg):
         out_std = float(cfg.emb_std) if getattr(cfg, "emb_fix", False) else float(base.weight.detach().std())
         enc = EntityRL(model, base, cfg.ent_enc, out_std, id_dropout=cfg.ent_id_dropout, delta_wd=cfg.ent_delta_wd,
                        shrink_max=cfg.ent_shrink_max, rank=cfg.ent_rank, layers=cfg.ent_layers, heads=cfg.ent_heads,
-                       seed=cfg.seed, role_fix=role_fix, include_deck=bool(getattr(cfg, "rule_tokens", False))).to(base.weight.device)
+                       seed=cfg.seed, role_fix=role_fix,
+                       include_deck=bool(getattr(cfg, "rule_tokens", False) or getattr(cfg, "rule_mode", "default") != "default")).to(base.weight.device)
         model.center = EncodedCenter(base, enc)
         model.entity_encoder = enc
     else:

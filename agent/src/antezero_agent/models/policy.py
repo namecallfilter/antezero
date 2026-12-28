@@ -9,9 +9,9 @@ from .. import speed as SP
 from ..env import (ACTIONS, BOSS_IDS, BOSS_OBS_LEN, BOSS_SLOT_F, FIGHT_LEN, IDS, N_BOSSES, N_RULES,
                    ROUND_CTX_FEATURES, RULE_OBS_LEN, RULE_SLOT_F, SEL_FEATURES, SEL_VERBS, VOUCHER_KEYS)
 from . import hand_select as HS
-from .layers import (N_DRAW_RANKS, BossCrossAttention, BossHistoryEncoder, DeckCrossAttention, DeckRankEncoder,
-                     FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP, RuleTokenEncoder, TokenMoE,
-                     ZeroLinear, draw_rank_relations, pad_inputs, symlog)
+from .layers import (N_COMPACT_BOSSES, N_DRAW_RANKS, BossCrossAttention, BossHistoryEncoder, CompactBossEncoder,
+                     DeckCrossAttention, DeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE, JokerLoRA, JokerMLP,
+                     RuleTokenEncoder, TokenMoE, ZeroLinear, draw_rank_relations, pad_inputs, symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -26,7 +26,8 @@ J_FIRST, N_JOKER = _JOKER_IDS[0] + 1, len(_JOKER_IDS)   # joker center features:
 assert _JOKER_IDS == list(range(_JOKER_IDS[0], _JOKER_IDS[0] + N_JOKER))
 JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")
 DECK_MODES = ("default", "xattn_13", "xattn_13_mix", "self_13")   # card groups whose joker cards are routed to their joker's experts
-BOSS_MODES = ("default", "xattn", "self")
+BOSS_MODES = ("default", "xattn", "self", "compact_self", "compact_xattn")
+RULE_MODES = ("default", "self", "xattn")
 N_VOUCHERS = len(VOUCHER_KEYS)
 VOUCHER_CENTER_IDS = [CENTER[k] + 1 for k in VOUCHER_KEYS]
 VOUCHER_CTX_OFF = ROUND_CTX_FEATURES.index(f"voucher_{VOUCHER_KEYS[0]}")
@@ -201,20 +202,30 @@ class Policy(nn.Module):
                  pick_pair_rank=0, pick_pair_exact=False, pick_chosen_emb=False, pick_lookahead=False,
                  pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False,
                  fight_obs=False, deck_mode="default", deck_xattn_layers="all",
-                 boss_mode="default", boss_xattn_layers="all", run_tokens=False, rule_tokens=False):
+                 boss_mode="default", boss_xattn_layers="all", run_tokens=False, rule_tokens=False,
+                 rule_mode="default", rule_xattn_layers="all"):
         super().__init__()
         if deck_mode not in DECK_MODES:
             raise ValueError(f"deck_mode {deck_mode!r}: one of {', '.join(DECK_MODES)}")
         if boss_mode not in BOSS_MODES:
             raise ValueError(f"boss_mode {boss_mode!r}: one of {', '.join(BOSS_MODES)}")
-        if run_tokens and rule_tokens:
-            raise ValueError("run_tokens and rule_tokens are mutually exclusive")
+        if rule_mode not in RULE_MODES:
+            raise ValueError(f"rule_mode {rule_mode!r}: one of {', '.join(RULE_MODES)}")
+        eff_rule_mode = "self" if (rule_mode == "default" and rule_tokens) else rule_mode
+        if run_tokens and eff_rule_mode != "default":
+            raise ValueError("run_tokens and rule_tokens / rule_mode are mutually exclusive")
         self.deck_mode = deck_mode
         self.self13 = deck_mode == "self_13"   # (the slot layout: 13 draw-rank slots in place of the draw-pile slots)
         self.boss_mode = boss_mode
-        self.boss_self = boss_mode == "self"
+        self.boss_compact = boss_mode in ("compact_self", "compact_xattn")
+        self.boss_self = boss_mode in ("self", "compact_self")
+        self.boss_xattn_mode = boss_mode in ("xattn", "compact_xattn")
+        self.n_boss_slots = N_COMPACT_BOSSES if boss_mode == "compact_self" else (N_BOSSES if boss_mode == "self" else 0)
         self.run_tokens = bool(run_tokens)
-        self.rule_tokens = bool(rule_tokens)
+        self.rule_mode = eff_rule_mode
+        self.rule_tokens = eff_rule_mode != "default"
+        self.rule_self = eff_rule_mode == "self"
+        self.rule_xattn_mode = eff_rule_mode == "xattn"
         self.d = d
         K = int(readout_tokens)
         if K < 1 or readout_mode not in ("shared", "split", "value_token"):
@@ -513,14 +524,14 @@ class Policy(nn.Module):
             if deck_mode.startswith("xattn"):
                 self.deck_rank_xattn = nn.ModuleDict({str(i): DeckCrossAttention(d, heads)
                                                       for i in expert_layers(deck_xattn_layers, layers)})
-        # 28-boss cycle-status tokens (boss_mode): created last, so boss_mode=default builds exactly the model without.
+        # Boss cycle-status tokens (boss_mode): created last, so boss_mode=default builds exactly the model without.
         self.boss_hist_enc = self.boss_hist_xattn = None
         if boss_mode != "default":
-            if boss_mode == "xattn" and (critic_stream or critic_expert):
+            if self.boss_xattn_mode and (critic_stream or critic_expert):
                 raise ValueError(f"boss_mode {boss_mode}: not with critic_stream / critic_expert (their encoders)")
             self.register_buffer("boss_hist_ids", torch.tensor(BOSS_IDS, dtype=torch.long), persistent=False)
-            self.boss_hist_enc = BossHistoryEncoder(d)
-            if boss_mode == "xattn":
+            self.boss_hist_enc = CompactBossEncoder(d) if self.boss_compact else BossHistoryEncoder(d)
+            if self.boss_xattn_mode:
                 self.boss_hist_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
                                                       for i in expert_layers(boss_xattn_layers, layers)})
         # Run-entity tokens (run_tokens): dedicated tokens for deck, stake, small/big skip tags, and redeemed vouchers
@@ -532,16 +543,21 @@ class Policy(nn.Module):
             self.run_stake_zone = nn.Parameter(torch.randn(d) * 0.02)
             self.run_skip_zone = nn.Parameter(torch.randn(2, d) * 0.02)
             self.run_voucher_zone = nn.Parameter(torch.randn(d) * 0.02)
-        # Unified live game-rule tokens (rule_tokens): 7 always-present semantic numeric rules + 6 packed active rules
-        # + 1 dedicated deck token (rolemat/center + learned deck_emb) + 1 combined skip/tag token (blind 1/2 skip
-        # tags + held tags summary + Anaglyph embedding), un-overloading blind. Created last so rule_tokens=False is
-        # bit-identical.
-        self.rule_enc = None
+        # Unified live game-rule tokens (rule_tokens / rule_mode): 7 always-present semantic numeric rules + 6 packed
+        # active rules + 1 dedicated deck token (rolemat/center + learned deck_emb) + 1 combined skip/tag token (blind
+        # 1/2 skip tags + held tags summary + Anaglyph embedding), un-overloading blind. Created last so
+        # rule_tokens=False / rule_mode=default is bit-identical.
+        self.rule_enc = self.rule_xattn = None
         if self.rule_tokens:
+            if self.rule_xattn_mode and (critic_stream or critic_expert):
+                raise ValueError(f"rule_mode {self.rule_mode}: not with critic_stream / critic_expert (their encoders)")
             self.rule_enc = RuleTokenEncoder(d, N_RULES, RULE_SLOT_F)
             self.rule_deck_zone = nn.Parameter(torch.randn(d) * 0.02)
             self.rule_skip_zone = nn.Parameter(torch.randn(3, d) * 0.02)   # [small_skip, big_skip, held_tags_summary]
             self.rule_anaglyph_emb = nn.Parameter(torch.randn(d) * 0.02)
+            if self.rule_xattn_mode:
+                self.rule_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
+                                                 for i in expert_layers(rule_xattn_layers, layers)})
 
     @property
     def moe(self):
@@ -627,7 +643,7 @@ class Policy(nn.Module):
             rc = self.part(x, "round_ctx")[:, 0]
             n = (n + 2 + (bt[:, 0] > 0).long() + (bt[:, 1] > 0).long()
                  + (rc[:, VOUCHER_CTX_OFF:VOUCHER_CTX_OFF + N_VOUCHERS] > 0.5).sum(1))
-        elif self.rule_tokens:
+        elif self.rule_self:
             end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule
             rf = x[:, end + self.n_fight + self.n_boss:end + self.n_fight + self.n_boss + self.n_rule].reshape(
                 Bn, N_RULES, RULE_SLOT_F)
@@ -636,14 +652,22 @@ class Policy(nn.Module):
             tg = self.part(x, "tags")[..., 0].long()
             has_skip_tok = (bt[:, 0] > 0) | (bt[:, 1] > 0) | (tg > 0).any(1) | (sc[:, 38].long() == ANAGLYPH_BACK_ID)
             n = n + (rf[..., 0] > 0.5).sum(1) + 1 + has_skip_tok.long()
-        return n + (N_BOSSES if self.boss_self else 0) + int(self.target_token) + self.n_xro
+        if self.boss_mode == "compact_self":
+            end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule
+            bf = x[:, end + self.n_fight:end + self.n_fight + self.n_boss].reshape(Bn, N_BOSSES, BOSS_SLOT_F)
+            n_boss = ((bf[..., 2] > 0.5).any(1).long() + (bf[..., 1] > 0.5).any(1).long()
+                      + ((bf[..., 0] > 0.5) | (bf[..., 3] > 0.5)).any(1).long())
+            n = n + n_boss
+        elif self.boss_self:
+            n = n + N_BOSSES
+        return n + int(self.target_token) + self.n_xro
 
     def n_slots(self):
-        """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ 28 boss slots) (+ run/rule slots)
+        """Token slots before packing: 4 + card rows + tags + draw-pile slots (+ boss slots) (+ run/rule slots)
         (+ the target token's) (+ the extra readout tokens', last)."""
         n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else self.g["deck"][1])
-        return (4 + self.card_rows + self.g["tags"][1] + n_draw + (N_BOSSES if self.boss_self else 0)
-                + (N_RUN_SLOTS if self.run_tokens else (N_RULE_SLOTS if self.rule_tokens else 0))
+        return (4 + self.card_rows + self.g["tags"][1] + n_draw + self.n_boss_slots
+                + (N_RUN_SLOTS if self.run_tokens else (N_RULE_SLOTS if self.rule_self else 0))
                 + int(self.target_token) + self.n_xro)
 
     def forward(self, x, extra=False, critic=True):
@@ -715,10 +739,13 @@ class Policy(nn.Module):
         dr = None
         if self.deck_rank_enc is not None:
             dr = self.deck_ranks(fdeck, cw)
-        bh = None
+        bh = bh_mask = None
         if self.boss_hist_enc is not None:
             bf = x[:, end + self.n_fight:end + self.n_fight + self.n_boss].reshape(Bn, N_BOSSES, BOSS_SLOT_F)
-            bh = self.boss_hist_enc(bf, self.boss.weight[self.boss_hist_ids])
+            if self.boss_compact:
+                bh, bh_mask = self.boss_hist_enc(bf, self.boss.weight[self.boss_hist_ids])
+            else:
+                bh = self.boss_hist_enc(bf, self.boss.weight[self.boss_hist_ids])
         if self.self13:   # (the 13 draw-rank slots, always present; the deck token: the whole draw pile)
             deck = self.deck(self.deck_counts(fdeck))
             keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm,
@@ -739,21 +766,23 @@ class Policy(nn.Module):
             deck = self.deck(self.deck_counts(fdeck, keep=~special))
             keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
             all_cards = torch.cat([f_cards, fdeck], 1)
-        if self.boss_self:   # the 28 boss-history slots, always present
-            keep = torch.cat([keep, torch.ones(Bn, N_BOSSES, dtype=torch.bool, device=x.device)], 1)
-        if self.run_tokens:   # deck (1) + stake (1) + skip tags (0..2) + redeemed vouchers (0..32)
-            rc = self.part(x, "round_ctx")[:, 0]
-            run_keep = torch.cat([torch.ones(Bn, 2, dtype=torch.bool, device=x.device),
-                                  (bt[:, 0:1] > 0), (bt[:, 1:2] > 0),
-                                  rc[:, VOUCHER_CTX_OFF:VOUCHER_CTX_OFF + N_VOUCHERS] > 0.5], 1)
-            keep = torch.cat([keep, run_keep], 1)
-        elif self.rule_tokens:   # 13 live game-rule slots + 1 deck token (always present) + 1 skip/tag/anaglyph slot
+        if self.boss_self:   # boss-history slots: 3 compact [current, seen, unseen] or 28 full
+            keep = torch.cat([keep, bh_mask if self.boss_compact else torch.ones(Bn, N_BOSSES, dtype=torch.bool, device=x.device)], 1)
+        rf = rule_keep = None
+        if self.rule_tokens:
             rf = x[:, end + self.n_fight + self.n_boss:end + self.n_fight + self.n_boss + self.n_rule].reshape(
                 Bn, N_RULES, RULE_SLOT_F)
             has_skip_tok = ((bt[:, 0:1] > 0) | (bt[:, 1:2] > 0) | tm.any(1, keepdim=True)
                             | (sc[:, 38:39].long() == ANAGLYPH_BACK_ID))
             rule_keep = torch.cat([rf[..., 0] > 0.5, torch.ones(Bn, 1, dtype=torch.bool, device=x.device),
                                    has_skip_tok], 1)
+        if self.run_tokens:   # deck (1) + stake (1) + skip tags (0..2) + redeemed vouchers (0..32)
+            rc = self.part(x, "round_ctx")[:, 0]
+            run_keep = torch.cat([torch.ones(Bn, 2, dtype=torch.bool, device=x.device),
+                                  (bt[:, 0:1] > 0), (bt[:, 1:2] > 0),
+                                  rc[:, VOUCHER_CTX_OFF:VOUCHER_CTX_OFF + N_VOUCHERS] > 0.5], 1)
+            keep = torch.cat([keep, run_keep], 1)
+        elif self.rule_self:   # 13 live game-rule slots + 1 deck token (always present) + 1 skip/tag/anaglyph slot
             keep = torch.cat([keep, rule_keep], 1)
         if self.target_token:   # the target token's slot: the last, always present
             keep = torch.cat([keep, torch.ones(Bn, 1, dtype=torch.bool, device=x.device)], 1)
@@ -779,19 +808,19 @@ class Policy(nn.Module):
         else:
             c_idx = torch.where(sub < self.card_rows, sub,
                                 torch.where(sub >= self.card_rows + tg.shape[1], sub - tg.shape[1], 0))
-            if self.boss_self or self.run_tokens or self.rule_tokens or self.target_token or self.n_xro:   # (slots past the draw pile read card 0 and
+            if self.boss_self or self.run_tokens or self.rule_self or self.target_token or self.n_xro:   # (slots past the draw pile read card 0 and
                 # are replaced below)
                 c_idx = torch.where(c_idx < all_cards.shape[1], c_idx, 0)
         n_draw = N_DRAW_RANKS if self.self13 else (4 if self.deck_seal_tokens else self.g["deck"][1])
         if self.boss_self:
             b_idx = sub - (self.card_rows + tg.shape[1] + n_draw)
-            is_boss_hist = (b_idx >= 0) & (b_idx < N_BOSSES)
+            is_boss_hist = (b_idx >= 0) & (b_idx < self.n_boss_slots)
         if self.run_tokens:
-            run_off = self.card_rows + tg.shape[1] + n_draw + (N_BOSSES if self.boss_self else 0)
+            run_off = self.card_rows + tg.shape[1] + n_draw + self.n_boss_slots
             run_idx = sub - run_off
             is_run = (run_idx >= 0) & (run_idx < N_RUN_SLOTS)
-        elif self.rule_tokens:
-            rule_off = self.card_rows + tg.shape[1] + n_draw + (N_BOSSES if self.boss_self else 0)
+        elif self.rule_self:
+            rule_off = self.card_rows + tg.shape[1] + n_draw + self.n_boss_slots
             rule_idx = sub - rule_off
             is_rule = (rule_idx >= 0) & (rule_idx < N_RULE_SLOTS)
         fc = all_cards.gather(1, c_idx[..., None].expand(-1, -1, self.cf))
@@ -817,8 +846,9 @@ class Policy(nn.Module):
             st = seal_toks.gather(1, s_idx[..., None].expand(-1, -1, self.d))
             ct = torch.where(is_seal_deck[..., None], st, ct)
         if self.boss_self:
-            bt_tok = bh.to(ct.dtype).gather(1, b_idx.clamp(0, N_BOSSES - 1)[..., None].expand(-1, -1, self.d))
+            bt_tok = bh.to(ct.dtype).gather(1, b_idx.clamp(0, self.n_boss_slots - 1)[..., None].expand(-1, -1, self.d))
             ct = torch.where(is_boss_hist[..., None], bt_tok, ct)
+        rule_toks = None
         if self.run_tokens:
             d_tok = self.deck_emb(sc[:, 38].long().clamp(0, 19)) + self.run_deck_zone
             s_tok = self.stake_emb(sc[:, 37].long().clamp(0, 9)) + self.run_stake_zone
@@ -842,8 +872,9 @@ class Policy(nn.Module):
                   + held_tag_sum + self.rule_skip_zone[2].float() * has_held
                   + self.rule_anaglyph_emb.float() * is_ana)
             rule_toks = torch.cat([r_tok, d_tok[:, None], sk[:, None]], 1).to(ct.dtype)
-            rt = rule_toks.gather(1, rule_idx.clamp(0, N_RULE_SLOTS - 1)[..., None].expand(-1, -1, self.d))
-            ct = torch.where(is_rule[..., None], rt, ct)
+            if self.rule_self:
+                rt = rule_toks.gather(1, rule_idx.clamp(0, N_RULE_SLOTS - 1)[..., None].expand(-1, -1, self.d))
+                ct = torch.where(is_rule[..., None], rt, ct)
         if self.target_token:
             tid = self.target_ids(x)
             t_emb = F.embedding(tid, cw) if cw is not None else self.center(tid)
@@ -871,7 +902,7 @@ class Policy(nn.Module):
                 is_skip = is_run & ((run_idx == 2) | (run_idx == 3))
                 c_gi = torch.where(is_run, len(CARD_GROUPS), c_gi)
                 c_gi = torch.where(is_skip, len(CARD_GROUPS) + 1, c_gi)
-            elif self.rule_tokens:
+            elif self.rule_self:
                 is_skip = is_rule & (rule_idx >= N_RULES + 1)
                 c_gi = torch.where(is_rule, len(CARD_GROUPS), c_gi)
                 c_gi = torch.where(is_skip, len(CARD_GROUPS) + 1, c_gi)
@@ -905,9 +936,10 @@ class Policy(nn.Module):
                 is_cardrow = is_cardrow | ((sub >= self.card_rows + tg.shape[1])   # (the special draw-pile cards)
                                            & (sub < self.card_rows + tg.shape[1] + self.g["deck"][1]))
             q_rank = torch.where(is_cardrow & (fc[..., 29] > 0.5), ids[..., 2].clamp(0, 15), 0)
-            rels, noncard = draw_rank_relations(torch.cat([torch.zeros_like(q_rank[:, :4]), q_rank], 1))
+            rels, noncard = draw_rank_relations(torch.cat([q_rank.new_zeros(Bn, 4), q_rank], 1))
             deck_x = (self.deck_rank_xattn, dr, rels, noncard)
-        boss_x = (self.boss_hist_xattn, bh) if self.boss_hist_xattn is not None else None
+        boss_x = (self.boss_hist_xattn, bh, bh_mask) if self.boss_hist_xattn is not None else None
+        rule_x = (self.rule_xattn, rule_toks, rule_keep) if self.rule_xattn is not None else None
         vrows = None
         if self.cstream is not None:
             vrows = inv[:, self.ro_v_slots] if self.n_xro else None
@@ -915,13 +947,15 @@ class Policy(nn.Module):
         elif self.critic is not None:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
         elif not self.target_token and self.jexp is None:
-            if deck_x is None and boss_x is None:
+            if deck_x is None and boss_x is None and rule_x is None:
                 h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                               else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
             else:
-                h = self.norm(self.enc(seq, src_key_padding_mask=~keep, attn_mask=am, deck=deck_x, boss=boss_x))
+                h = self.norm(self.enc(seq, src_key_padding_mask=~keep, attn_mask=am, deck=deck_x, boss=boss_x,
+                                       rule=rule_x))
         else:
-            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, deck=deck_x, boss=boss_x)
+            h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, deck=deck_x, boss=boss_x,
+                                   rule=rule_x)
         hc = None
         if self.cstream is not None:
             h, hc = h
@@ -1089,7 +1123,7 @@ class Policy(nn.Module):
         return x[:, self.tgt_off].long().clamp(0, N_CENTER)
 
     def _joker_encode(self, x, seq, keep, inv, all_cards, S, cid, sub, attn_mask=None, vrows=None, critic=True,
-                      deck=None, boss=None):
+                      deck=None, boss=None, rule=None):
         """The encoder with the joker experts (and / or the target token, packed in seq at slot tgt_slot)."""
         Bn = x.shape[0]
         route = None
@@ -1118,9 +1152,9 @@ class Policy(nn.Module):
                 priv = self.critic.priv_tokens(self, x[:, x.shape[1] - self.n_priv:])
             hg, hv = self.critic.encode(self.enc, seq, keep, attn_mask, self.jexp, route, priv)
             return self.norm(hg), hv
-        if deck is not None or boss is not None:
+        if deck is not None or boss is not None or rule is not None:
             return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask,
-                                      deck=deck, boss=boss))
+                                      deck=deck, boss=boss, rule=rule))
         if attn_mask is None:
             return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route))
         return self.norm(self.enc(seq, src_key_padding_mask=~keep, lora=self.jexp, route=route, attn_mask=attn_mask))

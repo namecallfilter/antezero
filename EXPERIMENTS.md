@@ -60,8 +60,10 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ---
 
-## 5. Boss Cycle Tokens (`boss_mode=xattn | self`) — Queued
+## 5. Compact Boss Cycle Tokens (`boss_mode=compact_self | compact_xattn`) + All-XAttn (`rule_mode=xattn`) — Queued
 
-- **What:** 28-boss cycle-status tokens (seen / remaining / current boss) via cross-attention or self-attention.
-- **Why:** Let the policy track which bosses have already been cleared in the current cycle and plan around remaining threats without relying on a flat bitmask.
-- **Result:** Implemented and unit-tested; held out of `141c`/`141d` to keep the `rule_tokens` A/B unconfounded. Next independent A/B after `141c`/`141d`.
+- **What:**
+  - Rolemat-style 3-slot boss pooling (`current`, `seen`, `unseen`; `2` active tokens in Ante 1, `3` in Antes 2–8+) using per-slot role modulation, learned positive per-boss importance gates, and `1/sqrt(k)` normalization over the shared `policy.boss` embeddings.
+  - `rule_mode=xattn` so `deck_mode=xattn_13_mix` + `rule_mode=xattn` + `boss_mode=compact_xattn` can all run via cross-attention without expanding the main self-attention sequence.
+- **Why:** Track cleared/remaining bosses without paying a 28-token slowdown, and test whether moving deck/rules/bosses into cross-attention keeps the win-rate gains while recovering `~129c`-level SPS.
+- **Result:** Implemented and unit-tested (`43/43` pytest passing including fullgraph `torch.compile`); queued for the next 3-arm 15-deck A/B (`self_13 + rule_tokens` vs `+ compact_self bosses` vs `all xattn`).

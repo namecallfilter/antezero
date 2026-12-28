@@ -236,3 +236,57 @@ def test_ppo_smoke(tmp_path, mode):
     assert ck["config"]["boss_mode"] == mode and any(k.startswith("boss_hist_enc.") for k in ck["model"])
     main([*args, f"total_steps={3 * 8 * 16}"])
     assert [r["update"] for r in csv.DictReader(open(run / "log.csv"))] == ["1", "2", "3"]
+
+
+@pytest.mark.parametrize("mode", ["compact_self", "compact_xattn"])
+def test_compact_boss_modes(tmp_path, mode):
+    """Rolemat-style compact [current, seen, unseen] boss pooling: 2 tokens in Ante 1, 3 once a boss is seen,
+    finite forward/backward through boss_gate & slot_role, checkpoint roundtrip, and fullgraph compile."""
+    x, _ = _env_obs(6, 15, boss_obs=True)
+    # Mark row 0 as having 0 seen bosses (Ante 1), row 1 as having 2 seen bosses (Ante 3)
+    m, _ = build(SMALL + RECIPE + [f"boss_mode={mode}"])
+    end = x.shape[1] - m.n_priv - m.n_fight - m.n_boss - m.n_rule
+    bf = x[:, end + m.n_fight:end + m.n_fight + m.n_boss].reshape(6, 28, 4).clone()
+    bf[0, :, 1] = 0.0                                     # no seen bosses in row 0
+    bf[1, :2, 1] = 1.0                                    # 2 seen bosses in row 1
+    bf[1, :2, 0] = 0.0
+    x = x.clone()
+    x[:, end + m.n_fight:end + m.n_fight + m.n_boss] = bf.reshape(6, -1)
+
+    m_base, _ = build(SMALL + RECIPE + ["boss_mode=default"])
+    base_lens = m_base.row_lens(x[:, :-m.n_boss])
+    comp_lens = m.row_lens(x)
+    if mode == "compact_self":
+        assert comp_lens[0] == base_lens[0] + 2           # current + unseen (seen empty)
+        assert comp_lens[1] == base_lens[1] + 3           # current + seen + unseen
+    else:
+        assert torch.equal(comp_lens, base_lens)          # xattn does not change sequence length
+
+    _perturb(m).train()
+    L = int(m.row_lens(x).max())
+    out = m._rows(x, True, L)
+    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
+    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
+    assert m.boss_hist_enc.boss_gate.grad is not None and m.boss_hist_enc.boss_gate.grad.abs().sum() > 0
+    assert m.boss_hist_enc.slot_role.grad is not None and m.boss_hist_enc.slot_role.grad.abs().sum() > 0
+
+    # Checkpoint roundtrip
+    cfg = parse(SMALL + ["deck_seal_tokens=1", f"boss_mode={mode}", "boss_xattn_layers=-1"])
+    mc = models.model_config(cfg)
+    m_rt = _perturb(models._make(mc, GROUPS)).eval()
+    torch.save({"model": m_rt.state_dict(), "config": mc}, tmp_path / f"boss_{mode}.pt")
+    m_rt2, mc2 = models.load(tmp_path / f"boss_{mode}.pt", GROUPS)
+    assert mc2["boss_mode"] == mode
+    with torch.no_grad():
+        a, b = m_rt(x, extra=True), m_rt2.eval()(x, extra=True)
+    for i in (0, 1, 2, 3, 5, 6):
+        assert torch.equal(a[i], b[i])
+
+    # Fullgraph compile
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    torch._dynamo.reset()
+    eager = m._rows(x, True, L)
+    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
+    for a, b in zip(eager, comp):
+        if isinstance(a, torch.Tensor):
+            assert torch.allclose(a, b, atol=1e-4)
