@@ -60,11 +60,11 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ---
 
-## 5. 15-Deck Compact Boss + All-XAttn A/B (`142a` / `142b` / `142d`) — In Progress
+## 5. 15-Deck Compact Boss + Fast Unified XAttn A/B (`142a` / `142b` / `142e`) — In Progress
 
 - **What:** 3-arm 15-deck Gold Stake A/B (matching `129c` baseline: `all_stakes=1`, `stakes=1`, `stake_only=8`, `anneal_end=2000`, `start_pool=pools/human_wrg_v1`, `tgt_start_pool=pools/doc_human_gold_v1`, `deck_grad_cos=1`, no `big_hands.yaml`):
-  - **`142a`** (baseline): `deck_mode=self_13 rule_mode=self boss_mode=default` (`18.96M` params)
-  - **`142b`** (+ compact bosses): `deck_mode=self_13 rule_mode=self boss_mode=compact_self` (`18.96M` params; rolemat-style 3-slot `[current, seen, unseen]` boss pooling: `2` active tokens in Ante 1, `3` in Antes 2–8+)
-  - **`142d`** (unified cross-attention): `deck_mode=xattn_13_mix rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6` (ONE shared boolean-masked cross-attn bank over `deck_13 + rules + compact_bosses` on alternating layers; replaced `142c` which stacked 24 separate cross-attn blocks at `31.4M` params / `5.9k sps`)
-- **Why:** Test compact 3-token boss cycle awareness without a 28-token slowdown, and test whether unified cross-attention preserves win rate while recovering `~129c`-level SPS.
-- **Result:** Launched on Vast.ai (`68560268` / `68560272` / `68560276`); `142b` running at `~8,460 sps` (compact bosses cost ~0 SPS), evals pending (`eval_every=1000`, `8,010g` all 15 decks).
+  - **`142a`** (baseline, Vast `68560268`): `deck_mode=self_13 rule_mode=self boss_mode=default` (`18.96M` params)
+  - **`142b`** (+ compact bosses, Vast `68560272`): `deck_mode=self_13 rule_mode=self boss_mode=compact_self` (`18.96M` params; rolemat-style 3-slot `[current, seen, unseen]` boss pooling: `2` active tokens in Ante 1, `3` in Antes 2–8+)
+  - **`142e`** (fast unified cross-attention, local RTX 5070 Ti): `deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6` (`20.30M` params; Rust pre-aggregated `13×24` draw-pile rank obs + ONE shared boolean-masked cross-attn bank, 0 draw-pile cards in main sequence; compiled `fwd+bwd` `78.9 ms` vs `149.0 ms` for `self` and `58.1 ms` for `129c`)
+- **Why:** Test compact 3-token boss cycle awareness without a 28-token slowdown, and test whether Rust `deck_rank_obs` + unified cross-attention preserves win rate while recovering near-`129c` SPS.
+- **Result:** All 3 arms running (`eval_every=1000`, `8,010g` all 15 decks). *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
