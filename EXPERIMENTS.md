@@ -19,12 +19,12 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ---
 
-## 2. Live Rule Tokens + Dedicated Deck Token (`141c` vs `141d`) — In Progress
+## 2. Live Rule Tokens + Dedicated Deck Token (`141e` vs `141f`, prev `141c` vs `141d`) — In Progress
 
-- **What:** `rule_tokens=0` (`141c`, control) vs `rule_tokens=1` (`141d`, treatment) on 4 rule-distinct decks (`b_plasma`, `b_green`, `b_ghost`, `b_blue`). Both use `deck_mode=self_13`, `boss_mode=default`, and `big_hands.yaml` shaping.
+- **What:** `rule_tokens=0` (`141e`, control) vs `rule_tokens=1` (`141f`, treatment) on 4 rule-distinct decks (`b_plasma`, `b_green`, `b_ghost`, `b_blue`). Both use `deck_mode=self_13`, `boss_mode=default`, `deck_grad_cos=1`, `big_hands.yaml` shaping, `anneal_end=3000`, and `tgt_start_pool=pools/doc_human_gold_v1` (`tgt_start_frac=0.2`).
   - `rule_tokens=1` adds 7 always-on numeric rule tokens (`round_budget`, `slots`, `interest_econ`, `round_end_money`, `shop_pricing`, `shop_rates`, `blind_scaling`), up to 6 active-only rule tokens (`plasma_scoring`, `omen_globe`, `planet_vouchers`, `illusion`, `boss_reroll`, `stake_stickers`), 1 dedicated `rolemat` + learned deck token, and 1 shared skip/tag/Anaglyph token (10–11 tokens on Gold Stake).
 - **Why:** Put deck rules and voucher effects into one live-rule representation (effects first, e.g. hands/discards, slots, Plasma scoring, 2x blind scaling) instead of scattering them across flat scalars and overloaded blind tokens.
-- **Result (in progress, 2,000g Gold Stake evals — 500g/deck):**
+- **Result (`141c` vs `141d` stopped at `u=4,733` / `u=3,202`; restarted as `141e` / `141f`):**
 
   | Update | Run | Total | Avg Ante | `b_blue` | `b_green` | `b_ghost` | `b_plasma` |
   |---:|---|---:|---:|---:|---:|---:|---:|
@@ -33,11 +33,12 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
   | `2,000` | `141c` (`rule_tokens=0`) | `5.00%` | `3.31` | `9.4%` | `4.6%` | `5.8%` | `0.2%` (`2.56`) |
   | `2,000` | `141d` (`rule_tokens=1`) | **`8.20%`** | `3.90` | **`16.4%`** | **`5.6%`** | **`10.8%`** | `0.0%` (`2.88`) |
   | `2,500` | `141c` (`rule_tokens=0`) | `9.80%` | `3.67` | `19.4%` | `7.4%` | `12.0%` | `0.4%` (`2.13`) |
+  | `2,500` | `141d` (`rule_tokens=1`) | **`11.95%`** | `4.05` | **`21.2%`** | **`12.0%`** | **`14.6%`** | `0.0%` (`1.76`) |
   | `3,000` | `141c` (`rule_tokens=0`) | `15.25%` | `4.57` | `23.4%` | `15.8%` | `15.6%` | `6.2%` (`3.72`) |
+  | `3,000` | `141d` (`rule_tokens=1`) | `14.20%` | `4.15` | **`26.0%`** | `14.0%` | **`16.8%`** | `0.0%` (`1.47`) |
+  | `4,500` | `141c` (`rule_tokens=0`) | `24.60%` | `5.45` | `34.2%` | `22.4%` | `27.2%` | `14.6%` (`4.88`) |
 
-  At matched `u=2,000`, `141d` leads by **+3.20pp** (`+64%` relative) and `+0.59` avg ante. Both runs still climbing.
-
-  *(Earlier `141` / `141b` attempts collapsed on Gold because `start_pool` was empty and `ban_jokers_frac=1.0`; restarted as `141c` / `141d` with `human_gold_v2_ante6` on `src` and no joker bans.)*
+  On `141c`/`141d` (`anneal_end=2000`, `tgt_start_pool=""`), `141d` beat `141c` on Blue/Green/Ghost through `u=2,500` (`+2.15pp`) and on Blue/Ghost at `u=3,000`, but `141d` Plasma hit `0/500` at `u=2,000` and collapsed to Ante 1 (`1.47`) with zero Gold start-pool signal. Restarted both as `141e`/`141f` with `anneal_end=3000`, `tgt_start_pool=pools/doc_human_gold_v1` (`0.2`), and `deck_grad_cos=1` on both arms.
 
 ---
 
