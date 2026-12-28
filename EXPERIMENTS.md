@@ -50,7 +50,7 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ---
 
-## 4. Per-Deck Gradient Cosine Logging (`deck_grad_cos=1`) — Active on `141c`
+## 4. Per-Deck Gradient Cosine Logging (`deck_grad_cos=1`) — Active on `141e` / `141f`
 
 - **What:** Rotating pairwise deck policy-gradient cosine (`deck_cos/<d1>_vs_<d2>`) + within-deck split-half SNR (`deck_cos/same_<deck>`) logged every 10 updates (~0.7% wall-clock overhead).
 - **Why:** Distinguish cross-deck gradient conflict (where PCGrad or per-deck heads would help) from low within-deck signal-to-noise.
