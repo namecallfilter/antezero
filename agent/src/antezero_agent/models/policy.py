@@ -203,7 +203,7 @@ class Policy(nn.Module):
                  pick_attn_dim=32, pick_set_attn=False, pick_gru=False, pick_step_key=False, pick_init_fix=False,
                  fight_obs=False, deck_mode="default", deck_xattn_layers="all",
                  boss_mode="default", boss_xattn_layers="all", run_tokens=False, rule_tokens=False,
-                 rule_mode="default", rule_xattn_layers="all"):
+                 rule_mode="default", rule_xattn_layers="all", ctx_xattn=False, ctx_xattn_layers="0,2,4,6"):
         super().__init__()
         if deck_mode not in DECK_MODES:
             raise ValueError(f"deck_mode {deck_mode!r}: one of {', '.join(DECK_MODES)}")
@@ -226,6 +226,7 @@ class Policy(nn.Module):
         self.rule_tokens = eff_rule_mode != "default"
         self.rule_self = eff_rule_mode == "self"
         self.rule_xattn_mode = eff_rule_mode == "xattn"
+        self.ctx_xattn_mode = bool(ctx_xattn)
         self.d = d
         K = int(readout_tokens)
         if K < 1 or readout_mode not in ("shared", "split", "value_token"):
@@ -521,7 +522,7 @@ class Policy(nn.Module):
             if deck_mode.startswith("xattn") and (critic_stream or critic_expert):
                 raise ValueError(f"deck_mode {deck_mode}: not with critic_stream / critic_expert (their encoders)")
             self.deck_rank_enc = DeckRankEncoder(d, heads, mix=deck_mode == "xattn_13_mix")
-            if deck_mode.startswith("xattn"):
+            if deck_mode.startswith("xattn") and not self.ctx_xattn_mode:
                 self.deck_rank_xattn = nn.ModuleDict({str(i): DeckCrossAttention(d, heads)
                                                       for i in expert_layers(deck_xattn_layers, layers)})
         # Boss cycle-status tokens (boss_mode): created last, so boss_mode=default builds exactly the model without.
@@ -531,7 +532,7 @@ class Policy(nn.Module):
                 raise ValueError(f"boss_mode {boss_mode}: not with critic_stream / critic_expert (their encoders)")
             self.register_buffer("boss_hist_ids", torch.tensor(BOSS_IDS, dtype=torch.long), persistent=False)
             self.boss_hist_enc = CompactBossEncoder(d) if self.boss_compact else BossHistoryEncoder(d)
-            if self.boss_xattn_mode:
+            if self.boss_xattn_mode and not self.ctx_xattn_mode:
                 self.boss_hist_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
                                                       for i in expert_layers(boss_xattn_layers, layers)})
         # Run-entity tokens (run_tokens): dedicated tokens for deck, stake, small/big skip tags, and redeemed vouchers
@@ -555,9 +556,17 @@ class Policy(nn.Module):
             self.rule_deck_zone = nn.Parameter(torch.randn(d) * 0.02)
             self.rule_skip_zone = nn.Parameter(torch.randn(3, d) * 0.02)   # [small_skip, big_skip, held_tags_summary]
             self.rule_anaglyph_emb = nn.Parameter(torch.randn(d) * 0.02)
-            if self.rule_xattn_mode:
+            if self.rule_xattn_mode and not self.ctx_xattn_mode:
                 self.rule_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
                                                  for i in expert_layers(rule_xattn_layers, layers)})
+        # Unified shared context cross-attention (ctx_xattn=1): ONE boolean-masked BossCrossAttention per selected layer
+        # over the concatenation of all active xattn context banks (deck_13 + rules + bosses).
+        self.ctx_xattn = None
+        if self.ctx_xattn_mode:
+            if critic_stream or critic_expert:
+                raise ValueError("ctx_xattn: not with critic_stream / critic_expert (their encoders)")
+            self.ctx_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
+                                            for i in expert_layers(ctx_xattn_layers, layers)})
 
     @property
     def moe(self):
@@ -940,6 +949,19 @@ class Policy(nn.Module):
             deck_x = (self.deck_rank_xattn, dr, rels, noncard)
         boss_x = (self.boss_hist_xattn, bh, bh_mask) if self.boss_hist_xattn is not None else None
         rule_x = (self.rule_xattn, rule_toks, rule_keep) if self.rule_xattn is not None else None
+        if self.ctx_xattn is not None:
+            ctx_parts, ctx_masks = [], []
+            if self.deck_mode.startswith("xattn") and dr is not None:
+                ctx_parts.append(dr.to(seq.dtype))
+                ctx_masks.append(torch.ones(Bn, dr.shape[1], dtype=torch.bool, device=x.device))
+            if self.rule_xattn_mode and rule_toks is not None:
+                ctx_parts.append(rule_toks.to(seq.dtype))
+                ctx_masks.append(rule_keep)
+            if self.boss_xattn_mode and bh is not None:
+                ctx_parts.append(bh.to(seq.dtype))
+                ctx_masks.append(bh_mask if bh_mask is not None else torch.ones(Bn, bh.shape[1], dtype=torch.bool, device=x.device))
+            if ctx_parts:
+                rule_x = (self.ctx_xattn, torch.cat(ctx_parts, 1), torch.cat(ctx_masks, 1))
         vrows = None
         if self.cstream is not None:
             vrows = inv[:, self.ro_v_slots] if self.n_xro else None

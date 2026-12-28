@@ -309,6 +309,10 @@ class Config:
     rule_tokens: bool = False
     rule_mode: str = "default"        # default | self | xattn
     rule_xattn_layers: str = "all"    # rule_mode=xattn: encoder layers with cross-attention ("all" or e.g. "0,2,-1")
+    # Unified context cross-attention (ctx_xattn=1): concatenates all active xattn context banks (deck_mode=xattn_13*,
+    # rule_mode=xattn, boss_mode=*xattn) into ONE shared KV bank with boolean mask on ctx_xattn_layers (e.g. "0,2,4,6").
+    ctx_xattn: bool = False
+    ctx_xattn_layers: str = "0,2,4,6"
     # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
     # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
     # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
@@ -665,6 +669,14 @@ class Config:
                 expert_layers(self.boss_xattn_layers, self.layers)
             except ValueError as ex:
                 bad(f"boss_xattn_layers {self.boss_xattn_layers!r}: {ex}")
+        if self.ctx_xattn:
+            if self.critic_stream or self.critic_expert:
+                bad("ctx_xattn: not with critic_stream / critic_expert")
+            try:
+                from .models.policy import expert_layers
+                expert_layers(self.ctx_xattn_layers, self.layers)
+            except ValueError as ex:
+                bad(f"ctx_xattn_layers {self.ctx_xattn_layers!r}: {ex}")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.stop_update < 0:

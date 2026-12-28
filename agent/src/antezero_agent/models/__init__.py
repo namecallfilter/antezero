@@ -51,6 +51,9 @@ def model_config(cfg):
             mc["rule_xattn_layers"] = cfg.rule_xattn_layers
     elif getattr(cfg, "rule_tokens", False):   # (absent: no unified live game-rule tokens)
         mc["rule_tokens"] = True
+    if getattr(cfg, "ctx_xattn", False):
+        mc["ctx_xattn"] = True
+        mc["ctx_xattn_layers"] = getattr(cfg, "ctx_xattn_layers", "0,2,4,6")
     if cfg.readout_tokens > 1 or cfg.readout_readonly:   # (absent: one readout token)
         mc.update({k: getattr(cfg, k) for k in READOUT_KEYS})
     if getattr(cfg, "joker_filters", False):   # (absent: no joker-trigger filters)
@@ -106,11 +109,11 @@ PICK_KEYS = ("pick_pair_rank", "pick_pair_exact", "pick_chosen_emb", "pick_looka
 EXTRA_KEYS = (STREAM_KEYS + JOKER_KEYS + ("deck_seal_tokens",) + MOE_KEYS + HELD_KEYS + READOUT_KEYS + FILTER_KEYS + VALUE_KEYS
               + CRITIC_KEYS + ("value_aux", "critic_trunk_aux", "critic_separate", "num_enc", "pair_bias", "rel_attr_bias", "val_res",
                  "fight_obs", "deck_mode", "deck_xattn_layers", "boss_mode", "boss_xattn_layers", "run_tokens",
-                 "rule_tokens", "rule_mode", "rule_xattn_layers")
+                 "rule_tokens", "rule_mode", "rule_xattn_layers", "ctx_xattn", "ctx_xattn_layers")
               + PICK_KEYS)
 # parameters a model may have that weights from a model without them leave at their init (init_from / warm_start):
 # the value token (copied from the readout token), the injected value features (zero weights), the monotone path
-NEW_VALUE_PARAMS = ("fight_in.", "readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.", "pair_bias_mod.", "deck_rank_", "boss_hist_", "run_", "rule_")
+NEW_VALUE_PARAMS = ("fight_in.", "readout_x", "v_feat.", "feat_mu", "feat_sd", "mono_w", "critic.", "cstream.", "v_aux.", "cv.", "sep.", "pick_loop.", "pair_bias_mod.", "deck_rank_", "boss_hist_", "run_", "rule_", "ctx_xattn.")
 # parameters / buffers stripped by init_from(..., keep_value=False) so a fresh init or critic_init supplies the value head:
 VALUE_HEAD_PREFIXES = ("v.", "v_edges", "v_centers", "v_feat.", "feat_mu", "feat_sd", "mono_w", "tilt", "v_aux.")
 
