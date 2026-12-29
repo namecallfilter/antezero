@@ -106,20 +106,28 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ### Pilot Specialist Roster & Doc-Informed Shaping Objectives
 
-All arms share the `142e` architecture (`deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6`, with `db363de` audit fixes), **0 joker bans**, `eval_every=1000 eval_games=2000`, `start_frac=0.0 start_frac_end=0.0 start_frac_anneal_updates=20000`, and `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 tgt_start_filter="deck_name=<deck>"` (annealing `0.2 -> 0` over 20k updates). Shaped arms also set `win_bins=93 win_min=-0.43 win_max=1.43`.
+All 15 decks sorted by pooled gradient cosine (`vs_rest`, lowest to highest) across `142a` + `142b` + `142e` (`746` `vs_rest` / `732` `same` probes, `~50` per deck).
 
-| Arm | Deck | Start | `deck_target` (`phi_good`) | `win_hand_target` | Shaping Schedule (`u=2k→5k`, cosine) | `anneal_end` | Doc Gold Starts | Rationale (from 144 Doc Gold games) |
-|---|---|---|---|---|---|---:|---:|---|
-| `143a` | `b_black` | Scratch | `none` | `none` | Pure Gold `0/1` | `5000` | 507 *(+136 White)* | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`). Clean `db363de` scratch run; `5k` White→Gold anneal + `507` Doc Gold starts prevents Ante 1–3 starvation. |
-| `143b` | `b_plasma` | Scratch | `none` | `none` | Pure Gold `0/1` | `3000` | 130 | Negative `vs_rest` (`-0.064`). Hand-agnostic (`+Chips -> xMult`). `3k` warmup + filtered Gold starts prevents `u=2k` starvation. |
-| `143c` | `b_nebula` | Scratch | `none` | `none` | Pure Gold `0/1` | `2000` | 183 | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`). Telescope naturally locks in hand commitment; Doc wins are Pair/Flush House/2P. |
-| **`143d`** *(live, Vast `68671971`, `$0.206/hr`, `~11.8k sps`)* | `b_checkered` | Scratch | `flush_count` (`4.0`) | `flush` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 228 | 2-suit starting deck; Flush-specific prior like `136k` (`79.8%` on Checkered), soft `0.80` floor keeps Pair/4oaK pivots open. 2-stage 20k run. |
-| `143e` | `b_painted` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 450 | 4 joker slots + 10 hand size; Doc wins 7/11 with 4oaK/Full House (`rank_top=25.6%`, `enh=18.5`). |
-| `143f` | `b_abandoned` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.85` | `2000` | 258 | 40-card deck (no faces); Doc splits wins across Pair (3), Straight (2), 4oaK (2) while trimming to ~35 cards — softer `0.85` floor keeps Ride-the-Bus/Pair open. |
-| `143g` | `b_erratic` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 508 | Random starting deck; `big_hand` (`max` over 4oaK/Flush/Straight) rewards whichever skew the seed rolls (Doc wins 8/12 with 4oaK/Full House, `rank_top=30.6%`). |
-| *(opt)* `143h` | `b_yellow` | Scratch or `init_from` | `none` | `none` | Pure Gold `0/1` | `2000` | 350+ | Doc wins 7/10 with Pair; lower priority since generalist already scores high (`74.3%`). |
+| Deck | Arm | `vs_rest` | `same` | Shaping (`β` / `other`, `2k→5k`) | `anneal_end` | Doc Starts | Notes |
+|---|---|---:|---:|---|---:|---:|---|
+| `b_nebula` | `143c` | `-0.027` | `+0.562` | Pure Gold | `2k` | `183` | Telescope guides hand; Pair/FH/2P |
+| `b_green` | *Gen* | `+0.001` | `+0.619` | — | — | — | No-interest econ (watch for specialist) |
+| `b_black` | `143a` | `+0.055` | `+0.566` | Pure Gold | `5k` | `507` | Scratch; `+136` White starts; A1–3 survival |
+| `b_magic` | *Gen* | `+0.070` | `+0.560` | — | — | — | 2× Fool + Crystal Ball |
+| `b_painted` | `143e` | `+0.071` | `+0.505` | `big_hand` (`0.4→0.1` / `0.25→0.80`) | `2k` | `450` | 4 jokers, 10 hand; Doc 7/11 4oaK/FH |
+| `b_erratic` | `143g` | `+0.073` | `+0.576` | `big_hand` (`0.4→0.1` / `0.25→0.80`) | `2k` | `508` | Random skew; Doc 8/12 4oaK/FH |
+| `b_red` | *Gen* | `+0.081` | `+0.570` | — | — | — | Standard `+1` discard |
+| `b_plasma` | `143b` | `+0.084` | `+0.560` | Pure Gold | `3k` | `130` | `+Chips → xMult`; hand-agnostic |
+| `b_ghost` | *Gen* | `+0.084` | `+0.568` | — | — | — | Hex + shop Spectrals |
+| `b_yellow` | *`143h`* | `+0.091` | `+0.545` | Pure Gold *(opt)* | `2k` | `350+` | `+$10` start; Doc 7/10 Pair (low prio) |
+| `b_zodiac` | *Gen* | `+0.119` | `+0.571` | — | — | — | Overstock + Tarot/Planet Merchant |
+| `b_anaglyph` | *Gen* | `+0.123` | `+0.624` | — | — | — | Double Tags |
+| `b_blue` | *Gen* | `+0.123` | `+0.472` | — | — | — | Standard `+1` hand |
+| `b_abandoned` | `143f` | `+0.136` | `+0.547` | `big_hand` (`0.4→0.1` / `0.25→0.85`) | `2k` | `258` | 40-card no-face; Pair/Str/4oaK |
+| `b_checkered` | **`143d`** | `+0.175` | `+0.515` | `flush_count`+`flush` (`0.4→0.1` / `0.25→0.80`) | `2k` | `228` | **Live** (`68671971`, `$0.206/h`, `11.8k sps`) |
 
-*(Remaining 7–8 standard decks — `b_blue`, `b_red`, `b_green`, `b_ghost`, `b_magic`, `b_zodiac`, `b_anaglyph`, + `b_yellow` — are served by the `15k–20k` generalist.)*
+- **Shared specialist flags:** `142e` arch (`deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6`, `db363de`), 0 joker bans, `eval_every=1000 eval_games=2000`, `start_frac=0.0 start_frac_end=0.0 start_frac_anneal_updates=20000` (`143a` uses `start_frac=0.2 start_filter="deck_name=b_black"`), `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 tgt_start_filter="deck_name=<deck>"`, cosine shaping anneal `u=2k→5k`, and `win_bins=93 win_min=-0.43 win_max=1.43` on shaped arms (`deck_phi_good=4.0` for `flush_count`, `1.0` for `big_hand`).
+- ***Gen*** decks are served by the `15k–20k` 15-deck generalist (`142e`). Note `b_green` (`+0.001` `vs_rest`, `+0.619` `same`) is a good candidate if we add an 8th specialist later.
 
 ### Operational Handoff Notes for a Fresh Agent
 - **Repo / branch:** `worktrees/untested/antezero-deckrew` on branch `deck-rank-tokens` (`origin/deck-rank-tokens`).
