@@ -10,6 +10,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 from dataclasses import dataclass
@@ -170,9 +171,15 @@ class Run:
             torch.save(payload, f)
             f.flush()
             os.fsync(f.fileno())
+        def _link_or_copy(src, dst):
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+
         if (d / "ckpt.pt").exists():
             (d / "ckpt.prev.pt").unlink(missing_ok=True)
-            os.link(d / "ckpt.pt", d / "ckpt.prev.pt")
+            _link_or_copy(d / "ckpt.pt", d / "ckpt.prev.pt")
         os.replace(d / "ckpt.tmp", d / "ckpt.pt")
         dfd = os.open(d, os.O_RDONLY)
         try:
@@ -181,7 +188,6 @@ class Run:
             os.close(dfd)
         if c.ckpt_backup_dir:   # (a background copy of this checkpoint's file: its own open handle, so a later
             # save that replaces ckpt.pt does not change what is copied)
-            import shutil
             import threading
             src = open(d / "ckpt.pt", "rb")
             dst = Path(c.ckpt_backup_dir) / f"ckpt_u{state.update:05d}.pt"
@@ -196,12 +202,12 @@ class Run:
                     print(f"checkpoint backup to {dst} failed: {ex}", flush=True)
             threading.Thread(target=copy, daemon=True).start()
         (d / "last.pt").unlink(missing_ok=True)
-        os.link(d / "ckpt.pt", d / "last.pt")
+        _link_or_copy(d / "ckpt.pt", d / "last.pt")
         if c.keep_ckpt_every > 0 and state.update % c.keep_ckpt_every == 0:
             (d / "ckpts").mkdir(exist_ok=True)
             kp = d / "ckpts" / f"ckpt_u{state.update:05d}.pt"
             kp.unlink(missing_ok=True)
-            os.link(d / "ckpt.pt", kp)
+            _link_or_copy(d / "ckpt.pt", kp)
 
     def finish(self, net):
         """model.pt (the final weights); SIGTERM / STOP exit with 143 so a launcher can tell a stop from a finish."""
