@@ -1119,7 +1119,10 @@ class Policy(nn.Module):
     def value_heads_out(self):
         """The value heads' output layers by name (value_aux): {"src": v[2], "win": v_aux[0]}; with two aux heads (the
         anneal's anneal_src_split=deckfix) {"src": v[2], "deckfix": v_aux[0], "win": v_aux[1]}."""
-        names = ["win"] if len(self.v_aux) == 1 else ["deckfix", "win"] + [f"aux{k}" for k in range(2, len(self.v_aux))]
+        names = ["win"] if len(self.v_aux) == 1 else (
+            ["deckfix", "win"] if len(self.v_aux) == 2 else
+            ["deckfix", "win", "aux_win"] + [f"aux{k}" for k in range(3, len(self.v_aux))]
+        )
         return {"src": self.v[2], **dict(zip(names, self.v_aux))}
 
     def value_heads(self, vout):

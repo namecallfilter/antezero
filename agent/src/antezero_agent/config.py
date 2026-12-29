@@ -609,6 +609,14 @@ class Config:
     deckfix_bins: int = 51
     deckfix_min: float = -0.25
     deckfix_max: float = 12.25
+    # aux_win_head: keep `win` (v_aux) as pure P(win) on the real Ante 8 boss (won_now, [0, 1]), and route boss_gauntlet
+    # trial-boss rewards + win-kept deck_shaping / win_hand_bonus into a separate `aux_win` head (v_aux[-1]), blended
+    # into the advantage with relative weight aux_win_coef (w = [1 - alpha, alpha, alpha * aux_win_coef]).
+    aux_win_head: bool = False
+    aux_win_coef: float = 0.15
+    aux_win_bins: int = 51
+    aux_win_min: float = -0.01
+    aux_win_max: float = 1.01
     tgt_start_filter: str = "inherit" # the target start pool's tag filter (inherit: start_filter)
 
     # ---- speed (none of these change the results beyond float rounding) ----------------------------------------------
@@ -803,8 +811,8 @@ class Config:
         if self.double_buffer and self.num_envs < 2:
             bad("double_buffer needs num_envs >= 2")
         if self.boss_gauntlet:
-            if not self.hide_final_boss:
-                bad("boss_gauntlet needs hide_final_boss=1")
+            if not self.hide_final_boss and not self.aux_win_head:
+                bad("boss_gauntlet needs hide_final_boss=1 (unless aux_win_head=1)")
             if self.grouped or self.double_buffer:
                 bad("boss_gauntlet: not with grouped=1 or double_buffer=1")
             if not (self.gauntlet_each >= 0 and self.gauntlet_combo >= 0
@@ -957,9 +965,18 @@ class Config:
         beta_end = self.reward_deck_beta if self.reward_deck_beta_end < 0 else self.reward_deck_beta_end
         beta = max(self.reward_deck_beta, beta_end) if self.deck_target != "none" else 0.0
         wh = self.reward_win_hand if self.win_hand_target != "none" else 0.0
-        if (beta > 0 or wh > 0) and not (self.win_min <= -beta and self.win_max >= 1 + beta + wh):
+        if (beta > 0 or wh > 0) and not self.aux_win_head and not (self.win_min <= -beta and self.win_max >= 1 + beta + wh):
             bad("win_min / win_max: must cover the win head's return with deck shaping / win-hand bonus, "
                 "[-reward_deck_beta, 1 + reward_deck_beta + reward_win_hand]")
+        if self.aux_win_head:
+            if not (math.isfinite(self.aux_win_coef) and self.aux_win_coef >= 0):
+                bad("aux_win_coef: finite >= 0")
+            if value_grid(self.aux_win_min, self.aux_win_max, self.aux_win_bins) is None:
+                bad("aux_win_bins / aux_win_min / aux_win_max: a valid grid")
+            g_top = 1.0 if self.boss_gauntlet else 0.0
+            if not (self.aux_win_min <= -beta and self.aux_win_max >= g_top + beta + wh):
+                bad("aux_win_min / aux_win_max: must cover the aux_win head's return, "
+                    "[-reward_deck_beta, (1 if boss_gauntlet else 0) + reward_deck_beta + reward_win_hand]")
         if self.value_feats or self.value_mono:
             bad("anneal: not with value_feats / value_mono (the extra head reads the readout only)")
         if self.tgt_combo_weights:
@@ -972,9 +989,9 @@ class Config:
             bad("anneal_src_split: \"\" or deckfix (needs reward_deckfix > 0)")
         if self.anneal_src_split and value_grid(self.deckfix_min, self.deckfix_max, self.deckfix_bins) is None:
             bad("deckfix_bins / deckfix_min / deckfix_max: a valid grid")
-        if set(self.value_head_weights) - {"src", "deckfix", "win"} or not all(
+        if set(self.value_head_weights) - {"src", "deckfix", "win", "aux_win"} or not all(
                 isinstance(w, (int, float)) and 0 <= w < float("inf") for w in self.value_head_weights.values()):
-            bad("value_head_weights: {src: w, deckfix: w, win: w} with finite weights >= 0")
+            bad("value_head_weights: {src: w, deckfix: w, win: w, aux_win: w} with finite weights >= 0")
         if not 0 <= self.tgt_start_frac <= 1:
             bad("tgt_start_frac: a share in [0, 1]")
         if self.tgt_start_frac_end >= 0 and not (0 <= self.tgt_start_frac_end <= 1):

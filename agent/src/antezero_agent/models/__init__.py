@@ -66,9 +66,12 @@ def model_config(cfg):
         mc.update({k: getattr(cfg, k) for k in CRITIC_KEYS})
     if getattr(cfg, "critic_stream", False):   # (absent: no critic stream)
         mc.update({k: getattr(cfg, k) for k in STREAM_KEYS})
-    if getattr(cfg, "anneal", False):   # (absent: one value head) the anneal's 0/1 win head
-        mc["value_aux"] = ([(cfg.deckfix_bins, cfg.deckfix_min, cfg.deckfix_max)] if cfg.anneal_src_split else []) \
-            + [(cfg.win_bins, cfg.win_min, cfg.win_max)]
+    if getattr(cfg, "anneal", False):   # (absent: one value head) the anneal's 0/1 win head (+ optional aux_win head)
+        aux = [(cfg.deckfix_bins, cfg.deckfix_min, cfg.deckfix_max)] if cfg.anneal_src_split else []
+        aux.append((cfg.win_bins, cfg.win_min, cfg.win_max))
+        if getattr(cfg, "aux_win_head", False):
+            aux.append((cfg.aux_win_bins, cfg.aux_win_min, cfg.aux_win_max))
+        mc["value_aux"] = aux
     if getattr(cfg, "critic_trunk_aux", False):
         mc["critic_trunk_aux"] = True
     if getattr(cfg, "critic_separate", False):

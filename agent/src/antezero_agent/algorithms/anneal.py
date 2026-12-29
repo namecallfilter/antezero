@@ -33,8 +33,14 @@ SRC, WIN = 0, -1   # (the first head is the source's (its best-score part with a
 
 
 def head_names(cfg):
-    """The value heads by name: src, win; with anneal_src_split=deckfix src, deckfix, win."""
-    return ("src", "deckfix", "win") if getattr(cfg, "anneal_src_split", "") else ("src", "win")
+    """The value heads by name: src, [deckfix], win, [aux_win]."""
+    names = ["src"]
+    if getattr(cfg, "anneal_src_split", ""):
+        names.append("deckfix")
+    names.append("win")
+    if getattr(cfg, "aux_win_head", False):
+        names.append("aux_win")
+    return tuple(names)
 
 
 class AnnealBatch(NamedTuple):
@@ -58,24 +64,29 @@ class AnnealBuffer(RolloutBuffer):
     """The rollout buffer with both heads' values (T, E, 2), the 0/1 reward / done / valid mask, each step's reward
     head, and the source head's truncation bootstraps (states after an early stop)."""
 
-    def __init__(self, T, E, obs_dim, n_actions, dev, buf_dev, n_src=1, deckfix_w=0.0):
+    def __init__(self, T, E, obs_dim, n_actions, dev, buf_dev, n_src=1, deckfix_w=0.0, has_aux_win=False):
         """n_src: the source heads (1, or 2 with anneal_src_split: the reward minus its deck-fixing part, and that
-        part, deckfix_w x the step's deck_drop)."""
+        part, deckfix_w x the step's deck_drop). has_aux_win: add a separate aux_win head after win."""
         super().__init__(T, E, obs_dim, n_actions, dev, buf_dev)
         self.n_src, self.deckfix_w = int(n_src), float(deckfix_w)
-        self.v = torch.zeros(T, E, self.n_src + 1, device=dev)
+        self.has_aux_win = bool(has_aux_win)
+        self.n_tgt = 2 if self.has_aux_win else 1
+        self.v = torch.zeros(T, E, self.n_src + self.n_tgt, device=dev)
         self.rdf = torch.zeros(T, E, device=dev)
         self.r01 = torch.zeros(T, E, device=dev)
+        self.raux = torch.zeros(T, E, device=dev) if self.has_aux_win else None
         self.d01 = torch.zeros(T, E, device=dev)
         self.m01 = torch.zeros(T, E, device=dev)
         self.rid = torch.zeros(T, E, dtype=torch.long, device=dev)
         self.boot = []   # (t, env ids (k,), observation rows (k, obs_dim)) of the steps the trainer stopped a game at
 
-    def store_anneal(self, t, r01, done01, valid01, rid, rdf=None):
+    def store_anneal(self, t, r01, done01, valid01, rid, rdf=None, raux=None):
         f = lambda a: torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32)).to(self.dev, non_blocking=True)  # noqa: E731
         self.r01[t], self.d01[t], self.m01[t] = f(r01), f(done01), f(valid01)
         if rdf is not None:
             self.rdf[t] = f(rdf)
+        if self.raux is not None and raux is not None:
+            self.raux[t] = f(raux)
         self.rid[t] = torch.from_numpy(np.asarray(rid, dtype=np.int64)).to(self.dev, non_blocking=True)
 
     def store_boot(self, t, ids, x):
@@ -85,8 +96,8 @@ class AnnealBuffer(RolloutBuffer):
         """The flattened buffer with every head's advantages and returns. last_v (E, H): the values after the last
         step; boot_v (k, n_src): the source heads' values of the boot states (in self.boot order, concatenated);
         gammas: (source, win)."""
-        T, E, ns = self.T, self.E, self.n_src
-        H = ns + 1
+        T, E, ns, nt = self.T, self.E, self.n_src, self.n_tgt
+        H = ns + nt
         srcs = [self.r - self.rdf, self.rdf] if ns == 2 else [self.r.clone()]
         if boot_v.dim() == 1:
             boot_v = boot_v[:, None]
@@ -95,9 +106,10 @@ class AnnealBuffer(RolloutBuffer):
             for h in range(ns):
                 srcs[h][t, ids] += gammas[0] * boot_v[k:k + len(ids), h]
             k += len(ids)
-        r = torch.stack(srcs + [self.r01], -1)
-        d = torch.stack([self.d] * ns + [self.d01], -1)
-        g_ = torch.tensor([gammas[0]] * ns + [gammas[1]], device=self.dev)
+        tgts = [self.r01, self.raux] if self.has_aux_win else [self.r01]
+        r = torch.stack(srcs + tgts, -1)
+        d = torch.stack([self.d] * ns + [self.d01] * nt, -1)
+        g_ = torch.tensor([gammas[0]] * ns + [gammas[1]] * nt, device=self.dev)
         adv = torch.zeros_like(self.v)
         g = torch.zeros(E, H, device=self.dev)
         for t in reversed(range(T)):
@@ -108,7 +120,7 @@ class AnnealBuffer(RolloutBuffer):
             adv[t] = g
         ret = adv + self.v
         self.cut = None
-        valid = torch.stack([torch.ones_like(self.m01)] * ns + [self.m01], -1).reshape(T * E, H)
+        valid = torch.stack([torch.ones_like(self.m01)] * ns + [self.m01] * nt, -1).reshape(T * E, H)
         share = valid.mean(0)
         vw = torch.where(share > 0, valid / share.clamp(min=1e-12), torch.zeros_like(valid))
         flat = lambda b: b.reshape(T * E, *b.shape[2:])   # noqa: E731
@@ -127,10 +139,25 @@ def masked_norm(a, valid):
     return torch.where(valid, (a - mean) / (var.sqrt() + 1e-8), torch.zeros_like(a))
 
 
-def combine_adv(adv, valid, alpha, mode, rid=None):
+def combine_adv(adv, valid, alpha, mode, rid=None, n_src=None, aux_win_coef=0.0):
     """The policy's advantages (n,) of rows with per-head advantages adv (n, H) (see the module docstring). With more
-    than one source head (H > 2), the source advantage is their raw sum (their relative scale kept), then normalised."""
-    if adv.shape[1] > 2:
+    than one source head, the source advantage is their raw sum (their relative scale kept), then normalised. When an
+    aux_win head is present (n_src is set and H == n_src + 2), it is normalised separately and mixed with weight
+    alpha * aux_win_coef alongside win (weight alpha)."""
+    H = adv.shape[1]
+    has_aux = n_src is not None and H == n_src + 2
+    if has_aux:
+        src_a = adv[:, :n_src].sum(1) if n_src > 1 else adv[:, 0]
+        adv = torch.stack([src_a, adv[:, n_src], adv[:, n_src + 1]], 1)
+        valid = torch.stack([valid[:, 0], valid[:, n_src], valid[:, n_src + 1]], 1)
+        z = masked_norm(adv, valid)
+        if mode == "per_game":
+            tgt = (z[:, 1] + aux_win_coef * z[:, 2]) / (1.0 + aux_win_coef)
+            return torch.where((rid == 1) & valid[:, 1], tgt, z[:, 0])
+        w = torch.tensor([1.0 - alpha, alpha, alpha * aux_win_coef], device=adv.device) * valid.float()
+        den = w.sum(1)
+        return torch.where(den > 0, (w * z).sum(1) / den.clamp(min=1e-12), torch.zeros_like(den))
+    if H > 2:
         adv = torch.stack([adv[:, :-1].sum(1), adv[:, -1]], 1)
         valid = torch.stack([valid[:, 0], valid[:, -1]], 1)
     z = masked_norm(adv, valid)
@@ -158,9 +185,10 @@ class AnnealPPO(PPO):
     def setup(self, obs_dim, n_actions, amp):
         super().setup(obs_dim, n_actions, amp)
         c = self.cfg
-        ns = len(self.names) - 1
+        has_aux = bool(getattr(c, "aux_win_head", False))
+        ns = len(self.names) - (2 if has_aux else 1)
         self.buffer = AnnealBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev, ns,
-                                   c.reward_deckfix if ns == 2 else 0.0)
+                                   c.reward_deckfix if ns == 2 else 0.0, has_aux_win=has_aux)
 
     def begin_update(self, state):
         self.alpha = self.cfg.alpha_at(state.update)
@@ -194,7 +222,9 @@ class AnnealPPO(PPO):
         return b, None
 
     def mb_adv(self, b, jb):
-        return combine_adv(b.adv[jb], b.valid[jb], self.alpha, self.cfg.anneal_adv, b.rid[jb])
+        c = self.cfg
+        return combine_adv(b.adv[jb], b.valid[jb], self.alpha, c.anneal_adv, b.rid[jb],
+                           n_src=self.buffer.n_src, aux_win_coef=float(getattr(c, "aux_win_coef", 0.0)))
 
     def value_term(self, vout, b, j, nb):
         lh = self.model.value_loss(vout, b.ret[j]) * b.vw[j]
@@ -217,12 +247,19 @@ class AnnealPPO(PPO):
             ret, adv = b.ret[m, h], b.adv[m, h]
             rv = float(ret.var()) if len(ret) > 1 else 0.0
             ev.append(1 - float(adv.var()) / rv if rv > 0 else float("nan"))
-        r0, r1 = b.ret[:, SRC], b.ret[b.valid[:, WIN], WIN]
+        win_i = self.buffer.n_src
+        r0, r1 = b.ret[:, SRC], b.ret[b.valid[:, win_i], win_i]
         self._fit = {**{f"ev_{n}": e for n, e in zip(self.names, ev)},
                      "ret_out_of_range_win": float(((r1 < c.win_min) | (r1 > c.win_max)).float().mean())
                      if len(r1) else float("nan"),
-                     "win_valid_share": float(b.valid[:, WIN].float().mean()),
+                     "win_valid_share": float(b.valid[:, win_i].float().mean()),
                      "ret_win": float(r1.mean()) if len(r1) else float("nan")}
+        if self.buffer.has_aux_win:
+            ra = b.ret[b.valid[:, win_i + 1], win_i + 1]
+            self._fit["ret_aux_win"] = float(ra.mean()) if len(ra) else float("nan")
+            self._fit["ret_out_of_range_aux_win"] = (
+                float(((ra < c.aux_win_min) | (ra > c.aux_win_max)).float().mean()) if len(ra) else float("nan")
+            )
         return ev[0], float(((r0 < c.value_min) | (r0 > c.value_max)).float().mean())
 
     def optimize(self, last_x, ent_coef, split=False, share=False):
@@ -272,16 +309,31 @@ class AnnealSteps:
     def after_step(self, t, buffer, o, term, trunc, info):
         """Returns the step's `term` with the stopped games ended (and marks them won in info)."""
         won_now = info["won_now"].astype(bool)
-        # (the 0/1 reward: 1 on the winning step; with boss_gauntlet each won fight's share of it, the last fight's on
-        # the winning step)
-        r01 = info["win01"] if "win01" in info else won_now.astype(np.float32)
-        if self._use_w_other and self._w_other < 1.0:
-            hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
-            r01 = np.where(hit, r01, r01 * np.float32(self._w_other))
-        if self.deck_shaping:   # (the win-kept deck shaping, on outside the anneal: the 0/1 head's return too)
-            r01 = r01 + info["deck_shaping"] * np.float32(self._beta_scale)
-        if self.win_hand:       # (small winning-hand bonus, on outside the anneal: the 0/1 head's return too)
-            r01 = r01 + info["win_hand_bonus"]
+        aux_win_head = bool(self.cfg is not None and getattr(self.cfg, "aux_win_head", False))
+        if aux_win_head:
+            # Pure P(win) on the game's own Ante 8 boss; gauntlet + shaping go to the dedicated aux_win head.
+            r01 = won_now.astype(np.float32)
+            use_gauntlet = bool(getattr(self.cfg, "boss_gauntlet", False)) and "win01" in info
+            raux = info["win01"].astype(np.float32) if use_gauntlet else np.zeros_like(r01)
+            if self._use_w_other and self._w_other < 1.0:
+                hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
+                raux = np.where(hit, raux, raux * np.float32(self._w_other))
+            if self.deck_shaping:
+                raux = raux + info["deck_shaping"] * np.float32(self._beta_scale)
+            if self.win_hand:
+                raux = raux + info["win_hand_bonus"]
+        else:
+            # (the 0/1 reward: 1 on the winning step; with boss_gauntlet each won fight's share of it, the last fight's on
+            # the winning step)
+            r01 = info["win01"] if "win01" in info else won_now.astype(np.float32)
+            if self._use_w_other and self._w_other < 1.0:
+                hit = info["win_hand_hit"].astype(bool) if "win_hand_hit" in info else (info["win_hand_bonus"] > 0)
+                r01 = np.where(hit, r01, r01 * np.float32(self._w_other))
+            if self.deck_shaping:   # (the win-kept deck shaping, on outside the anneal: the 0/1 head's return too)
+                r01 = r01 + info["deck_shaping"] * np.float32(self._beta_scale)
+            if self.win_hand:       # (small winning-hand bonus, on outside the anneal: the 0/1 head's return too)
+                r01 = r01 + info["win_hand_bonus"]
+            raux = None
         done = term | trunc
         stop = self.ann.stop_cur
         forced = (stop > 0) & (info["ante"] > stop) & ~done
@@ -299,6 +351,6 @@ class AnnealSteps:
         # start-pool point already in Endless Mode)
         pre_win = ~self.won_before & (won_now | (info["ante"] <= 8))
         rdf = buffer.deckfix_w * info["deck_drop"] if getattr(buffer, "n_src", 1) == 2 else None
-        buffer.store_anneal(t, r01, done | won_now, pre_win, self.ann.win_cur, rdf)
+        buffer.store_anneal(t, r01, done | won_now, pre_win, self.ann.win_cur, rdf, raux)
         self.won_before = (self.won_before | won_now) & ~done
         return term
