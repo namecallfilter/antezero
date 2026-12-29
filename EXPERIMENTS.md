@@ -83,9 +83,9 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 - **Result:** (`eval_every=1000`, `8,010g` all 15 decks):
   - `u=2,000`: `129c` `12.66%` | `142a` `14.42%` | `142b` `15.02%` | `142e` **`15.26%`**
   - `u=3,000`: `129c` `19.98%` | `142a` `22.91%` | `142b` `20.07%` | `142e` **`23.68%`**
-  - `u=4,000`: `129c` `24.73%` | `142a` **`30.29%`** | `142b` `24.87%`
-  - `u=5,000`: `129c` `26.98%` | `142b` **`29.48%`** *(stopped at `u=5,000`, instance `68560272` destroyed; `142a` and `142e` continuing)*.
-  - `142e` cruises at `~11.1k sps` on local RTX 5070 Ti (`+41%` faster than `142a`) and is locked in as the base architecture for the `143*` specialist fleet. *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
+  - `u=4,000`: `129c` `24.73%` | `142a` **`30.29%`** | `142b` `24.87%` | `142e` `27.94%`
+  - `u=5,000`: `129c` `26.98%` | `142a` **`35.13%`** (`+8.15pp` vs `129c`) | `142b` `29.48%` *(stopped, `68560272` destroyed)* | `142e` `32.67%` *(minibatch bumped `4096 -> 8192` at `u=4,500` to match `142a`'s `u=4,281` doubling)*.
+  - **Key finding (`142e` vs `142a` at `u=5,000`):** `142e` trailed by **`-4.82pp` on the 4 composition decks** (`b_abandoned -8.6`, `b_checkered -4.5`, `b_erratic -4.5`, `b_painted -1.7`) vs only `-1.60pp` on the other 11 decks — because `xattn_13` (`mix=False`) has no cross-rank self-attention across the 13 draw-pile ranks. Switching to the **hybrid (`deck_mode=self_13 deck_rank_fast=1` + `rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1`)** restores full 8-layer bidirectional rank self-attention while keeping `~9.5–10.2k sps` (only ~10–15% slower than `142e`). *(Earlier `142c` and `142d` were killed and replaced by `142e`.)*
 
 ---
 
@@ -110,21 +110,21 @@ All 15 decks sorted by pooled gradient cosine (`vs_rest`, lowest to highest) acr
 
 | Deck | Arm | `vs_rest` | `same` | Shaping (`β` / `other`, `2k→5k`) | `anneal_end` | Doc Starts | Notes |
 |---|---|---:|---:|---|---:|---:|---|
-| `b_nebula` | `143c` | `-0.027` | `+0.562` | Pure Gold | `2k` | `183` | Telescope guides hand; Pair/FH/2P |
+| `b_nebula` | **`143c`** | `-0.027` | `+0.562` | Pure Gold (`xattn_13`) | `2k` | `183` | **Live** (`68686376`): `u5k 26.2%` (`+1.9pp` vs `142e`) |
 | `b_green` | *Gen* | `+0.001` | `+0.619` | — | — | — | No-interest econ (watch for specialist) |
-| `b_black` | `143a` | `+0.055` | `+0.566` | Pure Gold | `5k` | `507` | Scratch; `+136` White starts; A1–3 survival |
+| `b_black` | **`143a`** | `+0.055` | `+0.566` | Pure Gold (`xattn_13`) | `5k` | `507` | **Live** (`68686371`): `u6k 10.4%` (`+136` White starts) |
 | `b_magic` | *Gen* | `+0.070` | `+0.560` | — | — | — | 2× Fool + Crystal Ball |
-| `b_painted` | `143e` | `+0.071` | `+0.505` | `big_hand` (`0.4→0.1` / `0.25→0.80`) | `2k` | `450` | 4 jokers, 10 hand; Doc 7/11 4oaK/FH |
-| `b_erratic` | `143g` | `+0.073` | `+0.576` | `big_hand` (`0.4→0.1` / `0.25→0.80`) | `2k` | `508` | Random skew; Doc 8/12 4oaK/FH |
+| `b_painted` | **`143e`** | `+0.071` | `+0.505` | `big_hand` (`self_13`, `0.4→0.1` / `0.25→0.80`) | `2k` | `450` | **Live** (`68686380`): `u4k 28.9%` (`+4.4pp` vs `142a`) |
+| `b_erratic` | **`143g`** | `+0.073` | `+0.576` | `big_hand` (`self_13`, `0.4→0.1` / `0.25→0.80`) | `2k` | `508` | **Live** (`68686387`): `u3k 11.3%` (rebounding post-2k dip) |
 | `b_red` | *Gen* | `+0.081` | `+0.570` | — | — | — | Standard `+1` discard |
-| `b_plasma` | `143b` | `+0.084` | `+0.560` | Pure Gold | `3k` | `130` | `+Chips → xMult`; hand-agnostic |
+| `b_plasma` | **`143b`** | `+0.084` | `+0.560` | Pure Gold (`xattn_13`) | `3k` | `130` | **Live** (`68688213`): `u5k 19.9%` (`a5.64`; pure `+Chips` so far) |
 | `b_ghost` | *Gen* | `+0.084` | `+0.568` | — | — | — | Hex + shop Spectrals |
 | `b_yellow` | *`143h`* | `+0.091` | `+0.545` | Pure Gold *(opt)* | `2k` | `350+` | `+$10` start; Doc 7/10 Pair (low prio) |
 | `b_zodiac` | *Gen* | `+0.119` | `+0.571` | — | — | — | Overstock + Tarot/Planet Merchant |
 | `b_anaglyph` | *Gen* | `+0.123` | `+0.624` | — | — | — | Double Tags |
 | `b_blue` | *Gen* | `+0.123` | `+0.472` | — | — | — | Standard `+1` hand |
-| `b_abandoned` | `143f` | `+0.136` | `+0.547` | `big_hand` (`0.4→0.1` / `0.25→0.85`) | `2k` | `258` | 40-card no-face; Pair/Str/4oaK |
-| `b_checkered` | **`143d`** | `+0.175` | `+0.515` | `flush_count`+`flush` (`0.4→0.1` / `0.25→0.80`) | `2k` | `228` | **Live** (`68671971`, `$0.206/h`, `11.8k sps`) |
+| `b_abandoned` | **`143f`** | `+0.136` | `+0.547` | `big_hand` (`self_13`, `0.4→0.1` / `0.25→0.85`) | `2k` | `258` | **Live** (`68686382`): `u4k 26.8%` (`+2.3pp` vs `142e`) |
+| `b_checkered` | **`143d`** | `+0.175` | `+0.515` | `flush_count`+`flush` (`xattn_13`, `0.4→0.1` / `0.25→0.80`) | `2k` | `228` | **Live** (`68671971`): **`u7k 66.9%`** (`a7.60`, `+10.7pp` vs `136i`) |
 
 - **Shared specialist flags:** `142e` arch (`deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6`, `db363de`), 0 joker bans, `eval_every=1000 eval_games=2000`, `start_frac=0.0 start_frac_end=0.0 start_frac_anneal_updates=20000` (`143a` uses `start_frac=0.2 start_filter="deck_name=b_black"`), `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 tgt_start_filter="deck_name=<deck>"`, cosine shaping anneal `u=2k→5k`, and `win_bins=93 win_min=-0.43 win_max=1.43` on shaped arms (`deck_phi_good=4.0` for `flush_count`, `1.0` for `big_hand`).
 - ***Gen*** decks are served by the `15k–20k` 15-deck generalist (`142e`). Note `b_green` (`+0.001` `vs_rest`, `+0.619` `same`) is a good candidate if we add an 8th specialist later.
@@ -140,3 +140,13 @@ All 15 decks sorted by pooled gradient cosine (`vs_rest`, lowest to highest) acr
   - Deploy the cached Ubuntu 22.04 (`manylinux_2_34`) `abi3-py310` `antezero_sim` wheel at `kspra-3080:~/claude_playground/claude-01/vast_runs/antezero_sim-cp310-abi3-manylinux_2_34.whl` (avoids `GLIBC_2.38` mismatch on the `pytorch:2.9.1` container; includes `deck_rank_obs`, `rule_obs`, `boss_obs`), `agent/src`, `agent/configs`, `agent/data`, `agent/pools`, and **`sim/data/`** (required by `rolemat`).
   - Register every new run in `kspra-3080:~/claude_playground/claude-01/vast_runs/instances.tsv` so `vast_runs/bin/sync.sh` auto-uploads offline W&B logs, pulls checkpoints, and destroys instances on `EXIT=0`.
   - Run naming (`AGENTS.md`): plain number + letter suffix (`143a`..`143g`), no descriptive suffixes.
+
+---
+
+## 7. `d512` 15-Deck Generalist (`144`, Colab A100/H100) + Voting Distillation Plan — Ready to Launch
+
+- **What:** Train a `d_model=512, layers=8, heads=16` (`34.89M` params) 15-deck Gold Stake generalist from scratch via `notebooks/generalist_d512_colab.ipynb` on Google Colab A100/H100:
+  - **Hybrid architecture (`db363de`):** `deck_mode=self_13 deck_rank_fast=1` (full 8-layer bidirectional self-attention over Rust's 13×24 draw-pile rank tokens) + `rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1` (`0,2,4,6`), `ent_enc=rolemat` (`embed_from=""`, `emb_fix=1`).
+  - **Gentle win-kept deck-fixing:** `deck_target=big_hand deck_phi_good=1.0 win_hand_target=none` (no Pair penalty), `reward_deck_beta: 0.2 -> 0.0` cosine over `u=2k..10k` (`win_bins=93 win_min=-0.43 win_max=1.43`), landing at pure Gold `0/1` for Stage 2 (`u=10k..20k`).
+  - **Start pools:** `start_pool=pools/human_wrg_v1 start_frac=0.2 -> 0.0` + `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 -> 0.0` over `20,000` updates.
+- **Next stage (Voting → Distillation):** Run `144` (`d512` generalist) + the `143a`–`143g` specialists with voting as the ensemble teacher policy (identical observation & action space), then distill into a stronger unified generalist.
