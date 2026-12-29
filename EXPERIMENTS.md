@@ -110,7 +110,7 @@ All arms share the `142e` architecture (`deck_mode=xattn_13 deck_rank_fast=1 rul
 
 | Arm | Deck | Start | `deck_target` (`phi_good`) | `win_hand_target` | Shaping Schedule (`u=2k→5k`, cosine) | `anneal_end` | Doc Gold Starts | Rationale (from 144 Doc Gold games) |
 |---|---|---|---|---|---|---:|---:|---|
-| `143a` | `b_black` | `init_from=` `15k` generalist (`anneal=1 anneal_start=0 anneal_end=0 reset_value_head=0`) *(not `warm_start=`, not `anneal=0`)* | `none` | `none` | Pure Gold `0/1` | `0` | 507 | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`). Doc wins are HC/Full House/Pair/Flush; pure Ante 1–3 survival. |
+| `143a` | `b_black` | Scratch | `none` | `none` | Pure Gold `0/1` | `5000` | 507 *(+136 White)* | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`). Clean `db363de` scratch run; `5k` White→Gold anneal + `507` Doc Gold starts prevents Ante 1–3 starvation. |
 | `143b` | `b_plasma` | Scratch | `none` | `none` | Pure Gold `0/1` | `3000` | 130 | Negative `vs_rest` (`-0.064`). Hand-agnostic (`+Chips -> xMult`). `3k` warmup + filtered Gold starts prevents `u=2k` starvation. |
 | `143c` | `b_nebula` | Scratch | `none` | `none` | Pure Gold `0/1` | `2000` | 183 | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`). Telescope naturally locks in hand commitment; Doc wins are Pair/Flush House/2P. |
 | **`143d`** *(live, Vast `68671971`, `$0.206/hr`, `~11.8k sps`)* | `b_checkered` | Scratch | `flush_count` (`4.0`) | `flush` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 228 | 2-suit starting deck; Flush-specific prior like `136k` (`79.8%` on Checkered), soft `0.80` floor keeps Pair/4oaK pivots open. 2-stage 20k run. |
