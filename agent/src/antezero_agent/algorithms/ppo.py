@@ -424,6 +424,7 @@ class PPO:
             ja, jb = ia[:k], ib[:k]
         ps, gs = list(self.model.parameters()), []
         for j in (ja, jb):
+            j = j.to(self.dev)
             self.opt.zero_grad(set_to_none=True)
             pg, vl, ent, _ = self._losses(b, j, self.mb_adv(b, j), len(j))
             (pg + vf_coef * vl - ent_coef * ent).backward()

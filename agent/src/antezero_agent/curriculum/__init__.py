@@ -317,9 +317,10 @@ class StartStates:
     def __init__(self, cfg, env, pool_dir, seed, update, anneal=None):
         self.cfg, self.env, self.anneal = cfg, env, anneal
         src_on = max(cfg.start_frac, cfg.start_frac_end) > 0
-        tgt_on = anneal is not None and cfg.tgt_start_frac > 0
+        tgt_on = anneal is not None and max(cfg.tgt_start_frac, cfg.tgt_start_frac_end) > 0
         self.on = src_on or tgt_on
         self.frac = cfg.start_frac_at(update)   # (a resumed run continues its anneal from the first games on)
+        self.tgt_frac = cfg.tgt_start_frac_at(update)
         self.cur = np.full(env.n, -1)
         self.nxt = np.full(env.n, -1)
         self.cur_tgt = np.zeros(env.n, bool)   # anneal: the game's start is from the target's pool
@@ -352,15 +353,16 @@ class StartStates:
 
     def _assign_anneal(self, i):
         tgt = bool(self.anneal.tgt_nxt[i])
-        pool, points, frac = ((self.tgt_pool, self.tgt_points, self.cfg.tgt_start_frac) if tgt
+        pool, points, frac = ((self.tgt_pool, self.tgt_points, self.tgt_frac) if tgt
                               else (self.pool, self.points, self.frac))
         k = int(self.rng.integers(len(points))) if points and self.rng.random() < frac else -1
         self.nxt[i], self.nxt_tgt[i] = k, tgt
         self.env.set_start(i, pool, points[k]["sid"] if k >= 0 else -1, self.cfg.start_reseed)
 
     def set_update(self, update):
-        """The share of games that start from a pool state from now on (start_frac, or its anneal)."""
+        """The share of games that start from a pool state from now on (start_frac / tgt_start_frac, or their anneals)."""
         self.frac = self.cfg.start_frac_at(update)
+        self.tgt_frac = self.cfg.tgt_start_frac_at(update)
 
     def start(self):
         if self.on:

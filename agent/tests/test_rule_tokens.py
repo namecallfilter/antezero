@@ -272,3 +272,50 @@ def test_fast_deck_rank_and_xattn_no_special_cards(tmp_path):
     for a, b in zip(eager, comp):
         if isinstance(a, torch.Tensor):
             assert torch.allclose(a, b, atol=1e-4)
+
+
+def test_audit_regressions():
+    """Regression tests for audit findings: rule_mode without deck_emb, tgt_start_frac annealing,
+    collector _make_pins with deck_rank_obs-only, and deck_xattn_only with ctx_xattn=0."""
+    from antezero_agent.algorithms.collector import _make_pins
+    from antezero_agent.env import BalatroVecEnv
+
+    # 1. Policy with rule_mode=xattn and deck_emb=False (all_stakes=0) must build deck_emb and forward cleanly
+    env = BalatroEnv(deck="b_blue", stake=8, rule_obs=True)
+    o, _ = env.reset(seed=7)
+    x = torch.cat([torch.from_numpy(env.obs_buffer), torch.from_numpy(o["selection"])], 0)[None]
+    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_emb=False, rule_mode="xattn")
+    assert m.deck_emb is not None
+    out = m(x)
+    assert torch.isfinite(out[0]).all()
+
+    # 2. tgt_start_frac_at anneals via start_frac_end when tgt_start_frac_end=-1, or its own override
+    cfg_inh = parse(SMALL + ["value_bins=21", "anneal=1", "anneal_end=100", "start_frac=0.2", "start_frac_end=0.0",
+                             "start_frac_anneal_updates=1000", "tgt_start_pool=pools/doc_human_gold_v1",
+                             "tgt_start_frac=0.2"])
+    assert cfg_inh.tgt_start_frac_at(0) == pytest.approx(0.2)
+    assert cfg_inh.tgt_start_frac_at(500) == pytest.approx(0.1)
+    assert cfg_inh.tgt_start_frac_at(1000) == pytest.approx(0.0)
+    cfg_ovr = parse(SMALL + ["value_bins=21", "anneal=1", "anneal_end=100", "start_frac=0.2", "start_frac_end=0.0",
+                             "start_frac_anneal_updates=1000", "tgt_start_pool=pools/doc_human_gold_v1",
+                             "tgt_start_frac=0.2", "tgt_start_frac_end=0.1"])
+    assert cfg_ovr.tgt_start_frac_at(1000) == pytest.approx(0.1)
+
+    # 3. _make_pins binds _selx when ONLY deck_rank_obs=True (strip pin_memory on CPU-only hosts)
+    ve = BalatroVecEnv(2, threads=1, deck_rank_obs=True)
+    orig_zeros = torch.zeros
+    if not torch.cuda.is_available():
+        torch.zeros = lambda *a, **kw: orig_zeros(*a, **{k: v for k, v in kw.items() if k != "pin_memory"})
+    try:
+        pins = _make_pins(ve)
+    finally:
+        torch.zeros = orig_zeros
+    assert ve._selx is pins[6] and ve._sel.shape[1] != ve._selx.shape[1]
+
+    # 4. deck_mode=xattn_13 with ctx_xattn=0 + rule_mode=self runs cleanly without q_rank corruption
+    env2 = BalatroEnv(deck="b_blue", stake=8, rule_obs=True, deck_rank_obs=True)
+    o2, _ = env2.reset(seed=9)
+    x2 = torch.cat([torch.from_numpy(env2.obs_buffer), torch.from_numpy(o2["selection"])], 0)[None]
+    m2 = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="xattn_13", deck_rank_fast=True,
+                rule_mode="self", ctx_xattn=False)
+    assert torch.isfinite(m2(x2)[0]).all()

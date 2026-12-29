@@ -46,7 +46,12 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
   | `6,000` | `36.85%` | **`38.65%`** | `+1.80pp` |
   | `7,000` | `39.60%` | **`40.60%`** | `+1.00pp` |
   | `8,000` | **`42.00%`** | `41.70%` | `-0.30pp` |
-  | `10,000` | **`45.75%`** (`57.8 / 44.8 / 49.6 / 30.8`) | *(in progress, `u=8,448`)* | — |
+  | `8,500` | **`45.95%`** | `44.95%` | `-1.00pp` |
+  | `9,000` | `44.55%` | **`45.70%`** | `+1.15pp` |
+  | `9,500` | **`46.50%`** | `45.00%` | `-1.50pp` |
+  | `10,000` | `45.75%` (`57.8 / 44.8 / 49.6 / 30.8`) | **`46.75%`** (`57.6 / 46.8 / 52.6 / 30.0`) | `+1.00pp` |
+
+  Across `u=8,500–10,000` (`45.69%` vs `45.60%` mean; 2,000g eval diff SE `~1.6pp`), `141e` and `141f` are **within noise** on 4 decks. Keeping `rule_tokens` / `rule_mode` anyway so the 15-deck generalist has explicit live-rule/deck differentiation (and for later distillation from deck specialists).
 
 ---
 
@@ -98,10 +103,10 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 | Arm | Deck | Start | Deck-Fixing / Hand Objective | Warmup (`anneal_end`) | Rationale |
 |---|---|---|---|---:|---|
-| `143a` | `b_black` | Warm-start from `15k` generalist *(or scratch)* | **None** (pure Gold `0/1`) | `0` *(warm)* / `2000` | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`), non-conflicting (`+0.025`). Pure Ante 1–3 survival; Pair/High Card is optimal. |
+| `143a` | `b_black` | `init_from=` `15k` generalist (`anneal=1 anneal_start=0 anneal_end=0 reset_value_head=0`) *(not `warm_start=`, not `anneal=0`)* | **None** (pure Gold `0/1`) | `0` | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`), non-conflicting (`+0.025`). Pure Ante 1–3 survival; Pair/High Card is optimal. |
 | `143b` | `b_plasma` | **From scratch** | **None** (pure Gold `0/1`) | `3000` | Negative `vs_rest` (`-0.064`), `42.7%` WR. Needs early `+Chips` -> late `xMult` without unlearning `+Mult` habits. `3k` warmup + `tgt_start_pool` prevents `u=2k` starvation. |
 | `143c` | `b_nebula` | **From scratch** | **None** (pure Gold `0/1`) | `2000` | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`), high `same` SNR (`+0.570`). 1 consumable slot + Telescope naturally guides hand commitment. |
-| `143d` | `b_checkered` | **From scratch** | **Light Flush prior** (`deck_target=flush_count`, `win_hand_target=flush`, `beta: 0.4->0.05`, `win_other_scale: 0.25->0.85`, `u=2k..5k`, no joker bans) *or pure Gold* | `2000` | `56.2%` on `136i` (`17pp` below Blue despite `85–90%+` human ceiling). Easiest `+20pp` specialist gain. |
+| `143d` | `b_checkered` | **From scratch** | **Light Flush prior** (`deck_target=flush_count`, `deck_phi_good=4.0`, `win_hand_target=flush`, `beta: 0.4->0.05`, `win_other_scale: 0.25->0.85`, `win_bins=93 win_min=-0.43 win_max=1.43`, `u=2k..5k`, no joker bans) *or pure Gold* | `2000` | `56.2%` on `136i` (`17pp` below Blue despite `85–90%+` human ceiling). Easiest `+20pp` specialist gain. |
 | `143e` | `b_painted` | **From scratch** | **`big_hands` w/ floor** (`deck_target=big_hand`, `win_hand_target=big_hand`, `beta: 0.4->0.1`, `win_other_scale: 0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 4 joker slots + 10 hand size favors 5-card hands (Straight/Flush/Full House) + held-in-hand (Steel/Blue Seal). Permanent floor stops reversion to Pair. |
 | `143f` | `b_abandoned` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 40-card deck (no faces) makes Straights / Full House / 4oaK much lower variance. |
 | `143g` | `b_erratic` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | Random starting rank/suit skew unlocks 4oaK / 5oaK / Flush Five pivots. |
@@ -111,7 +116,7 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 
 ### Operational Handoff Notes for a Fresh Agent
 - **Repo / branch:** `worktrees/untested/antezero-deckrew` on branch `deck-rank-tokens` (`origin/deck-rank-tokens`).
-- **Start pools (required on all arms):** `start_pool=pools/human_wrg_v1 start_frac=0.2` and `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2` (both annealed `0.2 -> 0` over `20,000` updates). Do **not** leave `tgt_start_pool=""` (caused Plasma starvation on `141d`).
+- **Start pools (required on all arms):** `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 tgt_start_filter="deck_name=<deck>"` (anneals `0.2 -> 0` over `20,000` updates via `start_frac_end=0.0 start_frac_anneal_updates=20000`). **Important:** `pools/human_wrg_v1` only has points for starter decks (`b_black`, `b_yellow`, etc.) and **0 points** for `b_plasma`, `b_nebula`, `b_checkered`, `b_painted`, `b_abandoned`, `b_erratic` — so for `143b`–`143g`, keep `start_filter=""` (or `start_frac=0.0` during White warmup) and always set `tgt_start_filter="deck_name=<deck>"` explicitly so target Gold starts don't leak other decks. Do **not** leave `tgt_start_pool=""` (caused Plasma starvation on `141d`).
 - **Shaping floor note:** Default `agent/configs/experts/big_hands.yaml` anneals `reward_deck_beta_end=0.0` and `win_other_scale_end=1.0`, which lets PPO drift back to Pair (`win_hand_rate: 83% -> 11.6%`). For `143e`–`143g`, override `reward_deck_beta_end=0.1 win_other_scale_end=0.8` on the CLI.
 - **Single-deck targeting:** Set `all_stakes=1 stakes="" combo_weights='{"<deck>": [1,0,0,0,0,0,0,0]}' tgt_combo_weights='{"<deck>": [0,0,0,0,0,0,0,1]}'` and `eval_every=1000 eval_games=2000` (unselected seeds, never cherry-pick).
 - **Vast.ai deployment:**

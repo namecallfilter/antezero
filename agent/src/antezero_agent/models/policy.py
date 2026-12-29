@@ -252,7 +252,7 @@ class Policy(nn.Module):
         self.filter_bias = float(joker_filter_gate_bias)
         dv, dp = len(ro_v) * d, len(ro_p) * d
         self.actions, self.sel_verbs = ACTIONS, SEL_VERBS
-        self.deck_emb = nn.Embedding(20, d) if (deck_emb or run_tokens or rule_tokens) else None
+        self.deck_emb = nn.Embedding(20, d) if (deck_emb or run_tokens or self.rule_tokens) else None
         self.stake_emb = nn.Embedding(10, d) if (deck_emb or run_tokens) else None
         self.g = {name: (off, r, c) for name, off, r, c in groups}
         self.n_sel = len(SEL_FEATURES)
@@ -673,8 +673,11 @@ class Policy(nn.Module):
             n = n + (rf[..., 0] > 0.5).sum(1) + 1 + has_skip_tok.long()
         if self.boss_mode == "compact_self":
             bf = x[:, end + self.n_fight:end + self.n_fight + self.n_boss].reshape(Bn, N_BOSSES, BOSS_SLOT_F)
-            n_boss = ((bf[..., 2] > 0.5).any(1).long() + (bf[..., 1] > 0.5).any(1).long()
-                      + ((bf[..., 0] > 0.5) | (bf[..., 3] > 0.5)).any(1).long())
+            is_cur = bf[..., 2] > 0.5
+            is_spent = bf[..., 1] > 0.5
+            is_seen = is_spent & ~is_cur
+            is_unseen = ((bf[..., 0] > 0.5) | (bf[..., 3] > 0.5)) & ~is_spent & ~is_cur
+            n_boss = is_cur.any(1).long() + is_seen.any(1).long() + is_unseen.any(1).long()
             n = n + n_boss
         elif self.boss_self:
             n = n + N_BOSSES
@@ -892,14 +895,17 @@ class Policy(nn.Module):
             r_tok = self.rule_enc(rf)
             d_cid = sc[:, 38].long().clamp(0, 16)
             d_base = F.embedding(d_cid, cw) if cw is not None else self.center(d_cid)
-            d_tok = d_base.float() + self.deck_emb(d_cid).float() + self.rule_deck_zone.float()
+            d_tok = F.layer_norm(d_base.float() + self.deck_emb(d_cid).float() + self.rule_deck_zone.float(), (self.d,))
             held_tag_sum = (self.tag(tg.clamp(0, N_TAG)).float() * tm[..., None].float()).sum(1)
             has_held = tm.any(1, keepdim=True).float()
             is_ana = (sc[:, 38:39].long() == ANAGLYPH_BACK_ID).float()
-            sk = ((self.tag(bt[:, 0].clamp(0, N_TAG)).float() + self.rule_skip_zone[0].float()) * (bt[:, 0:1] > 0).float()
-                  + (self.tag(bt[:, 1].clamp(0, N_TAG)).float() + self.rule_skip_zone[1].float()) * (bt[:, 1:2] > 0).float()
-                  + held_tag_sum + self.rule_skip_zone[2].float() * has_held
-                  + self.rule_anaglyph_emb.float() * is_ana)
+            sk = F.layer_norm(
+                (self.tag(bt[:, 0].clamp(0, N_TAG)).float() + self.rule_skip_zone[0].float()) * (bt[:, 0:1] > 0).float()
+                + (self.tag(bt[:, 1].clamp(0, N_TAG)).float() + self.rule_skip_zone[1].float()) * (bt[:, 1:2] > 0).float()
+                + held_tag_sum + self.rule_skip_zone[2].float() * has_held
+                + self.rule_anaglyph_emb.float() * is_ana,
+                (self.d,),
+            )
             rule_toks = torch.cat([r_tok, d_tok[:, None], sk[:, None]], 1).to(ct.dtype)
             if self.rule_self:
                 rt = rule_toks.gather(1, rule_idx.clamp(0, N_RULE_SLOTS - 1)[..., None].expand(-1, -1, self.d))
@@ -961,7 +967,7 @@ class Policy(nn.Module):
         deck_x = None
         if self.deck_rank_xattn is not None:   # (the query tokens' ranks: cards with a rank; 0 for every other token)
             is_cardrow = sub < self.card_rows
-            if not self.deck_seal_tokens:
+            if not self.deck_seal_tokens and not self.deck_xattn_only:
                 is_cardrow = is_cardrow | ((sub >= self.card_rows + tg.shape[1])   # (the special draw-pile cards)
                                            & (sub < self.card_rows + tg.shape[1] + self.g["deck"][1]))
             q_rank = torch.where(is_cardrow & (fc[..., 29] > 0.5), ids[..., 2].clamp(0, 15), 0)

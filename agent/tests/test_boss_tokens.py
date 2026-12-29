@@ -290,3 +290,45 @@ def test_compact_boss_modes(tmp_path, mode):
     for a, b in zip(eager, comp):
         if isinstance(a, torch.Tensor):
             assert torch.allclose(a, b, atol=1e-4)
+
+
+def test_compact_boss_mutual_exclusion_and_muon_exclusion():
+    """CompactBossEncoder [current, seen, unseen] masks are mutually exclusive in Ante 1 (cur has spent=1)
+    and Ante 8 (regular bosses have locked_by_min_ante=1), and slot_role/boss_gate stay out of Muon."""
+    from antezero_agent.algorithms.optim import muon_params
+    from antezero_agent.models.layers import CompactBossEncoder
+
+    enc = CompactBossEncoder(32)
+    emb = torch.randn(28, 32)
+    # Row 0: Ante 1 where boss 5 is current (so spent_this_cycle=1, current_boss=1) and no other boss is spent
+    # Row 1: Ante 8 showdown where boss 23 is current, bosses 0..6 are spent regular (locked=1, spent=1),
+    #        bosses 7..22 are unseen regular (locked=1, spent=0), bosses 24..27 are live showdowns (live=1)
+    bf = torch.zeros(2, 28, 4)
+    bf[0, :, 0] = 1.0
+    bf[0, 5, 0] = 0.0
+    bf[0, 5, 1] = 1.0
+    bf[0, 5, 2] = 1.0
+
+    bf[1, :7, 1] = 1.0
+    bf[1, :23, 3] = 1.0
+    bf[1, 23, 1] = 1.0
+    bf[1, 23, 2] = 1.0
+    bf[1, 24:, 0] = 1.0
+
+    tok, pres = enc(bf, emb)
+    assert pres[0].tolist() == [True, False, True]    # Ante 1: current + unseen only (seen empty)
+    assert pres[1].tolist() == [True, True, True]
+    # Verify Ante 8 unseen does not include spent regular bosses (changing emb[0] must not affect unseen token)
+    emb2 = emb.clone()
+    emb2[0] += torch.arange(32, dtype=torch.float32) * 0.5
+    tok2, _ = enc(bf, emb2)
+    assert torch.allclose(tok[1, 2], tok2[1, 2])      # unseen token unchanged when spent boss 0 changes
+    assert not torch.allclose(tok[1, 1], tok2[1, 1])  # seen token changes when spent boss 0 changes
+
+    # Verify non-matrix 2D params are excluded from Muon
+    cfg = parse(SMALL + ["boss_mode=compact_self", "rule_mode=self", "optimizer=muon"])
+    m = models._make(models.model_config(cfg), GROUPS)
+    mp = {id(p) for p in muon_params(m, cfg)}
+    assert id(m.boss_hist_enc.slot_role) not in mp
+    assert id(m.boss_hist_enc.boss_gate) not in mp
+    assert id(m.rule_skip_zone) not in mp

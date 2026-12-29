@@ -379,9 +379,11 @@ class CompactBossEncoder(nn.Module):
     def forward(self, boss_feat, boss_emb):
         """boss_feat (B, 28, 4): [live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante];
         boss_emb (28, d) gathered from policy.boss.weight. Returns (tok (B, 3, d), present (B, 3) bool)."""
-        m_cur = (boss_feat[..., 2] > 0.5).float()
-        m_seen = (boss_feat[..., 1] > 0.5).float()
-        m_unseen = ((boss_feat[..., 0] > 0.5) | (boss_feat[..., 3] > 0.5)).float()
+        is_cur = boss_feat[..., 2] > 0.5
+        is_spent = boss_feat[..., 1] > 0.5
+        m_cur = is_cur.float()
+        m_seen = (is_spent & ~is_cur).float()
+        m_unseen = (((boss_feat[..., 0] > 0.5) | (boss_feat[..., 3] > 0.5)) & ~is_spent & ~is_cur).float()
         m = torch.stack([m_cur, m_seen, m_unseen], dim=1)                   # (B, 3, 28)
         cnt = m.sum(-1)                                                     # (B, 3)
         present = cnt > 0.5

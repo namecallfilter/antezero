@@ -591,6 +591,7 @@ class Config:
     tgt_combo_weights: dict = field(default_factory=dict)   # or {deck: [8 weights]} as combo_weights (replaces tgt_stakes)
     tgt_start_pool: str = ""          # target start pool ("": none)
     tgt_start_frac: float = 0.0       # share of target games that start from tgt_start_pool
+    tgt_start_frac_end: float = -1.0  # >= 0: anneal tgt_start_frac to this over start_frac_anneal_updates (-1: inherit start_frac_end)
     tgt_gamma: float = 1.0            # discount of the 0/1 win return
     win_bins: int = 51                # the 0/1 win head's HL-Gauss bins over [win_min, win_max]
     win_min: float = -0.01
@@ -976,7 +977,11 @@ class Config:
             bad("value_head_weights: {src: w, deckfix: w, win: w} with finite weights >= 0")
         if not 0 <= self.tgt_start_frac <= 1:
             bad("tgt_start_frac: a share in [0, 1]")
-        if self.tgt_start_frac > 0 and not Path(self.tgt_start_pool).exists():
+        if self.tgt_start_frac_end >= 0 and not (0 <= self.tgt_start_frac_end <= 1):
+            bad("tgt_start_frac_end: a share in [0, 1], or -1 to inherit start_frac_end")
+        if self.tgt_start_frac_end >= 0 and self.start_frac_anneal_updates <= 0:
+            bad("tgt_start_frac_end needs start_frac_anneal_updates > 0")
+        if max(self.tgt_start_frac, self.tgt_start_frac_end) > 0 and not Path(self.tgt_start_pool).exists():
             bad(f"tgt_start_pool {self.tgt_start_pool!r} does not exist")
         if not 0 < self.tgt_gamma <= 1:
             bad("tgt_gamma: in (0, 1]")
@@ -1105,6 +1110,14 @@ class Config:
             return self.start_frac
         t = min(1.0, update / self.start_frac_anneal_updates)
         return self.start_frac + (self.start_frac_end - self.start_frac) * t
+
+    def tgt_start_frac_at(self, update):
+        """The share of target games that start from tgt_start_pool at update `update`."""
+        end = self.tgt_start_frac_end if self.tgt_start_frac_end >= 0 else self.start_frac_end
+        if end < 0 or self.start_frac_anneal_updates <= 0:
+            return self.tgt_start_frac
+        t = min(1.0, update / self.start_frac_anneal_updates)
+        return self.tgt_start_frac + (end - self.tgt_start_frac) * t
 
 
 def parse_antes(spec):
