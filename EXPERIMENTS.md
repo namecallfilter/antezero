@@ -80,7 +80,12 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
   - **`142b`** (+ compact bosses, Vast `68560272`): `deck_mode=self_13 rule_mode=self boss_mode=compact_self` (`18.96M` params; rolemat-style 3-slot `[current, seen, unseen]` boss pooling: `2` active tokens in Ante 1, `3` in Antes 2–8+)
   - **`142e`** (fast unified cross-attention, local RTX 5070 Ti): `deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6` (`20.30M` params; Rust pre-aggregated `13×24` draw-pile rank obs + ONE shared boolean-masked cross-attn bank, 0 draw-pile cards in main sequence; compiled `fwd+bwd` `78.9 ms` vs `149.0 ms` for `self` and `58.1 ms` for `129c`)
 - **Why:** Test compact 3-token boss cycle awareness without a 28-token slowdown, and test whether Rust `deck_rank_obs` + unified cross-attention preserves win rate while recovering near-`129c` SPS.
-- **Result:** All 3 arms running (`eval_every=1000`, `8,010g` all 15 decks). At `u=2,000`: `142a` `14.42%`, `142b` `15.02%` (vs `129c` `12.66%`); at `u=3,000`: `142b` `20.07%` (vs `129c` `19.98%`). `142e` cruising at `~10.9–12.3k sps` on local RTX 5070 Ti (`+41%` faster than `142a`). *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
+- **Result:** (`eval_every=1000`, `8,010g` all 15 decks):
+  - `u=2,000`: `129c` `12.66%` | `142a` `14.42%` | `142b` `15.02%` | `142e` **`15.26%`**
+  - `u=3,000`: `129c` `19.98%` | `142a` `22.91%` | `142b` `20.07%` | `142e` **`23.68%`**
+  - `u=4,000`: `129c` `24.73%` | `142a` **`30.29%`** | `142b` `24.87%`
+  - `u=5,000`: `129c` `26.98%` | `142b` **`29.48%`** *(stopped at `u=5,000`, instance `68560272` destroyed; `142a` and `142e` continuing)*.
+  - `142e` cruises at `~11.1k sps` on local RTX 5070 Ti (`+41%` faster than `142a`) and is locked in as the base architecture for the `143*` specialist fleet. *(Earlier `142c` [24 separate xattn blocks, `5.9k sps`] and `142d` [`xattn_13` fell through to `else:` special draw-pile branch, `8.4k sps`] were killed and replaced by `142e`.)*
 
 ---
 
@@ -99,18 +104,20 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 2. **Check `141f` final `u=10,000` vs `141e` (`45.75%`)** to confirm `rule_tokens` holds or beats control.
 3. **Keep `142a` to `u=10k`**, and let `142b` / `142e` run to `u=15k–20k` (generalist base for the 8 standard decks + warm-start for `b_black`).
 
-### Pilot Specialist Roster & Deck-Fixing Objectives
+### Pilot Specialist Roster & Doc-Informed Shaping Objectives
 
-| Arm | Deck | Start | Deck-Fixing / Hand Objective | Warmup (`anneal_end`) | Rationale |
-|---|---|---|---|---:|---|
-| `143a` | `b_black` | `init_from=` `15k` generalist (`anneal=1 anneal_start=0 anneal_end=0 reset_value_head=0`) *(not `warm_start=`, not `anneal=0`)* | **None** (pure Gold `0/1`) | `0` | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`), non-conflicting (`+0.025`). Pure Ante 1–3 survival; Pair/High Card is optimal. |
-| `143b` | `b_plasma` | **From scratch** | **None** (pure Gold `0/1`) | `3000` | Negative `vs_rest` (`-0.064`), `42.7%` WR. Needs early `+Chips` -> late `xMult` without unlearning `+Mult` habits. `3k` warmup + `tgt_start_pool` prevents `u=2k` starvation. |
-| `143c` | `b_nebula` | **From scratch** | **None** (pure Gold `0/1`) | `2000` | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`), high `same` SNR (`+0.570`). 1 consumable slot + Telescope naturally guides hand commitment. |
-| `143d` | `b_checkered` | **From scratch** | **Light Flush prior** (`deck_target=flush_count`, `deck_phi_good=4.0`, `win_hand_target=flush`, `beta: 0.4->0.05`, `win_other_scale: 0.25->0.85`, `win_bins=93 win_min=-0.43 win_max=1.43`, `u=2k..5k`, no joker bans) *or pure Gold* | `2000` | `56.2%` on `136i` (`17pp` below Blue despite `85–90%+` human ceiling). Easiest `+20pp` specialist gain. |
-| `143e` | `b_painted` | **From scratch** | **`big_hands` w/ floor** (`deck_target=big_hand`, `win_hand_target=big_hand`, `beta: 0.4->0.1`, `win_other_scale: 0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 4 joker slots + 10 hand size favors 5-card hands (Straight/Flush/Full House) + held-in-hand (Steel/Blue Seal). Permanent floor stops reversion to Pair. |
-| `143f` | `b_abandoned` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | 40-card deck (no faces) makes Straights / Full House / 4oaK much lower variance. |
-| `143g` | `b_erratic` | **From scratch** | **`big_hands` w/ floor** (`0.4->0.1`, `0.25->0.8`, `u=2k..5k`, no joker bans) | `2000` | Random starting rank/suit skew unlocks 4oaK / 5oaK / Flush Five pivots. |
-| *(opt)* `143h` | `b_yellow` | Warm-start or scratch | **None** (pure Gold `0/1`) | `2000` | Most negative `vs_rest` (`-0.075`, `+$10` start changes Ante 1–2 shop/interest play); already `74.3%` so lower priority. |
+All arms share the `142e` architecture (`deck_mode=xattn_13 deck_rank_fast=1 rule_mode=xattn boss_mode=compact_xattn ctx_xattn=1 ctx_xattn_layers=0,2,4,6`, with `db363de` audit fixes), **0 joker bans**, `eval_every=1000 eval_games=2000`, `start_frac=0.0 start_frac_end=0.0 start_frac_anneal_updates=20000`, and `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 tgt_start_filter="deck_name=<deck>"` (annealing `0.2 -> 0` over 20k updates). Shaped arms also set `win_bins=93 win_min=-0.43 win_max=1.43`.
+
+| Arm | Deck | Start | `deck_target` (`phi_good`) | `win_hand_target` | Shaping Schedule (`u=2k→5k`, cosine) | `anneal_end` | Doc Gold Starts | Rationale (from 144 Doc Gold games) |
+|---|---|---|---|---|---|---:|---:|---|
+| `143a` | `b_black` | `init_from=` `15k` generalist (`anneal=1 anneal_start=0 anneal_end=0 reset_value_head=0`) *(not `warm_start=`, not `anneal=0`)* | `none` | `none` | Pure Gold `0/1` | `0` | 507 | Lowest WR (`27.0%` on `136i`), highest `same` SNR (`+0.587`). Doc wins are HC/Full House/Pair/Flush; pure Ante 1–3 survival. |
+| `143b` | `b_plasma` | Scratch | `none` | `none` | Pure Gold `0/1` | `3000` | 130 | Negative `vs_rest` (`-0.064`). Hand-agnostic (`+Chips -> xMult`). `3k` warmup + filtered Gold starts prevents `u=2k` starvation. |
+| `143c` | `b_nebula` | Scratch | `none` | `none` | Pure Gold `0/1` | `2000` | 183 | 2nd-lowest WR (`39.3%`), orthogonal (`+0.001`). Telescope naturally locks in hand commitment; Doc wins are Pair/Flush House/2P. |
+| **`143d`** *(live, Vast `68671971`, `$0.206/hr`, `~11.8k sps`)* | `b_checkered` | Scratch | `flush_count` (`4.0`) | `flush` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 228 | 2-suit starting deck; Flush-specific prior like `136k` (`79.8%` on Checkered), soft `0.80` floor keeps Pair/4oaK pivots open. 2-stage 20k run. |
+| `143e` | `b_painted` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 450 | 4 joker slots + 10 hand size; Doc wins 7/11 with 4oaK/Full House (`rank_top=25.6%`, `enh=18.5`). |
+| `143f` | `b_abandoned` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.85` | `2000` | 258 | 40-card deck (no faces); Doc splits wins across Pair (3), Straight (2), 4oaK (2) while trimming to ~35 cards — softer `0.85` floor keeps Ride-the-Bus/Pair open. |
+| `143g` | `b_erratic` | Scratch | `big_hand` (`1.0`) | `big_hand` | `β: 0.4→0.1`, `other: 0.25→0.80` | `2000` | 508 | Random starting deck; `big_hand` (`max` over 4oaK/Flush/Straight) rewards whichever skew the seed rolls (Doc wins 8/12 with 4oaK/Full House, `rank_top=30.6%`). |
+| *(opt)* `143h` | `b_yellow` | Scratch or `init_from` | `none` | `none` | Pure Gold `0/1` | `2000` | 350+ | Doc wins 7/10 with Pair; lower priority since generalist already scores high (`74.3%`). |
 
 *(Remaining 7–8 standard decks — `b_blue`, `b_red`, `b_green`, `b_ghost`, `b_magic`, `b_zodiac`, `b_anaglyph`, + `b_yellow` — are served by the `15k–20k` generalist.)*
 
@@ -122,6 +129,6 @@ Compact log of experiments on this branch. Format: **What**, **Why**, **Result**
 - **Vast.ai deployment:**
   - Use `kspra-3080`'s Vast CLI (`/home/ksprague/.local/share/vastai-venv/bin/vastai`).
   - Filter: `gpu_name in [RTX_5070_Ti,RTX_5080,RTX_4080S]`, `cpu_cores_effective>=16`, high-IPC Ryzen 7/9 CPU (`>= 3.5 GHz`), `>= 30 GB` RAM, `reliability>=0.98`, `disk=60`, image `pytorch/pytorch:2.9.1-cuda12.8-cudnn9-devel`.
-  - Deploy the `abi3-py310` `antezero_sim` wheel (built via `uvx maturin build --release -m sim/py/Cargo.toml` — includes `deck_rank_obs`, `rule_obs`, `boss_obs`), `agent/src`, `agent/configs`, `agent/data`, `agent/pools`, and **`sim/data/`** (required by `rolemat`).
+  - Deploy the cached Ubuntu 22.04 (`manylinux_2_34`) `abi3-py310` `antezero_sim` wheel at `kspra-3080:~/claude_playground/claude-01/vast_runs/antezero_sim-cp310-abi3-manylinux_2_34.whl` (avoids `GLIBC_2.38` mismatch on the `pytorch:2.9.1` container; includes `deck_rank_obs`, `rule_obs`, `boss_obs`), `agent/src`, `agent/configs`, `agent/data`, `agent/pools`, and **`sim/data/`** (required by `rolemat`).
   - Register every new run in `kspra-3080:~/claude_playground/claude-01/vast_runs/instances.tsv` so `vast_runs/bin/sync.sh` auto-uploads offline W&B logs, pulls checkpoints, and destroys instances on `EXIT=0`.
   - Run naming (`AGENTS.md`): plain number + letter suffix (`143a`..`143g`), no descriptive suffixes.
