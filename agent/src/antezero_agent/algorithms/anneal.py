@@ -308,6 +308,29 @@ class AnnealSteps:
 
     def after_step(self, t, buffer, o, term, trunc, info):
         """Returns the step's `term` with the stopped games ended (and marks them won in info)."""
+        term = self.stop_games(t, buffer, o, term, trunc, info)
+        self.store(t, buffer, term, trunc, info)
+        return term
+
+    def stop_games(self, t, buffer, o, term, trunc, info):
+        """after_step's part that changes the envs, before the next observation is read: ends the games past their
+        stop. Returns `term` with them ended (and marks them won in info)."""
+        stop = self.ann.stop_cur
+        forced = (stop > 0) & (info["ante"] > stop) & ~(term | trunc)
+        if forced.any():
+            ids = np.flatnonzero(forced)
+            env = self.env
+            x = torch.from_numpy(np.concatenate([env.obs_buffer[ids], o["selection"][ids]], 1).astype(np.float32))
+            buffer.store_boot(t, ids, x)
+            env.reset_some(ids, env.reset_seeds[ids])
+            term = term | forced
+            info["won"][ids] = True   # (stopped past the win: a won run)
+            self.stopped += len(ids)
+        return term
+
+    def store(self, t, buffer, term, trunc, info):
+        """after_step's bookkeeping: the step's 0/1 reward, done and valid mask into `buffer` (term: stop_games'),
+        before the step's finished games draw their next ones (ann.win_cur is still the step's)."""
         won_now = info["won_now"].astype(bool)
         aux_win_head = bool(self.cfg is not None and getattr(self.cfg, "aux_win_head", False))
         if aux_win_head:
@@ -335,22 +358,9 @@ class AnnealSteps:
                 r01 = r01 + info["win_hand_bonus"]
             raux = None
         done = term | trunc
-        stop = self.ann.stop_cur
-        forced = (stop > 0) & (info["ante"] > stop) & ~done
-        if forced.any():
-            ids = np.flatnonzero(forced)
-            env = self.env
-            x = torch.from_numpy(np.concatenate([env.obs_buffer[ids], o["selection"][ids]], 1).astype(np.float32))
-            buffer.store_boot(t, ids, x)
-            env.reset_some(ids, env.reset_seeds[ids])
-            term = term | forced
-            info["won"][ids] = True   # (stopped past the win: a won run)
-            done = term | trunc
-            self.stopped += len(ids)
         # (a step is past the win if its game won before, or it is not the winning step and its ante is past 8: a
         # start-pool point already in Endless Mode)
         pre_win = ~self.won_before & (won_now | (info["ante"] <= 8))
         rdf = buffer.deckfix_w * info["deck_drop"] if getattr(buffer, "n_src", 1) == 2 else None
         buffer.store_anneal(t, r01, done | won_now, pre_win, self.ann.win_cur, rdf, raux)
         self.won_before = (self.won_before | won_now) & ~done
-        return term
