@@ -76,7 +76,7 @@ def muon_params(model, cfg, emb_params=()):
     emb_ids = {id(q) for q in emb_params}
     table_ids = {id(m.weight) for m in model.modules() if isinstance(m, nn.Embedding)}
     heads = ("verb_head.", "glob_head.", "v.", "v_aux.", "readout", "pick_loop.", "pair_bias_mod.",
-             "boss_hist_enc.slot_role", "boss_hist_enc.boss_gate", "rule_skip_zone", "run_skip_zone")   # (non-matrix 2D params)
+             "rule_skip_zone", "run_skip_zone")   # (non-matrix 2D params)
     return [p for n, p in model.named_parameters()
             if p.requires_grad and p.ndim == 2 and not n.removeprefix("sep.").startswith(heads) and "emb" not in n and id(p) not in emb_ids
             and not (cfg.embed_adam and id(p) in table_ids)]

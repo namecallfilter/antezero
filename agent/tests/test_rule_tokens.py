@@ -98,7 +98,7 @@ def test_row_lens_and_packed_rule_sensitivity():
 @pytest.mark.parametrize("flags", [
     SMALL + RECIPE + ["rule_tokens=1"],
     SMALL + ["deck_mode=self_13", "boss_mode=self", "rule_tokens=1", "pair_bias=1"],
-    SMALL + ["deck_mode=xattn_13", "boss_mode=xattn", "rule_tokens=1", "pair_bias=1", "rel_attr_bias=1"],
+    SMALL + ["deck_mode=self_13", "boss_mode=seen_tok", "rule_mode=self", "pair_bias=1", "rel_attr_bias=1"],
     SMALL + ["rule_tokens=1", "target_token=1", "readout_tokens=2"],
 ])
 def test_combinations_forward_bucketing_and_gradients(flags):
@@ -143,148 +143,18 @@ def test_rolemat_encodes_decks_when_rule_tokens_enabled():
     assert torch.isfinite(logits).all() and torch.isfinite(v).all()
 
 
-def test_rule_mode_xattn_and_all_xattn(tmp_path):
-    """rule_mode=xattn keeps main sequence length unchanged, composes with deck_mode=xattn_13_mix +
-    boss_mode=compact_xattn, passes backward + checkpoint roundtrip + fullgraph compile."""
+def test_audit_regressions(tmp_path):
+    """Regression tests: rule_mode=self without deck_emb, tgt_start_frac annealing, collector _make_pins with
+    rule_obs-only, checkpoint roundtrip + fullgraph compile with deck_mode=self_13 + rule_mode=self + boss_mode=seen_tok."""
     from antezero_agent import speed as SP
-    x = torch.cat([_single_obs(deck=d, stake=8, seed=7 + i, rule_obs=True, boss_obs=True)[0]
-                   for i, d in enumerate(["b_blue", "b_green", "b_ghost", "b_plasma"])], dim=0)
-
-    cfg = parse(SMALL + ["deck_mode=xattn_13_mix", "rule_mode=xattn", "boss_mode=compact_xattn",
-                         "rule_xattn_layers=0,-1", "boss_xattn_layers=-1"])
-    mc = models.model_config(cfg)
-    assert mc["rule_mode"] == "xattn" and mc["rule_tokens"] is True and mc["boss_mode"] == "compact_xattn"
-    m = models._make(mc, GROUPS)
-    assert list(m.rule_xattn.keys()) == ["0", "1"] and list(m.boss_hist_xattn.keys()) == ["1"]
-
-    with torch.no_grad():
-        for xa in (*m.deck_rank_xattn.values(), *m.boss_hist_xattn.values(), *m.rule_xattn.values()):
-            xa.out_proj.weight.normal_(0, 0.05)
-
-    m.train()
-    L = int(m.row_lens(x).max())
-    out = m._rows(x, True, L)
-    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
-    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
-    assert m.rule_enc.rule_emb.weight.grad is not None and m.rule_enc.rule_emb.weight.grad.abs().sum() > 0
-    assert m.boss_hist_enc.boss_gate.grad is not None and m.boss_hist_enc.boss_gate.grad.abs().sum() > 0
-    assert m.deck_rank_enc.scal.weight.grad is not None and m.deck_rank_enc.scal.weight.grad.abs().sum() > 0
-
-    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "all_xattn.pt")
-    m2, mc2 = models.load(tmp_path / "all_xattn.pt", GROUPS)
-    assert mc2["rule_mode"] == "xattn" and mc2["boss_mode"] == "compact_xattn"
-    with torch.no_grad():
-        a, b = m.eval()(x, extra=True), m2.eval()(x, extra=True)
-    for i in (0, 1, 2, 3, 5, 6):
-        assert torch.equal(a[i], b[i])
-
-    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
-    torch._dynamo.reset()
-    eager = m._rows(x, True, L)
-    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
-    for a, b in zip(eager, comp):
-        if isinstance(a, torch.Tensor):
-            assert torch.allclose(a, b, atol=1e-4)
-
-
-def test_unified_ctx_xattn(tmp_path):
-    """ctx_xattn=1 merges deck_13 + rules + compact_bosses into ONE shared boolean-masked CrossAttention."""
-    from antezero_agent import speed as SP
-    x = torch.cat([_single_obs(deck=d, stake=8, seed=11 + i, rule_obs=True, boss_obs=True)[0]
-                   for i, d in enumerate(["b_blue", "b_green", "b_ghost", "b_plasma"])], dim=0)
-
-    cfg = parse(SMALL + ["deck_mode=xattn_13_mix", "rule_mode=xattn", "boss_mode=compact_xattn",
-                         "ctx_xattn=1", "ctx_xattn_layers=0"])
-    mc = models.model_config(cfg)
-    assert mc["ctx_xattn"] is True and mc["ctx_xattn_layers"] == "0"
-    m = models._make(mc, GROUPS)
-    assert m.deck_rank_xattn is None and m.rule_xattn is None and m.boss_hist_xattn is None
-    assert list(m.ctx_xattn.keys()) == ["0"]
-
-    with torch.no_grad():
-        for xa in m.ctx_xattn.values():
-            xa.out_proj.weight.normal_(0, 0.05)
-
-    m.train()
-    L = int(m.row_lens(x).max())
-    out = m._rows(x, True, L)
-    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
-    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
-    assert m.rule_enc.rule_emb.weight.grad is not None and m.rule_enc.rule_emb.weight.grad.abs().sum() > 0
-    assert m.boss_hist_enc.boss_gate.grad is not None and m.boss_hist_enc.boss_gate.grad.abs().sum() > 0
-    assert m.deck_rank_enc.scal.weight.grad is not None and m.deck_rank_enc.scal.weight.grad.abs().sum() > 0
-
-    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "ctx_xattn.pt")
-    m2, mc2 = models.load(tmp_path / "ctx_xattn.pt", GROUPS)
-    assert mc2["ctx_xattn"] is True
-    with torch.no_grad():
-        a, b = m.eval()(x, extra=True), m2.eval()(x, extra=True)
-    for i in (0, 1, 2, 3, 5, 6):
-        assert torch.equal(a[i], b[i])
-
-    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
-    torch._dynamo.reset()
-    eager = m._rows(x, True, L)
-    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
-    for a, b in zip(eager, comp):
-        if isinstance(a, torch.Tensor):
-            assert torch.allclose(a, b, atol=1e-4)
-
-
-def test_fast_deck_rank_and_xattn_no_special_cards(tmp_path):
-    """deck_rank_fast=1 uses Rust pre-aggregated (13, 24) obs via FastDeckRankEncoder, and deck_mode=xattn_13*
-    with deck_seal_tokens=0 emits 0 draw-pile tokens into the main sequence (never falls into else:)."""
-    from antezero_agent import speed as SP
-    env = BalatroEnv(deck="b_plasma", stake=8, rule_obs=True, boss_obs=True, deck_rank_obs=True)
-    o, _ = env.reset(seed=13)
-    x = torch.cat([torch.from_numpy(env.obs_buffer), torch.from_numpy(o["selection"])], 0)[None].repeat(4, 1)
-
-    cfg = parse(SMALL + ["deck_mode=xattn_13", "deck_rank_fast=1", "rule_mode=xattn", "boss_mode=compact_xattn",
-                         "ctx_xattn=1", "ctx_xattn_layers=0"])
-    mc = models.model_config(cfg)
-    assert mc["deck_rank_fast"] is True
-    m = models._make(mc, GROUPS)
-    assert m.deck_xattn_only is True and m.deck_rank_fast is True and m.n_deck_rank == 13 * 24
-
-    with torch.no_grad():
-        for xa in m.ctx_xattn.values():
-            xa.out_proj.weight.normal_(0, 0.05)
-
-    m.train()
-    L = int(m.row_lens(x).max())
-    out = m._rows(x, True, L)
-    assert torch.isfinite(out[0]).all() and torch.isfinite(out[1]).all()
-    (out[0].sum() + out[1].sum() + out[6].sum()).backward()
-    assert m.deck_rank_enc.mlp[0].weight.grad is not None and m.deck_rank_enc.mlp[0].weight.grad.abs().sum() > 0
-
-    torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "fast_dr.pt")
-    m2, mc2 = models.load(tmp_path / "fast_dr.pt", GROUPS)
-    assert mc2["deck_rank_fast"] is True
-    with torch.no_grad():
-        a, b = m.eval()(x, extra=True), m2.eval()(x, extra=True)
-    for i in (0, 1, 2, 3, 5, 6):
-        assert torch.equal(a[i], b[i])
-
-    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
-    torch._dynamo.reset()
-    eager = m._rows(x, True, L)
-    comp = torch.compile(m._rows, backend=backend, fullgraph=True)(x, True, L)
-    for a, b in zip(eager, comp):
-        if isinstance(a, torch.Tensor):
-            assert torch.allclose(a, b, atol=1e-4)
-
-
-def test_audit_regressions():
-    """Regression tests for audit findings: rule_mode without deck_emb, tgt_start_frac annealing,
-    collector _make_pins with deck_rank_obs-only, and deck_xattn_only with ctx_xattn=0."""
     from antezero_agent.algorithms.collector import _make_pins
-    from antezero_agent.env import BalatroVecEnv
+    from antezero_agent.algorithms.optim import muon_params
 
-    # 1. Policy with rule_mode=xattn and deck_emb=False (all_stakes=0) must build deck_emb and forward cleanly
+    # 1. Policy with rule_mode=self and deck_emb=False (all_stakes=0) must build deck_emb and forward cleanly
     env = BalatroEnv(deck="b_blue", stake=8, rule_obs=True)
     o, _ = env.reset(seed=7)
     x = torch.cat([torch.from_numpy(env.obs_buffer), torch.from_numpy(o["selection"])], 0)[None]
-    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_emb=False, rule_mode="xattn")
+    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_emb=False, rule_mode="self")
     assert m.deck_emb is not None
     out = m(x)
     assert torch.isfinite(out[0]).all()
@@ -301,8 +171,8 @@ def test_audit_regressions():
                              "tgt_start_frac=0.2", "tgt_start_frac_end=0.1"])
     assert cfg_ovr.tgt_start_frac_at(1000) == pytest.approx(0.1)
 
-    # 3. _make_pins binds _selx when ONLY deck_rank_obs=True (strip pin_memory on CPU-only hosts)
-    ve = BalatroVecEnv(2, threads=1, deck_rank_obs=True)
+    # 3. _make_pins binds _selx when ONLY rule_obs=True (strip pin_memory on CPU-only hosts)
+    ve = BalatroVecEnv(2, threads=1, rule_obs=True)
     orig_zeros = torch.zeros
     if not torch.cuda.is_available():
         torch.zeros = lambda *a, **kw: orig_zeros(*a, **{k: v for k, v in kw.items() if k != "pin_memory"})
@@ -312,10 +182,29 @@ def test_audit_regressions():
         torch.zeros = orig_zeros
     assert ve._selx is pins[6] and ve._sel.shape[1] != ve._selx.shape[1]
 
-    # 4. deck_mode=xattn_13 with ctx_xattn=0 + rule_mode=self runs cleanly without q_rank corruption
-    env2 = BalatroEnv(deck="b_blue", stake=8, rule_obs=True, deck_rank_obs=True)
-    o2, _ = env2.reset(seed=9)
-    x2 = torch.cat([torch.from_numpy(env2.obs_buffer), torch.from_numpy(o2["selection"])], 0)[None]
-    m2 = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="xattn_13", deck_rank_fast=True,
-                rule_mode="self", ctx_xattn=False)
-    assert torch.isfinite(m2(x2)[0]).all()
+    # 4. Combined deck_mode=self_13 + rule_mode=self + boss_mode=seen_tok: checkpoint roundtrip, Muon exclusion, compile
+    x4 = torch.cat([_single_obs(deck=d, stake=8, seed=7 + i, rule_obs=True, boss_obs=True)[0]
+                    for i, d in enumerate(["b_blue", "b_green", "b_ghost", "b_plasma"])], dim=0)
+    cfg = parse(SMALL + ["deck_mode=self_13", "rule_mode=self", "boss_mode=seen_tok", "optimizer=muon"])
+    mc = models.model_config(cfg)
+    assert mc["deck_mode"] == "self_13" and mc["rule_mode"] == "self" and mc["boss_mode"] == "seen_tok"
+    m4 = _perturb(models._make(mc, GROUPS))
+    mp = {id(p) for p in muon_params(m4, cfg)}
+    assert id(m4.rule_skip_zone) not in mp
+
+    torch.save({"model": m4.state_dict(), "config": mc}, tmp_path / "combo.pt")
+    m4b, _ = models.load(tmp_path / "combo.pt", GROUPS)
+    with torch.no_grad():
+        a, b = m4.eval()(x4, extra=True), m4b.eval()(x4, extra=True)
+    for i in (0, 1, 2, 3, 5, 6):
+        assert torch.equal(a[i], b[i])
+
+    m4.train()
+    L = int(m4.row_lens(x4).max())
+    backend = "aot_eager" if SP.toolchain_problem() else "inductor"
+    torch._dynamo.reset()
+    eager = m4._rows(x4, True, L)
+    comp = torch.compile(m4._rows, backend=backend, fullgraph=True)(x4, True, L)
+    for a, b in zip(eager, comp):
+        if isinstance(a, torch.Tensor):
+            assert torch.allclose(a, b, atol=1e-4)

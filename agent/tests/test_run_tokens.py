@@ -107,7 +107,7 @@ def test_reuses_center_deck_stake_and_tag_embeddings():
 @pytest.mark.parametrize("flags", [
     SMALL + RECIPE + ["run_tokens=1"],
     SMALL + ["deck_mode=self_13", "boss_mode=self", "run_tokens=1", "pair_bias=1"],
-    SMALL + ["deck_mode=xattn_13", "boss_mode=xattn", "run_tokens=1", "pair_bias=1", "rel_attr_bias=1"],
+    SMALL + ["deck_mode=self_13", "boss_mode=seen_tok", "run_tokens=1", "pair_bias=1", "rel_attr_bias=1"],
     SMALL + ["run_tokens=1", "target_token=1", "readout_tokens=2"],
 ])
 def test_combinations_forward_bucketing_and_gradients(flags):

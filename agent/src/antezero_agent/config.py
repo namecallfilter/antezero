@@ -289,31 +289,19 @@ class Config:
     # Draw-pile rank tokens (models/policy.py, DeckRankEncoder in models/layers.py): the draw pile pooled into 13 rank
     # tokens (ranks 2..14; per-card nonlinear embeddings of suit / enhancement / edition / seal / chips / debuff summed
     # per rank / deck_len, + per-rank count / suit scalars). default: off (the model without them, exactly).
-    # xattn_13: the sequence is unchanged and the layers of deck_xattn_layers cross-attend into the rank tokens (zero-init
-    # output; rank-relation bias from each card's rank). xattn_13_mix: + 1 self-attention + MLP layer over the 13 tokens
-    # first. self_13: the 13 tokens are sequence slots in place of the draw-pile slots (seal tokens / special cards).
-    deck_mode: str = "default"        # default | xattn_13 | xattn_13_mix | self_13
-    deck_xattn_layers: str = "all"    # xattn_13*: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
-    deck_rank_fast: bool = False      # deck_mode != default: use Rust pre-aggregated (13, 24) per-rank obs (~100x faster)
-    # 28-boss cycle-status tokens (models/policy.py, BossHistoryEncoder / BossCrossAttention in models/layers.py):
-    # each of the 28 bosses encoded with the shared self.boss embedding + projection of 4 cycle-status scalars
-    # (live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante) + zone vector + LayerNorm. default: off
-    # (bit-identical). xattn: sequence unchanged, layers of boss_xattn_layers cross-attend into the 28 boss tokens
-    # (zero-init out_proj). self: 28 tokens appended to the main self-attention sequence.
-    boss_mode: str = "default"        # default | xattn | self | compact_self | compact_xattn | seen_tok | seen_concat
-    boss_xattn_layers: str = "all"    # *xattn: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
+    # self_13: the 13 tokens are sequence slots in place of the draw-pile slots (seal tokens / special cards).
+    deck_mode: str = "default"        # default | self_13
+    # Boss cycle-status tokens (models/policy.py, BossHistoryEncoder / SeenBoss*Encoder in models/layers.py):
+    # default: off (bit-identical). self: 28 boss tokens appended to the main self-attention sequence.
+    # seen_tok / seen_concat: single boss-history token appended to the main self-attention sequence.
+    boss_mode: str = "default"        # default | self | seen_tok | seen_concat
     # Run-entity tokens (models/policy.py): dedicated tokens for deck, stake, small/big skip tags, and redeemed
     # vouchers (reusing self.deck_emb, self.stake_emb, self.tag, and self.center), un-overloading the blind token.
     run_tokens: bool = False
     # Unified live game-rule tokens (models/policy.py, RuleTokenEncoder in models/layers.py): 7 always-present
     # numeric rules + 6 packed active rules + 1 deck token + 1 skip/tag token. rule_tokens=1 aliases rule_mode=self.
     rule_tokens: bool = False
-    rule_mode: str = "default"        # default | self | xattn
-    rule_xattn_layers: str = "all"    # rule_mode=xattn: encoder layers with cross-attention ("all" or e.g. "0,2,-1")
-    # Unified context cross-attention (ctx_xattn=1): concatenates all active xattn context banks (deck_mode=xattn_13*,
-    # rule_mode=xattn, boss_mode=*xattn) into ONE shared KV bank with boolean mask on ctx_xattn_layers (e.g. "0,2,4,6").
-    ctx_xattn: bool = False
-    ctx_xattn_layers: str = "0,2,4,6"
+    rule_mode: str = "default"        # default | self
     # Readout tokens (models/policy.py Policy): readout_tokens K learned readout tokens (1: the single-readout model).
     # readout_mode shared: the value head and the policy readers (global action logits, joker-move gate, pointer query
     # of readout-scored verbs) all read the concat of the K readout states; split: the first value_readouts (0: K // 2)
@@ -647,46 +635,14 @@ class Config:
             bad("ent_enc: one of none, sum, rolemat, deepsets, xfmr")
         if self.num_enc not in ("linear", "periodic", "periodic_clean"):
             bad("num_enc: one of linear, periodic, periodic_clean")
-        if self.deck_mode not in ("default", "xattn_13", "xattn_13_mix", "self_13"):
-            bad("deck_mode: one of default, xattn_13, xattn_13_mix, self_13")
-        if self.deck_mode.startswith("xattn"):
-            if self.critic_stream or self.critic_expert:
-                bad(f"deck_mode {self.deck_mode}: not with critic_stream / critic_expert")
-            try:
-                from .models.policy import expert_layers
-                expert_layers(self.deck_xattn_layers, self.layers)
-            except ValueError as ex:
-                bad(f"deck_xattn_layers {self.deck_xattn_layers!r}: {ex}")
-        if self.rule_mode not in ("default", "self", "xattn"):
-            bad("rule_mode: one of default, self, xattn")
+        if self.deck_mode not in ("default", "self_13"):
+            bad("deck_mode: one of default, self_13")
+        if self.rule_mode not in ("default", "self"):
+            bad("rule_mode: one of default, self")
         if self.run_tokens and (self.rule_tokens or self.rule_mode != "default"):
             bad("run_tokens and rule_tokens / rule_mode are mutually exclusive")
-        if self.rule_mode == "xattn":
-            if self.critic_stream or self.critic_expert:
-                bad(f"rule_mode {self.rule_mode}: not with critic_stream / critic_expert")
-            try:
-                from .models.policy import expert_layers
-                expert_layers(self.rule_xattn_layers, self.layers)
-            except ValueError as ex:
-                bad(f"rule_xattn_layers {self.rule_xattn_layers!r}: {ex}")
-        if self.boss_mode not in ("default", "xattn", "self", "compact_self", "compact_xattn", "seen_tok", "seen_concat"):
-            bad("boss_mode: one of default, xattn, self, compact_self, compact_xattn, seen_tok, seen_concat")
-        if self.boss_mode in ("xattn", "compact_xattn"):
-            if self.critic_stream or self.critic_expert:
-                bad(f"boss_mode {self.boss_mode}: not with critic_stream / critic_expert")
-            try:
-                from .models.policy import expert_layers
-                expert_layers(self.boss_xattn_layers, self.layers)
-            except ValueError as ex:
-                bad(f"boss_xattn_layers {self.boss_xattn_layers!r}: {ex}")
-        if self.ctx_xattn:
-            if self.critic_stream or self.critic_expert:
-                bad("ctx_xattn: not with critic_stream / critic_expert")
-            try:
-                from .models.policy import expert_layers
-                expert_layers(self.ctx_xattn_layers, self.layers)
-            except ValueError as ex:
-                bad(f"ctx_xattn_layers {self.ctx_xattn_layers!r}: {ex}")
+        if self.boss_mode not in ("default", "self", "seen_tok", "seen_concat"):
+            bad("boss_mode: one of default, self, seen_tok, seen_concat")
         if self.pick_pair_rank < 0 or self.pick_attn_dim < 1:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.stop_update < 0:

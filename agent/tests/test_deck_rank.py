@@ -1,5 +1,4 @@
-"""Tests for the draw-pile rank tokens (config deck_mode; models/layers.py DeckRankEncoder / DeckCrossAttention,
-models/policy.py)."""
+"""Tests for the draw-pile rank tokens (config deck_mode; models/layers.py DeckRankEncoder, models/policy.py)."""
 import csv
 
 import pytest
@@ -9,7 +8,7 @@ from antezero_agent import models
 from antezero_agent import speed as SP
 from antezero_agent.config import parse
 from antezero_agent.env import BalatroVecEnv
-from antezero_agent.models.layers import DeckCrossAttention, DeckRankEncoder, draw_rank_relations
+from antezero_agent.models.layers import DeckRankEncoder
 from antezero_agent.models.policy import Policy
 from antezero_agent.train import main
 
@@ -18,7 +17,7 @@ from deck_rank_fixtures import (C_BASE, G, GOLDEN, GOLDEN_CONFIGS, GOLDEN_TORCH,
 from test_joker_model import TINY
 
 CPU = torch.device("cpu")
-MODES = ("xattn_13", "xattn_13_mix", "self_13")
+MODES = ("self_13",)
 RED, PLAIN = 2, 0   # (seal sim ids: s_red, s_none)
 
 
@@ -85,48 +84,19 @@ def test_default_explicit_and_model_config():
     torch.manual_seed(0)
     a = Policy(GROUPS, d=32, layers=2, heads=2, deck_seal_tokens=True)
     torch.manual_seed(0)
-    b = Policy(GROUPS, d=32, layers=2, heads=2, deck_seal_tokens=True, deck_mode="default", deck_xattn_layers="0")
+    b = Policy(GROUPS, d=32, layers=2, heads=2, deck_seal_tokens=True, deck_mode="default")
     assert a.state_dict().keys() == b.state_dict().keys()
     assert all(torch.equal(a.state_dict()[k], b.state_dict()[k]) for k in a.state_dict())
-    assert a.deck_rank_enc is None and a.deck_rank_xattn is None
+    assert a.deck_rank_enc is None
     assert "deck_mode" not in models.model_config(parse(SMALL))
-    assert models.model_config(parse(SMALL + ["deck_mode=xattn_13"]))["deck_mode"] == "xattn_13"
-    assert "deck_xattn_layers" not in models.model_config(parse(SMALL + ["deck_mode=xattn_13"]))
-    assert models.model_config(parse(SMALL + ["deck_mode=xattn_13", "deck_xattn_layers=1"]))["deck_xattn_layers"] == "1"
+    assert models.model_config(parse(SMALL + ["deck_mode=self_13"]))["deck_mode"] == "self_13"
 
 
 def test_config_validation():
-    for bad in (["deck_mode=xattn"], ["deck_mode=xattn_13", "critic_stream=1"],
-                ["deck_mode=xattn_13_mix", "critic_expert=1"], ["deck_mode=xattn_13", "deck_xattn_layers=,"]):
+    for bad in (["deck_mode=xattn"], ["deck_mode=xattn_13"], ["deck_mode=xattn_13_mix"]):
         with pytest.raises(SystemExit):
             parse(SMALL + bad)
     parse(SMALL + ["deck_mode=self_13", "critic_stream=1"])   # (self_13 is only sequence slots: any encoder)
-
-
-# --------------------------------------------------------------------------------------------- zero-init identity
-@pytest.mark.parametrize("mode", ["xattn_13", "xattn_13_mix"])
-@pytest.mark.parametrize("base", [SMALL + RECIPE, SMALL + ["pair_bias=1", "deck_seal_tokens=1"], SMALL,
-                                  SMALL + ["target_token=1", "joker_experts=lora", "val_res=1"]])
-def test_xattn_warm_start_is_exact_identity(mode, base):
-    """A trained default checkpoint loaded into xattn_13 / xattn_13_mix (the deck_rank_* parameters at their init)
-    gives exactly the default model's outputs, in eval and train mode, with length bucketing too."""
-    torch.set_num_threads(1)
-    x = _inputs()
-    m0, _ = build(base)
-    _perturb(m0)
-    m1, _ = build(base + [f"deck_mode={mode}"])
-    net = models.Net(m1, None, None)
-    missing = net.load_weights(m0.state_dict())
-    assert missing and all(k.startswith("deck_rank_") for k in missing)
-    for train in (False, True):
-        m0.train(train), m1.train(train)
-        for lb in (1, 3):
-            m0.len_buckets = m1.len_buckets = lb
-            with torch.no_grad():
-                a, b = m0(x, extra=True), m1(x, extra=True)
-            for i in (0, 1, 2, 3, 5, 6):
-                assert torch.equal(a[i], b[i]), (train, lb, i)
-    assert torch.equal(m0.row_lens(x), m1.row_lens(x)) and m0.n_slots() == m1.n_slots()
 
 
 def test_self_13_warm_starts_and_changes_only_the_draw_pile_slots():
@@ -149,7 +119,7 @@ def test_self_13_warm_starts_and_changes_only_the_draw_pile_slots():
 # ------------------------------------------------------------------------------------- shapes, masks, Stone, bias
 def test_rank_encoder_counts_empty_ranks_and_stone_cards():
     torch.manual_seed(0)
-    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="xattn_13")
+    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="self_13")
     enc = m.deck_rank_enc
     x = deck_states(6)
     o, r, c = G["deck"]
@@ -176,38 +146,6 @@ def test_rank_encoder_counts_empty_ranks_and_stone_cards():
     with torch.no_grad():
         assert not torch.allclose(m.deck_ranks(fd3)[2], dr[2])
     assert enc.SCAL == 7
-
-
-def test_draw_rank_relations():
-    q = torch.tensor([[0, 1, 2, 14, 8]])
-    rels, nc = draw_rank_relations(q)
-    assert rels.shape == (1, 5, 13, 3) and nc.tolist() == [[1, 1, 0, 0, 0]]
-    assert rels[0, :2].sum() == 0   # (rankless queries: no relation, the noncard bias instead)
-    nz = lambda l, k: rels[0, l, :, k].nonzero().flatten().tolist()   # noqa: E731  (draw-rank indices: rank - 2)
-    assert nz(2, 0) == [0] and nz(2, 1) == [1, 12] and nz(2, 2) == [2]   # 2: same 2; 3 and A (A-2); 4 (not K)
-    assert nz(3, 0) == [12] and nz(3, 1) == [0, 11] and nz(3, 2) == [1, 10]   # A: 2 (A-2) and K; 3 (A-3) and Q
-    assert nz(4, 0) == [6] and nz(4, 1) == [5, 7] and nz(4, 2) == [4, 8]
-
-
-def test_cross_attention_maths_and_no_mask():
-    """DeckCrossAttention equals the plain formula, attends to every rank (empty ones too), and is exactly 0 at init."""
-    torch.manual_seed(0)
-    d, h, B, L = 32, 4, 3, 7
-    xa = _perturb(DeckCrossAttention(d, h), scale=0.3)
-    x, dr = torch.randn(B, L, d), torch.randn(B, 13, d)
-    q_rank = torch.randint(0, 15, (B, L))
-    rels, nc = draw_rank_relations(q_rank)
-    out = xa(x, dr, rels, nc)
-    q = xa.norm_q(x).view(B, L, h, -1).transpose(1, 2)
-    k, v = xa.kv_proj(dr).view(B, 13, 2, h, -1).permute(2, 0, 3, 1, 4)
-    bias = (torch.einsum("blrk,kh->bhlr", rels, xa.rel_b.view(3, h))
-            + nc[:, None, :, None] * xa.nc_b.view(h, 13)[None, :, None, :])
-    a = (q @ k.transpose(-1, -2) / (d // h) ** 0.5 + bias).softmax(-1)
-    ref = xa.out_proj((a @ v).transpose(1, 2).reshape(B, L, d))
-    assert torch.allclose(out, ref, atol=1e-5)
-    assert (a > 0).all()   # (no rank is masked: count 0 ranks stay visible)
-    # zero-init: exactly 0 out, whatever the inputs
-    assert torch.equal(DeckCrossAttention(d, h)(x, dr, rels, nc), torch.zeros(B, L, d))
 
 
 def test_self_13_slots_carry_ranks_into_pair_bias():
@@ -239,7 +177,7 @@ def test_conjunction_sensitivity():
     a = _deck([(M["m_steel"], K, S, 0, RED), (M["m_glass"], K, S, 0, PLAIN)])
     b = _deck([(M["m_glass"], K, S, 0, RED), (M["m_steel"], K, S, 0, PLAIN)])
     torch.manual_seed(0)
-    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="xattn_13").eval()
+    m = Policy(GROUPS, d=32, layers=2, heads=2, deck_mode="self_13").eval()
     fa, fb = m.part(a, "deck"), m.part(b, "deck")
     assert torch.equal(m.deck_counts(fa), m.deck_counts(fb))
     with torch.no_grad():
@@ -318,11 +256,9 @@ def test_act_and_evaluate_actions(mode):
 
 @pytest.mark.parametrize("mode", MODES)
 def test_checkpoint_roundtrip(tmp_path, mode):
-    cfg = parse(SMALL + ["deck_seal_tokens=1", f"deck_mode={mode}", "deck_xattn_layers=-1"])
+    cfg = parse(SMALL + ["deck_seal_tokens=1", f"deck_mode={mode}"])
     mc = models.model_config(cfg)
     m = _perturb(models._make(mc, GROUPS)).eval()
-    if mode != "self_13":
-        assert list(m.deck_rank_xattn.keys()) == ["1"]
     torch.save({"model": m.state_dict(), "config": mc}, tmp_path / "model.pt")
     m2, mc2 = models.load(tmp_path / "model.pt", GROUPS)
     assert mc2["deck_mode"] == mode

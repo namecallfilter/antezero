@@ -75,27 +75,13 @@ class FastEncoderLayer(nn.Module):
         self.norm1 = nn.LayerNorm(d)
         self.norm2 = nn.LayerNorm(d)
 
-    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False, deck_kv=None, boss_kv=None,
-                rule_kv=None):
-        """deck_kv: None, or (a DeckCrossAttention, its inputs (dr, rels, noncard)): its output is added after the
-        self-attention, before the MLP (deck_mode xattn_13 / xattn_13_mix).
-        boss_kv: None, or (a BossCrossAttention, boss tokens bt (B, R, d)[, bt_mask (B, R)]) (boss_mode *xattn).
-        rule_kv: None, or (a BossCrossAttention, rule tokens rt (B, R, d), rt_mask (B, R)) (rule_mode xattn)."""
+    def forward(self, x, pad, lora=None, attn_mask=None, v0=None, return_v=False):
         if return_v:
             a, v_raw = self.self_attn(self.norm1(x), pad, attn_mask, v0=v0, return_v=True)
         else:
             a = self.self_attn(self.norm1(x), pad) if (attn_mask is None and v0 is None) \
                 else self.self_attn(self.norm1(x), pad, attn_mask, v0=v0)
         x = x + a
-        if deck_kv is not None:
-            xa, dr, rels, noncard = deck_kv
-            x = x + xa(x, dr, rels, noncard)
-        if boss_kv is not None:
-            bxa, bt, bm = boss_kv if len(boss_kv) == 3 else (*boss_kv, None)
-            x = x + bxa(x, bt, bm)
-        if rule_kv is not None:
-            rxa, rt, rm = rule_kv
-            x = x + rxa(x, rt, rm)
         if lora is None:
             x = x + self.linear2(F.relu(self.linear1(self.norm2(x))))
         else:
@@ -116,89 +102,28 @@ class FastEncoder(nn.Module):
             for lyr in self.layers[1:]:
                 lyr.self_attn.v_res_logit = nn.Parameter(torch.full((1, lyr.self_attn.h, 1, 1), -2.0))
 
-    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None, deck=None, boss=None, rule=None):
+    def forward(self, x, src_key_padding_mask, lora=None, route=None, attn_mask=None):
         """lora (a JokerLoRA or JokerMLP) and route (its route(...)): joker-routed experts on lora.layers. attn_mask:
-        an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask. deck: None, or
-        (a ModuleDict of DeckCrossAttention by layer index, dr, rels, noncard): those layers cross-attend into the
-        draw-pile rank tokens dr (deck_mode xattn_13 / xattn_13_mix). boss: None, or (a ModuleDict of
-        BossCrossAttention by layer index, bt[, bt_mask]): those layers cross-attend into the boss-history tokens bt
-        (boss_mode xattn / compact_xattn). rule: None, or (a ModuleDict of BossCrossAttention by layer index, rt,
-        rt_mask): those layers cross-attend into the live game-rule tokens rt (rule_mode xattn)."""
+        an optional (B, 1, L, L) boolean attention mask (True = may attend) in place of the padding mask."""
         v0 = None
         for i, layer in enumerate(self.layers):
             j = -1 if lora is None else lora.slot[i]
             lr = None if j < 0 else (lora, j, route)
-            dk = None
-            if deck is not None and str(i) in deck[0]:
-                dk = (deck[0][str(i)], *deck[1:])
-            bk = None
-            if boss is not None and str(i) in boss[0]:
-                bk = (boss[0][str(i)], *boss[1:])
-            rk = None
-            if rule is not None and str(i) in rule[0]:
-                rk = (rule[0][str(i)], *rule[1:])
             if self.val_res:
                 if i == 0:
-                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True, deck_kv=dk, boss_kv=bk,
-                                  rule_kv=rk)
+                    x, v0 = layer(x, src_key_padding_mask, lr, attn_mask, return_v=True)
                 else:
-                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0, deck_kv=dk, boss_kv=bk, rule_kv=rk)
-            elif dk is None and bk is None and rk is None:
-                x = layer(x, src_key_padding_mask, lr, attn_mask)
+                    x = layer(x, src_key_padding_mask, lr, attn_mask, v0=v0)
             else:
-                x = layer(x, src_key_padding_mask, lr, attn_mask, deck_kv=dk, boss_kv=bk, rule_kv=rk)
+                x = layer(x, src_key_padding_mask, lr, attn_mask)
         return x
 
 
 N_DRAW_RANKS = 13   # draw-pile rank tokens: ranks 2..14 (Ace high)
 
 
-def draw_rank_relations(q_rank):
-    """The rank relations of query tokens of rank q_rank (B, L) (< 2: no rank, e.g. a joker, the readout or a Stone
-    card) to the 13 draw-pile ranks 2..14: (rels (B, L, 13, 3) float: same_rank, rank_diff_1 (Straight neighbours,
-    incl. A-2), rank_diff_2 (one apart, Shortcut, incl. A-3); noncard (B, L) float: 1 for the rankless queries).
-    The Ace counts high and low (unlike rel_bias.PairwiseBias's |diff| == 11, which also pairs 2 with K)."""
-    r = torch.arange(2, 2 + N_DRAW_RANKS, device=q_rank.device)
-    has = (q_rank >= 2)[..., None]
-    diff = (q_rank[..., None] - r).abs()
-    lo = (torch.where(q_rank == 14, 1, q_rank)[..., None] - torch.where(r == 14, 1, r)).abs()   # (the Ace as 1)
-    rels = torch.stack([has & (diff == 0), has & ((diff == 1) | (lo == 1)), has & ((diff == 2) | (lo == 2))], -1)
-    return rels.float(), (q_rank < 2).float()
-
-
-class DeckCrossAttention(nn.Module):
-    """One-way cross-attention of the table tokens x (B, L, d) into the 13 draw-pile rank tokens dr (B, 13, d)
-    (deck_mode xattn_13 / xattn_13_mix): queries norm_q(x) (no query projection), keys / values kv_proj(dr), a
-    pre-softmax bias (B, H, L, 13) = rels . rel_b (per head: same_rank, rank_diff_1, rank_diff_2 (draw_rank_relations)
-    from the query's rank to the draw rank) + noncard * nc_b (a per-head, per-draw-rank bias for rankless queries),
-    and out_proj, zero at the start (weight and bias), so the layer adds exactly 0 until it learns. No mask: an empty
-    rank stays visible (its is_empty scalar says so). The rank tokens get no query / output projection and no MLP.
-    rel_b / nc_b are 1-D (flattened) so the Muon optimizer leaves them to Adam."""
-
-    def __init__(self, d, heads):
-        super().__init__()
-        self.h, self.dh = heads, d // heads
-        self.norm_q = nn.LayerNorm(d)
-        self.kv_proj = nn.Linear(d, 2 * d)
-        self.out_proj = nn.Linear(d, d)
-        nn.init.zeros_(self.out_proj.weight), nn.init.zeros_(self.out_proj.bias)
-        self.rel_b = nn.Parameter(torch.zeros(3 * heads))
-        self.nc_b = nn.Parameter(torch.zeros(heads * N_DRAW_RANKS))
-
-    def forward(self, x, dr, rels, noncard):
-        Bn, L, d = x.shape
-        R, h, dh = dr.shape[1], self.h, self.dh
-        q = self.norm_q(x).view(Bn, L, h, dh).transpose(1, 2)                       # (B, H, L, dh)
-        k, v = self.kv_proj(dr).view(Bn, R, 2, h, dh).permute(2, 0, 3, 1, 4)         # (B, H, 13, dh) each
-        bias = torch.einsum("blrk,kh->bhlr", rels, self.rel_b.view(3, h))
-        bias = bias + noncard[:, None, :, None] * self.nc_b.view(h, R)[None, :, None, :]
-        q = q.to(k.dtype)
-        o = F.scaled_dot_product_attention(q, k, v, attn_mask=bias.to(q.dtype))
-        return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
-
-
 class DeckRankEncoder(nn.Module):
-    """The draw pile fdeck (B, 120, CARD_F) as 13 rank tokens (B, 13, d), one per rank 2..14 (deck_mode != default).
+    """The draw pile fdeck (B, 120, CARD_F) as 13 rank tokens (B, 13, d), one per rank 2..14 (deck_mode=self_13).
 
     Per card: e(c) = mlp(attr(c) + card_num([symlog(chips), debuff])), attr(c) the sum of the policy's center / suit
     / edition / seal embeddings of the card, mlp Linear(d, 2d) - GELU - Linear(2d, d): the nonlinearity binds a card's
@@ -210,29 +135,20 @@ class DeckRankEncoder(nn.Module):
     rank's 4 embeddings; each card weighs its single-draw probability). Token r = norm(p_r + rank_emb[r] +
     scal([symlog(count_r), count_r / deck_len, suit_counts_r (4) / deck_len, count_r == 0]) + zone), rank_emb the
     policy's rank table (given) and zone a learned draw-rank vector. Empty ranks are tokens like any other.
-    mix (xattn_13_mix): then one FastEncoderLayer over the 13 tokens with a per-head rank_diff_1 / rank_diff_2 bias
-    (zero at the start; mix_b, 1-D).
 
     Computed exactly but without a matmul per card: mlp[0] is linear, so it is applied to the embedding tables (and
     composed with card_num) once per forward and gathered per card; mlp[2] is linear, so it is applied after pooling,
     to the 13 pooled hidden vectors (sum_c W2 g_c + b2 = W2 sum_c g_c + count b2). Per card only gathers, a GELU and
-    a scatter-add remain (120 cards x 2d), not 120 x 4 d^2 multiply-adds."""
+    rank pooling remain (120 cards x 2d), not 120 x 4 d^2 multiply-adds."""
     SCAL = 7
 
-    def __init__(self, d, heads, mix=False):
+    def __init__(self, d):
         super().__init__()
         self.card_num = nn.Linear(2, d)
         self.mlp = nn.Sequential(nn.Linear(d, 2 * d), nn.GELU(), nn.Linear(2 * d, d))
         self.scal = nn.Linear(self.SCAL, d)
         self.zone = nn.Parameter(torch.randn(d) * 0.02)
         self.norm = nn.LayerNorm(d)
-        self.mix = None
-        if mix:
-            self.mix = FastEncoderLayer(d, heads)
-            self.mix_b = nn.Parameter(torch.zeros(2 * heads))
-            rels, _ = draw_rank_relations(torch.arange(2, 2 + N_DRAW_RANKS)[None])   # (1, 13, 13, 3)
-            self.register_buffer("mix_rel", rels[0, :, :, 1:].permute(2, 0, 1).contiguous(), persistent=False)
-            # (2, 13, 13): rank_diff_1, rank_diff_2 between the draw ranks
 
     @staticmethod
     def ranked(fdeck):
@@ -249,21 +165,35 @@ class DeckRankEncoder(nn.Module):
         present, ranked, ri = self.ranked(fdeck)
         ids = fdeck[..., 1:6].long()
         lin1, lin2 = self.mlp[0], self.mlp[2]
-        cols = (ids[..., 0].clamp(0, tables[0].shape[0] - 1), ids[..., 2].clamp(0, 5), ids[..., 3].clamp(0, 5),
-                ids[..., 4].clamp(0, 5))
-        h = sum(F.embedding(c, F.linear(t, lin1.weight)) for c, t in zip(cols, tables))   # (B, 120, 2d)
-        num = torch.stack([symlog(fdeck[..., 16]), fdeck[..., 6]], -1)
+        c0 = ids[..., 0].clamp(0, tables[0].shape[0] - 1)
+        c2, c3, c4 = ids[..., 2].clamp(0, 5), ids[..., 3].clamp(0, 5), ids[..., 4].clamp(0, 5)
+        w0 = F.linear(tables[0], lin1.weight)
+        w2 = F.linear(tables[1], lin1.weight)
+        w3 = F.linear(tables[2], lin1.weight)
+        w4 = F.linear(tables[3], lin1.weight)
         wn = lin1.weight @ self.card_num.weight   # (2d, 2); broadcast products, not a skinny (K = 2) matmul
-        h = h + num[..., :1] * wn[:, 0] + num[..., 1:] * wn[:, 1] + (lin1.weight @ self.card_num.bias + lin1.bias)
+        bias = lin1.weight @ self.card_num.bias + lin1.bias
+        n0, n1 = symlog(fdeck[..., 16]), fdeck[..., 6]
         w = ranked.float()
-        g = self.mlp[1](h).float() * w[..., None]
         n = present.float().sum(1, keepdim=True).clamp(min=1)                       # deck_len (B, 1)
-        gs = g.new_zeros(Bn, R, g.shape[-1]).scatter_add_(1, ri[..., None].expand(-1, -1, g.shape[-1]), g)
-        cnt = w.new_zeros(Bn, R).scatter_add_(1, ri, w)
+        oh_t = (F.one_hot(ri, R).float() * w[..., None]).transpose(1, 2)            # (B, 13, M)
+        cnt = oh_t.sum(-1)
+        if _HAS_TRITON and fdeck.is_cuda:
+            gs = _deck_pool_fwd(
+                c0.to(torch.int32), c2.to(torch.int32), c3.to(torch.int32), c4.to(torch.int32),
+                ri.to(torch.int32), ranked.to(torch.int8), n0.float(), n1.float(),
+                w0, w2, w3, w4, wn[:, 0], wn[:, 1], bias,
+            )
+        else:
+            dt = w0.dtype
+            h = (F.embedding(c0, w0) + F.embedding(c2, w2) + F.embedding(c3, w3) + F.embedding(c4, w4)
+                 + n0.to(dt)[..., None] * wn[:, 0].to(dt) + n1.to(dt)[..., None] * wn[:, 1].to(dt) + bias.to(dt))
+            gs = torch.bmm(oh_t.to(dt), self.mlp[1](h)).float()
         scale = (R / n)[..., None]
         p = F.linear(gs * scale, lin2.weight).float() + (cnt[..., None] * scale) * lin2.bias.float()
         suit = (fdeck[..., 3].long() - 1).clamp(0, 3)
-        sc = w.new_zeros(Bn, R * 4).scatter_add_(1, ri * 4 + suit, w * (fdeck[..., 3] >= 1).float()).view(Bn, R, 4)
+        suit_oh = F.one_hot(suit, 4).float() * (w * (fdeck[..., 3] >= 1).float())[..., None]
+        sc = torch.bmm(oh_t, suit_oh)
         return p, cnt, sc, n
 
     def forward(self, fdeck, tables, rank_emb):
@@ -271,74 +201,11 @@ class DeckRankEncoder(nn.Module):
         p, cnt, sc, n = self.pooled(fdeck, tables)
         scal = torch.cat([symlog(cnt)[..., None], (cnt / n)[..., None], sc / n[..., None], (cnt == 0).float()[..., None]],
                          -1)
-        tok = self.norm(p + rank_emb.float() + self.scal(scal).float() + self.zone.float())
-        if self.mix is not None:
-            bias = torch.einsum("kij,kh->hij", self.mix_rel, self.mix_b.view(2, -1))[None].to(tok.dtype)
-            pad = torch.zeros(tok.shape[0], tok.shape[1], dtype=torch.bool, device=tok.device)
-            tok = self.mix(tok, pad, attn_mask=bias.expand(tok.shape[0], -1, -1, -1))
-        return tok
-
-
-DECK_RANK_F = 24
-
-
-class FastDeckRankEncoder(nn.Module):
-    """Encodes Rust's pre-aggregated 13-rank draw-pile summary (B, 13, 24) into 13 rank tokens (B, 13, d).
-
-    Eliminates DeckRankEncoder's 120-card embedding gather + 755 MB intermediate tensor + scatter_add_ (~100x faster
-    on GPU) while exposing exact per-rank count, fraction, suits, enhancements, editions, seals, debuffs, and chips."""
-
-    def __init__(self, d, heads, feat_dim=DECK_RANK_F, mix=False):
-        super().__init__()
-        self.mlp = nn.Sequential(nn.Linear(feat_dim, d), nn.GELU(), nn.Linear(d, d))
-        self.zone = nn.Parameter(torch.randn(d) * 0.02)
-        self.norm = nn.LayerNorm(d)
-        self.mix = None
-        if mix:
-            self.mix = FastEncoderLayer(d, heads)
-            self.mix_b = nn.Parameter(torch.zeros(2 * heads))
-            rels, _ = draw_rank_relations(torch.arange(2, 2 + N_DRAW_RANKS)[None])
-            self.register_buffer("mix_rel", rels[0, :, :, 1:].permute(2, 0, 1).contiguous(), persistent=False)
-
-    def forward(self, dr_feat, rank_emb):
-        """dr_feat (B, 13, 24); rank_emb (13, d) from policy.rank.weight[2:15]."""
-        f = dr_feat.float()
-        f = torch.cat([symlog(f[..., :1]), f[..., 1:23], symlog(f[..., 23:24])], -1)
-        tok = self.norm(self.mlp(f) + rank_emb.float()[None] + self.zone.float())
-        if self.mix is not None:
-            bias = torch.einsum("kij,kh->hij", self.mix_rel, self.mix_b.view(2, -1))[None].to(tok.dtype)
-            pad = torch.zeros(tok.shape[0], tok.shape[1], dtype=torch.bool, device=tok.device)
-            tok = self.mix(tok, pad, attn_mask=bias.expand(tok.shape[0], -1, -1, -1))
-        return tok
+        return self.norm(p + rank_emb.float() + self.scal(scal).float() + self.zone.float())
 
 
 N_BOSSES = 28
-N_COMPACT_BOSSES = 3   # [current, seen, unseen]
 BOSS_SLOT_F = 4
-
-
-class BossCrossAttention(nn.Module):
-    """One-way cross-attention of the table tokens x (B, L, d) into context tokens bt (B, R, d) (boss_mode *xattn,
-    rule_mode xattn): queries norm_q(x), keys / values kv_proj(bt), and zero-initialised out_proj (weight and bias),
-    so the layer adds exactly 0 until it learns. Optional bt_mask (B, R) bool (True = valid, False = pad)."""
-
-    def __init__(self, d, heads):
-        super().__init__()
-        self.h, self.dh = heads, d // heads
-        self.norm_q = nn.LayerNorm(d)
-        self.kv_proj = nn.Linear(d, 2 * d)
-        self.out_proj = nn.Linear(d, d)
-        nn.init.zeros_(self.out_proj.weight), nn.init.zeros_(self.out_proj.bias)
-
-    def forward(self, x, bt, bt_mask=None):
-        Bn, L, d = x.shape
-        R, h, dh = bt.shape[1], self.h, self.dh
-        q = self.norm_q(x).view(Bn, L, h, dh).transpose(1, 2)
-        k, v = self.kv_proj(bt).view(Bn, R, 2, h, dh).permute(2, 0, 3, 1, 4)
-        q = q.to(k.dtype)
-        am = bt_mask[:, None, None, :] if bt_mask is not None else None
-        o = F.scaled_dot_product_attention(q, k, v, attn_mask=am)
-        return self.out_proj(o.transpose(1, 2).reshape(Bn, L, d))
 
 
 class BossHistoryEncoder(nn.Module):
@@ -356,44 +223,6 @@ class BossHistoryEncoder(nn.Module):
     def forward(self, boss_feat, boss_emb):
         """boss_feat (B, 28, 4); boss_emb (28, d) gathered from policy.boss.weight."""
         return self.norm(boss_emb.float()[None] + self.scal(boss_feat).float() + self.zone.float())
-
-
-class CompactBossEncoder(nn.Module):
-    """Rolemat-style weighted pooling of the 28-boss cycle-status observation (B, 28, 4) into 3 compact tokens
-    [current, seen, unseen] (B, 3, d) + active mask (B, 3) bool.
-
-    Each slot s pools its member bosses' shared embeddings with learned per-slot positive boss weights `boss_gate`
-    (softplus / ln(2), starting at 1.0) and a learned per-slot role vector `slot_role` (starting at 1.0), normalized
-    by 1/sqrt(k_s) so norm stays constant from k=1 to k=23, plus slot identity, symlog(k_s) count direction, zone,
-    and LayerNorm. Empty slots (e.g. `seen` in Ante 1) have present == False and are masked out."""
-
-    def __init__(self, d, n_bosses=N_BOSSES):
-        super().__init__()
-        self.slot_role = nn.Parameter(torch.ones(N_COMPACT_BOSSES, d))
-        self.boss_gate = nn.Parameter(torch.zeros(N_COMPACT_BOSSES, n_bosses))
-        self.slot_emb = nn.Embedding(N_COMPACT_BOSSES, d)
-        self.count_emb = nn.Embedding(N_COMPACT_BOSSES, d)
-        self.zone = nn.Parameter(torch.randn(d) * 0.02)
-        self.norm = nn.LayerNorm(d)
-
-    def forward(self, boss_feat, boss_emb):
-        """boss_feat (B, 28, 4): [live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante];
-        boss_emb (28, d) gathered from policy.boss.weight. Returns (tok (B, 3, d), present (B, 3) bool)."""
-        is_cur = boss_feat[..., 2] > 0.5
-        is_spent = boss_feat[..., 1] > 0.5
-        m_cur = is_cur.float()
-        m_seen = (is_spent & ~is_cur).float()
-        m_unseen = (((boss_feat[..., 0] > 0.5) | (boss_feat[..., 3] > 0.5)) & ~is_spent & ~is_cur).float()
-        m = torch.stack([m_cur, m_seen, m_unseen], dim=1)                   # (B, 3, 28)
-        cnt = m.sum(-1)                                                     # (B, 3)
-        present = cnt > 0.5
-        w = F.softplus(self.boss_gate.float()) * (1.0 / math.log(2.0))      # (3, 28), init 1.0
-        pooled = torch.matmul(m * w[None], boss_emb.float()) / cnt.clamp(min=1.0).sqrt()[..., None]
-        pooled = pooled * self.slot_role.float()[None]
-        tok = self.norm(pooled + self.slot_emb.weight.float()[None]
-                        + symlog(cnt)[..., None].float() * self.count_emb.weight.float()[None]
-                        + self.zone.float())
-        return tok, present
 
 
 class SeenBossTokenEncoder(nn.Module):
@@ -606,6 +435,231 @@ if _HAS_TRITON:
         return dx, dw, None, None
 
     _ibmm_fwd.register_autograd(_ibmm_backward, setup_context=_ibmm_setup)
+
+    @triton.jit
+    def _deck_pool_fwd_kernel(
+        c0_ptr, c2_ptr, c3_ptr, c4_ptr, ri_ptr, rnk_ptr, n0_ptr, n1_ptr,
+        w0_ptr, w2_ptr, w3_ptr, w4_ptr, wn0_ptr, wn1_ptr, bias_ptr,
+        gs_ptr,
+        B, M: tl.constexpr, D2, R: tl.constexpr,
+        BD: tl.constexpr,
+    ):
+        """Fused gather + GELU + rank-sum pooling for DeckRankEncoder without materializing (B, M, 2d).
+        Skips empty/unranked slots uniformly per CTA and run-length accumulates consecutive same-rank cards."""
+        pid_d = tl.program_id(0)
+        b = tl.program_id(1)
+        d_offs = pid_d * BD + tl.arange(0, BD)
+        d_mask = d_offs < D2
+        wn0 = tl.load(wn0_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        wn1 = tl.load(wn1_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        bias = tl.load(bias_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        row_off = b * M
+        gs_base = gs_ptr + b * R * D2
+        z = tl.zeros((BD,), dtype=tl.float32)
+        for r in range(R):
+            tl.store(gs_base + r * D2 + d_offs, z, mask=d_mask)
+        r_cur = -1
+        acc = tl.zeros((BD,), dtype=tl.float32)
+        INV_SQRT2 = 0.7071067811865476
+        for m in range(M):
+            idx = row_off + m
+            if tl.load(rnk_ptr + idx) != 0:
+                r = tl.load(ri_ptr + idx).to(tl.int32)
+                c0 = tl.load(c0_ptr + idx).to(tl.int32)
+                c2 = tl.load(c2_ptr + idx).to(tl.int32)
+                c3 = tl.load(c3_ptr + idx).to(tl.int32)
+                c4 = tl.load(c4_ptr + idx).to(tl.int32)
+                n0 = tl.load(n0_ptr + idx).to(tl.float32)
+                n1 = tl.load(n1_ptr + idx).to(tl.float32)
+                h = (tl.load(w0_ptr + c0 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                     + tl.load(w2_ptr + c2 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                     + tl.load(w3_ptr + c3 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                     + tl.load(w4_ptr + c4 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                     + n0 * wn0 + n1 * wn1 + bias)
+                g = 0.5 * h * (1.0 + tl.math.erf(h * INV_SQRT2))
+                if r == r_cur:
+                    acc = acc + g
+                else:
+                    if r_cur >= 0:
+                        prev = tl.load(gs_base + r_cur * D2 + d_offs, mask=d_mask, other=0.0)
+                        tl.store(gs_base + r_cur * D2 + d_offs, prev + acc, mask=d_mask)
+                    r_cur = r
+                    acc = g
+        if r_cur >= 0:
+            prev = tl.load(gs_base + r_cur * D2 + d_offs, mask=d_mask, other=0.0)
+            tl.store(gs_base + r_cur * D2 + d_offs, prev + acc, mask=d_mask)
+
+    @triton.jit
+    def _deck_pool_bwd_kernel(
+        c0_ptr, c2_ptr, c3_ptr, c4_ptr, ri_ptr, rnk_ptr, n0_ptr, n1_ptr,
+        w0_ptr, w2_ptr, w3_ptr, w4_ptr, wn0_ptr, wn1_ptr, bias_ptr,
+        dgs_ptr, dw0_ptr, gsmall_ptr,
+        B, M: tl.constexpr, D2, R: tl.constexpr, G,
+        BD: tl.constexpr,
+    ):
+        """Recomputing backward for _deck_pool_fwd: run-length accumulates gradients per table ID to avoid atomic
+        contention on high-frequency IDs (c_base, suit, edition, seal)."""
+        pid_d = tl.program_id(0)
+        pid_g = tl.program_id(1)
+        d_offs = pid_d * BD + tl.arange(0, BD)
+        d_mask = d_offs < D2
+        wn0 = tl.load(wn0_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        wn1 = tl.load(wn1_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        bias = tl.load(bias_ptr + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+        g_base = gsmall_ptr + pid_g * 21 * D2
+        acc_wn0 = tl.zeros((BD,), dtype=tl.float32)
+        acc_wn1 = tl.zeros((BD,), dtype=tl.float32)
+        acc_bias = tl.zeros((BD,), dtype=tl.float32)
+        c0_cur = -1
+        acc0 = tl.zeros((BD,), dtype=tl.float32)
+        c2_cur = -1
+        acc2 = tl.zeros((BD,), dtype=tl.float32)
+        c3_cur = -1
+        acc3 = tl.zeros((BD,), dtype=tl.float32)
+        c4_cur = -1
+        acc4 = tl.zeros((BD,), dtype=tl.float32)
+        INV_SQRT2 = 0.7071067811865476
+        INV_SQRT2PI = 0.3989422804014327
+        b_start = (B * pid_g) // G
+        b_end = (B * (pid_g + 1)) // G
+        for b in range(b_start, b_end):
+            row_off = b * M
+            dgs_base = dgs_ptr + b * R * D2
+            for m in range(M):
+                idx = row_off + m
+                if tl.load(rnk_ptr + idx) != 0:
+                    r = tl.load(ri_ptr + idx).to(tl.int32)
+                    c0 = tl.load(c0_ptr + idx).to(tl.int32)
+                    c2 = tl.load(c2_ptr + idx).to(tl.int32)
+                    c3 = tl.load(c3_ptr + idx).to(tl.int32)
+                    c4 = tl.load(c4_ptr + idx).to(tl.int32)
+                    n0 = tl.load(n0_ptr + idx).to(tl.float32)
+                    n1 = tl.load(n1_ptr + idx).to(tl.float32)
+                    h = (tl.load(w0_ptr + c0 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                         + tl.load(w2_ptr + c2 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                         + tl.load(w3_ptr + c3 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                         + tl.load(w4_ptr + c4 * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32)
+                         + n0 * wn0 + n1 * wn1 + bias)
+                    cdf = 0.5 * (1.0 + tl.math.erf(h * INV_SQRT2))
+                    pdf = INV_SQRT2PI * tl.math.exp(-0.5 * h * h)
+                    dh = tl.load(dgs_base + r * D2 + d_offs, mask=d_mask, other=0.0).to(tl.float32) * (cdf + h * pdf)
+                    acc_wn0 = acc_wn0 + dh * n0
+                    acc_wn1 = acc_wn1 + dh * n1
+                    acc_bias = acc_bias + dh
+                    if c0 == c0_cur:
+                        acc0 = acc0 + dh
+                    else:
+                        if c0_cur >= 0:
+                            tl.atomic_add(dw0_ptr + c0_cur * D2 + d_offs, acc0, mask=d_mask)
+                        c0_cur = c0
+                        acc0 = dh
+                    if c2 == c2_cur:
+                        acc2 = acc2 + dh
+                    else:
+                        if c2_cur >= 0:
+                            p2 = g_base + c2_cur * D2 + d_offs
+                            tl.store(p2, tl.load(p2, mask=d_mask, other=0.0) + acc2, mask=d_mask)
+                        c2_cur = c2
+                        acc2 = dh
+                    if c3 == c3_cur:
+                        acc3 = acc3 + dh
+                    else:
+                        if c3_cur >= 0:
+                            p3 = g_base + (6 + c3_cur) * D2 + d_offs
+                            tl.store(p3, tl.load(p3, mask=d_mask, other=0.0) + acc3, mask=d_mask)
+                        c3_cur = c3
+                        acc3 = dh
+                    if c4 == c4_cur:
+                        acc4 = acc4 + dh
+                    else:
+                        if c4_cur >= 0:
+                            p4 = g_base + (12 + c4_cur) * D2 + d_offs
+                            tl.store(p4, tl.load(p4, mask=d_mask, other=0.0) + acc4, mask=d_mask)
+                        c4_cur = c4
+                        acc4 = dh
+        if c0_cur >= 0:
+            tl.atomic_add(dw0_ptr + c0_cur * D2 + d_offs, acc0, mask=d_mask)
+        if c2_cur >= 0:
+            p2 = g_base + c2_cur * D2 + d_offs
+            tl.store(p2, tl.load(p2, mask=d_mask, other=0.0) + acc2, mask=d_mask)
+        if c3_cur >= 0:
+            p3 = g_base + (6 + c3_cur) * D2 + d_offs
+            tl.store(p3, tl.load(p3, mask=d_mask, other=0.0) + acc3, mask=d_mask)
+        if c4_cur >= 0:
+            p4 = g_base + (12 + c4_cur) * D2 + d_offs
+            tl.store(p4, tl.load(p4, mask=d_mask, other=0.0) + acc4, mask=d_mask)
+        tl.store(g_base + 18 * D2 + d_offs, acc_wn0, mask=d_mask)
+        tl.store(g_base + 19 * D2 + d_offs, acc_wn1, mask=d_mask)
+        tl.store(g_base + 20 * D2 + d_offs, acc_bias, mask=d_mask)
+
+    def _deck_pool_bd(d2):
+        return 64 if d2 <= 64 else (128 if d2 <= 128 else 256)
+
+    @torch.library.custom_op("antezero::deck_pool_fwd", mutates_args=())
+    def _deck_pool_fwd(
+        c0: torch.Tensor, c2: torch.Tensor, c3: torch.Tensor, c4: torch.Tensor,
+        ri: torch.Tensor, rnk: torch.Tensor, n0: torch.Tensor, n1: torch.Tensor,
+        w0: torch.Tensor, w2: torch.Tensor, w3: torch.Tensor, w4: torch.Tensor,
+        wn0: torch.Tensor, wn1: torch.Tensor, bias: torch.Tensor,
+    ) -> torch.Tensor:
+        Bn, M = c0.shape
+        D2 = w0.shape[1]
+        gs = torch.empty((Bn, N_DRAW_RANKS, D2), device=w0.device, dtype=torch.float32)
+        if Bn > 0:
+            BD = _deck_pool_bd(D2)
+            _deck_pool_fwd_kernel[(triton.cdiv(D2, BD), Bn)](
+                c0.contiguous(), c2.contiguous(), c3.contiguous(), c4.contiguous(),
+                ri.contiguous(), rnk.contiguous(), n0.contiguous(), n1.contiguous(),
+                w0.contiguous(), w2.contiguous(), w3.contiguous(), w4.contiguous(),
+                wn0.contiguous(), wn1.contiguous(), bias.contiguous(),
+                gs, Bn, M, D2, N_DRAW_RANKS, BD=BD,
+            )
+        return gs
+
+    @_deck_pool_fwd.register_fake
+    def _(c0, c2, c3, c4, ri, rnk, n0, n1, w0, w2, w3, w4, wn0, wn1, bias):
+        return torch.empty((c0.shape[0], N_DRAW_RANKS, w0.shape[1]), device=w0.device, dtype=torch.float32)
+
+    @torch.library.custom_op("antezero::deck_pool_bwd", mutates_args=())
+    def _deck_pool_bwd(
+        c0: torch.Tensor, c2: torch.Tensor, c3: torch.Tensor, c4: torch.Tensor,
+        ri: torch.Tensor, rnk: torch.Tensor, n0: torch.Tensor, n1: torch.Tensor,
+        w0: torch.Tensor, w2: torch.Tensor, w3: torch.Tensor, w4: torch.Tensor,
+        wn0: torch.Tensor, wn1: torch.Tensor, bias: torch.Tensor,
+        dgs: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        Bn, M = c0.shape
+        N0, D2 = w0.shape
+        dw0 = torch.zeros((N0, D2), device=w0.device, dtype=torch.float32)
+        G = min(128, max(1, Bn))
+        gsmall = torch.zeros((G, 21, D2), device=w0.device, dtype=torch.float32)
+        if Bn > 0:
+            BD = _deck_pool_bd(D2)
+            _deck_pool_bwd_kernel[(triton.cdiv(D2, BD), G)](
+                c0.contiguous(), c2.contiguous(), c3.contiguous(), c4.contiguous(),
+                ri.contiguous(), rnk.contiguous(), n0.contiguous(), n1.contiguous(),
+                w0.contiguous(), w2.contiguous(), w3.contiguous(), w4.contiguous(),
+                wn0.contiguous(), wn1.contiguous(), bias.contiguous(),
+                dgs.contiguous(), dw0, gsmall, Bn, M, D2, N_DRAW_RANKS, G, BD=BD,
+            )
+        return dw0, gsmall.sum(0)
+
+    @_deck_pool_bwd.register_fake
+    def _(c0, c2, c3, c4, ri, rnk, n0, n1, w0, w2, w3, w4, wn0, wn1, bias, dgs):
+        return (torch.empty(w0.shape, device=w0.device, dtype=torch.float32),
+                torch.empty((21, w0.shape[1]), device=w0.device, dtype=torch.float32))
+
+    def _deck_pool_setup(ctx, inputs, output):
+        ctx.save_for_backward(*inputs)
+
+    def _deck_pool_backward(ctx, dgs):
+        dw0, gs = _deck_pool_bwd(*ctx.saved_tensors, dgs)
+        w0, w2, w3, w4, wn0, wn1, bias = ctx.saved_tensors[8:]
+        return (None, None, None, None, None, None, None, None,
+                dw0.to(w0.dtype), gs[0:6].to(w2.dtype), gs[6:12].to(w3.dtype),
+                gs[12:18].to(w4.dtype), gs[18].to(wn0.dtype), gs[19].to(wn1.dtype), gs[20].to(bias.dtype))
+
+    _deck_pool_fwd.register_autograd(_deck_pool_backward, setup_context=_deck_pool_setup)
 
 
 def _indexed_bmm(x, w, tile_e, tile_ok):
