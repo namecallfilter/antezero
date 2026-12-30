@@ -9,6 +9,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint
 
+from . import act_kernels as AK
 from .mlp_kernels import add_norm, relu_mlp
 
 
@@ -139,6 +140,30 @@ class FastEncoder(nn.Module):
             if i == last:
                 return x + m + ly.linear2.bias
             x, n = add_norm(x, m, ly.linear2.bias, self.layers[i + 1].norm1)
+
+    def prepare_act(self):
+        """Before a no-grad forward: bring packed_act's copy of the weights up to date. False if it cannot run here."""
+        if not AK.ActWeights.supports(self):
+            return False
+        aw = self.__dict__.setdefault("act_w", AK.ActWeights())
+        aw.refresh(self)
+        return True
+
+    def packed_act(self, x, off, qoff, qidx):
+        """packed for act() (no gradients, bf16; after prepare_act): per layer the library's qkv matmul, the attention
+        kernel and one kernel for all the rest, which also gives the next layer's norm1."""
+        w, N, last = self.act_w.w, AK.ActWeights.N, len(self.layers) - 1
+        h, x = self.layers[0].self_attn.h, x.float()
+        n = self.layers[0].norm1(x).to(torch.bfloat16)
+        for i in range(last + 1):
+            wq, bq, *rest = w[i * N:(i + 1) * N]
+            qkv = F.linear(n, wq, bq)
+            if i < last:
+                z = _packed_attn(qkv, off, h)
+            else:
+                z, x = _packed_attn(qkv, off, h, qoff, qidx), x.index_select(0, qidx)
+            x, n = AK._act_mlp(x, z, *rest)
+        return x
 
 
 N_DRAW_RANKS = 13   # draw-pile rank tokens: ranks 2..14 (Ace high)

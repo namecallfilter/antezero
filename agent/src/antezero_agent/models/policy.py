@@ -250,6 +250,7 @@ class Policy(nn.Module):
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
         self.pack_encoder = True   # (run the encoder without padding where it can: packs)
+        self.act_encoder = True    # (act(): the encoder's no-grad kernels where they can run, FastEncoder.packed_act)
         self.act_post_fn = None
         self.register_buffer("ent_excl", None, persistent=False)   # (set_ent_exclude: the actions the entropy bonus
         #                                                              leaves out, (A,) bool; None: none)
@@ -714,19 +715,21 @@ class Policy(nn.Module):
             return None
         hist = torch.bincount(lens, minlength=S + 1).tolist()
         order, lens_d, nq_d = torch.stack([order.int(), lens, nq]).to(x.device, non_blocking=True).long()
+        act = (self.act_encoder and not self.training and not torch.is_grad_enabled()
+               and torch.is_autocast_enabled("cuda") and self.enc.prepare_act())
         outs, s0 = [], 0
         for nb, L in SP.bucket_plan(hist, min(self.len_buckets, 2), self.len_round, S):
             s1 = s0 + nb
             pack = SP.pack_index(lens_d[s0:s1], int(lens[s0:s1].sum()), nq_d[s0:s1], int(nq[s0:s1].sum()), L)
-            outs.append(rows(x.index_select(0, order[s0:s1]), extra, L, critic, cw, pack))
+            outs.append(rows(x.index_select(0, order[s0:s1]), extra, L, critic, cw, pack, act))
             s0 = s1
         inv = torch.empty_like(order)
         inv[order] = torch.arange(len(order), device=order.device)
         return self._merge(outs, inv)
 
-    def _rows(self, x, extra=False, L=None, critic=True, cw=None, pack=None):
+    def _rows(self, x, extra=False, L=None, critic=True, cw=None, pack=None, act=False):
         """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's). pack
-        (speed.pack_index): run the encoder on the real tokens only."""
+        (speed.pack_index): run the encoder on the real tokens only; act: with its no-grad kernels."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
         end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule   # (the selection features' end)
@@ -955,7 +958,8 @@ class Policy(nn.Module):
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
         elif pack is not None:
             flat, off, qoff, qidx = pack
-            hp = self.norm(self.enc.packed(seq.reshape(-1, self.d).index_select(0, flat), off, qoff, qidx))
+            enc = self.enc.packed_act if act else self.enc.packed
+            hp = self.norm(enc(seq.reshape(-1, self.d).index_select(0, flat), off, qoff, qidx))
             h = hp.new_zeros(Bn * L, self.d).index_copy(0, flat[qidx], hp).view(Bn, L, self.d)
         elif not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
