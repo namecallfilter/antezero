@@ -1540,10 +1540,19 @@ class Policy(nn.Module):
         lp = lp + lp_pk
         return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
+    @staticmethod
+    def _pick_rows(mb_sp, rnd=64):
+        """The rows the card picker must see: those whose action picks cards (every other row's pick log-prob, pick
+        entropy and their gradients are exactly 0), padded with other rows to a multiple of rnd."""
+        act = (mb_sp[:, 0] >= 0) & (mb_sp[:, 2] >= 0)
+        n = max(rnd, -(-int(act.sum()) // rnd) * rnd)
+        return torch.argsort((~act).to(torch.int8), stable=True)[:n]
+
     def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None, sizes=None):
         """Teacher-forced (log-prob (B,), value output (for value_loss), summed entropy) of stored actions and picks
         (PPO's update). sizes: see forward."""
         pick_fn = pick_fn or self.pick_cards
+        sel = self._pick_rows(mb_sp)   # (first: its GPU -> CPU sync then waits for no forward)
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             out = self(xb, extra=True, sizes=sizes)
             logits, v = out[0], out[1]
@@ -1552,9 +1561,11 @@ class Policy(nn.Module):
         lp = lp_all.gather(1, mb_a[:, None]).squeeze(1)
         ent_sum = ent_a.sum()
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-            _, lp_pk, ent_pk = pick_fn(out[2].float(), out[3].float(), mb_sp[:, 0], mb_sp[:, 1], mb_sp[:, 2],
-                                       mb_sp[:, 3], picks=mb_pk, hand_info=out[4], pmask=mb_pm,
-                                       joker_h=out[5].float())
+            sp = mb_sp[sel]
+            _, lp_pk, ent_pk = pick_fn(out[2][sel].float(), out[3][sel].float(), sp[:, 0], sp[:, 1], sp[:, 2],
+                                       sp[:, 3], picks=mb_pk[sel], hand_info=tuple(t[sel] for t in out[4]),
+                                       pmask=mb_pm[sel], joker_h=out[5][sel].float())
+        lp = lp.index_add(0, sel, lp_pk.to(lp.dtype))
         if self.ent_excl is not None:   # (rows that took an excluded action: no pick entropy either)
-            ent_pk = torch.where(self.ent_excl[mb_a], torch.zeros_like(ent_pk), ent_pk)
-        return lp + lp_pk, v, ent_sum + ent_pk.sum()
+            ent_pk = torch.where(self.ent_excl[mb_a[sel]], torch.zeros_like(ent_pk), ent_pk)
+        return lp, v, ent_sum + ent_pk.sum()
