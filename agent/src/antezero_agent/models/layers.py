@@ -9,6 +9,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint
 
+from .mlp_kernels import add_norm, relu_mlp
+
 
 def pad_inputs(lin, n_in):
     """Grow nn.Linear lin to n_in inputs: the new input columns are zero (no random draws)."""
@@ -124,16 +126,19 @@ class FastEncoder(nn.Module):
         result is read at the first qoff[r + 1] - qoff[r] tokens of row r only (qidx (Tq,): their places in x), so the
         last layer computes just those. Returns their states (Tq, d)."""
         last = len(self.layers) - 1
+        n = self.layers[0].norm1(x)
         for i, ly in enumerate(self.layers):
             at = ly.self_attn
-            qkv = F.linear(ly.norm1(x), at.in_proj_weight, at.in_proj_bias)
+            qkv = F.linear(n, at.in_proj_weight, at.in_proj_bias)
             if i < last:
                 o = _packed_attn(qkv, off, at.h)
             else:
                 o, x = _packed_attn(qkv, off, at.h, qoff, qidx), x.index_select(0, qidx)
-            x = x + at.out_proj(o)
-            x = x + ly.linear2(F.relu(ly.linear1(ly.norm2(x))))
-        return x
+            x, n = add_norm(x, F.linear(o, at.out_proj.weight), at.out_proj.bias, ly.norm2)
+            m = relu_mlp(n, ly.linear1, ly.linear2)
+            if i == last:
+                return x + m + ly.linear2.bias
+            x, n = add_norm(x, m, ly.linear2.bias, self.layers[i + 1].norm1)
 
 
 N_DRAW_RANKS = 13   # draw-pile rank tokens: ranks 2..14 (Ace high)
