@@ -150,3 +150,34 @@ All 15 decks sorted by pooled gradient cosine (`vs_rest`, lowest to highest) acr
   - **Gentle win-kept deck-fixing:** `deck_target=big_hand deck_phi_good=1.0 win_hand_target=none` (no Pair penalty), `reward_deck_beta: 0.2 -> 0.0` cosine over `u=2k..10k` (`win_bins=93 win_min=-0.43 win_max=1.43`), landing at pure Gold `0/1` for Stage 2 (`u=10k..20k`).
   - **Start pools:** `start_pool=pools/human_wrg_v1 start_frac=0.2 -> 0.0` + `tgt_start_pool=pools/doc_human_gold_v1 tgt_start_frac=0.2 -> 0.0` over `20,000` updates.
 - **Next stage (Voting → Distillation):** Run `144` (`d512` generalist) + the `143a`–`143g` specialists with voting as the ensemble teacher policy (identical observation & action space), then distill into a stronger unified generalist.
+
+---
+
+## 8. Proposed v2 Specialists (`0f09e14` — Lossless Triton `DeckRankEncoder` + `boss_mode=seen_tok`)
+
+### Key Lessons from v1 (`143a`–`143g`) & Architecture Cleanup
+1. **15-deck cross-transfer is strongly positive:** Pure 100% single-deck runs trailed 15-deck `142a` (`44.21%` at `u=10k`) on their *own* decks for hand-agnostic/econ decks (`b_black` `10.7%` vs `18.7%`, `b_plasma` `22.6%` vs `30.3%` stuck in pure `+Chips`, `b_nebula` `29.4%` vs `37.3%`, `b_erratic` `17.1%` vs `42.9%`). Only strategy-switching shaped specialists beat `142a` at matched updates (`143d` `b_checkered` **`68.85%`** at `u=8k` vs `142a` `45.51%` at `u=10k`; `143e` `b_painted` `+3.1pp` at `u=5k`).
+2. **Codebase pruned & accelerated (`0f09e14`):** Removed `xattn_13`, `FastDeckRankEncoder` (which dropped shared `center`/`suit`/`edition`/`seal` embeddings and card-level conjunctions), `CompactBossEncoder` (which caused rank-1 `self.boss.weight` gradient collapse at `cos=+0.9997` and `36×` LN scale blowup), and `ctx_xattn`. Replaced with:
+   - **Lossless fused Triton `DeckRankEncoder`** (`deck_mode=self_13`, `0` graph breaks, `-755 MB` VRAM, **`9.1k sps`** on RTX 5080 vs `142a`'s `7.8k sps` — `+17%` real SPS with `0` information loss).
+   - **`boss_mode=seen_tok`:** 1 self-attention token = `ZeroLinear(28, d)(seen_01) + zone` (`std ~ 0.02`, zero `boss.weight` interference, resets each boss cycle).
+   - **GAE $\lambda$ gate (`142k` vs `142l`, live):** Both running `142a + boss_mode=seen_tok` on `0f09e14` (`142k`: `gae_lambda=0.95`, `142l`: `gae_lambda=0.80`); adopt whichever wins at `u=5k–10k`.
+
+### Proposed v2 Specialist Roster (All 50/50 Multi-Deck Mix)
+
+Every v2 specialist trains on **50% target deck + 50% all other 14 decks** (`combo_weights={"default":[1,...],"<target>":[14,...]}`) to preserve cross-deck economy/`xMult` resilience while dedicating half of every batch to the target deck.
+
+| Priority | Target Deck | Init Source | Shaping (`u=2k→5k` or `2k→10k` cosine) | `win_bins` | Rationale |
+|---:|---|---|---|---|---|
+| **1** | **`b_checkered`** | **From scratch** | `flush_count` (`φ=4.0`), `win_hand=flush`, `β: 0.4→0.1`, `other: 0.25→0.80` (`2k→5k`) | `93` (`[-0.43, 1.43]`) | Biggest specialist gain (`+23.3pp` over `142a`); `self_13` fixes `143d`'s `xattn_13` weakness and 50/50 prevents late-stage `136k` catch-up |
+| **2** | **`b_painted`** | **From scratch** | `big_hand` (`φ=1.0`), `win_hand=big_hand`, `β: 0.4→0.1`, `other: 0.25→0.80` (`2k→5k`) | `93` (`[-0.43, 1.43]`) | Beat `142a` at matched `u=5k` (`+3.1pp`); Doc 7/11 4oaK/FH |
+| **3** | **`b_abandoned`** | **From scratch** *(or `init_from=142k` `u=10k`)* | `big_hand` (`φ=1.0`), `win_hand=big_hand`, `β: 0.4→0.1`, `other: 0.25→0.85` (`2k→5k`) | `93` (`[-0.43, 1.43]`) | Trimmed 40-card deck splits Straight/4oaK/Pair; `142a` `u=10k` hit `43.3%` so branching from `142k` is a viable fast-track |
+| **4** | **`b_plasma`** | **`init_from=142k` (`u=10k`)** | Pure Gold `0/1` *(optional `aux_win_head=1` gentle `big_hand` `0.15→0`)* | `51` (`[-0.01, 1.01]`) | Avoids `143b`'s pure-`+Chips` trap by starting with `xMult`/econ already learned (`142a` `30.3%` vs `143b` `22.6%`) |
+| **5** | **`b_black`** | **`init_from=142k` (`u=10k`)** | Pure Gold `0/1` | `51` (`[-0.01, 1.01]`) | `142a` `u=10k` (`18.7%`) is `+8.0pp` ahead of from-scratch `143a` (`10.7%`); 50/50 branch with moderate LR focuses on `-1` hand survival |
+| **6** | **`b_nebula`** | **`init_from=142k` (`u=10k`)** | Pure Gold `0/1` | `51` (`[-0.01, 1.01]`) | Hand-agnostic (`-1` consumable slot); `142a` `u=10k` (`37.3%`) is `+7.9pp` ahead of `143c` (`29.4%`) |
+| **7** | **`b_erratic`** | **`init_from=142k` (`u=10k`)** *(or scratch w/ gentle `β: 0.2→0`, `win_hand=none`)* | Pure Gold `0/1` *(or `aux_win_head=1` `big_hand` `0.2→0`)* | `51` (`[-0.01, 1.01]`) | `142a` `u=10k` (`42.9%`) crushed `143g` (`17.1%`); avoids `143g`'s aggressive `win_other_scale=0.25` collapse |
+| **8** | **`b_green`** *(opt)* | **`init_from=142k` (`u=10k`)** | Pure Gold `0/1` | `51` (`[-0.01, 1.01]`) | No-interest economy; lowest `vs_rest` (`+0.001`) among non-specialist decks |
+
+### Shared v2 Training Recipes
+- **From-scratch arms (1–3):** `1024x64` Stage 1 (`u=0..10k`, `lr=6e-4→1.58e-5` `log_rational`, `anneal_end=2000`, `start_frac=0.2→0`, `tgt_start_frac=0.2→0` over `20k`) → `2048x64` Stage 2 (`u=10k..20k`, `minibatch_size=8192`, `lr=1.2e-5` `const`).
+- **Generalist-branched arms (4–8):** `init_from=<142k_u10000.pt>` (fresh optimizer, step 0), `anneal=1 anneal_start=0 anneal_end=0` (keeps `v_aux.1` at Gold Stake `α=1.0`), moderate LR (`lr=1e-4→1.5e-5` with `200–300` update warmup so the critic adapts to the 50/50 distribution before large policy steps), `ent_coef=0.01`, `2048x64` (`minibatch_size=8192`), `stop_update=10000`.
+- **Optional shaping on branched arms:** If enabling `big_hand` shaping on a branched `win_bins=51` checkpoint, use `aux_win_head=1 aux_win_coef=0.15 value_head_weights={aux_win:0.25}` so `v_aux.1` stays pure `P(win)` (`51` bins, zero head reset) and total `vf_coef` stays balanced.
