@@ -87,3 +87,36 @@ def test_packed_encoder_matches_padded(no_tf32):
     assert torch.equal(flat, keep.flatten().nonzero()[:, 0]) and torch.equal(flat[qidx], read.flatten().nonzero()[:, 0])
     for a, b in zip(got, ref):
         assert (a - b).norm() <= 2e-5 * b.norm() + 1e-6
+
+
+def test_policy_packed_matches_padded(no_tf32):
+    """The policy on real observations: action logits of card-less and legal actions, values and gradients, with the
+    row sizes looked up by the forward or given."""
+    from antezero_agent import models
+    from antezero_agent.config import parse
+    from deck_rank_fixtures import GROUPS, SMALL
+    from test_rule_tokens import _perturb, _single_obs
+
+    x = torch.cat([_single_obs(deck=d, stake=8, seed=7 + i, rule_obs=True, boss_obs=True)[0]
+                   for i, d in enumerate(["b_blue", "b_green", "b_ghost", "b_plasma", "b_red"])]).cuda()
+    m = _perturb(models._make(models.model_config(parse(SMALL + ["deck_mode=self_13", "rule_mode=self",
+                                                                "boss_mode=seen_tok"])), GROUPS)).cuda().train()
+    m.len_buckets, m.len_round = 4, 8
+    assert m.packs(x.device)
+    keep = m.part(x, "hand")[..., 0] > 0                                     # (hand cards that are there)
+    cards = x[:, m.card_off:m.card_off + m.card_rows * m.cf:m.cf] > 0
+    slot = torch.cat([torch.ones(len(x), 4, dtype=torch.bool, device="cuda"), cards], 1)
+    ok = (m.verb < 0)[None] | slot[:, m.atok]                                # (actions on a card that is there)
+
+    def run(pack, sizes=None):
+        m.pack_encoder = pack
+        m.zero_grad()
+        out = m(x, extra=True, sizes=sizes)
+        got = [out[0][ok], out[1], out[2][:, :keep.shape[1]][keep], out[6]]
+        sum((g.float() ** 2).sum() for g in got).backward()
+        return [g.detach() for g in got] + [p.grad.clone() for p in m.parameters() if p.grad is not None]
+    ref = run(False)
+    for got in (run(True), run(True, m.row_sizes(x).cpu())):
+        assert len(got) == len(ref)
+        for a, b in zip(got, ref):
+            assert (a - b).norm() <= 1e-4 * b.norm() + 1e-5
