@@ -300,7 +300,7 @@ class Config:
     # (live_in_pool, spent_this_cycle, current_boss, locked_by_min_ante) + zone vector + LayerNorm. default: off
     # (bit-identical). xattn: sequence unchanged, layers of boss_xattn_layers cross-attend into the 28 boss tokens
     # (zero-init out_proj). self: 28 tokens appended to the main self-attention sequence.
-    boss_mode: str = "default"        # default | xattn | self | compact_self | compact_xattn
+    boss_mode: str = "default"        # default | xattn | self | compact_self | compact_xattn | seen_tok | seen_concat
     boss_xattn_layers: str = "all"    # *xattn: the encoder layers with the cross-attention ("all" or e.g. "0,2,-1")
     # Run-entity tokens (models/policy.py): dedicated tokens for deck, stake, small/big skip tags, and redeemed
     # vouchers (reusing self.deck_emb, self.stake_emb, self.tag, and self.center), un-overloading the blind token.
@@ -669,8 +669,8 @@ class Config:
                 expert_layers(self.rule_xattn_layers, self.layers)
             except ValueError as ex:
                 bad(f"rule_xattn_layers {self.rule_xattn_layers!r}: {ex}")
-        if self.boss_mode not in ("default", "xattn", "self", "compact_self", "compact_xattn"):
-            bad("boss_mode: one of default, xattn, self, compact_self, compact_xattn")
+        if self.boss_mode not in ("default", "xattn", "self", "compact_self", "compact_xattn", "seen_tok", "seen_concat"):
+            bad("boss_mode: one of default, xattn, self, compact_self, compact_xattn, seen_tok, seen_concat")
         if self.boss_mode in ("xattn", "compact_xattn"):
             if self.critic_stream or self.critic_expert:
                 bad(f"boss_mode {self.boss_mode}: not with critic_stream / critic_expert")

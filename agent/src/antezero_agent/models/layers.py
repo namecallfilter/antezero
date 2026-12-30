@@ -396,6 +396,40 @@ class CompactBossEncoder(nn.Module):
         return tok, present
 
 
+class SeenBossTokenEncoder(nn.Module):
+    """Single boss-history token in self-attention: a ZeroLinear projection of the 28-bit `spent_this_cycle`
+    (excluding current boss) binary vector + a small-init zone vector (std=0.02, matching `blind`).
+    Resets automatically when the sim's boss cycle resets; zero interference with `policy.boss.weight`."""
+
+    def __init__(self, d, n_bosses=N_BOSSES):
+        super().__init__()
+        self.proj = ZeroLinear(n_bosses, d)
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+
+    def forward(self, boss_feat, boss_emb=None):
+        seen = ((boss_feat[..., 1] > 0.5) & ~(boss_feat[..., 2] > 0.5)).float()   # (B, 28)
+        return (self.proj(seen) + self.zone.float()).unsqueeze(1)                 # (B, 1, d)
+
+
+class SeenBossConcatEncoder(nn.Module):
+    """Single boss-history token projecting `concat_i(seen_i * boss_emb_i.detach())` (28*d -> d) via ZeroLinear
+    + small-init zone vector (std=0.02). Uses exact einsum factoring so no (B, 28*d) buffer is materialized,
+    and detaches `boss_emb` to avoid rank-1 gradient collapse on `policy.boss.weight`."""
+
+    def __init__(self, d, n_bosses=N_BOSSES):
+        super().__init__()
+        self.d = d
+        self.n_bosses = n_bosses
+        self.proj = ZeroLinear(n_bosses * d, d)
+        self.zone = nn.Parameter(torch.randn(d) * 0.02)
+
+    def forward(self, boss_feat, boss_emb):
+        seen = ((boss_feat[..., 1] > 0.5) & ~(boss_feat[..., 2] > 0.5)).float()   # (B, 28)
+        w = self.proj.weight.float().view(self.d, self.n_bosses, self.d)
+        v = torch.einsum("oid,id->io", w, boss_emb.detach().float())              # (28, d)
+        return (torch.matmul(seen, v) + self.proj.bias.float() + self.zone.float()).unsqueeze(1)  # (B, 1, d)
+
+
 N_RULES = 13
 RULE_SLOT_F = 5
 

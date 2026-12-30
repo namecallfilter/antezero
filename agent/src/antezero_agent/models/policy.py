@@ -12,8 +12,8 @@ from ..env import (ACTIONS, BOSS_IDS, BOSS_OBS_LEN, BOSS_SLOT_F, DECK_RANK_F, DE
 from . import hand_select as HS
 from .layers import (N_COMPACT_BOSSES, N_DRAW_RANKS, BossCrossAttention, BossHistoryEncoder, CompactBossEncoder,
                      DeckCrossAttention, DeckRankEncoder, FastDeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE,
-                     JokerLoRA, JokerMLP, RuleTokenEncoder, TokenMoE, ZeroLinear, draw_rank_relations, pad_inputs,
-                     symlog)
+                     JokerLoRA, JokerMLP, RuleTokenEncoder, SeenBossConcatEncoder, SeenBossTokenEncoder, TokenMoE,
+                     ZeroLinear, draw_rank_relations, pad_inputs, symlog)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -28,7 +28,7 @@ J_FIRST, N_JOKER = _JOKER_IDS[0] + 1, len(_JOKER_IDS)   # joker center features:
 assert _JOKER_IDS == list(range(_JOKER_IDS[0], _JOKER_IDS[0] + N_JOKER))
 JOKER_TOKEN_GROUPS = ("jokers", "shop", "pack")
 DECK_MODES = ("default", "xattn_13", "xattn_13_mix", "self_13")   # card groups whose joker cards are routed to their joker's experts
-BOSS_MODES = ("default", "xattn", "self", "compact_self", "compact_xattn")
+BOSS_MODES = ("default", "xattn", "self", "compact_self", "compact_xattn", "seen_tok", "seen_concat")
 RULE_MODES = ("default", "self", "xattn")
 N_VOUCHERS = len(VOUCHER_KEYS)
 VOUCHER_CENTER_IDS = [CENTER[k] + 1 for k in VOUCHER_KEYS]
@@ -222,9 +222,11 @@ class Policy(nn.Module):
         self.deck_rank_fast = bool(deck_rank_fast) and deck_mode != "default"
         self.boss_mode = boss_mode
         self.boss_compact = boss_mode in ("compact_self", "compact_xattn")
-        self.boss_self = boss_mode in ("self", "compact_self")
+        self.boss_self = boss_mode in ("self", "compact_self", "seen_tok", "seen_concat")
         self.boss_xattn_mode = boss_mode in ("xattn", "compact_xattn")
-        self.n_boss_slots = N_COMPACT_BOSSES if boss_mode == "compact_self" else (N_BOSSES if boss_mode == "self" else 0)
+        self.n_boss_slots = (N_COMPACT_BOSSES if boss_mode == "compact_self"
+                             else (1 if boss_mode in ("seen_tok", "seen_concat")
+                                   else (N_BOSSES if boss_mode == "self" else 0)))
         self.run_tokens = bool(run_tokens)
         self.rule_mode = eff_rule_mode
         self.rule_tokens = eff_rule_mode != "default"
@@ -539,7 +541,14 @@ class Policy(nn.Module):
             if self.boss_xattn_mode and (critic_stream or critic_expert):
                 raise ValueError(f"boss_mode {boss_mode}: not with critic_stream / critic_expert (their encoders)")
             self.register_buffer("boss_hist_ids", torch.tensor(BOSS_IDS, dtype=torch.long), persistent=False)
-            self.boss_hist_enc = CompactBossEncoder(d) if self.boss_compact else BossHistoryEncoder(d)
+            if self.boss_compact:
+                self.boss_hist_enc = CompactBossEncoder(d)
+            elif boss_mode == "seen_tok":
+                self.boss_hist_enc = SeenBossTokenEncoder(d)
+            elif boss_mode == "seen_concat":
+                self.boss_hist_enc = SeenBossConcatEncoder(d)
+            else:
+                self.boss_hist_enc = BossHistoryEncoder(d)
             if self.boss_xattn_mode and not self.ctx_xattn_mode:
                 self.boss_hist_xattn = nn.ModuleDict({str(i): BossCrossAttention(d, heads)
                                                       for i in expert_layers(boss_xattn_layers, layers)})
@@ -680,7 +689,7 @@ class Policy(nn.Module):
             n_boss = is_cur.any(1).long() + is_seen.any(1).long() + is_unseen.any(1).long()
             n = n + n_boss
         elif self.boss_self:
-            n = n + N_BOSSES
+            n = n + self.n_boss_slots
         return n + int(self.target_token) + self.n_xro
 
     def n_slots(self):
@@ -796,8 +805,8 @@ class Policy(nn.Module):
             deck = self.deck(self.deck_counts(fdeck, keep=~special))
             keep = torch.cat([torch.ones(Bn, 4, dtype=torch.bool, device=x.device), cm, tm, special], 1)
             all_cards = torch.cat([f_cards, fdeck], 1)
-        if self.boss_self:   # boss-history slots: 3 compact [current, seen, unseen] or 28 full
-            keep = torch.cat([keep, bh_mask if self.boss_compact else torch.ones(Bn, N_BOSSES, dtype=torch.bool, device=x.device)], 1)
+        if self.boss_self:   # boss-history slots: 3 compact, 1 seen_tok/seen_concat, or 28 full
+            keep = torch.cat([keep, bh_mask if self.boss_compact else torch.ones(Bn, self.n_boss_slots, dtype=torch.bool, device=x.device)], 1)
         rf = rule_keep = None
         if self.rule_tokens:
             rf = x[:, end + self.n_fight + self.n_boss:end + self.n_fight + self.n_boss + self.n_rule].reshape(
