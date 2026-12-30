@@ -9,7 +9,7 @@ use super::action_ids::{
 	hand_verb_target, sel_verb_action, verb_card,
 };
 use super::bal_config::BalConfig;
-use super::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, Picks, core_rule};
+use super::hand_eval::{CoreCtx, HS_ANY, MAX_HAND, N_HANDS, Picks};
 use super::obs::{MAX_BOOST, MAX_CONS, MAX_JOKERS, MAX_PACK, MAX_SHOP, MAX_VOUCH};
 use super::order_mask::order_may_matter;
 use super::script::skip_refused;
@@ -67,7 +67,7 @@ impl Legal<'_> {
 		let declarable = (0..N_HANDS - 1).chain([HS_ANY]);
 		let mut av = 0u32;
 		for h in declarable {
-			let picks = core_rule(core, h, core.forced);
+			let picks = core.picks(h, core.forced);
 			if picks.cards != 0 || picks.can_stop {
 				av |= 1u32 << h;
 			}
@@ -87,10 +87,10 @@ impl Legal<'_> {
 		forced
 	}
 
-	/// [`core_rule`] for the hand being selected; nothing to pick if none is.
+	/// [`CoreCtx::picks`] for the hand being selected; nothing to pick if none is.
 	pub(super) fn hand_picks(&self, hand: usize, prefix: u32) -> Picks {
 		self.core
-			.map_or(Picks::default(), |core| core_rule(core, hand, prefix))
+			.map_or(Picks::default(), |core| core.picks(hand, prefix))
 	}
 
 	/// The legal actions: none once the episode is over.

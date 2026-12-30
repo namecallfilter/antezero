@@ -177,6 +177,8 @@ struct Search<'a, 'g> {
 	discard_spec: Option<SelSpec>,
 	/// The specs of the target-use verbs whose targets can matter.
 	use_specs: [Option<SelSpec>; N_SEL_VERBS],
+	/// The verbs that `use_specs` has a spec for, as a bit set.
+	use_verbs: u32,
 }
 
 impl<'a, 'g> Search<'a, 'g> {
@@ -195,6 +197,7 @@ impl<'a, 'g> Search<'a, 'g> {
 			play_lo: legal.core.map_or(1, |c| c.lo),
 			discard_spec: None,
 			use_specs: [None; N_SEL_VERBS],
+			use_verbs: 0,
 		};
 		// (Plays and discards only while a hand is selected.)
 		let hand_verbs = m[ACT_PLAY] != 0
@@ -236,6 +239,7 @@ impl<'a, 'g> Search<'a, 'g> {
 			for v in verbs {
 				if target_card(legal, v).is_some() {
 					s.use_specs[v] = legal.select_spec(v, m);
+					s.use_verbs |= u32::from(s.use_specs[v].is_some()) << v;
 				}
 			}
 		}
@@ -340,8 +344,8 @@ impl<'a, 'g> Search<'a, 'g> {
 			discard: fits(&self.discard_spec),
 			uses: 0,
 		};
-		for (verb, spec) in self.use_specs.iter().enumerate() {
-			if fits(spec) {
+		for verb in Bits(u64::from(self.use_verbs)) {
+			if fits(&self.use_specs[verb]) {
 				v.uses |= 1 << verb;
 			}
 		}
@@ -414,9 +418,7 @@ impl<'a, 'g> Search<'a, 'g> {
 	/// the first [`MAX_HAND`], forced cards left out), until `f` returns
 	/// false.
 	fn for_each_pick_set(&self, mut f: impl FnMut(u32) -> bool) {
-		let any = self.play_spec.is_some()
-			|| self.discard_spec.is_some()
-			|| self.use_specs.iter().any(Option::is_some);
+		let any = self.play_spec.is_some() || self.discard_spec.is_some() || self.use_verbs != 0;
 		if !any {
 			return;
 		}

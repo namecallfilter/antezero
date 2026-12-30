@@ -9,6 +9,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint
 
+from . import act_kernels as AK
+from .mlp_kernels import add_norm, relu_mlp
+
 
 def pad_inputs(lin, n_in):
     """Grow nn.Linear lin to n_in inputs: the new input columns are zero (no random draws)."""
@@ -118,6 +121,50 @@ class FastEncoder(nn.Module):
                 x = layer(x, src_key_padding_mask, lr, attn_mask)
         return x
 
+    def packed(self, x, off, qoff, qidx):
+        """forward's maths on padding-free rows (CUDA, Triton): x (T, d) the real tokens of all rows, one row after the
+        other, off (B + 1,) int32 where each row starts. Every matmul and norm then runs on real tokens only. The
+        result is read at the first qoff[r + 1] - qoff[r] tokens of row r only (qidx (Tq,): their places in x), so the
+        last layer computes just those. Returns their states (Tq, d)."""
+        last = len(self.layers) - 1
+        n = self.layers[0].norm1(x)
+        for i, ly in enumerate(self.layers):
+            at = ly.self_attn
+            qkv = F.linear(n, at.in_proj_weight, at.in_proj_bias)
+            if i < last:
+                o = _packed_attn(qkv, off, at.h)
+            else:
+                o, x = _packed_attn(qkv, off, at.h, qoff, qidx), x.index_select(0, qidx)
+            x, n = add_norm(x, F.linear(o, at.out_proj.weight), at.out_proj.bias, ly.norm2)
+            m = relu_mlp(n, ly.linear1, ly.linear2)
+            if i == last:
+                return x + m + ly.linear2.bias
+            x, n = add_norm(x, m, ly.linear2.bias, self.layers[i + 1].norm1)
+
+    def prepare_act(self):
+        """Before a no-grad forward: bring packed_act's copy of the weights up to date. False if it cannot run here."""
+        if not AK.ActWeights.supports(self):
+            return False
+        aw = self.__dict__.setdefault("act_w", AK.ActWeights())
+        aw.refresh(self)
+        return True
+
+    def packed_act(self, x, off, qoff, qidx):
+        """packed for act() (no gradients, bf16; after prepare_act): per layer the library's qkv matmul, the attention
+        kernel and one kernel for all the rest, which also gives the next layer's norm1."""
+        w, N, last = self.act_w.w, AK.ActWeights.N, len(self.layers) - 1
+        h, x = self.layers[0].self_attn.h, x.float()
+        n = self.layers[0].norm1(x).to(torch.bfloat16)
+        for i in range(last + 1):
+            wq, bq, *rest = w[i * N:(i + 1) * N]
+            qkv = F.linear(n, wq, bq)
+            if i < last:
+                z = _packed_attn(qkv, off, h)
+            else:
+                z, x = _packed_attn(qkv, off, h, qoff, qidx), x.index_select(0, qidx)
+            x, n = AK._act_mlp(x, z, *rest)
+        return x
+
 
 N_DRAW_RANKS = 13   # draw-pile rank tokens: ranks 2..14 (Ace high)
 
@@ -178,7 +225,7 @@ class DeckRankEncoder(nn.Module):
         n = present.float().sum(1, keepdim=True).clamp(min=1)                       # deck_len (B, 1)
         oh_t = (F.one_hot(ri, R).float() * w[..., None]).transpose(1, 2)            # (B, 13, M)
         cnt = oh_t.sum(-1)
-        if _HAS_TRITON and fdeck.is_cuda:
+        if HAS_TRITON and fdeck.is_cuda:
             gs = _deck_pool_fwd(
                 c0.to(torch.int32), c2.to(torch.int32), c3.to(torch.int32), c4.to(torch.int32),
                 ri.to(torch.int32), ranked.to(torch.int8), n0.float(), n1.float(),
@@ -291,11 +338,19 @@ class RuleTokenEncoder(nn.Module):
 try:
     import triton
     import triton.language as tl
-    _HAS_TRITON = True
+    HAS_TRITON = True
 except ImportError:
-    _HAS_TRITON = False
+    HAS_TRITON = False
 
-if _HAS_TRITON:
+
+
+def packed_attn_max(half):
+    """The most tokens a row of _packed_attn may have: its kernels' largest query tile (half: 2-byte qkv; a 128-row
+    fp32 tile needs more shared memory than the GPU has)."""
+    return 128 if half else 64
+
+
+if HAS_TRITON:
     @triton.jit
     def _ibmm_fwd_kernel(
         x_ptr, w_ptr, y_ptr, te_ptr, ok_ptr,
@@ -661,10 +716,177 @@ if _HAS_TRITON:
 
     _deck_pool_fwd.register_autograd(_deck_pool_backward, setup_context=_deck_pool_setup)
 
+    @triton.jit
+    def _pattn_fwd_kernel(
+        qkv_ptr, off_ptr, qoff_ptr, o_ptr, lse_ptr, scale,
+        H: tl.constexpr, DH: tl.constexpr, SUB: tl.constexpr, BK: tl.constexpr, BIG: tl.constexpr,
+    ):
+        """Self-attention of one row and head of a packed batch (see _packed_attn). The tile holds all of the row's
+        queries (the smallest of 32 / 64 / 128 that fits them; 128 only with BIG) and loops over blocks of BK keys."""
+        r = tl.program_id(0)
+        h = tl.program_id(1)
+        t0 = tl.load(off_ptr + r).to(tl.int64)
+        L = (tl.load(off_ptr + r + 1).to(tl.int64) - t0).to(tl.int32)
+        if SUB:
+            q0 = tl.load(qoff_ptr + r).to(tl.int64)
+            Lq = (tl.load(qoff_ptr + r + 1).to(tl.int64) - q0).to(tl.int32)
+        else:
+            q0 = t0
+            Lq = L
+        if Lq <= 32:
+            _pattn_fwd_row(qkv_ptr, o_ptr, lse_ptr, scale, h, t0, L, q0, Lq, H, DH, 32, BK)
+        elif Lq <= 64 or not BIG:
+            _pattn_fwd_row(qkv_ptr, o_ptr, lse_ptr, scale, h, t0, L, q0, Lq, H, DH, 64, BK)
+        elif BIG:
+            _pattn_fwd_row(qkv_ptr, o_ptr, lse_ptr, scale, h, t0, L, q0, Lq, H, DH, 128, BK)
+
+    @triton.jit
+    def _pattn_fwd_row(
+        qkv_ptr, o_ptr, lse_ptr, scale, h, t0, L, q0, Lq,
+        H: tl.constexpr, DH: tl.constexpr, BQ: tl.constexpr, BK: tl.constexpr,
+    ):
+        D: tl.constexpr = H * DH
+        i = tl.arange(0, BQ)
+        im = i < Lq
+        c = tl.arange(0, DH)
+        q = tl.load(qkv_ptr + (t0 + i)[:, None] * (3 * D) + h * DH + c[None, :], mask=im[:, None], other=0.0)
+        m = tl.full((BQ,), -1e30, dtype=tl.float32)
+        l = tl.zeros((BQ,), dtype=tl.float32)
+        acc = tl.zeros((BQ, DH), dtype=tl.float32)
+        for j0 in range(0, L, BK):   # (softmax over the key blocks, kept as a running max and sum)
+            j = j0 + tl.arange(0, BK)
+            jm = j < L
+            kp = qkv_ptr + (t0 + j)[:, None] * (3 * D) + D + h * DH + c[None, :]
+            k = tl.load(kp, mask=jm[:, None], other=0.0)
+            v = tl.load(kp + D, mask=jm[:, None], other=0.0)
+            s = tl.where(jm[None, :], tl.dot(q, tl.trans(k), input_precision="ieee") * scale, -1e30)
+            mn = tl.maximum(m, tl.max(s, 1))
+            p = tl.exp(s - mn[:, None])
+            al = tl.exp(m - mn)
+            l = l * al + tl.sum(p, 1)
+            acc = tl.dot(p.to(q.dtype), v, acc * al[:, None], input_precision="ieee")
+            m = mn
+        acc = acc / l[:, None]
+        tl.store(o_ptr + (q0 + i)[:, None] * D + h * DH + c[None, :], acc.to(o_ptr.dtype.element_ty), mask=im[:, None])
+        tl.store(lse_ptr + (q0 + i) * H + h, m + tl.log(l), mask=im)
+
+    @triton.jit
+    def _pattn_bwd_kernel(
+        qkv_ptr, off_ptr, qoff_ptr, o_ptr, lse_ptr, do_ptr, g_ptr, scale,
+        H: tl.constexpr, DH: tl.constexpr, SUB: tl.constexpr, BK: tl.constexpr, BIG: tl.constexpr,
+    ):
+        r = tl.program_id(0)
+        h = tl.program_id(1)
+        t0 = tl.load(off_ptr + r).to(tl.int64)
+        L = (tl.load(off_ptr + r + 1).to(tl.int64) - t0).to(tl.int32)
+        if SUB:
+            q0 = tl.load(qoff_ptr + r).to(tl.int64)
+            Lq = (tl.load(qoff_ptr + r + 1).to(tl.int64) - q0).to(tl.int32)
+        else:
+            q0 = t0
+            Lq = L
+        if Lq <= 32:
+            _pattn_bwd_row(qkv_ptr, o_ptr, lse_ptr, do_ptr, g_ptr, scale, h, t0, L, q0, Lq, H, DH, 32, BK)
+        elif Lq <= 64 or not BIG:
+            _pattn_bwd_row(qkv_ptr, o_ptr, lse_ptr, do_ptr, g_ptr, scale, h, t0, L, q0, Lq, H, DH, 64, BK)
+        elif BIG:
+            _pattn_bwd_row(qkv_ptr, o_ptr, lse_ptr, do_ptr, g_ptr, scale, h, t0, L, q0, Lq, H, DH, 128, BK)
+
+    @triton.jit
+    def _pattn_bwd_row(
+        qkv_ptr, o_ptr, lse_ptr, do_ptr, g_ptr, scale, h, t0, L, q0, Lq,
+        H: tl.constexpr, DH: tl.constexpr, BQ: tl.constexpr, BK: tl.constexpr,
+    ):
+        """The probabilities are computed again from the saved logsumexp. All queries sit in one tile, so each key
+        block's dk / dv are complete after its iteration and dq adds up in registers."""
+        D: tl.constexpr = H * DH
+        i = tl.arange(0, BQ)
+        im = i < Lq
+        c = tl.arange(0, DH)
+        qp = (t0 + i)[:, None] * (3 * D) + h * DH + c[None, :]
+        op = (q0 + i)[:, None] * D + h * DH + c[None, :]
+        q = tl.load(qkv_ptr + qp, mask=im[:, None], other=0.0)
+        do = tl.load(do_ptr + op, mask=im[:, None], other=0.0)
+        o = tl.load(o_ptr + op, mask=im[:, None], other=0.0)
+        delta = tl.sum(do.to(tl.float32) * o.to(tl.float32), 1)
+        lse = tl.load(lse_ptr + (q0 + i) * H + h, mask=im, other=0.0)
+        dq = tl.zeros((BQ, DH), dtype=tl.float32)
+        for j0 in range(0, L, BK):
+            j = j0 + tl.arange(0, BK)
+            jm = j < L
+            kp = (t0 + j)[:, None] * (3 * D) + D + h * DH + c[None, :]
+            k = tl.load(qkv_ptr + kp, mask=jm[:, None], other=0.0)
+            v = tl.load(qkv_ptr + kp + D, mask=jm[:, None], other=0.0)
+            p = tl.exp(tl.dot(q, tl.trans(k), input_precision="ieee") * scale - lse[:, None])
+            p = tl.where(im[:, None] & jm[None, :], p, 0.0)
+            ds = (p * (tl.dot(do, tl.trans(v), input_precision="ieee") - delta[:, None]) * scale).to(q.dtype)
+            dv = tl.dot(tl.trans(p.to(q.dtype)), do, input_precision="ieee")
+            dk = tl.dot(tl.trans(ds), q, input_precision="ieee")
+            dq = tl.dot(ds, k, dq, input_precision="ieee")
+            tl.store(g_ptr + kp, dk.to(g_ptr.dtype.element_ty), mask=jm[:, None])
+            tl.store(g_ptr + kp + D, dv.to(g_ptr.dtype.element_ty), mask=jm[:, None])
+        tl.store(g_ptr + qp, dq.to(g_ptr.dtype.element_ty), mask=im[:, None])
+
+    @torch.library.custom_op("antezero::packed_attn", mutates_args=())
+    def _packed_attn_op(qkv: torch.Tensor, off: torch.Tensor, qoff: torch.Tensor, qidx: torch.Tensor, heads: int,
+                        ) -> tuple[torch.Tensor, torch.Tensor]:
+        T, D = qkv.shape[0], qkv.shape[1] // 3
+        sub = qidx.numel() > 0
+        n = qidx.numel() if sub else T
+        o = torch.empty((n, D), device=qkv.device, dtype=qkv.dtype)
+        lse = torch.empty((n, heads), device=qkv.device, dtype=torch.float32)
+        if T > 0:
+            _pattn_fwd_kernel[(off.numel() - 1, heads)](
+                qkv, off, qoff, o, lse, (D // heads) ** -0.5, H=heads, DH=D // heads, SUB=sub, BK=64,
+                BIG=qkv.dtype.itemsize == 2, num_stages=1)
+        return o, lse
+
+    @_packed_attn_op.register_fake
+    def _(qkv, off, qoff, qidx, heads):
+        n = qidx.shape[0] if qidx.shape[0] > 0 else qkv.shape[0]
+        return (torch.empty((n, qkv.shape[1] // 3), device=qkv.device, dtype=qkv.dtype),
+                torch.empty((n, heads), device=qkv.device, dtype=torch.float32))
+
+    @torch.library.custom_op("antezero::packed_attn_bwd", mutates_args=())
+    def _packed_attn_bwd(
+        qkv: torch.Tensor, off: torch.Tensor, qoff: torch.Tensor, qidx: torch.Tensor, heads: int,
+        o: torch.Tensor, lse: torch.Tensor, do: torch.Tensor,
+    ) -> torch.Tensor:
+        D = qkv.shape[1] // 3
+        sub = qidx.numel() > 0
+        g = torch.zeros_like(qkv) if sub else torch.empty_like(qkv)   # (tokens that do not query: dq = 0)
+        if qkv.shape[0] > 0:
+            _pattn_bwd_kernel[(off.numel() - 1, heads)](
+                qkv, off, qoff, o, lse, do.contiguous(), g, (D // heads) ** -0.5, H=heads, DH=D // heads, SUB=sub,
+                BK=32, BIG=qkv.dtype.itemsize == 2, num_stages=1)
+        return g
+
+    @_packed_attn_bwd.register_fake
+    def _(qkv, off, qoff, qidx, heads, o, lse, do):
+        return torch.empty_like(qkv)
+
+    def _packed_attn_setup(ctx, inputs, output):
+        ctx.save_for_backward(*inputs[:4], *output)
+        ctx.heads = inputs[4]
+
+    def _packed_attn_backward(ctx, do, _dlse):
+        qkv, off, qoff, qidx, o, lse = ctx.saved_tensors
+        return _packed_attn_bwd(qkv, off, qoff, qidx, ctx.heads, o, lse, do), None, None, None, None
+
+    _packed_attn_op.register_autograd(_packed_attn_backward, setup_context=_packed_attn_setup)
+
+
+def _packed_attn(qkv, off, heads, qoff=None, qidx=None):
+    """Softmax self-attention within each row of a padding-free batch: qkv (T, 3 d), off (B + 1,) int32 the rows'
+    starts, at most packed_attn_max tokens each. With qoff (B + 1,) int32, only the first qoff[r + 1] - qoff[r] tokens of row
+    r are queries (qidx (Tq,): their places in qkv). Returns (Tq, d)."""
+    none = off.new_empty(0)
+    return _packed_attn_op(qkv, off, none if qoff is None else qoff, none if qidx is None else qidx, heads)[0]
+
 
 def _indexed_bmm(x, w, tile_e, tile_ok):
     """Batched matmul x[g] @ w[tile_e[g]] without gathering w; skips empty tiles on CUDA via Triton."""
-    if _HAS_TRITON and x.is_cuda:
+    if HAS_TRITON and x.is_cuda:
         return _ibmm_fwd(x, w, tile_e, tile_ok)
     return torch.bmm(x, w.index_select(0, tile_e))
 
@@ -1056,14 +1278,14 @@ class TokenMoE(nn.Module):
 
 def _ibmm_raw(x, w, te, ok):
     """indexed bmm x[g] @ w[te[g]] outside autograd (Triton on CUDA; empty tiles skipped)."""
-    if _HAS_TRITON and x.is_cuda:
+    if HAS_TRITON and x.is_cuda:
         return _ibmm_fwd(x, w, te, ok)
     return torch.bmm(x, w.index_select(0, te))
 
 
 def _ibmm_grads(x, w, dy, te, ok):
     """(dx, dw) of _ibmm_raw outside autograd."""
-    if _HAS_TRITON and x.is_cuda:
+    if HAS_TRITON and x.is_cuda:
         return _ibmm_bwd(x, w, dy, te, ok)
     return (torch.bmm(dy, w.index_select(0, te).transpose(1, 2)),
             torch.zeros_like(w).index_add_(0, te, torch.bmm(x.transpose(1, 2), dy)))

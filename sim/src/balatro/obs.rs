@@ -331,12 +331,15 @@ fn suit_id(suit: Suit) -> u8 {
 	num::byte(suit.index()) + 1
 }
 
+/// The first column of a deck row that [`write_deck`]'s sort key leaves out.
+const FIRST_UNKEYED: usize = 7;
+
 /// Space for [`write_deck`] to sort the deck in: every card's row, and the
 /// cards' sort keys with the positions of their rows.
 #[derive(Debug, Default)]
 pub(super) struct DeckRows {
 	rows: Vec<[f32; CARD_F]>,
-	order: Vec<(u32, usize)>,
+	order: Vec<(u64, usize)>,
 }
 
 /// The floats of the observation after the groups written so far.
@@ -745,9 +748,18 @@ fn write_deck(
 	rows.clear();
 	order.clear();
 	let mut push = |c: &PlayingCard| {
-		let key = (u32::from(c.rank.id() + 1) << 24)
-			| (u32::from(suit_id(c.suit)) << 16)
-			| u32::from(center_id(c.center()) + 1);
+		// The row's columns 1 to 6 in the order they are compared in: with
+		// them equal, few rows differ further on.
+		let key = (u64::from(c.rank.id() + 1) << 56)
+			| (u64::from(suit_id(c.suit)) << 48)
+			| (u64::from(center_id(c.center()) + 1) << 32)
+			| if ox.hide {
+				(u64::from(Edition::id(c.core.edition)) << 16)
+					| (u64::from(Seal::id(c.seal)) << 8)
+					| u64::from(c.core.debuff)
+			} else {
+				0
+			};
 		let mut row = [0.0; CARD_F];
 		playing_card_features(c, &mut row, ox_open, PlayingZone::Deck);
 		order.push((key, rows.len()));
@@ -762,17 +774,20 @@ fn write_deck(
 			push(c);
 		}
 	}
-	order.sort_by(|a, b| {
+	// (Unstable, with the position as the last key: the order of a stable
+	// sort by the others.)
+	order.sort_unstable_by(|a, b| {
 		let by_key = a.0.cmp(&b.0);
 		if by_key.is_ne() || !ox.hide {
-			return by_key;
+			return by_key.then(a.1.cmp(&b.1));
 		}
-		rows[a.1]
+		rows[a.1][FIRST_UNKEYED..]
 			.iter()
-			.zip(&rows[b.1])
+			.zip(&rows[b.1][FIRST_UNKEYED..])
 			.map(|(x, y)| x.total_cmp(y))
 			.find(|order| order.is_ne())
 			.unwrap_or(Ordering::Equal)
+			.then(a.1.cmp(&b.1))
 	});
 	for (&(_, i), f) in order.iter().zip(out) {
 		*f = rows[i];
