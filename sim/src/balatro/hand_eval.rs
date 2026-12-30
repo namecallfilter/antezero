@@ -1,6 +1,7 @@
 //! `RLBalatro`'s fast poker-hand classifier (`sel_eval`) and its hand-first
 //! `core-then-free` per-pick rule (`CoreCtx`, `core_rule`).
 
+use std::array;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -310,6 +311,22 @@ pub(super) struct CoreCtx {
 	rank_counts: [[u8; 13]; 5],
 	/// The hand's cards of each suit, `q` for `Suit::ALL[q]`.
 	suit_counts: [u8; 4],
+	/// [`core_rule`] of each declared hand (and [`HS_ANY`]) with only the
+	/// forced cards picked: what the action mask, the selection specs and the
+	/// first pick all read.
+	first: [Picks; N_HANDS + 1],
+}
+
+impl CoreCtx {
+	/// [`core_rule`] for `hand` after the picks `prefix`, forced cards
+	/// included.
+	pub(super) fn picks(&self, hand: usize, prefix: u32) -> Picks {
+		if prefix == self.forced {
+			self.first[hand]
+		} else {
+			core_rule(self, hand, prefix)
+		}
+	}
 }
 
 /// The context of the hand being selected in `g`, or `None` if no hand is
@@ -329,6 +346,7 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 		hi: 5,
 		rank_counts: [[0; 13]; 5],
 		suit_counts: [0; 4],
+		first: [Picks::default(); N_HANDS + 1],
 	};
 	let smeared = g.areas.smeared();
 	for (i, cd) in hc.iter().take(x.nh).enumerate() {
@@ -373,6 +391,7 @@ pub(super) fn core_ctx(g: &Game, hide: bool) -> Option<CoreCtx> {
 		x.lo = lo.max(1);
 		x.hi = hi.min(5);
 	}
+	x.first = array::from_fn(|hand| core_rule(&x, hand, x.forced));
 	Some(x)
 }
 
@@ -537,7 +556,7 @@ pub struct Picks {
 
 /// The rule for declared hand `hand` (a position in `HandType::ALL`, or
 /// [`HS_ANY`] for any cards) after the picks `prefix`, forced cards included.
-pub(super) fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
+fn core_rule(ctx: &CoreCtx, hand: usize, prefix: u32) -> Picks {
 	let hand = HandType::ALL.get(hand).copied();
 	let budget = num::id(ctx.hi);
 	let lo = num::id(ctx.lo);

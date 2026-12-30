@@ -75,6 +75,10 @@ pub struct BalEnv {
 	/// The legal actions of the game as it is (all 0 once the episode is
 	/// over).
 	legal: [u8; N_ACTIONS],
+	/// [`Legal::live_mask`] of the game as it is, where
+	/// [`auto_advance`](Self::auto_advance) left it; `None` once the game may
+	/// have changed since.
+	live: Option<[u8; N_ACTIONS]>,
 	deck_rows: DeckRows,
 	/// Scratch generator for [`write_privileged`](Self::write_privileged).
 	peek_rng: PseudoRandom,
@@ -184,6 +188,7 @@ impl BalEnv {
 			episode_start: None,
 			core_cache: None,
 			legal: [0; N_ACTIONS],
+			live: None,
 			deck_rows: DeckRows::default(),
 			peek_rng: PseudoRandom::new_untraced("11111111"),
 			rewards: Rewards::new(),
@@ -324,6 +329,7 @@ impl BalEnv {
 	/// Sets `boss` as the boss of the game, which waits at the winning ante's
 	/// boss blind select, and records it.
 	fn set_fight_boss(&mut self, boss: FinalBoss) {
+		self.live = None;
 		set_final_boss(&mut self.g, boss)
 			.expect("a gauntlet fight starts at the boss blind select");
 		self.recorder.push(Step::Fight(boss));
@@ -598,6 +604,11 @@ impl BalEnv {
 		self.apply_filters();
 	}
 
+	/// The legal actions of a game whose episode is not over.
+	fn live_mask(&self) -> [u8; N_ACTIONS] {
+		self.live.unwrap_or_else(|| self.legality().live_mask())
+	}
+
 	fn refresh_core(&mut self) {
 		self.core_cache = core_ctx(&self.g, self.cfg.hide_face_down);
 	}
@@ -677,6 +688,7 @@ impl BalEnv {
 	/// and legal actions), after a change through
 	/// [`game_mut`](Self::game_mut).
 	pub fn refresh(&mut self) {
+		self.live = None;
 		self.refresh_core();
 		self.legal = self.legality().mask();
 		self.apply_filters();
@@ -931,6 +943,18 @@ impl BalEnv {
 	}
 
 	fn exec_action(&mut self, act: Action) -> bool {
+		let ok = self.exec_unrefreshed(act);
+		if ok {
+			self.refresh_core();
+		}
+		ok
+	}
+
+	/// [`exec_action`](Self::exec_action) that leaves the hand context
+	/// behind: the caller calls [`refresh_core`](Self::refresh_core) before
+	/// anything reads it.
+	fn exec_unrefreshed(&mut self, act: Action) -> bool {
+		self.live = None;
 		let sells_target = match act {
 			Action::SellJoker(i) => self.target.joker.is_some_and(|j| {
 				self.g
@@ -959,7 +983,6 @@ impl BalEnv {
 		let ok = self.rewards.apply(&mut self.g, act, step);
 		if ok {
 			self.recorder.push(step);
-			self.refresh_core();
 			if self.target.joker.is_some() {
 				self.target_after_action(sells_target);
 			}
@@ -995,7 +1018,6 @@ impl BalEnv {
 			c.core.base_cost = 1.0;
 			c.core.cost = 1.0;
 			c.core.sell_cost = 1.0;
-			self.refresh_core();
 		}
 		let Some(slot) = slot else {
 			return;
@@ -1005,14 +1027,12 @@ impl BalEnv {
 			if put_pack_soul(&mut self.g, slot, j) {
 				self.target.forced_spawn = true;
 				self.recorder.push(Step::PackSoul { slot, joker: j });
-				self.refresh_core();
 			}
 			return;
 		}
 		let there = self.g.areas.pack_cards[slot]
 			.as_card()
 			.is_some_and(|c| c.kind == Kind::Joker(j));
-		let mut changed = false;
 		if !there && put_pack_joker(&mut self.g, slot, j) {
 			self.target.forced_spawn = true;
 			self.recorder.push(Step::PackJoker { slot, joker: j });
@@ -1022,7 +1042,6 @@ impl BalEnv {
 			{
 				c.make_eternal();
 			}
-			changed = true;
 		}
 		if self.cfg.target_sell_value_one
 			&& let AnyCard::Card(c) = &mut self.g.areas.pack_cards[slot]
@@ -1031,14 +1050,11 @@ impl BalEnv {
 			c.core.base_cost = 1.0;
 			c.core.cost = 1.0;
 			c.core.sell_cost = 1.0;
-			changed = true;
-		}
-		if changed {
-			self.refresh_core();
 		}
 	}
 
 	fn auto_advance(&mut self, info: &mut BalStepInfo) {
+		self.live = None;
 		for _ in 0..64 {
 			if self.legality().is_env_terminal() {
 				return;
@@ -1075,6 +1091,7 @@ impl BalEnv {
 				}
 			};
 			let Some(act) = next_act else {
+				self.live = Some(m);
 				return;
 			};
 			let prev_state = self.g.flow.state;
@@ -1174,10 +1191,11 @@ impl BalEnv {
 	}
 
 	/// Takes a move between two cards the environment has just found, which
-	/// the game always allows.
+	/// the game always allows. The hand context is left behind (see
+	/// [`exec_unrefreshed`](Self::exec_unrefreshed)).
 	fn reorder(&mut self, act: Action) {
 		assert!(
-			self.exec_action(act),
+			self.exec_unrefreshed(act),
 			"the game refused {act:?} between two cards it holds"
 		);
 	}
@@ -1193,11 +1211,16 @@ impl BalEnv {
 			let mut past = hand.iter().skip(MAX_HAND);
 			Some(MAX_HAND + past.position(|card| card.forced.is_locked())?)
 		};
+		let mut moved = false;
 		while let Some(from) = unseen(&self.g.areas.hand.cards) {
 			self.reorder(Action::MoveHand {
 				from: num::byte(from),
 				to: 0,
 			});
+			moved = true;
+		}
+		if moved {
+			self.refresh_core();
 		}
 	}
 
@@ -1237,6 +1260,7 @@ impl BalEnv {
 				});
 			}
 		}
+		self.refresh_core();
 	}
 
 	fn apply_death_reorder(&mut self, order: &[usize]) -> CardMask {
@@ -1263,6 +1287,7 @@ impl BalEnv {
 			shop_tilt: self.shop_tilt,
 			..BalStepInfo::default()
 		};
+		self.live = None;
 		let before = self.rewards.tally();
 		let trial = self.gauntlet.as_deref().is_some_and(Gauntlet::in_trial);
 		self.steps += 1;
@@ -1345,6 +1370,8 @@ impl BalEnv {
 		if sim_act.is_some_and(|act| self.exec_action(act)) {
 			self.jokers_reordered = false;
 		} else {
+			// (The cards may have been put in order for it.)
+			self.refresh_core();
 			info.illegal = true;
 		}
 
@@ -1397,7 +1424,7 @@ impl BalEnv {
 		self.legal = if terminal {
 			[0; N_ACTIONS]
 		} else {
-			self.legality().live_mask()
+			self.live_mask()
 		};
 		if terminal {
 			self.filter = 0;
