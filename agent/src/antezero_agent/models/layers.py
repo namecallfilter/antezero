@@ -828,7 +828,7 @@ if HAS_TRITON:
         if qkv.shape[0] > 0:
             _pattn_bwd_kernel[(off.numel() - 1, heads)](
                 qkv, off, qoff, o, lse, do.contiguous(), g, (D // heads) ** -0.5, H=heads, DH=D // heads, SUB=sub,
-                BK=64, BIG=qkv.dtype.itemsize == 2, num_stages=1)
+                BK=32, BIG=qkv.dtype.itemsize == 2, num_stages=1)
         return g
 
     @_packed_attn_bwd.register_fake

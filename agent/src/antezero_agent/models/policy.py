@@ -705,7 +705,8 @@ class Policy(nn.Module):
 
     def _forward_packed(self, x, S, rows, extra, critic, cw, sizes):
         """forward with the encoder on real tokens only: the length buckets now only bound the padding of the token
-        embedding before it and of the heads after it, so two are enough (more only add kernel launches). None if a row is too long for the packed attention."""
+        embedding before it and of the heads after it, so two are enough (more only add kernel launches). None
+        if a row is too long for the packed attention."""
         sizes = self.row_sizes(x).cpu() if sizes is None else sizes
         order = torch.argsort(sizes[0], stable=True)
         lens, nq = sizes[:, order]
