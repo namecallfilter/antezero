@@ -427,7 +427,7 @@ class SeenBossConcatEncoder(nn.Module):
         seen = ((boss_feat[..., 1] > 0.5) & ~(boss_feat[..., 2] > 0.5)).float()   # (B, 28)
         w = self.proj.weight.float().view(self.d, self.n_bosses, self.d)
         v = torch.einsum("oid,id->io", w, boss_emb.detach().float())              # (28, d)
-        return (torch.matmul(seen, v) + self.proj.bias.float() + self.zone.float()).unsqueeze(1)  # (B, 1, d)
+        return (torch.matmul(seen, v) + self.zone.float()).unsqueeze(1)           # (B, 1, d)
 
 
 N_RULES = 13
