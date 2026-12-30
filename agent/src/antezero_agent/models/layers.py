@@ -729,12 +729,12 @@ if HAS_TRITON:
             kp = qkv_ptr + (t0 + j)[:, None] * (3 * D) + D + h * DH + c[None, :]
             k = tl.load(kp, mask=jm[:, None], other=0.0)
             v = tl.load(kp + D, mask=jm[:, None], other=0.0)
-            s = tl.where(jm[None, :], tl.dot(q, tl.trans(k)) * scale, -1e30)
+            s = tl.where(jm[None, :], tl.dot(q, tl.trans(k), input_precision="ieee") * scale, -1e30)
             mn = tl.maximum(m, tl.max(s, 1))
             p = tl.exp(s - mn[:, None])
             al = tl.exp(m - mn)
             l = l * al + tl.sum(p, 1)
-            acc = tl.dot(p.to(q.dtype), v, acc * al[:, None])
+            acc = tl.dot(p.to(q.dtype), v, acc * al[:, None], input_precision="ieee")
             m = mn
         acc = acc / l[:, None]
         tl.store(o_ptr + (q0 + i)[:, None] * D + h * DH + c[None, :], acc.to(o_ptr.dtype.element_ty), mask=im[:, None])
@@ -787,12 +787,12 @@ if HAS_TRITON:
             kp = (t0 + j)[:, None] * (3 * D) + D + h * DH + c[None, :]
             k = tl.load(qkv_ptr + kp, mask=jm[:, None], other=0.0)
             v = tl.load(qkv_ptr + kp + D, mask=jm[:, None], other=0.0)
-            p = tl.exp(tl.dot(q, tl.trans(k)) * scale - lse[:, None])
+            p = tl.exp(tl.dot(q, tl.trans(k), input_precision="ieee") * scale - lse[:, None])
             p = tl.where(im[:, None] & jm[None, :], p, 0.0)
-            ds = (p * (tl.dot(do, tl.trans(v)) - delta[:, None]) * scale).to(q.dtype)
-            dv = tl.dot(tl.trans(p.to(q.dtype)), do)
-            dk = tl.dot(tl.trans(ds), q)
-            dq = tl.dot(ds, k, dq)
+            ds = (p * (tl.dot(do, tl.trans(v), input_precision="ieee") - delta[:, None]) * scale).to(q.dtype)
+            dv = tl.dot(tl.trans(p.to(q.dtype)), do, input_precision="ieee")
+            dk = tl.dot(tl.trans(ds), q, input_precision="ieee")
+            dq = tl.dot(ds, k, dq, input_precision="ieee")
             tl.store(g_ptr + kp, dk.to(g_ptr.dtype.element_ty), mask=jm[:, None])
             tl.store(g_ptr + kp + D, dv.to(g_ptr.dtype.element_ty), mask=jm[:, None])
         tl.store(g_ptr + qp, dq.to(g_ptr.dtype.element_ty), mask=im[:, None])
