@@ -186,7 +186,7 @@ class PPO:
                                 share_m = self._share_measure(b, jb, a_mb)
                             vf_coef, ent_coef = ctl["vf"], ctl["ent"]
                         if split and not stats:
-                            split_m = self._grad_split(b, jb[:cs], a_mb[:cs], ent_coef, vf_coef)
+                            split_m = self._grad_split(b, jb, a_mb, cs, ent_coef, vf_coef)
                             if getattr(c, "deck_grad_cos", False):
                                 split_m = {**split_m, **self._deck_grad_cos(b, ent_coef, vf_coef, cs)}
                         acc = self._minibatch(jb, a_mb, b, ent_coef, vf_coef)
@@ -360,13 +360,17 @@ class PPO:
             self.model.moe_aux_weight(0.0)
         return acc
 
-    def _grad_split(self, b, j, a_, ent_coef, vf_coef):
-        """Gradient norms of the policy part (with the entropy bonus) and the value part of rows j's loss (a_: their
-        normalised advantages), and their cosine. Each part has its own forward and backward, since a compiled
-        graph's backward runs once."""
+    def _grad_split(self, b, jb, a_mb, cs, ent_coef, vf_coef):
+        """Gradient norms of the policy part (with the entropy bonus) and the value part of the first microbatch
+        (jb[:b1]), their cosine, and pure-policy split-half SNR / critical batch size (grad_pg_cos, grad_snr_pg,
+        grad_bcrit_pg) from two disjoint policy microbatches jb[:b1] and jb[b1:2*b1]."""
+        nan = float("nan")
         if self.freeze_policy:
-            nan = float("nan")
-            return {"grad_pg": nan, "grad_v": nan, "grad_cos": nan}
+            return {"grad_pg": nan, "grad_v": nan, "grad_cos": nan,
+                    "grad_pg_cos": nan, "grad_snr_pg": nan, "grad_bcrit_pg": nan}
+        nb = len(jb)
+        b1 = min(cs, nb // 2) if nb >= 2 else nb
+        j, a_ = jb[:b1], a_mb[:b1]
         ps, gs = list(self.model.parameters()), []
         for value in (False, True):
             self.opt.zero_grad()
@@ -374,7 +378,24 @@ class PPO:
             (vf_coef * vl if value else pg - ent_coef * ent).backward()
             gs.append(torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps]))
         n_pg, n_v = gs[0].norm(), gs[1].norm()
-        return {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v))}
+        out = {"grad_pg": float(n_pg), "grad_v": float(n_v), "grad_cos": float(gs[0] @ gs[1] / (n_pg * n_v)),
+               "grad_pg_cos": nan, "grad_snr_pg": nan, "grad_bcrit_pg": nan}
+        if nb >= 2 * b1 and b1 > 0:
+            self.opt.zero_grad()
+            pg2, _, ent2, _ = self._losses(b, jb[b1:2 * b1], a_mb[b1:2 * b1], b1)
+            (pg2 - ent_coef * ent2).backward()
+            g2 = torch.cat([(torch.zeros_like(q) if q.grad is None else q.grad).float().flatten() for q in ps])
+            n_pg2 = g2.norm()
+            sig2 = float(gs[0] @ g2)
+            diff2 = float((gs[0] - g2).pow(2).sum())
+            out["grad_pg_cos"] = float(sig2 / (float(n_pg * n_pg2) + 1e-12))
+            noise2_nb = 0.25 * diff2 * (2.0 * b1 / nb)
+            if noise2_nb > 0:
+                snr_pg = sig2 / noise2_nb
+                out["grad_snr_pg"] = snr_pg
+                if snr_pg > 0:
+                    out["grad_bcrit_pg"] = nb / snr_pg
+        return out
 
     def _deck_grad_cos(self, b, ent_coef, vf_coef, cs):
         """Rotating between-deck (and within-deck split-half SNR baseline) gradient cosine on the full PPO loss.
