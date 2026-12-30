@@ -57,6 +57,22 @@ def bucket_plan(hist, k, rnd, cap, min_rows=2):
     return out[::-1]
 
 
+def pack_index(n, T, q, Tq, L):
+    """The index tensors of a padding-free batch (FastEncoder.packed) made from rows padded to L tokens. n (B,): each
+    row's real tokens (T in all); q (B,): the leading ones the encoder's result is read at (Tq in all). Returns (flat (T,): each packed token's place in the padded (B * L) batch, off (B + 1,)
+    int32, qoff (B + 1,) int32, qidx (Tq,): the read tokens' places among the packed ones). No GPU-to-CPU sync."""
+    dev = n.device
+    r = torch.arange(len(n), device=dev)
+
+    def starts(c):
+        return torch.cat([c.new_zeros(1), c.cumsum(0)])
+    off, qoff = starts(n), starts(q)
+    rt, rq = r.repeat_interleave(n, output_size=T), r.repeat_interleave(q, output_size=Tq)
+    flat = torch.arange(T, device=dev) + (rt * L - off[rt])
+    qidx = torch.arange(Tq, device=dev) + (off[rq] - qoff[rq])
+    return flat, off.int(), qoff.int(), qidx
+
+
 _STATE = {"off": None}
 SITES = []
 

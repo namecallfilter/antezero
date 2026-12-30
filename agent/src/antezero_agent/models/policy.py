@@ -11,7 +11,7 @@ from ..env import (ACTIONS, BOSS_IDS, BOSS_OBS_LEN, BOSS_SLOT_F, FIGHT_LEN, IDS,
 from . import hand_select as HS
 from .layers import (N_DRAW_RANKS, BossHistoryEncoder, DeckRankEncoder, FastEncoder, FastEncoderLayer, HeldMoE,
                      JokerLoRA, JokerMLP, RuleTokenEncoder, SeenBossConcatEncoder, SeenBossTokenEncoder, TokenMoE,
-                     ZeroLinear, pad_inputs, symlog)
+                     ZeroLinear, pad_inputs, symlog, HAS_TRITON, packed_attn_max)
 
 CARD_GROUPS = ["hand", "jokers", "consumables", "shop", "vouchers", "boosters", "pack"]
 MAX_HAND = 24
@@ -249,6 +249,7 @@ class Policy(nn.Module):
         self.n_rule = RULE_OBS_LEN if self.rule_tokens else 0   # (the 13-rule live game-rules features)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
+        self.pack_encoder = True   # (run the encoder without padding where it can: _packs)
         self.act_post_fn = None
         self.register_buffer("ent_excl", None, persistent=False)   # (set_ent_exclude: the actions the entropy bonus
         #                                                              leaves out, (A,) bool; None: none)
@@ -655,6 +656,10 @@ class Policy(nn.Module):
         rows = self._rows if self.rows_fn is None else self.rows_fn[self.training]
         S = self.n_slots()
         lens = self.row_lens(x)
+        if self._packs(x):
+            out = self._forward_packed(x, lens, S, rows, extra, critic, cw)
+            if out is not None:
+                return out
         if self.len_buckets <= 1:
             ln = int(lens.max())
             L = min(S, -(-ln // self.len_round) * self.len_round)
@@ -672,16 +677,51 @@ class Policy(nn.Module):
             outs.append(rows(xb, extra, L, critic) if cw is None else rows(xb, extra, L, critic, cw))
             s0 += nb
 
-        def merge(parts):
-            if parts[0] is None:
-                return None
-            if isinstance(parts[0], torch.Tensor):
-                return torch.cat(parts, 0).index_select(0, inv)
-            return type(parts[0])(merge([p[i] for p in parts]) for i in range(len(parts[0])))
-        return merge(outs)
+        return self._merge(outs, inv)
 
-    def _rows(self, x, extra=False, L=None, critic=True, cw=None):
-        """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's)."""
+    @classmethod
+    def _merge(cls, parts, inv):
+        """The buckets' outputs as one batch in the order of its rows (inv: each row's place in the buckets)."""
+        if parts[0] is None:
+            return None
+        if isinstance(parts[0], torch.Tensor):
+            return torch.cat(parts, 0).index_select(0, inv)
+        return type(parts[0])(cls._merge([p[i] for p in parts], inv) for i in range(len(parts[0])))
+
+    def _packs(self, x):
+        """Whether the encoder runs on real tokens only (FastEncoder.packed): CUDA with Triton, a plain encoder (no
+        experts, critic stream, attention mask of its own or fp8), and its result read at the readout, blind, deck and
+        card tokens only (all but the extra readouts)."""
+        return (self.pack_encoder and x.is_cuda and HAS_TRITON and self.jexp is None and self.critic is None
+                and self.cstream is None and self.pair_bias_mod is None and not self.enc.val_res
+                and not (self.target_token or self.n_xro or self.readout_readonly or self.value_token)
+                and "in_proj_fp8" not in self.enc.layers[0].self_attn.__dict__)
+
+    def _forward_packed(self, x, lens, S, rows, extra, critic, cw):
+        """forward with the encoder on real tokens only: the length buckets now only bound the padding of the token
+        embedding before it and of the heads after it. None if a row is too long for the packed attention."""
+        nq = 4 + (x[:, self.card_off:self.card_off + self.card_rows * self.cf:self.cf] > 0).sum(1)
+        order = torch.argsort(lens, stable=True)
+        lens, nq = lens[order], nq[order]
+        ln, cq = torch.stack([lens, nq.cumsum(0)]).tolist()
+        if ln[-1] > packed_attn_max(torch.is_autocast_enabled("cuda")):
+            return None
+        hist = [0] * (S + 1)
+        for v in ln:
+            hist[v] += 1
+        outs, s0 = [], 0
+        for nb, L in SP.bucket_plan(hist, self.len_buckets, self.len_round, S):
+            s1 = s0 + nb
+            pack = SP.pack_index(lens[s0:s1], sum(ln[s0:s1]), nq[s0:s1], cq[s1 - 1] - (cq[s0 - 1] if s0 else 0), L)
+            outs.append(rows(x.index_select(0, order[s0:s1]), extra, L, critic, cw, pack))
+            s0 = s1
+        inv = torch.empty_like(order)
+        inv[order] = torch.arange(len(order), device=order.device)
+        return self._merge(outs, inv)
+
+    def _rows(self, x, extra=False, L=None, critic=True, cw=None, pack=None):
+        """The forward of rows x (B, D), each independent, packed to L tokens (default: the longest row's). pack
+        (speed.pack_index): run the encoder on the real tokens only."""
         Bn = x.shape[0]
         sc = self.part(x, "scalars")[:, 0]
         end = x.shape[1] - self.n_priv - self.n_fight - self.n_boss - self.n_rule   # (the selection features' end)
@@ -908,6 +948,10 @@ class Policy(nn.Module):
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am, vrows=vrows, critic=critic)
         elif self.critic is not None:
             h = self._joker_encode(x, seq, keep, inv, all_cards, S, cid, sub, am)
+        elif pack is not None:
+            flat, off, qoff, qidx = pack
+            hp = self.norm(self.enc.packed(seq.reshape(-1, self.d).index_select(0, flat), off, qoff, qidx))
+            h = hp.new_zeros(Bn * L, self.d).index_copy(0, flat[qidx], hp).view(Bn, L, self.d)
         elif not self.target_token and self.jexp is None:
             h = self.norm(self.enc(seq, src_key_padding_mask=~keep) if am is None
                           else self.enc(seq, src_key_padding_mask=~keep, attn_mask=am))
