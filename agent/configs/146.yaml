@@ -1,4 +1,4 @@
-# Run 146: v2 4oaK specialist (60/40 mix: 15% each b_zodiac, b_erratic, b_abandoned, b_ghost; 3.64% each other 11 decks)
+# Run 146: v2 4oaK specialist (dynamic 4oaK-proportional weights, 2.5% floor, 14% cap)
 # Base: 142l / 145 v2 architecture (self_13 lossless Triton + boss_mode=seen_tok + gae_lambda=0.8 + snr_mb_force_at=6000)
 name: '146'
 out_dir: runs
@@ -55,11 +55,21 @@ all_stakes: true
 stake_only: 8
 stakes: ''
 combo_weights:
-  default: [8, 0, 0, 0, 0, 0, 0, 0]
-  b_zodiac: [33, 0, 0, 0, 0, 0, 0, 0]
-  b_erratic: [33, 0, 0, 0, 0, 0, 0, 0]
-  b_abandoned: [33, 0, 0, 0, 0, 0, 0, 0]
-  b_ghost: [33, 0, 0, 0, 0, 0, 0, 0]
+  b_zodiac: [28, 0, 0, 0, 0, 0, 0, 0]
+  b_erratic: [22, 0, 0, 0, 0, 0, 0, 0]
+  b_ghost: [21, 0, 0, 0, 0, 0, 0, 0]
+  b_abandoned: [20, 0, 0, 0, 0, 0, 0, 0]
+  b_black: [16, 0, 0, 0, 0, 0, 0, 0]
+  b_red: [12, 0, 0, 0, 0, 0, 0, 0]
+  b_plasma: [12, 0, 0, 0, 0, 0, 0, 0]
+  b_magic: [12, 0, 0, 0, 0, 0, 0, 0]
+  b_anaglyph: [10, 0, 0, 0, 0, 0, 0, 0]
+  b_painted: [10, 0, 0, 0, 0, 0, 0, 0]
+  b_yellow: [9, 0, 0, 0, 0, 0, 0, 0]
+  b_green: [9, 0, 0, 0, 0, 0, 0, 0]
+  b_blue: [9, 0, 0, 0, 0, 0, 0, 0]
+  b_nebula: [5, 0, 0, 0, 0, 0, 0, 0]
+  b_checkered: [5, 0, 0, 0, 0, 0, 0, 0]
 all_white: false
 curriculum: false
 all_decks: false
@@ -302,11 +312,21 @@ anneal_endless: prob
 anneal_endless_cap_max: 4
 tgt_stakes: '8'
 tgt_combo_weights:
-  default: [0, 0, 0, 0, 0, 0, 0, 8]
-  b_zodiac: [0, 0, 0, 0, 0, 0, 0, 33]
-  b_erratic: [0, 0, 0, 0, 0, 0, 0, 33]
-  b_abandoned: [0, 0, 0, 0, 0, 0, 0, 33]
-  b_ghost: [0, 0, 0, 0, 0, 0, 0, 33]
+  b_zodiac: [0, 0, 0, 0, 0, 0, 0, 28]
+  b_erratic: [0, 0, 0, 0, 0, 0, 0, 22]
+  b_ghost: [0, 0, 0, 0, 0, 0, 0, 21]
+  b_abandoned: [0, 0, 0, 0, 0, 0, 0, 20]
+  b_black: [0, 0, 0, 0, 0, 0, 0, 16]
+  b_red: [0, 0, 0, 0, 0, 0, 0, 12]
+  b_plasma: [0, 0, 0, 0, 0, 0, 0, 12]
+  b_magic: [0, 0, 0, 0, 0, 0, 0, 12]
+  b_anaglyph: [0, 0, 0, 0, 0, 0, 0, 10]
+  b_painted: [0, 0, 0, 0, 0, 0, 0, 10]
+  b_yellow: [0, 0, 0, 0, 0, 0, 0, 9]
+  b_green: [0, 0, 0, 0, 0, 0, 0, 9]
+  b_blue: [0, 0, 0, 0, 0, 0, 0, 9]
+  b_nebula: [0, 0, 0, 0, 0, 0, 0, 5]
+  b_checkered: [0, 0, 0, 0, 0, 0, 0, 5]
 tgt_start_pool: pools/doc_human_gold_v1
 tgt_start_frac: 0.2
 tgt_start_frac_end: -1.0
