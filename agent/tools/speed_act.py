@@ -47,25 +47,53 @@ class Act(Parts):
         m.train()
         with torch.no_grad():
             lp2, v2, _ = m.evaluate_actions(x, mask, a, sp, pk, pm, amp=True, pick_fn=self.algo.pick_train)
-        v2 = m.value(v2)
+        self._gap("learn, same rows and buckets", lp, m.value(v2) - v, lp2)
+        # as in training: these rows shuffled into microbatches of 2,048 with other rows
+        b, n, d1, d2 = self.b, len(a), [], []
+        cat = lambda t, u, o: torch.cat([t, u[o].to(t.dtype)])   # noqa: E731
+        for k in range(4):
+            g = torch.Generator().manual_seed(k)
+            o = torch.randperm(len(b.x), generator=g)[:2048 - n].cuda()
+            pi = torch.randperm(2048, generator=g).cuda()
+            args = [cat(t, u, o)[pi] for t, u in ((x, b.x), (mask, b.mask), (a, b.actions), (sp, b.specs), (pk, b.picks),
+                                                  (pm, b.pick_masks))]
+            m.train()
+            with torch.no_grad():
+                q, w, _ = m.evaluate_actions(*args, amp=True, pick_fn=self.algo.pick_train)
+            back = torch.argsort(pi)[:n]
+            d1.append(q[back]), d2.append(m.value(w)[back] - v)
+        self._gap("learn, shuffled microbatches", lp.repeat(4), torch.cat(d2), torch.cat(d1))
+        # both against float32 (eager, padded encoder)
+        fns, pack, m.rows_fn, m.pack_encoder = m.rows_fn, m.pack_encoder, None, False
+        with torch.no_grad():
+            parts = [m.evaluate_actions(*(t[c:c + 256] for t in (x, mask, a, sp, pk, pm)), pick_fn=m.pick_cards)[:2]
+                     for c in range(0, n, 256)]
+        m.rows_fn, m.pack_encoder = fns, pack
+        ex, vx = torch.cat([q for q, _ in parts]), m.value(torch.cat([w for _, w in parts]))
+        self._gap("rollout against float32", lp, vx - v, ex)
+        self._gap("learn (shuffled) against float32", d1[0], vx - v - d2[0], ex)
+
+    @staticmethod
+    def _gap(name, lp, dv, lp2):
         d = (lp - lp2).abs()
-        print(f"rollout vs learn log-prob: mean {float(d.mean()):.3g} p99 {float(d.quantile(.99)):.3g} max {float(d.max()):.3g}"
-              f"; approx KL {float(((lp2 - lp).exp() - 1 - (lp2 - lp)).mean()):.3g}"
-              f"; value mean {float((v - v2).abs().mean()):.3g} max {float((v - v2).abs().max()):.3g}", flush=True)
+        print(f"  {name:34s} log-prob mean {float(d.mean()):.3g} p99 {float(d.quantile(.99)):.3g} max {float(d.max()):.3g}"
+              f"; approx KL {float(((lp2 - lp).exp() - 1 - (lp2 - lp)).mean()):.3g}; value mean {float(dv.abs().mean()):.3g}",
+              flush=True)
 
 
 def main():
     p, cmds = Act(sys.argv[1]), sys.argv[2:]
-    p.setup()
+    if set(cmds) - {"lp"}:
+        p.setup()
     for c in cmds:
         if c == "time":
             for n in ("act", "act_fwd", "enc_act", "act_post", "noenc_act"):
                 with contextlib.suppress(AttributeError) if n == "noenc_act" else contextlib.nullcontext():
                     timeit(n, getattr(p, n), warm=6, n=40)
         elif c == "ab":
-            for enc, k in ((False, 4), (False, 2), (True, 4), (True, 2), (False, 4), (True, 2)):
+            for enc, k in ((False, 4), (False, 2), (True, 4), (True, 2)):
                 p.m.act_encoder, p.m.act_buckets = enc, k
-                timeit(f"act, act_encoder={int(enc)} act_buckets={k}", p.act, warm=8, n=60)
+                timeit(f"act, act_encoder={int(enc)} act_buckets={k}", p.act, warm=8, n=30)
                 p.lp()
         elif c == "lp":
             p.lp()
