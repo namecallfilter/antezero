@@ -142,19 +142,26 @@ def update_snr_mb_controller(cfg, update, m1, m2, b1, b2, ctl, batch_rows):
     bcrit_log = bcrit if math.isfinite(bcrit) else nan
     cap = min(int(cfg.snr_mb_max), int(batch_rows)) if cfg.snr_mb_max > 0 else int(batch_rows)
     cur_mb = int(ctl["mb"])
+    force_at = int(getattr(cfg, "snr_mb_force_at", 0))
+    sig_half = nan
+    trigger = False
     if update >= cfg.snr_mb_start and n >= W and cur_mb < cap and sig < cfg.snr_mb_thresh:
         half = max(1, W // 2)
         sig_half, _ = estimate_snr_from_moments(sum(ctl["m1"][-half:]) / half, sum(ctl["m2"][-half:]) / half, b1, b2)
-        if sig_half < cfg.snr_mb_thresh:
-            new_mb = min(cur_mb * 2, cap)
-            if new_mb > cur_mb and int(batch_rows) % new_mb != 1:
-                ctl["mb"] = new_mb
-                ctl["b2"] = new_mb
-                ctl["m1"], ctl["m2"] = [], []
-                ctl.setdefault("jumps", []).append({
-                    "update": int(update), "from": cur_mb, "to": new_mb,
-                    "sig": float(sig), "sig_half": float(sig_half),
-                    "bcrit": float(bcrit) if math.isfinite(bcrit) else None,
-                })
-                return new_mb, True, sig, bcrit_log
+        trigger = sig_half < cfg.snr_mb_thresh
+    if not trigger and force_at > 0 and update >= force_at and cur_mb < cap:
+        trigger = True
+    if trigger:
+        new_mb = min(cur_mb * 2, cap)
+        if new_mb > cur_mb and int(batch_rows) % new_mb != 1:
+            ctl["mb"] = new_mb
+            ctl["b2"] = new_mb
+            ctl["m1"], ctl["m2"] = [], []
+            ctl.setdefault("jumps", []).append({
+                "update": int(update), "from": cur_mb, "to": new_mb,
+                "sig": float(sig), "sig_half": float(sig_half) if math.isfinite(sig_half) else None,
+                "bcrit": float(bcrit) if math.isfinite(bcrit) else None,
+                "forced": not (math.isfinite(sig_half) and sig_half < cfg.snr_mb_thresh),
+            })
+            return new_mb, True, sig, bcrit_log
     return cur_mb, False, sig, bcrit_log

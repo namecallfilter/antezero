@@ -434,6 +434,7 @@ class Config:
     snr_mb_thresh: float = 0.0
     snr_mb_window: int = 100
     snr_mb_start: int = 3000
+    snr_mb_force_at: int = 0          # > 0: force minibatch doubling up to snr_mb_max at this update if not yet doubled
     snr_mb_max: int = 0
     ent_coef: float = 0.01            # entropy bonus (the start value when the entropy controller is on)
     # Entropy controller (off at ent_target 0): from update ent_start on, ent_coef is adapted to hold an EMA of the
@@ -762,8 +763,8 @@ class Config:
             bad("microbatch_size: >= 0 (0: the whole minibatch)")
         if self.snr_mb_thresh < 0 or self.snr_mb_thresh >= 1:
             bad("snr_mb_thresh: in [0, 1) (0: off)")
-        if self.snr_mb_window < 2 or self.snr_mb_start < 0 or self.snr_mb_max < 0:
-            bad("snr_mb_window >= 2, snr_mb_start >= 0, snr_mb_max >= 0")
+        if self.snr_mb_window < 2 or self.snr_mb_start < 0 or self.snr_mb_force_at < 0 or self.snr_mb_max < 0:
+            bad("snr_mb_window >= 2, snr_mb_start >= 0, snr_mb_force_at >= 0, snr_mb_max >= 0")
         if self.double_buffer and self.num_envs < 2:
             bad("double_buffer needs num_envs >= 2")
         if self.boss_gauntlet:
