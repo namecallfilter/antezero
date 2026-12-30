@@ -705,7 +705,7 @@ class Policy(nn.Module):
 
     def _forward_packed(self, x, S, rows, extra, critic, cw, sizes):
         """forward with the encoder on real tokens only: the length buckets now only bound the padding of the token
-        embedding before it and of the heads after it. None if a row is too long for the packed attention."""
+        embedding before it and of the heads after it, so two are enough (more only add kernel launches). None if a row is too long for the packed attention."""
         sizes = self.row_sizes(x).cpu() if sizes is None else sizes
         order = torch.argsort(sizes[0], stable=True)
         lens, nq = sizes[:, order]
@@ -714,7 +714,7 @@ class Policy(nn.Module):
         hist = torch.bincount(lens, minlength=S + 1).tolist()
         order, lens_d, nq_d = torch.stack([order.int(), lens, nq]).to(x.device, non_blocking=True).long()
         outs, s0 = [], 0
-        for nb, L in SP.bucket_plan(hist, self.len_buckets, self.len_round, S):
+        for nb, L in SP.bucket_plan(hist, min(self.len_buckets, 2), self.len_round, S):
             s1 = s0 + nb
             pack = SP.pack_index(lens_d[s0:s1], int(lens[s0:s1].sum()), nq_d[s0:s1], int(nq[s0:s1].sum()), L)
             outs.append(rows(x.index_select(0, order[s0:s1]), extra, L, critic, cw, pack))
