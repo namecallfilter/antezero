@@ -54,6 +54,7 @@ class PPO:
         if self.snr_mb:
             self.state["snr_mb"] = new_snr_mb_ctl(cfg)
         self._mb0_probe = None
+        self._sizes = None   # _minibatch's rows' token counts (_row_sizes)
         self.buffer = self.buf_dev = self.pgather = None
         self.amp, self.lr = False, float("nan")
         self.t_value_pass = float("nan")
@@ -172,6 +173,7 @@ class PPO:
             perm = torch.randperm(n, device=self.dev)
             if rows is not None:
                 perm = rows[perm]
+            sizes = self._row_sizes(b.x, perm)
             for i in range(0, n, c.minibatch_size):
                 jb = perm[i:i + c.minibatch_size]
                 a_mb = self.mb_adv(b, jb)
@@ -189,6 +191,7 @@ class PPO:
                             split_m = self._grad_split(b, jb, a_mb, cs, ent_coef, vf_coef)
                             if getattr(c, "deck_grad_cos", False):
                                 split_m = {**split_m, **self._deck_grad_cos(b, ent_coef, vf_coef, cs)}
+                        self._sizes = None if sizes is None else sizes[:, i:i + c.minibatch_size]
                         acc = self._minibatch(jb, a_mb, b, ent_coef, vf_coef)
                         break
                     except torch.OutOfMemoryError:
@@ -222,6 +225,15 @@ class PPO:
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
                 "ev": ev, "ret_out_of_range": out_of_range, "t_value_pass": self.t_value_pass,
                 **split_m, **joker_m}
+
+    @torch.no_grad()
+    def _row_sizes(self, x, perm):
+        """The model's row_sizes of the observations x in the order perm, on the CPU, so that the update's microbatches
+        do not each wait for the GPU to learn them. None if the model does not use them or x is not on the GPU."""
+        m = self.model
+        if self.freeze_policy or x.device.type != self.dev.type or not (hasattr(m, "packs") and m.packs(self.dev)):
+            return None
+        return torch.cat([m.row_sizes(xs) for xs in x.split(8192)], 1)[:, perm].cpu()
 
     def mb_adv(self, b, jb):
         """The advantages the policy loss takes for the rows jb of the batch b."""
@@ -314,9 +326,9 @@ class PPO:
             torch.cuda.empty_cache()
         print(f"out of GPU memory at microbatch {cs}: rollout buffer moved to the CPU", flush=True)
 
-    def _losses(self, b, j, a_, nb):
+    def _losses(self, b, j, a_, nb, sizes=None):
         """Rows j of the batch b (a_: their normalised advantages): the policy loss, value loss and entropy, each
-        summed over the rows / nb, and the rows' log-prob change since the rollout."""
+        summed over the rows / nb, and the rows' log-prob change since the rollout. sizes: the rows' _row_sizes, if known."""
         c = self.cfg
         if self.buf_dev.type == self.dev.type:
             xb = b.x[j]
@@ -331,7 +343,8 @@ class PPO:
             z = torch.zeros((), device=self.dev)
             return z, vl, z, torch.zeros(len(j), device=self.dev)
         lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
-                                                        b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train)
+                                                        b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train,
+                                                        **({} if sizes is None else {"sizes": sizes}))
         d = lp - b.logp[j]
         ratio = d.exp()
         pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - c.clip, 1 + c.clip)).sum() / nb
@@ -348,7 +361,8 @@ class PPO:
             self.model.moe_aux_weight(getattr(c, "moe_aux_coef", 0.0) / nb)
         acc = torch.zeros(5, device=self.dev)
         for c0 in range(0, nb, cs):
-            pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb)
+            sz = None if self._sizes is None else self._sizes[:, c0:c0 + cs]
+            pg, vl, ent, d = self._losses(b, jb[c0:c0 + cs], a_mb[c0:c0 + cs], nb, sz)
             loss = vf_coef * vl if self.freeze_policy else pg + vf_coef * vl - ent_coef * ent
             loss.backward()
             with torch.no_grad():

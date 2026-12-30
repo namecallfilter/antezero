@@ -249,7 +249,7 @@ class Policy(nn.Module):
         self.n_rule = RULE_OBS_LEN if self.rule_tokens else 0   # (the 13-rule live game-rules features)
         self.len_buckets, self.len_round = 1, 1
         self.rows_fn = None
-        self.pack_encoder = True   # (run the encoder without padding where it can: _packs)
+        self.pack_encoder = True   # (run the encoder without padding where it can: packs)
         self.act_post_fn = None
         self.register_buffer("ent_excl", None, persistent=False)   # (set_ent_exclude: the actions the entropy bonus
         #                                                              leaves out, (A,) bool; None: none)
@@ -646,20 +646,20 @@ class Policy(nn.Module):
                 + (N_RUN_SLOTS if self.run_tokens else (N_RULE_SLOTS if self.rule_self else 0))
                 + int(self.target_token) + self.n_xro)
 
-    def forward(self, x, extra=False, critic=True):
+    def forward(self, x, extra=False, critic=True, sizes=None):
         """critic: with a critic stream, whether to run it (False: the value output is the value head on the actor's
-        stream, as without one)."""
+        stream, as without one). sizes: row_sizes(x) already on the CPU, if known (saves waiting for the GPU)."""
         enc = getattr(self, "entity_encoder", None)
         cw = enc.table() if enc is not None else None
         if self.len_buckets <= 1 and self.len_round <= 1 and self.rows_fn is None:
             return self._rows(x, extra, None, critic) if cw is None else self._rows(x, extra, None, critic, cw)
         rows = self._rows if self.rows_fn is None else self.rows_fn[self.training]
         S = self.n_slots()
-        lens = self.row_lens(x)
-        if self._packs(x):
-            out = self._forward_packed(x, lens, S, rows, extra, critic, cw)
+        if self.packs(x.device):
+            out = self._forward_packed(x, S, rows, extra, critic, cw, sizes)
             if out is not None:
                 return out
+        lens = self.row_lens(x)
         if self.len_buckets <= 1:
             ln = int(lens.max())
             L = min(S, -(-ln // self.len_round) * self.len_round)
@@ -688,31 +688,35 @@ class Policy(nn.Module):
             return torch.cat(parts, 0).index_select(0, inv)
         return type(parts[0])(cls._merge([p[i] for p in parts], inv) for i in range(len(parts[0])))
 
-    def _packs(self, x):
+    def packs(self, dev):
         """Whether the encoder runs on real tokens only (FastEncoder.packed): CUDA with Triton, a plain encoder (no
         experts, critic stream, attention mask of its own or fp8), and its result read at the readout, blind, deck and
         card tokens only (all but the extra readouts)."""
-        return (self.pack_encoder and x.is_cuda and HAS_TRITON and self.jexp is None and self.critic is None
+        return (self.pack_encoder and dev.type == "cuda" and HAS_TRITON and self.jexp is None and self.critic is None
                 and self.cstream is None and self.pair_bias_mod is None and not self.enc.val_res
                 and not (self.target_token or self.n_xro or self.readout_readonly or self.value_token)
                 and "in_proj_fp8" not in self.enc.layers[0].self_attn.__dict__)
 
-    def _forward_packed(self, x, lens, S, rows, extra, critic, cw):
+    def row_sizes(self, x):
+        """(2, B) int32: each row's real tokens (row_lens), and the leading ones the encoder's result is read at (the 4
+        global tokens and the cards)."""
+        nq = 4 + (x[:, self.card_off:self.card_off + self.card_rows * self.cf:self.cf] > 0).sum(1)
+        return torch.stack([self.row_lens(x), nq]).int()
+
+    def _forward_packed(self, x, S, rows, extra, critic, cw, sizes):
         """forward with the encoder on real tokens only: the length buckets now only bound the padding of the token
         embedding before it and of the heads after it. None if a row is too long for the packed attention."""
-        nq = 4 + (x[:, self.card_off:self.card_off + self.card_rows * self.cf:self.cf] > 0).sum(1)
-        order = torch.argsort(lens, stable=True)
-        lens, nq = lens[order], nq[order]
-        ln, cq = torch.stack([lens, nq.cumsum(0)]).tolist()
-        if ln[-1] > packed_attn_max(torch.is_autocast_enabled("cuda")):
+        sizes = self.row_sizes(x).cpu() if sizes is None else sizes
+        order = torch.argsort(sizes[0], stable=True)
+        lens, nq = sizes[:, order]
+        if int(lens[-1]) > packed_attn_max(torch.is_autocast_enabled("cuda")):
             return None
-        hist = [0] * (S + 1)
-        for v in ln:
-            hist[v] += 1
+        hist = torch.bincount(lens, minlength=S + 1).tolist()
+        order, lens_d, nq_d = torch.stack([order.int(), lens, nq]).to(x.device, non_blocking=True).long()
         outs, s0 = [], 0
         for nb, L in SP.bucket_plan(hist, self.len_buckets, self.len_round, S):
             s1 = s0 + nb
-            pack = SP.pack_index(lens[s0:s1], sum(ln[s0:s1]), nq[s0:s1], cq[s1 - 1] - (cq[s0 - 1] if s0 else 0), L)
+            pack = SP.pack_index(lens_d[s0:s1], int(lens[s0:s1].sum()), nq_d[s0:s1], int(nq[s0:s1].sum()), L)
             outs.append(rows(x.index_select(0, order[s0:s1]), extra, L, critic, cw, pack))
             s0 = s1
         inv = torch.empty_like(order)
@@ -1535,12 +1539,12 @@ class Policy(nn.Module):
         lp = lp + lp_pk
         return a, lp, self.value(v), pk, torch.stack([vi, lo_, hi_, el_], 1), pm_
 
-    def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None):
+    def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None, sizes=None):
         """Teacher-forced (log-prob (B,), value output (for value_loss), summed entropy) of stored actions and picks
-        (PPO's update)."""
+        (PPO's update). sizes: see forward."""
         pick_fn = pick_fn or self.pick_cards
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
-            out = self(xb, extra=True)
+            out = self(xb, extra=True, sizes=sizes)
             logits, v = out[0], out[1]
             lp_all, ent_a = self.action_dist(logits, out[6], mb_mask)
         v = v.float()
