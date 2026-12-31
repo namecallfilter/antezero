@@ -57,28 +57,29 @@
 
 use super::effect::Effect;
 use crate::card::{Card, Kind};
-use crate::data::{ALL_JOKERS, Joker, Joker as J};
+use crate::data::{ALL_JOKERS, HandType, Joker, Joker as J};
 use crate::game::Game;
+use crate::hand_eval::PokerHands;
 
 /// The jokers whose effect is a standing rule of the game while they are
 /// held, which never reach a trigger path in the simulator (no
-/// `calculate_joker` or dollar-bonus effect): hand rules (Four Fingers,
-/// Shortcut, Smeared Joker, Pareidolia, Splash), hand size, hands and
-/// discards (Juggler, Drunkard, Troubadour, Merry Andy, Turtle Bean, whose
-/// only trigger path runs it down), money rules (Credit Card, To the Moon,
-/// Astronomer), the pools (Showman), free rerolls (Chaos the Clown). Also two whose trigger is a standing protection, in
-/// the user's list of passive jokers: Chicot (disables every boss blind;
-/// its trigger path runs once per boss) and Mr. Bones (insurance; its rare
-/// save also triggers it). Blueprint and Brainstorm are not passive: they
-/// trigger through what they copy. Oops! All 6s is not passive either: it
-/// triggers on the lucky rolls it helps ([`oops_roll`]).
+/// `calculate_joker` or dollar-bonus effect): hand rules (Smeared Joker,
+/// Pareidolia, Splash), hand size, hands and discards (Juggler, Drunkard,
+/// Troubadour, Merry Andy, Turtle Bean, whose only trigger path runs it
+/// down), money rules (Credit Card, To the Moon, Astronomer), the pools
+/// (Showman), free rerolls (Chaos the Clown). Also two whose trigger is a
+/// standing protection, in the user's list of passive jokers: Chicot
+/// (disables every boss blind; its trigger path runs once per boss) and
+/// Mr. Bones (insurance; its rare save also triggers it). Blueprint and
+/// Brainstorm are not passive: they trigger through what they copy.
+/// Oops! All 6s is not passive either: it triggers on the lucky rolls it
+/// helps ([`oops_roll`]). Shortcut and Four Fingers are not passive either:
+/// they trigger on Straight / Straight-or-Flush plays ([`hand_rule_trigger`]).
 pub const PASSIVE: &[Joker] = &[
-	Joker::FourFingers,
 	Joker::CreditCard,
 	Joker::Chaos,
 	Joker::Pareidolia,
 	Joker::Splash,
-	Joker::Shortcut,
 	Joker::ToTheMoon,
 	Joker::Juggler,
 	Joker::Drunkard,
@@ -400,6 +401,34 @@ pub(crate) fn rolled_lucky(j: Joker, r: Option<&Effect>) -> bool {
 		j,
 		J::Bloodstone | J::J8Ball | J::Space | J::Business | J::ReservedParking
 	) && r.is_some_and(is_real)
+}
+
+/// A non-debuffed hand scored: fires `watch` for Shortcut on any play
+/// containing a Straight, and for Four Fingers on any play containing a
+/// Straight or Flush, if held and not debuffed.
+#[inline]
+pub(crate) fn hand_rule_trigger(watch: &mut Watch, jokers: &[Card], hands: &PokerHands) {
+	if !watch.active() {
+		return;
+	}
+	let straight = hands.has(HandType::Straight);
+	let flush = hands.has(HandType::Flush);
+	if !straight && !flush {
+		return;
+	}
+	if straight
+		&& (watch.joker == Some(J::Shortcut) || watch.all)
+		&& jokers.iter().any(|c| c.is_joker(J::Shortcut) && !c.core.debuff)
+	{
+		watch.fire_kind(J::Shortcut);
+	}
+	if (watch.joker == Some(J::FourFingers) || watch.all)
+		&& jokers
+			.iter()
+			.any(|c| c.is_joker(J::FourFingers) && !c.core.debuff)
+	{
+		watch.fire_kind(J::FourFingers);
+	}
 }
 
 #[cfg(test)]

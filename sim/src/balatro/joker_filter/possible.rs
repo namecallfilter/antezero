@@ -178,7 +178,8 @@ fn hand_possible(cx: &Ctx<'_>, a: Actor) -> Option<bool> {
 		J::Superposition => cx.rooms > 0.0 && can(HandType::Straight) && masks.rank[14] != 0,
 		J::Seance => cx.rooms > 0.0 && can(HandType::StraightFlush),
 		J::Trousers => can(HandType::TwoPair),
-		J::Runner => can(HandType::Straight),
+		J::Runner | J::Shortcut => can(HandType::Straight),
+		J::FourFingers => can(HandType::Straight) || can(HandType::Flush),
 		J::TodoList => cx.ability(a).to_do.is_some_and(can),
 		J::CardSharp => {
 			let hands = &cx.g.hands;

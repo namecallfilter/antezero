@@ -23,7 +23,7 @@ use sim::balatro::{
 	ACT_DISCARD, ACT_PLAY, ACT_SELECT_BLIND, ACT_SELL_JOKER, BalConfig, BalEnv, BalStepInfo,
 	PASSIVE_JOKERS, TargetSellMode, default_target_jokers, is_passive, target_weights_for,
 };
-use sim::data::{BlindKind, Joker, Suit};
+use sim::data::{BlindKind, Joker, Rank, Suit};
 use sim::game::State;
 use sim::inject::Inject;
 
@@ -104,6 +104,15 @@ impl Pair {
 		set_ante(&mut self.paid, ante);
 		set_ante(&mut self.free, ante);
 	}
+
+	fn set_ranks(&mut self, ranks: &[Rank]) {
+		for env in [&mut self.paid, &mut self.free] {
+			for (c, &r) in env.game_mut().areas.hand.cards.iter_mut().zip(ranks) {
+				c.rank = r;
+			}
+			env.refresh();
+		}
+	}
 }
 
 #[test]
@@ -143,15 +152,11 @@ fn blackboard_pays_once_per_ante_and_only_when_every_held_card_is_black() {
 
 #[test]
 fn a_passive_target_counts_every_ante_it_is_held_at_the_end_of() {
-	assert!(is_passive(Joker::FourFingers) && PASSIVE_JOKERS.contains(&Joker::Splash));
+	assert!(is_passive(Joker::Smeared) && PASSIVE_JOKERS.contains(&Joker::Splash));
+	assert!(!is_passive(Joker::Shortcut) && !is_passive(Joker::FourFingers));
 	// Steps: select the blind (1), three discards (2..4); max_steps 4 ends
 	// the episode on the third discard, which closes ante 3.
-	let mut p = Pair::new(
-		Joker::FourFingers,
-		&[Joker::FourFingers],
-		|_| Suit::Hearts,
-		4,
-	);
+	let mut p = Pair::new(Joker::Smeared, &[Joker::Smeared], |_| Suit::Hearts, 4);
 	p.set_ante(2);
 	assert_eq!(p.step(ACT_DISCARD, &[0]).target_trigger_antes, 1);
 	p.set_ante(3);
@@ -165,10 +170,44 @@ fn a_passive_target_counts_every_ante_it_is_held_at_the_end_of() {
 	assert_eq!(p.diffs, [0.5, 0.5, 0.5]);
 
 	// Not held: nothing.
-	let mut p = Pair::new(Joker::FourFingers, &[], |_| Suit::Hearts, 1000);
+	let mut p = Pair::new(Joker::Smeared, &[], |_| Suit::Hearts, 1000);
 	p.set_ante(2);
 	assert_eq!(p.step(ACT_DISCARD, &[0]).target_trigger_antes, 0);
 	assert_eq!(p.diffs, [0.0]);
+
+	// Shortcut and Four Fingers are not passive: holding without playing a
+	// Straight/Flush does not trigger them.
+	for j in [Joker::Shortcut, Joker::FourFingers] {
+		let mut p = Pair::new(j, &[j], |_| Suit::Hearts, 1000);
+		p.set_ante(2);
+		assert_eq!(p.step(ACT_DISCARD, &[0]).target_trigger_antes, 0);
+		assert_eq!(p.diffs, [0.0]);
+	}
+
+	// Four Fingers triggers on a 4-card Flush (all Hearts in Pair's hand).
+	let mut p = Pair::new(
+		Joker::FourFingers,
+		&[Joker::FourFingers],
+		|_| Suit::Hearts,
+		1000,
+	);
+	p.step(ACT_PLAY, &[0, 1, 2, 3]);
+	p.set_ante(2);
+	assert_eq!(p.step(ACT_DISCARD, &[0]).target_trigger_antes, 1);
+	assert_eq!(p.diffs, [0.0, 0.5]);
+
+	// Shortcut triggers on a gapped Straight (2-4-6-8-10).
+	let mut p = Pair::new(
+		Joker::Shortcut,
+		&[Joker::Shortcut],
+		|i| if i % 2 == 0 { Suit::Hearts } else { Suit::Spades },
+		1000,
+	);
+	p.set_ranks(&[Rank::Two, Rank::Four, Rank::Six, Rank::Eight, Rank::Ten]);
+	p.step(ACT_PLAY, &[0, 1, 2, 3, 4]);
+	p.set_ante(2);
+	assert_eq!(p.step(ACT_DISCARD, &[0]).target_trigger_antes, 1);
+	assert_eq!(p.diffs, [0.0, 0.5]);
 
 	// A joker that has a trigger path but was not triggered: nothing.
 	let mut p = Pair::new(Joker::Scholar, &[Joker::Scholar], |_| Suit::Hearts, 1000);

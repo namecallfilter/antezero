@@ -27,7 +27,7 @@ import numpy as np
 import torch
 
 from .ppo import PPO
-from .rollout import RolloutBuffer
+from .rollout import PackedRolloutBuffer, RolloutBuffer, _EnvAccum, _cat_chunks
 
 SRC, WIN = 0, -1   # (the first head is the source's (its best-score part with anneal_src_split), the last the 0/1 win)
 
@@ -129,6 +129,183 @@ class AnnealBuffer(RolloutBuffer):
                            self.rid.reshape(-1))
 
 
+class _AnnealEnvAccum(_EnvAccum):
+    __slots__ = ("r01", "d01", "m01", "rid", "rdf", "raux", "boot_v")
+
+    def reset(self):
+        super().reset()
+        self.r01, self.d01, self.m01, self.rid = [], [], [], []
+        self.rdf, self.raux = [], []
+        self.boot_v = None
+
+
+class PackedAnnealBuffer(PackedRolloutBuffer):
+    """Complete-episode packed buffer for AnnealPPO (config pack_episodes=True, anneal=True)."""
+
+    def __init__(self, T, E, obs_dim, n_actions, dev, buf_dev, n_src=1, deckfix_w=0.0, has_aux_win=False,
+                 gammas=(1.0, 1.0), gae_lambda=0.95, slack=0.10, boot_fn=None):
+        self.n_src, self.deckfix_w = int(n_src), float(deckfix_w)
+        self.has_aux_win = bool(has_aux_win)
+        self.n_tgt = 2 if self.has_aux_win else 1
+        self.H = self.n_src + self.n_tgt
+        self.gammas = (float(gammas[0]), float(gammas[1]))
+        self.boot_fn = boot_fn
+        self.last_boot_rows = 0
+        super().__init__(T, E, obs_dim, n_actions, dev, buf_dev, gamma=gammas[0], gae_lambda=gae_lambda, slack=slack)
+        self.envs = [_AnnealEnvAccum() for _ in range(E)]
+
+    def _alloc_chunk(self, acc):
+        C = self.CHUNK
+        acc.x.append(np.empty((C, self.obs_dim), dtype=np.float32))
+        acc.m.append(np.empty((C, self.n_actions), dtype=np.bool_))
+        acc.a.append(np.empty(C, dtype=np.int64))
+        acc.lp.append(np.empty(C, dtype=np.float32))
+        acc.v.append(np.empty((C, self.H), dtype=np.float32))
+        acc.r.append(np.empty(C, dtype=np.float32))
+        acc.pk.append(np.empty((C, 5), dtype=np.int64))
+        acc.sp.append(np.empty((C, 4), dtype=np.int64))
+        acc.pm.append(np.empty((C, 5), dtype=np.int32))
+        if acc.cut is not None:
+            acc.cut.append(np.zeros(C, dtype=np.float32))
+        acc.r01.append(np.empty(C, dtype=np.float32))
+        acc.d01.append(np.empty(C, dtype=np.float32))
+        acc.m01.append(np.empty(C, dtype=np.float32))
+        acc.rid.append(np.empty(C, dtype=np.int64))
+        if self.n_src == 2:
+            acc.rdf.append(np.empty(C, dtype=np.float32))
+        if self.has_aux_win:
+            acc.raux.append(np.empty(C, dtype=np.float32))
+
+    def store_anneal(self, t, r01, done01, valid01, rid, rdf=None, raux=None):
+        r01_a = np.asarray(r01, dtype=np.float32)
+        d01_a = np.asarray(done01, dtype=np.float32)
+        m01_a = np.asarray(valid01, dtype=np.float32)
+        rid_a = np.asarray(rid, dtype=np.int64)
+        rdf_a = np.asarray(rdf, dtype=np.float32) if (self.n_src == 2 and rdf is not None) else None
+        raux_a = np.asarray(raux, dtype=np.float32) if (self.has_aux_win and raux is not None) else None
+        for i, acc in enumerate(self.envs):
+            slot = self._cur_slot[i]
+            acc.r01[-1][slot] = r01_a[i]
+            acc.d01[-1][slot] = d01_a[i]
+            acc.m01[-1][slot] = m01_a[i]
+            acc.rid[-1][slot] = rid_a[i]
+            if rdf_a is not None:
+                acc.rdf[-1][slot] = rdf_a[i]
+            if raux_a is not None:
+                acc.raux[-1][slot] = raux_a[i]
+
+    def store_boot(self, t, ids, x):
+        if self.boot_fn is None or len(ids) == 0:
+            return
+        vals = self.boot_fn(x.to(self.dev))[:, :self.n_src].detach().cpu().numpy()
+        for k, gi in enumerate(ids):
+            self.envs[int(gi)].boot_v = vals[k]
+
+    def _finalize_env(self, i):
+        acc = self.envs[i]
+        L = acc.length
+        if L == 0:
+            return
+        ns, nt, H = self.n_src, self.n_tgt, self.H
+        v = _cat_chunks(acc.v, L)
+        r = _cat_chunks(acc.r, L)
+        r01 = _cat_chunks(acc.r01, L)
+        d01 = _cat_chunks(acc.d01, L)
+        m01 = _cat_chunks(acc.m01, L)
+        rid = _cat_chunks(acc.rid, L)
+        cut = _cat_chunks(acc.cut, L) if acc.cut is not None else None
+        if ns == 2:
+            rdf = _cat_chunks(acc.rdf, L)
+            srcs = [r - rdf, rdf]
+        else:
+            srcs = [r.copy()]
+        had_boot = 1 if acc.boot_v is not None else 0
+        if acc.boot_v is not None:
+            for h in range(ns):
+                srcs[h][L - 1] += self.gammas[0] * float(acc.boot_v[h])
+        tgts = [r01, _cat_chunks(acc.raux, L)] if self.has_aux_win else [r01]
+        r_all = np.stack(srcs + tgts, axis=-1)   # (L, H)
+        d_src = np.zeros(L, dtype=np.float32)
+        d_src[L - 1] = 1.0
+        d_all = np.stack([d_src] * ns + [d01] * nt, axis=-1)   # (L, H)
+        g_vec = np.array([self.gammas[0]] * ns + [self.gammas[1]] * nt, dtype=np.float32)
+        lam = self.gae_lambda
+        adv = np.empty((L, H), dtype=np.float32)
+        g = np.zeros(H, dtype=np.float32)
+        for s in range(L - 1, -1, -1):
+            nv = 0.0 if s == L - 1 else v[s + 1]
+            nd = 1.0 - d_all[s]
+            delta = r_all[s] + g_vec * nv * nd - v[s]
+            keep = nd * (1.0 - cut[s]) if cut is not None else nd
+            g = delta + g_vec * lam * keep * g
+            adv[s] = g
+        ret = adv + v
+        valid = np.stack([np.ones(L, dtype=np.float32)] * ns + [m01] * nt, axis=-1)
+        ep = (
+            L,
+            _cat_chunks(acc.x, L),
+            _cat_chunks(acc.m, L),
+            _cat_chunks(acc.a, L),
+            _cat_chunks(acc.lp, L),
+            adv,
+            ret,
+            _cat_chunks(acc.pk, L),
+            _cat_chunks(acc.sp, L),
+            _cat_chunks(acc.pm, L),
+            valid,
+            rid,
+            had_boot,
+        )
+        self.ready.append(ep)
+        self.ready_rows += L
+        acc.reset()
+
+    def pack(self):
+        picked, n = self._pop_episodes()
+        x = torch.empty((n, self.obs_dim), dtype=torch.float32)
+        m = torch.empty((n, self.n_actions), dtype=torch.bool)
+        a = torch.empty(n, dtype=torch.long)
+        lp = torch.empty(n, dtype=torch.float32)
+        adv = torch.empty((n, self.H), dtype=torch.float32)
+        ret = torch.empty((n, self.H), dtype=torch.float32)
+        pk = torch.empty((n, 5), dtype=torch.long)
+        sp = torch.empty((n, 4), dtype=torch.long)
+        pm = torch.empty((n, 5), dtype=torch.int32)
+        valid = torch.empty((n, self.H), dtype=torch.float32)
+        rid = torch.empty(n, dtype=torch.long)
+        off = 0
+        boots = 0
+        for idx in range(len(picked)):
+            L, ex, em, ea, elp, eadv, eret, epk, esp, epm, evalid, erid, eboot = picked[idx]
+            picked[idx] = None
+            sl = slice(off, off + L)
+            x[sl] = torch.from_numpy(ex)
+            m[sl] = torch.from_numpy(em)
+            a[sl] = torch.from_numpy(ea)
+            lp[sl] = torch.from_numpy(elp)
+            adv[sl] = torch.from_numpy(eadv)
+            ret[sl] = torch.from_numpy(eret)
+            pk[sl] = torch.from_numpy(epk)
+            sp[sl] = torch.from_numpy(esp)
+            pm[sl] = torch.from_numpy(epm)
+            valid[sl] = torch.from_numpy(evalid)
+            rid[sl] = torch.from_numpy(erid)
+            boots += eboot
+            off += L
+        self.last_boot_rows = boots
+        if self.buf_dev.type != "cpu":
+            x = x.to(self.buf_dev, non_blocking=True)
+        dev = self.dev
+        valid_d = valid.to(dev, non_blocking=True)
+        share = valid_d.mean(0)
+        vw = torch.where(share > 0, valid_d / share.clamp(min=1e-12), torch.zeros_like(valid_d))
+        return AnnealBatch(x, m.to(dev, non_blocking=True), a.to(dev, non_blocking=True),
+                           lp.to(dev, non_blocking=True), adv.to(dev, non_blocking=True),
+                           ret.to(dev, non_blocking=True), pk.to(dev, non_blocking=True),
+                           sp.to(dev, non_blocking=True), pm.to(dev, non_blocking=True),
+                           valid_d > 0, vw, rid.to(dev, non_blocking=True))
+
+
 def masked_norm(a, valid):
     """Each column of a (n, H) normalised to mean 0, std 1 (unbiased, as PPO.norm_adv) over its valid rows; 0 on
     the others."""
@@ -187,8 +364,14 @@ class AnnealPPO(PPO):
         c = self.cfg
         has_aux = bool(getattr(c, "aux_win_head", False))
         ns = len(self.names) - (2 if has_aux else 1)
-        self.buffer = AnnealBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev, ns,
-                                   c.reward_deckfix if ns == 2 else 0.0, has_aux_win=has_aux)
+        if getattr(c, "pack_episodes", False):
+            self.buffer = PackedAnnealBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev, ns,
+                                             c.reward_deckfix if ns == 2 else 0.0, has_aux_win=has_aux,
+                                             gammas=(c.gamma, c.tgt_gamma), gae_lambda=c.gae_lambda,
+                                             slack=c.pack_slack, boot_fn=self._values)
+        else:
+            self.buffer = AnnealBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev, ns,
+                                       c.reward_deckfix if ns == 2 else 0.0, has_aux_win=has_aux)
 
     def begin_update(self, state):
         self.alpha = self.cfg.alpha_at(state.update)
@@ -202,6 +385,10 @@ class AnnealPPO(PPO):
 
     def batch(self, last_x):
         c, buf = self.cfg, self.buffer
+        if getattr(c, "pack_episodes", False):
+            b = buf.pack()
+            self._boot_rows = buf.last_boot_rows
+            return b, None
         if self.needs_value_pass():   # (a critic stream the rollout did not run: the rollout's values, all heads)
             self.value_pass()
         last_v = self._values(last_x)
@@ -265,9 +452,8 @@ class AnnealPPO(PPO):
     def optimize(self, last_x, ent_coef, split=False, share=False):
         self._vl_heads = torch.zeros(len(self.names), device=self.dev)
         m = super().optimize(last_x, ent_coef, split=split, share=share)
-        n = self.buffer.T * self.buffer.E
-        steps = self.cfg.epochs * -(-n // self.cfg.minibatch_size)
-        vl = (self._vl_heads / steps).tolist()
+        steps = getattr(self, "_last_opt_steps", self.cfg.epochs * -(-(self.buffer.T * self.buffer.E) // self.cfg.minibatch_size))
+        vl = (self._vl_heads / max(1, steps)).tolist()
         out = {**m, **self._fit, **{f"vl_{n}": x for n, x in zip(self.names, vl)}, "alpha": self.alpha,
                "boot_rows": self._boot_rows}
         u = getattr(self, "_update", 0)

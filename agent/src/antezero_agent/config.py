@@ -23,7 +23,7 @@ from pathlib import Path
 # The sim's DeckTarget and WinHandTarget names (sim/src/balatro/{deck_metrics,bal_config}.rs).
 DECK_TARGETS = ("none", "low_ranks", "kings_steel", "suit", "straight", "four_kind", "enhanced", "four_kind_reach",
                 "four_kind_dig", "straight_reach", "straight_count", "flush_count", "suit_share", "low_cards", "held_mult",
-                "face_cards", "concentration", "big_hand")
+                "face_cards", "concentration", "big_hand", "thin")
 WIN_HAND_TARGETS = ("none", "four_kind", "straight", "flush", "low_cards", "face_cards", "in_hand", "big_hand")
 
 
@@ -34,6 +34,7 @@ class Config:
     out_dir: str = "runs"             # where run directories go
     seed: int = 0                     # torch / numpy seed; also picks the block of game seeds (seed * 1e9 on)
     resume: bool = True               # continue from <out_dir>/<name>/ckpt.pt when it exists
+    resume_warmup_updates: int = 0    # on resume / warm_start: run this many unlogged warmup updates before the main loop
     init_from: str = ""               # start from these weights (a model .pt, or a run name), with a fresh optimizer
     save_every: int = 100             # updates between ckpt.pt saves
     keep_ckpt_every: int = 1000       # updates between kept copies (ckpts/ckpt_uNNNNN.pt); 0: none
@@ -455,6 +456,10 @@ class Config:
     # controller (ent_target, and share_ctl's entropy term) read this same entropy, so an ent_target tuned on a run
     # without the exclusion may need retuning. Empty: the full entropy, bit for bit as before.
     ent_exclude: str = ""
+    ent_ante_end: float = 0.0         # ante-weighted entropy bonus (0: off / flat; > 1.0: linear decay from 1.0 at
+                                      # Ante 1 to 0.0 at ante >= ent_ante_end, clamped to [0, 1])
+    pack_episodes: bool = False       # pack only complete episodes into each update (exact full-episode GAE, zero truncation)
+    pack_slack: float = 0.10          # pack_episodes: dynamic batch size window [target * (1 - slack), target * (1 + slack)]
     vf_coef: float = 0.5              # value loss weight
     max_grad_norm: float = 0.5        # gradient norm clip
     # Gradient-share controller (off by default): sets vf_coef and ent_coef from the trunk (Muon matrices) gradient
@@ -647,6 +652,8 @@ class Config:
             bad("pick_pair_rank >= 0; pick_attn_dim >= 1")
         if self.stop_update < 0:
             bad("stop_update >= 0")
+        if self.resume_warmup_updates < 0:
+            bad("resume_warmup_updates >= 0")
         if self.reward_mode not in ("blinds", "clears", "best_score", "money", "money_ante"):
             bad("reward_mode: one of blinds, clears, best_score, money, money_ante")
         if self.reward_mode in ("money", "money_ante") and not 0 < self.money_per_reward < float("inf"):
@@ -669,6 +676,14 @@ class Config:
             unknown = sorted({k.strip().lower() for k in self.ent_exclude.split(",") if k.strip()} - kinds)
             if unknown:
                 bad(f"ent_exclude: unknown action kinds {unknown} (kinds: {', '.join(sorted(kinds))})")
+        if not (self.ent_ante_end == 0.0 or (1.0 < self.ent_ante_end < float("inf"))):
+            bad("ent_ante_end: 0 (off) or finite > 1.0")
+        if not (0.0 <= self.pack_slack < 1.0):
+            bad("pack_slack: in [0, 1)")
+        if self.pack_episodes and self.grouped:
+            bad("pack_episodes: not with grouped=1")
+        if self.pack_episodes and self.double_buffer:
+            bad("pack_episodes: not with double_buffer=1")
         if sum(map(bool, (self.curriculum, self.all_white, self.all_stakes))) > 1:
             bad("curriculum, all_white and all_stakes are exclusive")
         if self.all_decks and not self.curriculum:

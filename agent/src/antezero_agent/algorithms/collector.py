@@ -293,7 +293,11 @@ class Collector:
             self.anneal.set_update(state.update)
         roll = {"illegal": 0, "dead_ends": 0, "softlocks_avoided": 0, "games": 0, "blinds": 0, "post_win": 0,
                 "timeouts": 0, "reorders_unneeded": 0, **ReorderCost.new_counts()}
-        for t in range(cfg.num_steps):
+        pack = bool(getattr(cfg, "pack_episodes", False))
+        max_t = cfg.max_steps * 2 if pack else cfg.num_steps
+        t = 0
+        info = self.info
+        while t < max_t and (not pack or buffer.ready_rows < buffer.lo):
             a, lp, v, pk, sp, pm = model.act(x, mask, spec_t, hctx_t, hctx_np, amp=self.amp, pick_fn=self.net.pick_roll)
             buffer.store_step(t, x, mask, a, lp, v, pk, sp, pm)
             apk = torch.cat([a[:, None], pk], 1).cpu().numpy()
@@ -329,6 +333,10 @@ class Collector:
             buffer.store_outcome(t, r, done)
             if "fight_end" in info:
                 buffer.store_cut(t, info["fight_end"])
+            buffer.commit_step(done)
             x, mask, spec_t, hctx_t, hctx_np = self.inputs = self._inputs(o, info, state)
+            t += 1
+        if pack:
+            roll["steps"] = t * env.n
         self.o, self.info = o, info
         return roll

@@ -18,10 +18,11 @@ import torch.nn as nn
 from .. import speed as SP
 from ..env import IDS
 from ..models import is_value_param
+from ..models.value_feats import SC_ANTE
 
 _BACK_NAMES = {v + 1: k[2:] for k, v in IDS["center"].items() if k.startswith("b_")}
 from .optim import build_optimizer, muon_params
-from .rollout import RolloutBuffer
+from .rollout import PackedRolloutBuffer, RolloutBuffer
 from .schedules import (compute_lr, new_snr_mb_ctl, update_ent_controller, update_kl_controller,
                         update_share_controller, update_snr_mb_controller)
 
@@ -90,7 +91,11 @@ class PPO:
         self.amp = amp
         self.buf_dev = torch.device(c.buf_device) if c.buf_device else self.dev
         self.pgather = SP.PinnedGather(self.dev) if c.pinned_gather and c.buf_device == "cpu" else None
-        self.buffer = RolloutBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev)
+        if getattr(c, "pack_episodes", False):
+            self.buffer = PackedRolloutBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev,
+                                              gamma=c.gamma, gae_lambda=c.gae_lambda, slack=c.pack_slack)
+        else:
+            self.buffer = RolloutBuffer(c.num_steps, c.num_envs, obs_dim, n_actions, self.dev, self.buf_dev)
 
     def begin_update(self, state):
         """Set this update's learning rate (embedding tables at 0 while frozen) and return it."""
@@ -134,7 +139,7 @@ class PPO:
                 m1 = g_pg * g_pg + g_v * g_v + 2.0 * g_pg * g_v * g_cos
                 n0, b1, b2 = self._mb0_probe
                 old_mb = int(self.cfg.minibatch_size)
-                batch_rows = self.buffer.T * self.buffer.E
+                batch_rows = getattr(self, "_last_batch_rows", self.buffer.T * self.buffer.E)
                 new_mb, jumped, sig, bcrit = update_snr_mb_controller(
                     self.cfg, state.update, m1, n0 * n0, b1, b2, self.state["snr_mb"], batch_rows)
                 if jumped:
@@ -164,7 +169,8 @@ class PPO:
             share_m = dict.fromkeys(("share_pg", "share_ent", "share_vl", "share_vf_ratio", "share_ent_ratio"),
                                     float("nan"))
         b, rows = self.batch(last_x)
-        n = self.buffer.T * self.buffer.E if rows is None else len(rows)
+        n = len(b.actions) if rows is None else len(rows)
+        self._last_batch_rows = n
         self.model.train()
         self._mb0_probe = None
         nan = float("nan")
@@ -174,8 +180,10 @@ class PPO:
             if rows is not None:
                 perm = rows[perm]
             sizes = self._row_sizes(b.x, perm)
-            for i in range(0, n, c.minibatch_size):
-                jb = perm[i:i + c.minibatch_size]
+            i = 0
+            while i < n:
+                end = n if (n - (i + c.minibatch_size) == 1) else min(n, i + c.minibatch_size)
+                jb = perm[i:end]
                 a_mb = self.mb_adv(b, jb)
                 while True:
                     # Out of GPU memory: use less (out_of_memory) and redo this minibatch (and the split). The
@@ -191,7 +199,7 @@ class PPO:
                             split_m = self._grad_split(b, jb, a_mb, cs, ent_coef, vf_coef)
                             if getattr(c, "deck_grad_cos", False):
                                 split_m = {**split_m, **self._deck_grad_cos(b, ent_coef, vf_coef, cs)}
-                        self._sizes = None if sizes is None else sizes[:, i:i + c.minibatch_size]
+                        self._sizes = None if sizes is None else sizes[:, i:end]
                         acc = self._minibatch(jb, a_mb, b, ent_coef, vf_coef)
                         break
                     except torch.OutOfMemoryError:
@@ -213,6 +221,8 @@ class PPO:
                 if self.moe and not self.freeze_policy:
                     self.model.moe_step()   # (the MoE bias balancer, from this step's loads)
                 stats.append(acc)
+                i = end
+        self._last_opt_steps = len(stats)
         s = torch.stack(stats)
         pg, vl, ent, kl = s[:, :4].mean(0).tolist()
         ev, out_of_range = self.value_fit(b, rows)
@@ -221,10 +231,11 @@ class PPO:
         joker_m = self.model.joker_stats(last_x) if hasattr(self.model, "joker_stats") else {}   # ({} when off)
         if getattr(self.model, "entity_encoder", None) is not None:
             joker_m = {**joker_m, **self.model.entity_encoder.stats()}
+        pack_m = {"batch_rows": n, "ready_rows": self.buffer.ready_rows} if getattr(c, "pack_episodes", False) else {}
         return {"pg": pg, "vl": vl, "ent": ent, "kl": kl, "kl_last": float(s[-1, 3]),
                 "clip_frac": float(s[:, 4].sum()) / (c.epochs * n), "grad_norm": float(torch.stack(norms).mean()),
                 "ev": ev, "ret_out_of_range": out_of_range, "t_value_pass": self.t_value_pass,
-                **split_m, **joker_m}
+                **pack_m, **split_m, **joker_m}
 
     @torch.no_grad()
     def _row_sizes(self, x, perm):
@@ -253,9 +264,11 @@ class PPO:
         return self.explained_variance(b, rows, ret_var), out_of_range
 
     def batch(self, last_x):
-        """(the update's Batch, the rows of it to train on: None for all of its T * E rows). PPO: the rollout buffer
-        with its GAE advantages, bootstrapped from the values of last_x."""
+        """(the update's Batch, the rows of it to train on: None for all of its rows). PPO: the rollout buffer
+        with its GAE advantages, bootstrapped from the values of last_x (or packed complete episodes)."""
         c = self.cfg
+        if getattr(c, "pack_episodes", False):
+            return self.buffer.pack(), None
         if self.needs_value_pass():
             self.value_pass()
         with torch.no_grad(), torch.autocast("cuda", torch.bfloat16, enabled=self.amp):
@@ -294,12 +307,16 @@ class PPO:
 
     def rebind_x(self, b):
         """b with the buffer's observations as they are now (after out_of_memory moved them)."""
+        if getattr(self.cfg, "pack_episodes", False):
+            return b._replace(x=b.x.to(self.buf_dev))
         buf = self.buffer
         return b._replace(x=buf.x.reshape(buf.T * buf.E, *buf.x.shape[2:]))
 
     @staticmethod
     def norm_adv(a_mb):
         """A minibatch's advantages as the policy loss takes them: normalised to mean 0, std 1."""
+        if a_mb.numel() <= 1:
+            return torch.zeros_like(a_mb)
         return (a_mb - a_mb.mean()) / (a_mb.std() + 1e-8)
 
     @staticmethod
@@ -317,7 +334,10 @@ class PPO:
             return
         cpu = torch.device("cpu")
         buf = self.buffer
-        buf.x = buf.x.to(cpu).pin_memory() if torch.cuda.is_available() else buf.x.to(cpu)
+        if hasattr(buf, "x"):
+            buf.x = buf.x.to(cpu).pin_memory() if torch.cuda.is_available() else buf.x.to(cpu)
+        else:
+            buf.buf_dev = cpu
         self.buf_dev = cpu
         if self.pgather is None and getattr(c, "pinned_gather", False) and self.dev.type == "cuda":
             self.pgather = SP.PinnedGather(self.dev)
@@ -342,8 +362,13 @@ class PPO:
             vl = self.value_term(vout, b, j, nb)
             z = torch.zeros((), device=self.dev)
             return z, vl, z, torch.zeros(len(j), device=self.dev)
+        ent_w = None
+        if c.ent_ante_end > 1.0:
+            ante = xb[:, SC_ANTE].float()
+            ent_w = ((c.ent_ante_end - ante) / (c.ent_ante_end - 1.0)).clamp(0.0, 1.0)
         lp, vout, ent_sum = self.model.evaluate_actions(xb, b.mask[j], b.actions[j], b.specs[j], b.picks[j],
                                                         b.pick_masks[j], amp=self.amp, pick_fn=self.pick_train,
+                                                        ent_weight=ent_w,
                                                         **({} if sizes is None else {"sizes": sizes}))
         d = lp - b.logp[j]
         ratio = d.exp()

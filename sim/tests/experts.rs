@@ -658,3 +658,37 @@ fn deck_target_big_hand_tracks_max_of_flush_four_kind_and_straight() {
 	});
 	assert!(score(&str_g, DeckTarget::BigHand) > 0.9);
 }
+
+#[test]
+fn deck_target_thin_tracks_card_removal_without_penalizing_additions() {
+	assert_eq!(
+		DeckTarget::parse("thin").expect("parse thin"),
+		DeckTarget::Thin
+	);
+	for (back, start_cards) in [(Back::Red, 52usize), (Back::Abandoned, 40usize)] {
+		let mut g = Game::new_run("THIN", back, Stake::Gold);
+		assert_eq!(g.areas.playing_card_count(), start_cards);
+		assert_eq!(deck_target_vanilla(&g, DeckTarget::Thin), 0.0);
+		assert_eq!(score(&g, DeckTarget::Thin), 0.0);
+
+		// Adding cards (e.g. DNA / Hologram) stays clamped at 0.0 (never penalized).
+		let extra = g.areas.deck[0];
+		for _ in 0..4 {
+			g.areas.deck.push(extra);
+		}
+		assert_eq!(g.areas.playing_card_count(), start_cards + 4);
+		assert_eq!(score(&g, DeckTarget::Thin), 0.0);
+
+		// Removing 6 cards below vanilla gives 0.5.
+		g.areas.deck.truncate(start_cards - 6);
+		assert!((score(&g, DeckTarget::Thin) - 0.5).abs() < 1e-12);
+
+		// Removing 12 cards below vanilla gives 1.0.
+		g.areas.deck.truncate(start_cards - 12);
+		assert!((score(&g, DeckTarget::Thin) - 1.0).abs() < 1e-12);
+
+		// Removing more than 12 cards stays clamped at 1.0.
+		g.areas.deck.truncate(start_cards - 16);
+		assert!((score(&g, DeckTarget::Thin) - 1.0).abs() < 1e-12);
+	}
+}

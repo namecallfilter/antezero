@@ -107,6 +107,24 @@ def main(argv=None):
 
     # ---- updates ----------------------------------------------------------------------------------------------------
     at_stop = 0 < cfg.stop_update <= state.update   # (stop_update: a planned end, as a finish)
+    if (resumed or bool(cfg.warm_start)) and cfg.resume_warmup_updates > 0 and not run.stopped and not at_stop:
+        n_warm = cfg.resume_warmup_updates
+        plan.set_update(state.update)
+        if cfg.has_expert_anneal():
+            env.set_expert_schedule(cfg.expert_schedule_at(state.update))
+        for wu in range(1, n_warm + 1):
+            if run.should_stop():
+                break
+            algo.begin_update(state)
+            collector.collect(algo.buffer, state)
+            with _gpu_lock(cfg.gpu_train_lock, dev):
+                algo.update(collector.last_x, state)
+            if wu % 10 == 0 or wu == n_warm:
+                print(f"resume warmup {wu}/{n_warm} (buffers filling...)", flush=True)
+        tally.plays.reset()
+        tally.acts.reset()
+        log.last_time = time.time()
+        log.last_steps = state.steps
     while state.steps < cfg.total_steps and not run.stopped and not at_stop:
         plan.set_update(state.update)
         if cfg.has_expert_anneal():

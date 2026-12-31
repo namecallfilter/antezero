@@ -1552,9 +1552,10 @@ class Policy(nn.Module):
         n = max(rnd, -(-int(act.sum()) // rnd) * rnd)
         return torch.argsort((~act).to(torch.int8), stable=True)[:n]
 
-    def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None, sizes=None):
+    def evaluate_actions(self, xb, mb_mask, mb_a, mb_sp, mb_pk, mb_pm, amp=False, pick_fn=None, sizes=None,
+                         ent_weight=None):
         """Teacher-forced (log-prob (B,), value output (for value_loss), summed entropy) of stored actions and picks
-        (PPO's update). sizes: see forward."""
+        (PPO's update). sizes: see forward. ent_weight: optional (B,) float32 per-row entropy weights."""
         pick_fn = pick_fn or self.pick_cards
         sel = self._pick_rows(mb_sp)   # (first: its GPU -> CPU sync then waits for no forward)
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
@@ -1563,7 +1564,7 @@ class Policy(nn.Module):
             lp_all, ent_a = self.action_dist(logits, out[6], mb_mask)
         v = v.float()
         lp = lp_all.gather(1, mb_a[:, None]).squeeze(1)
-        ent_sum = ent_a.sum()
+        ent_sum = ent_a.sum() if ent_weight is None else (ent_a * ent_weight).sum()
         with torch.autocast("cuda", torch.bfloat16, enabled=amp):
             sp = mb_sp[sel]
             _, lp_pk, ent_pk = pick_fn(out[2][sel].float(), out[3][sel].float(), sp[:, 0], sp[:, 1], sp[:, 2],
@@ -1572,4 +1573,6 @@ class Policy(nn.Module):
         lp = lp.index_add(0, sel, lp_pk.to(lp.dtype))
         if self.ent_excl is not None:   # (rows that took an excluded action: no pick entropy either)
             ent_pk = torch.where(self.ent_excl[mb_a[sel]], torch.zeros_like(ent_pk), ent_pk)
+        if ent_weight is not None:
+            ent_pk = ent_pk * ent_weight[sel]
         return lp, v, ent_sum + ent_pk.sum()

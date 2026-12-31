@@ -277,7 +277,14 @@ impl Play {
 			J::Trousers if !bp && self.has_two_pair(cx) => return true,
 			J::Space => return true,
 			J::Square if !bp && n == 4 => return true,
-			J::Runner if !bp && self.contains(cx, HandType::Straight) => return true,
+			J::Runner | J::Shortcut if !bp && self.contains(cx, HandType::Straight) => return true,
+			J::FourFingers
+				if !bp
+					&& (self.contains(cx, HandType::Straight)
+						|| self.contains(cx, HandType::Flush)) =>
+			{
+				return true;
+			}
 			J::MidasMask if !bp => {
 				return self
 					.retouched(cx, Some(a.slot))

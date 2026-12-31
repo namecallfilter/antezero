@@ -293,6 +293,7 @@ pub(crate) fn evaluate_play(g: &mut Game) {
 		}
 		HandScore::zero(g.setup.steamodded)
 	} else {
+		joker::hand_rule_trigger(&mut g.watch, &g.areas.jokers, &sc.hands);
 		score_hand(g, &sc, n_play)
 	};
 	let (hand_chips, mult) = (scored.chips, scored.mult);

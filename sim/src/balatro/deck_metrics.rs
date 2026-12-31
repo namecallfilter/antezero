@@ -86,7 +86,7 @@ pub(super) fn big_hand_score_with_vanilla(game: &Game, vanilla: [f64; 3]) -> f64
 /// counts from.
 #[must_use]
 pub fn deck_target_vanilla(game: &Game, target: DeckTarget) -> f64 {
-	if target == DeckTarget::BigHand {
+	if matches!(target, DeckTarget::BigHand | DeckTarget::Thin) {
 		return 0.0;
 	}
 	let fresh = Game::new_run(game.rng.seed(), game.setup.back, Stake::Gold);
@@ -158,6 +158,13 @@ pub enum DeckTarget {
 	/// from a fresh Gold-stake deck of the run's kind toward their calibrated
 	/// `p99` good values (`[4.0, 1.0, 0.842466]`).
 	BigHand,
+	/// Pure card-removal deck thinning in `[0, 1]`:
+	/// `((vanilla_cards - cur_cards) / 12.0).clamp(0.0, 1.0)`, where
+	/// `vanilla_cards` is the fresh Gold-stake deck size for the run's `Back`
+	/// (40 for Abandoned, 52 for standard decks). Clamped at `0.0` so adding
+	/// cards (DNA, Hologram) is never penalized, reaching `1.0` at 12 cards
+	/// removed.
+	Thin,
 }
 
 impl DeckTarget {
@@ -186,9 +193,10 @@ impl DeckTarget {
 			"face_cards" => Ok(DeckTarget::FaceCards),
 			"concentration" => Ok(DeckTarget::Concentration),
 			"big_hand" => Ok(DeckTarget::BigHand),
+			"thin" => Ok(DeckTarget::Thin),
 			_ => Err(format!(
 				"deck_target must be none|low_ranks|kings_steel|suit|straight|four_kind|enhanced|\
-				 four_kind_reach|four_kind_dig|straight_reach|straight_count|flush_count|suit_share|low_cards|held_mult|face_cards|concentration|big_hand, \
+				 four_kind_reach|four_kind_dig|straight_reach|straight_count|flush_count|suit_share|low_cards|held_mult|face_cards|concentration|big_hand|thin, \
 				 got {s:?}"
 			)),
 		}
@@ -333,7 +341,22 @@ pub fn deck_target_score(game: &Game, target: DeckTarget) -> f64 {
 			concentration(m.rank_entropy, 13_f64.log2()).max(concentration(m.suit_entropy, 2.0))
 		}
 		DeckTarget::BigHand => big_hand_score_with_vanilla(game, big_hand_vanilla(game)),
+		DeckTarget::Thin => thin_score(game, n),
 	}
+}
+
+/// [`DeckTarget::Thin`] of `game`'s `n` playing cards:
+/// `((vanilla_cards - n) / 12.0).clamp(0.0, 1.0)`.
+fn thin_score(game: &Game, n: usize) -> f64 {
+	let vanilla_cards = if Setup::new(game.setup.back, Stake::Gold)
+		.starting_params
+		.no_faces
+	{
+		40
+	} else {
+		52
+	};
+	((num::float(vanilla_cards) - num::float(n)) / 12.0).clamp(0.0, 1.0)
 }
 
 /// [`DeckTarget::Straight`] of `game`'s `n` playing cards: the best

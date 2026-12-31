@@ -130,11 +130,12 @@ class Logger:
         self.last_time, self.last_steps = now, state.steps
         eval_set = set(self.plan.eval_combos())
         recent = [q for c, q in combos.recent_vanilla.items() if q and (not eval_set or c in eval_set)]
+        roll_steps = max(1, roll.get("steps", self.cfg.num_steps * self.cfg.num_envs))
         row = {"update": state.update, "steps": state.steps, "games": state.games, "sps": round(sps),
                **tr.games.row(), "win_unweighted": _combo_mean(recent, 0), "ante_unweighted": _combo_mean(recent, 1),
                "illegal": roll["illegal"], "timeouts": roll["timeouts"],
-               "post_win_share": roll["post_win"] / (self.cfg.num_steps * self.cfg.num_envs),
-               "reorder_unneeded_share": roll["reorders_unneeded"] / (self.cfg.num_steps * self.cfg.num_envs),
+               "post_win_share": roll["post_win"] / roll_steps,
+               "reorder_unneeded_share": roll["reorders_unneeded"] / roll_steps,
                **({k: roll.get(k, 0) for k in ("reorder_cost", "reorders_charged", "reorders_exempt")}
                   if self.cfg.reorder_cost or self.cfg.reorder_cost_unneeded else {}),
                **m, **times,
