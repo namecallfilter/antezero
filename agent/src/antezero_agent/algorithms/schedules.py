@@ -121,10 +121,24 @@ def update_snr_mb_controller(cfg, update, m1, m2, b1, b2, ctl, batch_rows):
     the full pooled window (snr_mb_window probes) and its recent half stay below snr_mb_thresh.
     Returns (new_mb, jumped, sig, bcrit_logged)."""
     nan = float("nan")
+    cur_mb = int(ctl["mb"])
+    cap = min(int(cfg.snr_mb_max), int(batch_rows)) if cfg.snr_mb_max > 0 else int(batch_rows)
+    force_at = int(getattr(cfg, "snr_mb_force_at", 0))
+    if force_at > 0 and update >= force_at and cur_mb < cap:
+        new_mb = min(cur_mb * 2, cap)
+        if new_mb > cur_mb and int(batch_rows) % new_mb != 1:
+            ctl["mb"] = new_mb
+            ctl["b2"] = new_mb
+            ctl["m1"], ctl["m2"] = [], []
+            ctl.setdefault("jumps", []).append({
+                "update": int(update), "from": cur_mb, "to": new_mb,
+                "sig": None, "sig_half": None, "bcrit": None, "forced": True,
+            })
+            return new_mb, True, nan, nan
     if cfg.snr_mb_thresh <= 0:
-        return int(ctl["mb"]), False, nan, nan
+        return cur_mb, False, nan, nan
     if b1 <= 0 or b2 <= b1 or not (math.isfinite(m1) and math.isfinite(m2)) or m2 <= 0:
-        return int(ctl["mb"]), False, nan, nan
+        return cur_mb, False, nan, nan
     if int(ctl.get("b1", 0)) != int(b1) or int(ctl.get("b2", 0)) != int(b2):
         ctl["b1"], ctl["b2"] = int(b1), int(b2)
         ctl["m1"], ctl["m2"] = [], []
@@ -142,15 +156,12 @@ def update_snr_mb_controller(cfg, update, m1, m2, b1, b2, ctl, batch_rows):
     bcrit_log = bcrit if math.isfinite(bcrit) else nan
     cap = min(int(cfg.snr_mb_max), int(batch_rows)) if cfg.snr_mb_max > 0 else int(batch_rows)
     cur_mb = int(ctl["mb"])
-    force_at = int(getattr(cfg, "snr_mb_force_at", 0))
     sig_half = nan
     trigger = False
     if update >= cfg.snr_mb_start and n >= W and cur_mb < cap and sig < cfg.snr_mb_thresh:
         half = max(1, W // 2)
         sig_half, _ = estimate_snr_from_moments(sum(ctl["m1"][-half:]) / half, sum(ctl["m2"][-half:]) / half, b1, b2)
         trigger = sig_half < cfg.snr_mb_thresh
-    if not trigger and force_at > 0 and update >= force_at and cur_mb < cap:
-        trigger = True
     if trigger:
         new_mb = min(cur_mb * 2, cap)
         if new_mb > cur_mb and int(batch_rows) % new_mb != 1:
